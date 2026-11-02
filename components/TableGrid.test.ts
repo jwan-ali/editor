@@ -163,6 +163,27 @@ describe('the typed size form', () => {
 	});
 });
 
+describe('the grid is not a keyboard dead end', () => {
+	it("a cell's Tab advances into the typed form instead of closing", async () => {
+		const { close } = await mountGrid();
+		cell(1, 1).focus();
+		press('Tab');
+		await tick();
+		expect(close, 'Tab from a cell leaves the panel open').not.toHaveBeenCalled();
+	});
+
+	it("Tab from the form's submit button is the panel dismissal", async () => {
+		const { close } = await mountGrid();
+		const submit = document.body.querySelector<HTMLButtonElement>(
+			'.ed-tsize button[type="submit"]'
+		)!;
+		submit.focus();
+		press('Tab');
+		await tick();
+		expect(close, 'the last control in the panel still dismisses').toHaveBeenCalled();
+	});
+});
+
 describe('TableGrid cell handlers are hoisted, not per-cell closures', () => {
 	// THE MUTATION THIS GUARDS: putting the three handlers back inline as arrows
 	// over `{rows, cols}`. `mouseenter` is NOT in Svelte 5's `DELEGATED_EVENTS`,
@@ -259,7 +280,7 @@ describe('TableGrid', () => {
 	});
 
 	it('clears the roving cursor on blur so the tab stop falls back to the highlight', async () => {
-		// Without the `onblurcapture` counterpart, `roving` outlives focus: the
+		// Without the `onfocusoutcapture` counterpart, `roving` outlives focus: the
 		// visible highlight and the tab stop then disagree, and there is no live
 		// region to correct it.
 		await mountGrid();
@@ -285,7 +306,7 @@ describe('TableGrid', () => {
 		// `FocusEvent.relatedTarget` is not guaranteed to BE a node: a focus lost
 		// to another browsing context arrives as a `Window`. `contains` on that
 		// THROWS out of the handler, which left `roving` set with the grid
-		// blurred — the state the `onblurcapture` guard exists to prevent, and
+		// blurred — the state the `onfocusoutcapture` guard exists to prevent, and
 		// silently, because the throw is inside an event dispatch. `asNode`
 		// answers `null` for it.
 		await mountGrid();
@@ -296,7 +317,7 @@ describe('TableGrid', () => {
 		// distinguishable from the cursor itself.
 		cell(9, 1).dispatchEvent(new MouseEvent('mouseenter'));
 		await tick();
-		const e = new FocusEvent('blur');
+		const e = new FocusEvent('focusout');
 		Object.defineProperty(e, 'relatedTarget', { value: window });
 		expect(() => cell(4, 4).dispatchEvent(e)).not.toThrow();
 		await tick();
@@ -306,7 +327,7 @@ describe('TableGrid', () => {
 	});
 
 	it('keeps the tab stop while focus moves WITHIN the grid', async () => {
-		// The capture-phase `onblur` must not fire on an intra-grid move, or every
+		// The capture-phase `onfocusout` must not fire on an intra-grid move, or every
 		// arrow press would drop the roving cursor and reset the tab stop.
 		const { grid } = await mountGrid();
 		expect(grid.tableHover).toBeNull();

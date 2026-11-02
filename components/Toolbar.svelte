@@ -28,6 +28,7 @@
 	} from '@lucide/svelte';
 	import { ARIA_HASPOPUP, type MenuId, type PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
+	import type { EditorLabels } from '../types';
 	import { SHORTCUTS, ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
 	import {
 		ROVE_BUTTON_SELECTOR,
@@ -56,6 +57,7 @@
 		imageUploading,
 		ready,
 		label = 'Editor toolbar',
+		labels,
 		element = $bindable<HTMLDivElement | null>(null)
 	}: {
 		panel: PanelState;
@@ -71,6 +73,13 @@
 		 * two identically-named toolbars, and because a localised host cannot
 		 * reach a literal here. */
 		label?: string;
+		/**
+		 * The two SURFACE names this bar composes into a trigger name
+		 * (`blockType`, `align`). Control names stay at their sites — see
+		 * `EditorLabels`' boundary note — but a trigger that owns a panel carries
+		 * that panel's name, so the host override has to reach it too.
+		 */
+		labels?: EditorLabels;
 		element?: HTMLDivElement | null;
 	} = $props();
 
@@ -153,6 +162,14 @@
 	// already keeps the noun (`'Image (uploading…)'`).
 	const imageTip = $derived(imageUploading ? UPLOADING_IMAGE_MESSAGE : undefined);
 
+	// The two SURFACE names, from the host's `labels` — the SAME defaults
+	// `PanelSwitch` passes the panels these triggers open, so the trigger and the
+	// panel it owns (including the composed `"<name>: <value>"` label) read one
+	// source. Before this the bar hard-coded them and a host renaming
+	// `labels.blockType` renamed the dialog while its trigger stayed English.
+	const blockTypeLabel = $derived(labels?.blockType ?? 'Block type');
+	const alignLabel = $derived(labels?.align ?? 'Align text');
+
 	// Shortcut text, formatted ONCE per platform state rather than per render.
 	// The toolbar re-renders on every caret tick, and a per-render `kbShortcut`
 	// call allocated three times over for a value that cannot change until the
@@ -182,6 +199,50 @@
 	function shortcutAria(id: ShortcutId | undefined): string | null {
 		return id ? (shortcutText.aria[id] ?? null) : null;
 	}
+
+	/**
+	 * The glyph slot of a toolbar control: a single `Component` OR `iconContent`,
+	 * never neither and never both.
+	 *
+	 * Two independent optional properties made a call site with neither compile
+	 * and render a blank button, and one with both silently prefer the snippet.
+	 * The union is what the Image control already meant: it passes `iconContent`
+	 * (the spinner swap) and nothing else.
+	 */
+	type ToolIconSlot =
+		{ Icon: Component; iconContent?: never } | { iconContent: Snippet; Icon?: never };
+
+	/**
+	 * `toolButton`'s arguments as ONE named object rather than nine positional
+	 * parameters — see the snippet's header for the call site that motivated it.
+	 *
+	 * Defaulted fields are documented as such here, next to the type, so the
+	 * snippet below is destructuring only. A defaulted field is one the plain
+	 * commands used to spell as `active: false` at nine sites to prove it.
+	 */
+	type ToolButtonArgs = ToolIconSlot & {
+		label: string;
+		/** Only a `toggle` or a trigger can BE active. */
+		active?: boolean;
+		/** The eight always-live commands spelled `disabled: false`. */
+		disabled?: boolean;
+		action: () => void;
+		shortcut?: ShortcutId;
+		toggle?: boolean;
+		/** The tip when it says more than the name — the Image button's upload
+		 * state. Omitted (not passed as `undefined`) everywhere else, so the tip
+		 * still defaults to the label in `IconToggle`. */
+		tip?: string;
+		/**
+		 * `aria-busy` on the disabled proxy, for a control that is disabled because
+		 * work is IN PROGRESS rather than because it is unavailable. The Image button
+		 * is the only one that sets it, and it is a parameter rather than something
+		 * `toolButton` infers: the proxy is the only element AT can see once the
+		 * inner button leaves the tab order, so a busy state announced on the inner
+		 * button describes an element nothing can reach.
+		 */
+		busy?: boolean;
+	};
 
 	// APG toolbar contract: arrows move among the buttons (every button stays
 	// Tab-reachable too — a single-tab-stop roving tabindex would strand
@@ -310,36 +371,7 @@
 	 * still defaults to the label in `IconToggle`. */
 	tip,
 	iconContent
-}: {
-	Icon?: Component;
-	label: string;
-	active?: boolean;
-	disabled?: boolean;
-	action: () => void;
-	shortcut?: ShortcutId;
-	toggle?: boolean;
-	tip?: string;
-	/**
-	 * `aria-busy` on the disabled proxy, for a control that is disabled because
-	 * work is IN PROGRESS rather than because it is unavailable. The Image button
-	 * is the only one that sets it, and it is a parameter rather than something
-	 * `toolButton` infers: the proxy is the only element AT can see once the
-	 * inner button leaves the tab order, so a busy state announced on the inner
-	 * button describes an element nothing can reach.
-	 */
-	busy?: boolean;
-	/**
-	 * The icon, when it is not a single Component. The Image button is the only
-	 * control that swaps its glyph (a spinner while uploading), and a hand-copied
-	 * `TipWrap` + `.ed-tbb` + `aria-label` block for it would be
-	 * a second home for the whole button contract, in the one file where that
-	 * contract is most worth having in one place. A snippet keeps the swap and
-	 * the sharing; the alternative (a `busy` prop on `toolButton` and a special
-	 * case for the Image icon) puts the uploader's state into a snippet that has
-	 * nothing to do with uploading.
-	 */
-	iconContent?: Snippet;
-})}
+}: ToolButtonArgs)}
 	<!-- `IconToggle`, not a hand-written `TipWrap` + button: the part a
 	     hand-written block re-spells is the MIRROR — `class:is-on` beside
 	     `aria-pressed`, written by hand at every site, which is the one thing
@@ -489,11 +521,11 @@
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolDropdown({
 		name: 'blockType',
-		label: 'Block type',
+		label: blockTypeLabel,
 		active: toolbar.tb.blockType !== 'paragraph',
 		children: blockTypeChildren,
 		extraClass: 'ed-trig--lbl',
-		accessibleLabel: `Block type: ${toolbar.currentBlock.label}`,
+		accessibleLabel: `${blockTypeLabel}: ${toolbar.currentBlock.label}`,
 		haspopup: ARIA_HASPOPUP(toolbar.blockTypeItems.length)
 	})}
 	{@render toolButton({
@@ -567,11 +599,11 @@
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolDropdown({
 		name: 'align',
-		label: 'Align text',
+		label: alignLabel,
 		active: toolbar.tb.align !== 'left',
 		children: alignChildren,
 		extraClass: 'ed-trig--lbl',
-		accessibleLabel: `Align text: ${toolbar.currentAlign.label}`,
+		accessibleLabel: `${alignLabel}: ${toolbar.currentAlign.label}`,
 		haspopup: ARIA_HASPOPUP(toolbar.alignItems.length)
 	})}
 	<span aria-hidden="true" class="ed-sep"></span>
@@ -630,12 +662,10 @@
 		{/if}
 	{/snippet}
 	{@render toolButton({
-		Icon: undefined,
 		label: 'Image',
 		tip: imageTip,
 		disabled: imageUploading,
 		action: pickImage,
-		toggle: false,
 		busy: imageUploading,
 		iconContent: imageIcon
 	})}

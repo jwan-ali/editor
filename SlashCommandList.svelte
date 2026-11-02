@@ -1,5 +1,10 @@
 <script lang="ts">
-	import { UPLOADING_IMAGE_MESSAGE, UPLOADING_IMAGE_ROW_LABEL } from './constants';
+	import {
+		SLASH_EMPTY_MESSAGE,
+		SLASH_MENU_LABEL,
+		UPLOADING_IMAGE_MESSAGE,
+		UPLOADING_IMAGE_ROW_LABEL
+	} from './constants';
 	import { isImageUploadingRow } from './slash-command.svelte.ts';
 	import { scrollItemIntoContainer } from './placement';
 	import { createFormIds } from './state/form-ids.svelte';
@@ -73,14 +78,11 @@
 	 * below for why it must not reach this string.
 	 */
 	const liveMessage = $derived.by(() => {
-		if (popup.items.length === 0) return 'No matching commands — press Esc to dismiss';
+		if (popup.items.length === 0) return SLASH_EMPTY_MESSAGE;
 		// Clamped AT THE READ, and not by `onUpdate`'s clamp: that one tests
 		// `selectedIndex`, which a row's own hover writes, so a catalog that shrinks
 		// under a resting pointer can leave `announcedIndex` past the end.
-		const ai = Math.min(
-			popup.announcedIndex ?? popup.selectedIndex,
-			popup.items.length - 1
-		);
+		const ai = Math.min(popup.announcedIndex ?? popup.selectedIndex, popup.items.length - 1);
 		return `${popup.items[ai]?.title ?? ''}, ${ai + 1} of ${popup.items.length}`;
 	});
 </script>
@@ -118,10 +120,10 @@
 	<LiveRegion srOnly={false} class="sc-live" message={liveMessage} />
 	{#if popup.items.length === 0}
 		<div class="sc-pop">
-			<div class="sc-empty" aria-hidden="true">No matching commands — press Esc to dismiss</div>
+			<div class="sc-empty" aria-hidden="true">{SLASH_EMPTY_MESSAGE}</div>
 		</div>
 	{:else}
-		<div class="sc-pop" bind:this={listEl} role="menu" aria-label="Commands">
+		<div class="sc-pop" bind:this={listEl} role="menu" aria-label={SLASH_MENU_LABEL}>
 			<!-- Rows key by OBJECT IDENTITY, not `id`/`title`. Only one catalog
 			     entry carries an `id` (`ed.image`), and `items` is host-overridable,
 			     so a title-derived key collides the moment a host offers two
@@ -159,7 +161,7 @@
 					class="sc-item {i === popup.selectedIndex ? 'is-on' : ''}"
 					aria-disabled={uploadingRow || undefined}
 					aria-label={uploadingRow ? UPLOADING_IMAGE_ROW_LABEL : undefined}
-					aria-describedby={rowIds.id(String(i))}
+					aria-describedby={uploadingRow ? rowIds.id(String(i)) : undefined}
 					onmouseenter={() => {
 						if (!uploadingRow) popup.selectedIndex = i;
 					}}
@@ -174,7 +176,10 @@
 					{/if}
 					<span class="sc-txt">
 						<span class="sc-title">{item.title}</span>
-						<!-- The `id` is what `aria-describedby` on the button resolves.
+						<!-- The `id` is what `aria-describedby` on the UPLOADING row resolves,
+						     and no other row references it: a description computed through an
+						     `aria-hidden` target contributes nothing, so the attribute on the
+						     other rows was a relationship the browser could not honour.
 					     The uploading message is here rather than in the popup's live
 					     region precisely because the region is atomic and popup-global:
 					     announcing it there told AT that whichever row the arrows were on was
@@ -312,9 +317,13 @@
 	   local duplicate. */
 	/* Icon size is :global under the popup: the class sits on a lucide <svg>
 	   root, which never receives this component's scope class. */
+	/* The shared icon box, not a literal: `.sc-pop` is a `tokens.css` root, so
+	   `--ed-icon` resolves here even though this sheet is scoped and the class
+	   sits on a lucide `<svg>` root (which never receives the scope class —
+	   hence `:global`). */
 	.sc-pop :global(.sc-ic) {
-		width: 1rem;
-		height: 1rem;
+		width: var(--ed-icon, 0.875rem);
+		height: var(--ed-icon, 0.875rem);
 		flex-shrink: 0;
 		color: var(--ed-muted-fg);
 	}

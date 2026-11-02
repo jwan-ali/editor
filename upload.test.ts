@@ -902,6 +902,10 @@ describe('upload failure logging', () => {
 	// point, so it is a function rather than a constant.
 	it('names the source, and the two sources differ', () => {
 		expect(uploadFailedMessage('fetch')).toContain('fetch');
+		// The XHR arm reports the transport it actually used: it used to log
+		// 'fetch' from inside `uploadImageFileViaXhr`, which pointed a reader at
+		// the wrong transport's code.
+		expect(uploadFailedMessage('xhr')).toContain('xhr');
 		expect(uploadFailedMessage('host-callback')).toContain('host-callback');
 		expect(uploadFailedMessage('fetch')).not.toBe(uploadFailedMessage('host-callback'));
 	});

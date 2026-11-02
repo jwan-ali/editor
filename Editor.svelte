@@ -6,7 +6,9 @@
 	import {
 		BUTTON_CLASS,
 		EDITOR_LOAD_FAILED_MESSAGE,
-		UPLOAD_NOT_CONFIGURED_MESSAGE
+		EDITOR_LOADING_MESSAGE,
+		EDITOR_MORE_BELOW_LABEL,
+		EDITOR_RETRY_LABEL
 	} from './constants';
 	import {
 		createTimeout,
@@ -120,9 +122,12 @@
 	// instead of hidden; `bind:this` fills them.
 	//
 	// `$state`, and that is load-bearing rather than stylistic. A `bind:this`
-	// assignment is NOT a Svelte signal write, so on a plain `let` the compiler
-	// emits `non_reactive_update` and any `$effect` that reads one of these has
-	// no dependency on it — it runs once on mount and never again. That is
+	// assignment WRITES the variable, and behind `$state` that write is a signal
+	// write — which is what makes the binding itself the dependency. On a plain
+	// `let` there is no signal for the write to invalidate: the compiler emits
+	// `non_reactive_update`, and an `$effect` that reads one of these is
+	// subscribed to nothing the binding changes, so it runs once on mount and
+	// never again. That is
 	// currently correct by accident: the two divs are unconditional, so the
 	// bindings never change. Making either div conditional must not become a
 	// silent re-measure bug.
@@ -135,30 +140,30 @@
 	// UI through `uploadAndInsertImage`'s onError in BOTH consumers, so no direct
 	// status write is needed here; the session signal aborts the built-in fetch
 	// on teardown. See docs/details/editor-upload.md.
+	// ONE call: `uploadImageFile` already owns the abort sentinel, the
+	// not-configured message and every refusal gate, so restating them here was a
+	// second copy of the same contract (and the copy is the one that would rot).
+	// `uploadUrl` is read at CALL time, so a live swap is honored by uploads
+	// started after it.
 	const doUpload = $derived(
 		uploadImage ??
-			((file: File, signal?: AbortSignal, onProgress?: (p: UploadProgress) => void) => {
-				const url = uploadUrl;
-				if (signal?.aborted) {
-					return Promise.resolve({ error: '' });
-				}
-				if (!url) {
-					return Promise.resolve({ error: UPLOAD_NOT_CONFIGURED_MESSAGE });
-				}
-				return uploadImageFile(file, url, signal, onProgress);
-			})
+			((file: File, signal?: AbortSignal, onProgress?: (p: UploadProgress) => void) =>
+				uploadImageFile(file, uploadUrl ?? '', signal, onProgress))
 	);
 
-	// One flag for the FAILED half only; `mountState` below is the machine the rest
-	// of the file reads. `ready` + a failure boolean spelled a THREE-state machine
-	// that the template, the focus spin and `aria-busy` each rebuilt, and
-	// "ready and failed" was unreachable only by inspection of four writes.
-	let mountFailed = $state(false);
-	// The underlying failure, for the Retry row's `title` AND for its accessible
-	// description. The visible sentence stays generic — it is announcement text,
-	// not a diagnosis — but a host debugging an offline chunk or a stale deploy
-	// needs the message itself.
-	let loadErrorDetail = $state('');
+	// The mount's failure as ONE value: `null` is "no failure", and the object
+	// carries the message the Retry row shows. Two fields (`mountFailed` beside a
+	// detail string) could spell "failed with no reason" — reachable, because the
+	// `!inst` path below fails without an error — and the template then rendered a
+	// Retry row with no title and no description at all.
+	//
+	// The visible sentence stays generic (it is announcement text, not a
+	// diagnosis), but a host debugging an offline chunk or a stale deploy needs
+	// the message itself.
+	let mountFailure = $state<{ detail: string } | null>(null);
+	// What the Retry row's `title` and description read. `''` is a failure that
+	// carries no message — the one "no detail" answer, rather than a second flag.
+	const loadErrorDetail = $derived(mountFailure?.detail ?? '');
 	// Hydration-stable per-instance id for the detail's node: two editors on one
 	// page must not describe their Retry buttons with each other's error.
 	const uid = $props.id();
@@ -189,7 +194,7 @@
 	 * flag can never claim failure over a live editor.
 	 */
 	let mountState = $derived<'loading' | 'ready' | 'failed'>(
-		instance ? 'ready' : mountFailed ? 'failed' : 'loading'
+		instance ? 'ready' : mountFailure ? 'failed' : 'loading'
 	);
 	// `ready` is exactly "the async mount resolved", which is the same moment
 	// `instance` is set — derived rather than mirrored.
@@ -299,41 +304,54 @@
 	 * Checked on the SIZE CROSSING, not once per mount: the cost is a function of
 	 * the document at transaction time, so a document that starts small and grows
 	 * past the threshold (a paste, an import, a host `setJSON`) otherwise pays it
-	 * silently. Fires once per crossing and RE-ARMS when the document shrinks back
-	 * under the threshold, so a fixed-then-rebroken document reports again. See
+	 * silently. Fires once per crossing — the latch below is what makes that true —
+	 * and RE-ARMS when the document shrinks back under the threshold, so a
+	 * fixed-then-rebroken document reports again. See
 	 * `docs/details/editor-audit-lessons.md` §15. `onUpdateDebounceMs` is the
 	 * documented fix.
 	 *
-	 * `nodeSize` is a stored field on the node rather than a walk, so the read is
-	 * cheap on the caret path this runs from.
+	 * The unit is ProseMirror's `nodeSize`, which counts a text node as its
+	 * characters + 2 — so this is a SIZE proxy, not a node count: a paragraph of
+	 * prose is one node and about one unit per character. That is what the cost
+	 * actually tracks (the markdown pass walks the text), and it is a stored field
+	 * on the node rather than a walk, which is what makes the read cheap on the
+	 * caret path this runs from.
 	 */
-	const UPDATE_COST_NODES = 2000;
-	/** The size the last warning was issued at; `0` means "under the line". */
-	let warnedUpdateSize = 0;
+	const UPDATE_COST_SIZE = 2000;
+	/**
+	 * Whether the line has already been reported; cleared when the document drops
+	 * back under it.
+	 *
+	 * A LATCH and not "the last size warned at": this runs once per transaction,
+	 * and a document over the line passes it again on EVERY keystroke (typing one
+	 * character grows `nodeSize` by one), so remembering the size warned the
+	 * reader once per character instead of once per crossing.
+	 */
+	let warnedUpdateCost = false;
 	function checkUpdateCost(inst: EditorInstance | null) {
 		if (!import.meta.env.DEV || !inst || !onUpdate) {
-			warnedUpdateSize = 0;
+			warnedUpdateCost = false;
 			return;
 		}
 		// Contained: this runs from an `$effect`, so a throw here would take the
 		// component down over a DEV warning — and the read is against a host-shaped
 		// object (a stub on the `internals` seam, or an instance mid-teardown).
 		// An unreadable size is "nothing to measure", not "over the line".
-		let nodes: number;
+		let size: number;
 		try {
-			nodes = inst.editor.state.doc.nodeSize;
+			size = inst.editor.state.doc.nodeSize;
 		} catch {
 			return;
 		}
-		if (typeof nodes !== 'number') return;
-		if (nodes <= UPDATE_COST_NODES) {
-			warnedUpdateSize = 0;
+		if (typeof size !== 'number') return;
+		if (size <= UPDATE_COST_SIZE) {
+			warnedUpdateCost = false;
 			return;
 		}
-		if (nodes <= warnedUpdateSize) return;
-		warnedUpdateSize = nodes;
+		if (warnedUpdateCost) return;
+		warnedUpdateCost = true;
 		console.warn(
-			`Editor: onUpdate is set on a ${nodes}-node document, which serializes to markdown on every transaction. Pass onUpdateDebounceMs (e.g. 300), or omit onUpdate and read getJSON() at submit time.`
+			`Editor: onUpdate is set on a large document (size ${size}), which serializes to markdown on every transaction. Pass onUpdateDebounceMs (e.g. 300), or omit onUpdate and read getJSON() at submit time.`
 		);
 	}
 	// The GROWTH edge. `caretTick` is the module's "the document moved" signal
@@ -365,7 +383,7 @@
 		// below would schedule a measure whose answer is structurally `false` —
 		// one rAF plus three layout reads per selection change, for a hint that
 		// cannot render. Neither observer is worth arming either.
-		if (!el || !ready || mountReadonly) return;
+		if (!el || !ready || mountReadonly || contentCap === null) return;
 		// The signal, not a mirrored `removeEventListener` — the module's rule,
 		// fenced by `doc-listeners.test.ts`. Writing the options object once is
 		// the rest of it: `passive` and the signal cannot drift across an add and
@@ -423,7 +441,7 @@
 		// hint that cannot exist — `caretTick` bumps on every transaction and
 		// selection in BOTH modes (`mount-editor.ts`), which made it the hottest
 		// edge in the component for no work at all.
-		if (mountReadonly) {
+		if (mountReadonly || contentCap === null) {
 			clearMoreBelow();
 			return;
 		}
@@ -682,8 +700,7 @@
 
 		function startMount() {
 			const epoch = ++mountEpoch;
-			mountFailed = false;
-			loadErrorDetail = '';
+			mountFailure = null;
 			// Drop a previous instance before re-wiring (retry path): the
 			// load-failed state never holds one, but the guard keeps a
 			// double-retry from leaking.
@@ -750,7 +767,7 @@
 						inst?.teardown();
 						return;
 					}
-					if (!inst) mountFailed = true;
+					if (!inst) mountFailure = { detail: '' };
 					instance = inst;
 				})
 				.catch((err: unknown) => {
@@ -763,8 +780,7 @@
 					// monitoring `onError` could previously not see at all (the console
 					// half of the seam stays DEV-only).
 					if (epoch !== mountEpoch) return;
-					mountFailed = true;
-					loadErrorDetail = err instanceof Error ? err.message : String(err);
+					mountFailure = { detail: err instanceof Error ? err.message : String(err) };
 					reportDegradation('failed to load the editor bundle.', err);
 				});
 		}
@@ -818,6 +834,7 @@
 			imageUploading={uploadState.imageUploading}
 			{ready}
 			label={labels?.toolbar}
+			{labels}
 			bind:element={toolbarEl}
 		/>
 
@@ -842,6 +859,7 @@
 			{withEditor}
 			editor={instance?.editor ?? null}
 			{menus}
+			{labels}
 			{palettes}
 		/>
 	{/if}
@@ -853,7 +871,7 @@
 			{menus}
 			{labels}
 			{getContainerEl}
-			announce={bubble.announce}
+			announce={shell.announceBand}
 		/>
 	{/if}
 
@@ -938,7 +956,7 @@
 				aria-describedby={loadErrorDetail ? loadErrorId : undefined}
 				onclick={retryEditorLoad}
 			>
-				Retry
+				{EDITOR_RETRY_LABEL}
 			</button>
 		</div>
 	{:else if mountState === 'loading'}
@@ -959,7 +977,7 @@
 	     more below, which is what makes it informative rather than decorative. -->
 	{#if hasMoreBelow}
 		<div class="ed-scrollmore" aria-hidden="true">
-			<span class="ed-scrollmore-label">More below</span>
+			<span class="ed-scrollmore-label">{EDITOR_MORE_BELOW_LABEL}</span>
 		</div>
 	{/if}
 
@@ -970,7 +988,7 @@
 	     (not `&nbsp;`) when ready — the span is `ed-sr-only`, so there is no
 	     layout to hold. See docs/details/editor-accessibility.md. -->
 	<span class="ed-sr-only" role="status" aria-atomic="true"
-		>{#if mountState === 'loading'}Loading editor…{/if}</span
+		>{#if mountState === 'loading'}{EDITOR_LOADING_MESSAGE}{/if}</span
 	>
 
 	<TooltipOverlay {tooltip} />
@@ -980,9 +998,10 @@
 	     and `components/a11y.test.ts` pins those spellings. This one is already
 	     the explicit `aria-live`/`aria-atomic` form, so it is the exact match. -->
 	<LiveRegion message={bubble.liveMessage} />
-	<!-- The PANEL family's channel: separate from the bubble's, because the two
-     announce different things and one shared region would let either surface's
-     sentence retire the other's. This is what reaches a menu that OPENED empty,
-     which a region inside the panel could never do. -->
+	<!-- The PANEL and BAND channels, each separate from the bubble's: the speeches
+	     differ, and one shared region would let either surface retire the other's.
+	     The band's carries a drag's drop target (a painted div cannot); the panel's
+	     reaches a menu that OPENED empty, which a region inside it could never do. -->
 	<LiveRegion message={panel.liveMessage} />
+	<LiveRegion message={shell.bandLiveMessage} />
 </div>

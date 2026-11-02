@@ -395,6 +395,19 @@ describe('tableHover writes once per cursor move', () => {
 			t.grid.remove();
 		}
 	});
+
+	it('a fractional cursor is truncated, so the grid keeps a tab stop', () => {
+		// A non-integer cursor fails every cell's `tabindex === activeCellIndex`
+		// compare, i.e. the grid becomes unreachable from the keyboard. The
+		// setter is on the `internals` seam, so this is reachable.
+		const t = makeState();
+		try {
+			t.state.setHover(3.7, 2.4);
+			expect(t.state.tableHover).toEqual({ rows: 3, cols: 2 });
+		} finally {
+			t.grid.remove();
+		}
+	});
 });
 
 describe('table-grid refuses every entry point after destroy()', () => {

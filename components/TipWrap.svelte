@@ -79,12 +79,10 @@
      this span IS the control. Enabled, every one of them is `undefined`, so the
      attributes are omitted and the inner button owns the semantics. -->
 
-<!-- `role="none"` when enabled is load-bearing: an enabled control ships as
-     `toolbar → ed-tbc → ed-tbc-inner → button`, and a `generic` box in that path
-     stops composite-widget enumeration (TalkBack/VoiceOver toolbar mode, JAWS
-     virtual cursor). Omitted attributes are `generic`, so the role is stated.
-     See docs/details/editor-accessibility.md §"`role="none"` exists for the
-     wrapper between a group and its members". -->
+<!-- `role="none"` when enabled is load-bearing: a `generic` box between a group
+     and its members stops composite-widget enumeration. See
+     docs/details/editor-accessibility.md §"`role="none"` exists for the wrapper
+     between a group and its members". -->
 <span
 	class="ed-tbc"
 	data-tip={tip}

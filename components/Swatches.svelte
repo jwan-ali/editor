@@ -10,7 +10,7 @@
 
 <script lang="ts">
 	import { Ban } from '@lucide/svelte';
-	import { isSafeCssColor } from '../constants';
+	import { isSafeCssColor, SWATCH_CLEAR_LABEL as CLEAR_LABEL } from '../constants';
 
 	let {
 		colors,
@@ -102,7 +102,8 @@
 	// written twice is the shape that lets a rename leave one describing a
 	// control that is not there. The swatch row above has the same pairing
 	// and does it with `{@const}` inside its `{#each}`.
-	const CLEAR_LABEL = 'None';
+	// The STRING lives in `constants.ts` with the module's other user-facing
+	// text (imported under this local name so the markup keeps one identifier).
 </script>
 
 <!--

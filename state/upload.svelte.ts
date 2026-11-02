@@ -384,6 +384,12 @@ export function createUploadState(opts: {
 				if (latch.guard()) imageStatusRow = { message, kind };
 			}, 0);
 		} else {
+			// A DIFFERENT sentence supersedes any queued repaint, and this clear is
+			// load-bearing: a repeat announced a task ago armed `statusRepaint`, and
+			// that timer writes `{ message, kind }` unconditionally — so it would
+			// restore the OLD row over this one a task later, leaving a stale
+			// success sentence above a populated `failedFiles` retry set.
+			statusRepaint.clear();
 			imageStatusRow = { message, kind };
 		}
 		statusRearms = 0;

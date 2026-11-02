@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Table2 } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
-	import { onDestroy, untrack, type Component } from 'svelte';
+	import { onDestroy, tick, untrack, type Component } from 'svelte';
 	import { editorMenus, type ContextMenuAction, type EditorMenusConfig } from '../editor-menus';
 	import {
 		asElement,
@@ -13,6 +13,7 @@
 	} from '../menu-dom';
 	import {
 		ACTION_FAILED_MESSAGE,
+		BAND_ACTION_DONE_MESSAGE,
 		bandDropTargetMessage,
 		bandEdgeMessage,
 		bandMovedMessage,
@@ -20,6 +21,7 @@
 		rowHandleLabel,
 		TABLE_ACTIONS_LABEL,
 		TABLE_BAND_INSTRUCTION,
+		TABLE_BAND_KEYSHORTCUTS,
 		TABLE_CONTROLS_LABEL
 	} from '../constants';
 	import type { EditorLabels } from '../types';
@@ -134,13 +136,8 @@
 	// test against the button always fails.
 	let focusedHandleKey: string | null = null;
 	/** Whether a handle button holds DOM focus — DERIVED from the key, never a
-	 * second field.
-	 *
-	 * The two used to be separate variables written together at five sites, which
-	 * left the latch one forgotten assignment away from disagreeing with itself
-	 * (`clearHandles` refusing forever, or dropping the focused button and sending
-	 * focus to `<body>`). A plain function rather than `$derived`: nothing renders
-	 * from it, so it needs no signal. */
+	 * second field (two could disagree, and one direction strands the latch).
+	 * A plain function: nothing renders from it, so it needs no signal. */
 	const handleFocused = () => focusedHandleKey !== null;
 	// A replacement was refused under the latch, so the mounted band no longer
 	// describes the pointer's row or the caret's. The focusout path releases it
@@ -148,16 +145,10 @@
 	let handlesStale = false;
 
 	/**
-	 * Liveness for the surface's TWO async continuations.
-	 *
-	 * `commitDrop` awaits a dynamic `@tiptap/pm/tables` import and `act` awaits a
-	 * host action's promise; both then write component state, tear the band down
-	 * and reclaim focus. `drag` guards the one case a gesture can be seen to have
-	 * superseded, and it is not a teardown guard: after unmount — or after a
-	 * remount on the load-failure retry path — `focusDocument()` resolves the live
-	 * `editor` prop and pulls the caret into an instance this continuation was
-	 * never talking to. Every sibling store owns a latch for exactly this
-	 * (`state/find.svelte.ts`, `state/hover.ts`); this is the component's.
+	 * Liveness for the surface's TWO async continuations (`commitDrop`, `act`).
+	 * Not a gesture guard: after unmount, or a remount on the load-failure retry
+	 * path, `focusDocument()` resolves the live `editor` prop and would pull the
+	 * caret into an instance this continuation was never talking to.
 	 */
 	const alive = createLatch();
 	onDestroy(() => alive.close());
@@ -170,9 +161,7 @@
 	}
 
 	/** Whether two handle sets render identically — the compare the hot writer
-	 * needs before it replaces a `$state.raw` array. `computeHandles` builds a
-	 * fresh array every call, so without this every `pointermove` inside one cell
-	 * re-rendered both buttons, their `aria-expanded` and the preview subtree. */
+	 * needs before replacing a `$state.raw` array (`computeHandles` allocates). */
 	function sameHandleSet(a: HandlePosition[], b: HandlePosition[]): boolean {
 		if (a === b) return true;
 		if (a.length !== b.length) return false;
@@ -187,59 +176,32 @@
 		});
 	}
 
-	/** Whether this handle is the one being carried in a live drag.
-	 *
-	 * Reads `dragging` FIRST and `drag` second: the class exists only while the
-	 * gesture is live, and `drag` is plain state the template must not depend on
-	 * on its own — so this answers `false` before the threshold and after the
-	 * drop, with no separate reset to keep in step. */
+	/** Whether this handle is carried in a live drag. `dragging` FIRST: `drag` is
+	 * plain state the template must not depend on alone. */
 	function isCarried(handle: Pick<HandlePosition, 'side' | 'index'>): boolean {
 		return dragging && drag?.side === handle.side && drag?.index === handle.index;
 	}
 
 	/**
-	 * An armed or live drag of a handle.
-	 *
-	 * A handle is two gestures over one button: CLICK opens its band bubble, and
-	 * DRAG reorders the band. The press arms this; the threshold below is what
-	 * keeps the two apart, and `onHandleClick` is suppressed for the click that
-	 * ends a drag.
-	 *
-	 * Plain, not `$state`: nothing renders from it. What the user sees during a
-	 * drag is the drop band, which is `preview`'s state and goes through
-	 * `setPreview` like every other band on this surface.
+	 * An armed or live drag: the press arms it, the threshold below separates a
+	 * drag from the click that opens the band bubble. Plain, not `$state` —
+	 * nothing renders from it; the visual is `preview`'s drop band.
 	 */
 	let drag: {
 		side: HandleSide;
 		index: number;
 		startX: number;
 		startY: number;
-		/**
-		 * WHICH pointer owns the gesture.
-		 *
-		 * Without it, the window-level transport acts on every pointer: a second
-		 * finger's `pointermove` steered the drop band of a drag the first finger
-		 * was holding, and a second finger's `pointerup` COMMITTED it — so a
-		 * two-finger scroll on a touchscreen could reorder a row. Touch is the
-		 * input this exists for, and it is the one where a stray pointer is
-		 * routine rather than a bug report.
-		 */
+		/** WHICH pointer owns the gesture: without it a second finger's
+		 * `pointermove` steers the drop band and its `pointerup` commits it. */
 		pointerId: number;
 	} | null = null;
 	/** The band under the pointer while dragging — the destination `moveBandTo`
 	 * gets on release. `null` from `dropTargetIndex` means "no cell under the
 	 * pointer" (a column gap), which keeps the previous target. */
 	let dragTarget: number | null = null;
-	/** Whether the press has CROSSED THE THRESHOLD — a live drag, not an armed
-	 * press or a click.
-	 *
-	 * `$state` because the template reads it: it is the one reactive edge of the
-	 * gesture, and it paints the drop band (`is-drop` on the preview) and marks
-	 * the handle being carried (`is-dragging`), so a user dragging a row can see
-	 * WHICH row they are holding and WHERE it is going. `drag` itself stays
-	 * plain — nothing renders from its fields — and is written/cleared around
-	 * this flag in `updateDrag` / `endDrag`, the pair every exit path goes
-	 * through. */
+	/** Whether the press crossed the threshold — the gesture's one reactive edge,
+	 * painting the drop band and the carried handle. */
 	let dragging = $state(false);
 	/** The click that follows a finished drag is its RELEASE, not an open — see
 	 * `onHandleClick`. Cleared by the next press on a handle, so a drag released
@@ -251,47 +213,36 @@
 	// `createFormIds`): null until mount, so the attribute is omitted on the
 	// server and the first client render.
 	const ids = createFormIds('ed-tblbubble');
-	/** The band group's instruction node, from the same allocator as the bubble id. */
-	const bandHintId = ids.id('hint');
+	/** The band group's instruction node, from the same allocator as the bubble id.
+	 *
+	 * `$derived`, NOT a one-shot read: `createFormIds().id()` reads a `$state` uid
+	 * that is `null` until `onMount`, so a plain `const` captured `undefined` at
+	 * init and kept it forever — the group's `aria-describedby` then named
+	 * nothing and the hint span rendered without an id, which is exactly the
+	 * keyboard-reorder instruction this group exists to carry. `FindPanel` and
+	 * `ImageStatusRow` derive the same call for the same reason. */
+	const bandHintId = $derived(ids.id('hint'));
 	// The unwire for whichever handle currently owns the bubble.
 	let releaseBubbleTrigger: () => void = () => {};
 	// The button that opened the open bubble, so `reanchorOverlay` can re-read it.
 	let openTriggerEl: HTMLElement | null = null;
 	/** The table's rect when the band was computed — the "did it move?" cache. */
 	let handlesTableRect: DOMRect | null = null;
-	/** Point a handle button's `aria-controls` at the bubble id, and release
-	 * the PREVIOUS one.
-	 *
-	 * One function for both directions, because releasing only the latest
-	 * trigger is what stranded the token: the column handle got the id while the
-	 * row handle kept its copy, and that copy survived the close and pointed at
-	 * an id no longer in the DOM.
-	 *
-	 * The release is ownership-checked inside `setAriaControls`, which is what
-	 * makes "remove the token" safe when the holder has legitimately moved on —
-	 * the same property `PanelShell`'s `$effect` cleanup depends on. */
+	/** Point a handle button's `aria-controls` at the bubble id, releasing the
+	 * PREVIOUS one — releasing only the latest stranded the earlier token on an id
+	 * no longer in the DOM. The release is ownership-checked in `setAriaControls`. */
 	function setBubbleTrigger(el: HTMLElement | null) {
 		releaseBubbleTrigger();
 		openTriggerEl = el;
 		releaseBubbleTrigger = setAriaControls(el, ids.uid);
 	}
-	// Whether the BAND is live for the pointer — which is NOT "is the pointer
-	// over a table": the caret's table is the documented fallback for a move
-	// whose target carries no table, and that path sets this true with the
-	// pointer over ordinary content. The reader is `onHandleFocusOut`, which asks
-	// "may I drop this band" and would be wrong to answer from the hovered
-	// element alone. Plain, not `$state`: read only from that path, never in the
-	// template.
+	// Whether the BAND is live for the pointer — NOT "is the pointer over a
+	// table", since the caret's table is the fallback. Read only by
+	// `onHandleFocusOut`; plain, never rendered.
 	let bandLiveForPointer = false;
-	// Whether focus is parked inside the bubble, so `closeBubble` knows a
-	// dismissal has to hand focus back. Tracked with focusin/focusout on the
-	// bubble (composed events cross the shadow boundary; an `activeElement`
-	// read would not) rather than a `contains` probe.
-	//
-	// Plain, not `$state`: read only from the blur path, never in the template.
-	// `BubbleShell` takes the latch as a CALLBACK rather than a `bind:` prop, which
-	// is what keeps that true — a `bind:` would have made this a reactive edge and
-	// cost a signal for a boolean nothing here renders.
+	// Whether focus is parked inside the bubble, so `closeBubble` hands it back.
+	// Tracked with focusin/focusout (composed, unlike an `activeElement` read) and
+	// passed to `BubbleShell` as a CALLBACK so it stays plain, never rendered.
 	let bubbleFocused = false;
 	// `$state.raw`, not `$state`: replaced wholesale and never mutated field-wise,
 	// so `$state` would build a per-field source map and deep-compare on write
@@ -315,45 +266,29 @@
 	// because the getter happens to be lazy.
 	let bubbleEl: HTMLDivElement | null = $state(null);
 	let measuredBelow: boolean | null = $state(null);
-	// The viewport, from the shared watcher `ContextBubble` also uses — the
-	// subscription, the snapshot and the rAF-coalesced read were written out
-	// twice and had diverged in the one part that is genuinely per-surface (this
-	// surface does not clamp Y; it flips instead, via `tableBubbleFlipsBelow`).
-	// Unmeasured falls back to the raw centre, which is this surface's choice
-	// about a first frame, not a shared default.
-	//
-	// Released in the component's own teardown below rather than in an `$effect`:
-	// the subscription outlives every effect this component has.
+	/** The rendered handle group — the search root `resumeBand` refocuses
+	 * through. A `bind:this` write behind `$state`, like `bubbleEl` above: the
+	 * group mounts and unmounts with `handles`, so a node captured any other way
+	 * is a detached one the frame after the band is rebuilt. */
+	let overlayEl: HTMLDivElement | null = $state(null);
+	// The shared viewport watcher (`ContextBubble` uses it too). Unmeasured falls
+	// back to the raw centre, which is this surface's first-frame choice; the
+	// subscription is released in the component's own teardown.
 	const viewport = createViewportWatch();
 	const bubbleLeft = $derived.by(() => {
 		if (!openRect || bubbleWidth <= 0) return openRect ? rectMidX(openRect) : 0;
 		return clampCenter(rectMidX(openRect), bubbleWidth, viewport.width);
 	});
-	// The table the handles (and their preview) currently belong to. Handles
-	// follow the HOVERED table, not just the caret's, so multi-table documents
-	// work: the pointer's own table wins, and the caret's table is the fallback
-	// for a move whose target carries no table.
-	//
-	// `$state.raw`: a DOM node that is only ever replaced wholesale (three
-	// writers, no field writes). Its sibling `openTableEl` below states the rule
-	// verbatim and is `raw` for exactly this reason.
+	// The table the handles (and their preview) belong to: the pointer's wins, the
+	// caret's is the fallback for a move whose target carries no table.
+	// `$state.raw` — a DOM node replaced wholesale, never field-written.
 	let handlesTableEl = $state.raw<HTMLTableElement | null>(null);
-	// The table the POINTER is over, and the band's OWNER while it is set — the
-	// one field that resolves the caret/pointer conflict ("the band follows the
-	// HOVERED table, with the caret's table as the fallback": the pointer wins
-	// while it is over a table, and the caret path yields). `$state.raw` like
-	// `handlesTableEl`: a DOM node replaced wholesale, never field-written.
+	// The table the POINTER is over — the band's owner while set, so the caret
+	// path yields. `$state.raw` like `handlesTableEl`.
 	let hoveredTableEl = $state.raw<HTMLTableElement | null>(null);
-	// The table the open bubble acts on — captured on handle click, when the
-	// click target is the overlay button (not the table), which is why it cannot
-	// be re-derived from the event.
-	// `$state.raw`, not a bare `let`: `headerPressedState` (below) is a
-	// `$derived` whose only source for WHICH table it probes is this field, and
-	// a plain `let` invalidates no reaction. It would then recompute only while
-	// some other reactive field happens to move in the same synchronous block —
-	// which is not a contract, and the first writer that touches only this one
-	// renders the PREVIOUS table's header state with no error. `raw` because it
-	// is only ever replaced wholesale.
+	// The table the open bubble acts on, captured at click time (the click target
+	// is the overlay button, not the table). `$state.raw` and NOT a bare `let`:
+	// `headerPressed` below derives from it, so a plain `let` invalidates nothing.
 	let openTableEl = $state.raw<HTMLTableElement | null>(null);
 
 	// Registry-driven (labels/icons/config all come from menus.table.edit via
@@ -413,12 +348,8 @@
 		preview = band;
 	}
 
-	/** Transient clear — the hover/selection paths, which a keyboard user must
-	 * not be able to strand focus on. The handle buttons are plain `<button>`s
-	 * with no `tabindex`, so they are ordinary tab stops; unmounting the focused
-	 * one drops focus to `<body>` with no target to fall back to. Same guard the
-	 * selection bubble uses (`keepOpenForKeyboardFocus` in
-	 * state/context-menu.svelte.ts) for the same class of bug. */
+	/** Transient clear — the hover/selection paths. The buttons are ordinary tab
+	 * stops, so unmounting the focused one drops focus to `<body>`. */
 	function clearHandles() {
 		if (handleFocused()) return;
 		dropHandles();
@@ -523,7 +454,10 @@
 	function handleName(kind: HandleSide, index: number): string {
 		const fallback = kind === 'row' ? rowHandleLabel(index) : columnHandleLabel(index);
 		const label = kind === 'row' ? labels?.rowHandle : labels?.columnHandle;
-		return callHostValue(`labels.${kind}Handle`, () => label?.(index) ?? fallback, fallback);
+		// The host callback is the latch's ANCHOR, so this surface's broken label
+		// cannot silence a second editor's report of the same label (see
+		// `callHostValue`).
+		return callHostValue(`labels.${kind}Handle`, () => label?.(index) ?? fallback, fallback, label);
 	}
 
 	/** The ONE writer of `handles`, for both live paths. Returns false when the
@@ -606,12 +540,8 @@
 
 	/**
 	 * One pointer move while a drag is armed or live: cross the threshold, then
-	 * paint the band the pointer is over as the drop target.
-	 *
-	 * The drop band is written through `setPreview`, so it is the SAME element and
-	 * the same writer as the hover band — one overlay, one owner, and the two
-	 * gestures cannot leave two bands painted. The hover path is held off for the
-	 * duration by the `drag` guard at the top of `onPointerMove`.
+	 * paint the band under the pointer through `setPreview` (one overlay owner,
+	 * so the hover and drop bands cannot both be painted).
 	 */
 	function updateDrag(e: PointerEvent) {
 		const state = drag;
@@ -674,7 +604,9 @@
 		if (!ed || !tableEl || target === null) {
 			dropHandles();
 			focusDocument();
-			announce?.(ACTION_FAILED_MESSAGE);
+			// A gap release is a cancel — nothing was attempted; a gone editor or
+			// table is the failure this announces.
+			if (!ed || !tableEl) announce?.(ACTION_FAILED_MESSAGE);
 			return;
 		}
 		fireAndForget(commitDrop(ed, state, target, tableEl));
@@ -689,7 +621,10 @@
 		ed: Editor,
 		state: { side: HandleSide; index: number },
 		target: number,
-		tableEl: HTMLTableElement
+		tableEl: HTMLTableElement,
+		/** The KEYBOARD path's exit: the band stays and takes focus back, so a
+		 * second `Alt+Arrow` moves it another place. See `resumeBand`. */
+		keepBand = false
 	) {
 		let ok: boolean;
 		try {
@@ -700,21 +635,19 @@
 			// `false` instead. `fireAndForget` would drop it with no report at all.
 			reportDegradation('table move failed.', error);
 			if (!alive.guard() || drag) return;
-			dropHandles();
-			focusDocument();
+			await releaseAfterMove(ed, state.side, keepBand);
 			announce?.(ACTION_FAILED_MESSAGE);
 			return;
 		}
 		// A new drag may have started while that promise settled: its band is not
-		// this call's to tear down. Neither is a torn-down (or REMOUNTED) surface's
-		// — see `alive`.
-		if (!alive.guard() || drag) return;
-		// The moved DOM invalidates the mounted band: the buttons name the OLD
-		// row/column indices. `dropHandles`, not `clearHandles` — this is not a
-		// hover leave, so the focus latch must not keep the stale set alive — and
-		// the reclaim puts the caret back where the selection now is.
-		dropHandles();
-		focusDocument();
+		// this call's to tear down (see `alive`), but the mounted band still
+		// describes the pre-move document, so it is marked stale for the blur path.
+		if (!alive.guard()) return;
+		if (drag) {
+			handlesStale = true;
+			return;
+		}
+		await releaseAfterMove(ed, state.side, keepBand);
 		// BOTH outcomes are announced. A successful drop used to be silent, and
 		// "the row stopped being where it was" is not an outcome a screen-reader
 		// user can perceive at all — the same reason the failure half has always
@@ -726,6 +659,55 @@
 			reportDegradation(`table band move was declined (${state.side} ${state.index} → ${target}).`);
 		}
 		announce?.(ok ? bandMovedMessage(state.side) : ACTION_FAILED_MESSAGE);
+	}
+
+	/**
+	 * The move's exit. The moved DOM invalidates the mounted band (its buttons
+	 * name the old indices), so the POINTER path drops it and reclaims the caret,
+	 * while the KEYBOARD path must keep it — unmounting the pressed button sends
+	 * focus to `<body>`, which made `Alt+Arrow` move a band exactly once.
+	 */
+	async function releaseAfterMove(ed: Editor, side: HandleSide, keepBand: boolean) {
+		if (keepBand) {
+			await resumeBand(ed, side);
+			return;
+		}
+		dropHandles();
+		focusDocument();
+	}
+
+	/**
+	 * Hand the band back to the keyboard after a move: rebuild the set around the
+	 * band that landed (`syncHandlesFromCaret` owns that derivation) and focus its
+	 * handle. The focus LATCH and the pointer's claim are released first — a new
+	 * index is a new key, so `replaceHandles` would otherwise refuse the rebuild —
+	 * and `tick()` is what says the button to focus has rendered.
+	 */
+	async function resumeBand(ed: Editor, side: HandleSide) {
+		focusedHandleKey = null;
+		handlesStale = false;
+		releasePointerClaim();
+		syncHandlesFromCaret(ed);
+		const handle = handleFor(handles, side);
+		if (!handle) {
+			dropHandles();
+			focusDocument();
+			return;
+		}
+		await tick();
+		if (!alive.guard()) return;
+		const button = overlayEl?.querySelector<HTMLButtonElement>(
+			`[data-handle="${handleKey(handle)}"]`
+		);
+		// Reported rather than skipped silently: the band is still painted (the
+		// set was accepted), so a missing button means the markup's key and
+		// `handleKey` have drifted apart — which reads to the user as "the
+		// keyboard stopped working".
+		if (!button) {
+			reportDegradation('table handle was not found to refocus.');
+			return;
+		}
+		button.focus();
 	}
 
 	/** The drag's keyboard equivalent: Alt+Arrow moves the band one step through
@@ -744,8 +726,10 @@
 			return;
 		}
 		// The drag's commit, not a copy: the copy this replaced had no catch, so a
-		// chunk failure here was swallowed with nothing announced.
-		await commitDrop(ed, { side: handle.side, index: handle.index }, target, tableEl);
+		// chunk failure here was swallowed with nothing announced. `keepBand` is
+		// the ONE difference — the band comes back and takes focus, so this key can
+		// be pressed again.
+		await commitDrop(ed, { side: handle.side, index: handle.index }, target, tableEl, true);
 	}
 
 	/** Alt+Arrow on a focused handle; `arrowAxis` is the module's ONE arrow→direction
@@ -1124,12 +1108,9 @@
 	}
 
 	/**
-	 * The band bubble's teardown: unmount the bubble, drop the handle band, return
-	 * focus — the same three calls for a DECLINE and a SUCCESS, so a fourth step
-	 * (almost always the focus reclaim) cannot be added to one and missed by the
-	 * other. The synchronous reclaim is not redundant with `closeBubble`'s deferred
-	 * one: that queues only when the BUBBLE held focus, and this dispatch comes
-	 * from a handle button.
+	 * The band bubble's teardown — the same three calls for a DECLINE and a
+	 * SUCCESS. The synchronous reclaim is not redundant with `closeBubble`'s
+	 * deferred one, which queues only when the BUBBLE held focus.
 	 */
 	function teardownBandBubble() {
 		closeBubble();
@@ -1138,17 +1119,10 @@
 	}
 
 	/**
-	 * `act` is `async`, so a synchronous throw inside it becomes a REJECTED
-	 * promise. `ContextBubble.svelte` states the rule verbatim for this identical
-	 * construct — "fixing a rejection seam at the inner promise leaves the outer
-	 * one untouched, and the outer one is the one the event handler actually
-	 * calls" — and the handler below therefore floats it with `fireAndForget`.
-	 *
-	 * Everything inside is guarded: `runSettled` contains the dispatch's own
-	 * throw and never rejects, so the float is a belt rather than the only
-	 * support. That matters most for `bandCommand(ed, handle?.index, tableEl)`
-	 * against a table deleted between the click and the dispatch — the one throw
-	 * this surface can actually reach.
+	 * `act` is `async`, so a synchronous throw becomes a REJECTION, which the
+	 * handler floats with `fireAndForget`. Everything inside is guarded
+	 * (`runSettled` contains the dispatch's own throw), so the float is a belt —
+	 * needed because `bandCommand` can still throw on a table deleted under it.
 	 */
 	async function act(id: string) {
 		const handle = openHandle;
@@ -1168,13 +1142,13 @@
 		// shared ladder exists, so it is also LOGGED.
 		//
 		// See docs/details/editor-tables.md §The band decline is a NORMAL answer.
-		const decline = () => {
-			// The seam adds the `Editor:` prefix. Reported as well as announced:
-			// `bandCommand(...) === false` is the DOCUMENTED NORMAL answer for a
-			// stale band, and a breadcrumb the user gets nothing from. Not DEV-gated.
+		const decline = (tornDown = false) => {
+			// The seam adds the `Editor:` prefix. Reported as well as announced, and
+			// not DEV-gated: `false` is the DOCUMENTED NORMAL answer for a stale band.
 			reportDegradation(bandActionDeclinedMessage(id));
 			announce?.(ACTION_FAILED_MESSAGE);
-			teardownBandBubble();
+			// The async arm tore down before its await, so it passes `true`.
+			if (!tornDown) teardownBandBubble();
 		};
 		// ONE dispatch, ONE ladder. The two arms differ only in WHAT they call; the
 		// contained throw, the promise settle, and the fold to `false` are
@@ -1209,12 +1183,14 @@
 			teardownBandBubble();
 			if (!(await outcome)) {
 				if (!alive.guard()) return;
-				decline();
+				decline(true);
 				return;
 			}
+			announce?.(BAND_ACTION_DONE_MESSAGE);
 			return;
 		}
 		teardownBandBubble();
+		announce?.(BAND_ACTION_DONE_MESSAGE);
 	}
 
 	// Header toggles are band-scoped (not caret-scoped): pressed state comes
@@ -1290,7 +1266,13 @@
 		// that landed on nothing focusable. `deferDocumentRefocus` is the shared
 		// seam for exactly this, and it self-suppresses when the browser has
 		// already parked focus somewhere real (the outside-press case).
+		// Read, then RELEASE. The bubble subtree below unmounts (`openHandle` goes
+		// null) and a removed focused node fires no `focusout`, so this is the only
+		// release on this path — the same rule `dropHandles` follows for
+		// `focusedHandleKey`. Left set, the latch makes every LATER close take the
+		// refocus branch, including one whose focus was never in the bubble.
 		const refocus = bubbleFocused;
+		bubbleFocused = false;
 		openHandle = null;
 		openTableEl = null;
 		openRect = null;
@@ -1542,6 +1524,7 @@
 	     exists to add). The bubble stays OUTSIDE the group: it is its own named
 	     surface with its own keyboard contract. -->
 	<div
+		bind:this={overlayEl}
 		role="group"
 		aria-label={labels?.tableControls ?? TABLE_CONTROLS_LABEL}
 		aria-describedby={bandHintId}
@@ -1575,6 +1558,7 @@
 				class:tbl-handle--col={handle.side === 'column'}
 				class:is-open={isOpen}
 				class:is-dragging={isCarried(handle)}
+				data-handle={handleKey(handle)}
 				style:left={`${handle.x}px`}
 				style:top={`${handle.y}px`}
 				aria-label={handleLabel}
@@ -1583,8 +1567,8 @@
 				aria-roledescription={handle.side === 'row' ? 'row handle' : 'column handle'}
 				aria-expanded={isOpen}
 				aria-keyshortcuts={handle.side === 'row'
-					? 'Alt+ArrowUp Alt+ArrowDown'
-					: 'Alt+ArrowLeft Alt+ArrowRight'}
+					? TABLE_BAND_KEYSHORTCUTS.row
+					: TABLE_BAND_KEYSHORTCUTS.column}
 				onkeydown={(e) => onHandleKeyDown(e, handle)}
 				onclick={(e) => onHandleClick(e, handle)}
 				onpointerdown={(e) => onHandlePointerDown(e, handle)}

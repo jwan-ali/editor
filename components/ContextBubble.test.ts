@@ -132,6 +132,49 @@ async function mountBubble(opts: {
 	return { instance, bubble, chain };
 }
 
+describe('the focus latch across a keyed surface swap', () => {
+	beforeEach(() => {
+		document.body.replaceChildren();
+	});
+
+	afterEach(() => {
+		document.body.replaceChildren();
+	});
+
+	/** The reclaim is one microtask deep (`deferDocumentRefocus`). */
+	async function settleReclaim() {
+		await new Promise((r) => setTimeout(r, 0));
+	}
+
+	it('still reclaims focus when the latch belongs to the live shell', async () => {
+		// The CONTROL: without it, the case below would pass for a surface that
+		// never reclaims at all.
+		const { instance, bubble, chain } = await mountBubble({ inTable: false, readonly: false });
+		bubble.bubbleFocused = true;
+		chain.focus.mockClear();
+		bubble.close();
+		await settleReclaim();
+		expect(chain.focus, 'a close with the latch set hands the caret back').toHaveBeenCalled();
+		await unmount(instance);
+	});
+
+	it('is released when the bubble is rebuilt for a dialog surface', async () => {
+		// The `{#key isDialogSurface}` remount replaces the subtree that may hold
+		// focus, and a removed focused node does not reliably fire `focusout`. A
+		// latch left set makes the next close pull the caret out of whatever the
+		// user clicked. See `releaseFocusLatch`.
+		const { instance, bubble, chain } = await mountBubble({ inTable: false, readonly: false });
+		bubble.bubbleFocused = true;
+		bubble.contextLinkOpen = true;
+		await tick();
+		chain.focus.mockClear();
+		bubble.close();
+		await settleReclaim();
+		expect(chain.focus, 'the rebuilt shell must not inherit the latch').not.toHaveBeenCalled();
+		await unmount(instance);
+	});
+});
+
 describe('ContextBubble table section', () => {
 	beforeEach(() => {
 		document.body.replaceChildren();

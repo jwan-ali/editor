@@ -1,16 +1,54 @@
+<script module lang="ts">
+	// Aliased: `module` and instance scripts share one binding scope, so a bare
+	// `Component`/`PaletteId` here is a duplicate identifier beside the instance
+	// script's own imports.
+	import type { Component as SvelteComponent } from 'svelte';
+	import { Highlighter as HighlighterIcon, Palette as PaletteIcon } from '@lucide/svelte';
+	import type { PaletteId as PaletteKey } from '../constants';
+
+	/**
+	 * The glyph for a `ContextMenuAction.palette` opened FROM THE BUBBLE. WHICH
+	 * panel an id opens is `PaletteConfig.ctxId` in the shell — the same table that
+	 * owns the label, the colours and the writer. TOTAL over `PaletteId`: a fifth
+	 * palette fails to compile here instead of silently rendering a plain button.
+	 *
+	 * MODULE scope, not component scope: this is a constant table, and a per-mount
+	 * literal re-allocated four component references on every mount. The `ctx*`
+	 * entries read the BASE record rather than repeating the glyph, so "the bubble
+	 * palette looks like the toolbar palette" is one fact instead of two pairs.
+	 */
+	const BASE_PALETTE_ICONS: Record<'color' | 'highlight', SvelteComponent> = {
+		color: PaletteIcon,
+		highlight: HighlighterIcon
+	};
+	const PALETTE_ICONS: Record<PaletteKey, SvelteComponent> = {
+		color: BASE_PALETTE_ICONS.color,
+		highlight: BASE_PALETTE_ICONS.highlight,
+		ctxColor: BASE_PALETTE_ICONS.color,
+		ctxHighlight: BASE_PALETTE_ICONS.highlight
+	};
+</script>
+
 <script lang="ts">
 	import type { Editor } from '@tiptap/core';
 	import type { WithEditor } from '../actions';
-	import { Check, Highlighter, Palette } from '@lucide/svelte';
+	import { Check } from '@lucide/svelte';
 	import { onDestroy, type Component, type Snippet } from 'svelte';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import { sameContextTarget } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import type { PaletteConfig } from '../state/shell.svelte';
+	import type { EditorLabels } from '../types';
 	import {
 		ACTION_FAILED_MESSAGE,
+		BUBBLE_ACTIONS_LABEL,
 		COPY_DONE_MESSAGE,
 		COPY_FAILED_MESSAGE,
+		IMAGE_FORM_GROUP_LABEL,
+		IMAGE_FORM_LABEL,
+		LINK_FORM_GROUP_LABEL,
+		LINK_FORM_LABEL,
+		LINK_PREVIEW_LABEL,
 		type PaletteId
 	} from '../constants';
 	import { createRafCoalescer } from '../state/raf-coalesce';
@@ -49,6 +87,7 @@
 		withEditor,
 		editor = null,
 		menus = editorMenus,
+		labels,
 		palettes
 	}: {
 		/** The selection/link/image bubble store. */
@@ -58,41 +97,23 @@
 		withEditor: WithEditor;
 		/**
 		 * The live editor INSTANCE, or `null` before it resolves — the surface's ONE
-		 * input for the editor, and the reactive edge. `Editor.svelte` re-binds it
-		 * on mount and on the load-failure retry, so a `$derived` reading it through
-		 * `activeEditor()` re-evaluates when the tiptap chunk resolves; the accessor
-		 * it is handed is a getter so the read is at call time rather than at mount.
-		 *
-		 * It was a PAIR (`getEditor` beside this) folded through
-		 * `resolveActiveEditor`'s precedence, which is the shape that can be passed
-		 * in the wrong ORDER at three call sites. A caller holding both shapes folds
-		 * them where it can see both: `makeEditorSeam(() => resolveActiveEditor(…))`.
+		 * input for the editor, and the reactive edge (read at call time through the
+		 * getter `makeEditorSeam` is given). See docs/details/editor-focus.md.
 		 */
 		editor?: Editor | null;
 		menus?: EditorMenusConfig;
+		/** Accessible-name overrides (`HostProps.labels`) for this surface's four
+		 * names: the action row, the link preview and the two forms. */
+		labels?: EditorLabels;
 		/** The palette table from the shell — the same one the toolbar's triggers
 		 * open, so the bubble's `ctx*` slots and its icons cannot describe a
 		 * different set of palettes from the toolbar's. */
 		palettes: Record<PaletteId, PaletteConfig>;
 	} = $props();
 
-	// The pair, from one call: `makeEditorSeam` composes the liveness fold with
-	// `makeFocusDocument`, and `TableHandles` calls the same helper. ONE accessor
-	// goes in — this surface has one shape of the instance, so there is no
-	// precedence left to resolve here (see the `editor` prop).
-	//
-	// Do NOT add a `rawEditor = $derived(editor)` on the theory that a `$derived`
-	// needs the value form: `editor` is a PROP, so it is already the tracked edge
-	// and the seam reads it through a getter.
-	//
-	// That is the WHOLE of what the reactive edge is for. The prop tracks the
-	// INSTANCE becoming available (the tiptap chunk resolving), not the caret
-	// moving inside it. What is NOT tracked is `editor.isActive(...)`, because
-	// that reads ProseMirror, not Svelte. `caretTick` is the edge for that, and it
-	// is read in `tableActions` / `rowStates` below.
-	//
-	// The getter is what keeps Svelte's `state_referenced_locally` diagnostic
-	// quiet: a prop read at component top level is the value at mount.
+	// ONE accessor in, because this surface has one shape of the instance (see the
+	// `editor` prop). The prop tracks the INSTANCE resolving, not the caret moving —
+	// `caretTick` is that edge, read in `tableActions` / `rowStates` below.
 	const { activeEditor, focusDocument } = makeEditorSeam(() => editor);
 
 	// One shared empty answer for both deriveds below. A fresh `[]` per evaluation
@@ -101,9 +122,7 @@
 	// exists to stop.
 	const EMPTY: readonly ContextMenuAction[] = [];
 
-	/** The same shared empty answer for the MERGED row list — one constant per
-	 * shape, because the identity-churn argument above applies to the merge
-	 * exactly as it does to its two inputs. */
+	/** The same shared answer for the MERGED row list — one constant per shape. */
 	const EMPTY_ROWS: readonly { action: ContextMenuAction; actionType: 'table' | undefined }[] = [];
 
 	// The inline copy confirmation's timer, retirement and destroy latch.
@@ -144,27 +163,10 @@
 			? resolveMenuActionsMemo(bubble.contextMenu.type, readonly, menus)
 			: EMPTY;
 	});
-	// The liveness seam on every read of the instance in this file, per the module's
-	// liveness vocabulary: a transaction or rAF can land after editor teardown
-	// but before shell teardown, and a destroyed instance must read as "no
-	// editor" rather than as a state snapshot. `?.` alone does not cover it —
-	// the instance is non-null then, just dead.
-	//
-	// `bubble.caretTick` is read here, and discarded, and that is the point: it is
-	// the reactive edge for an editor read that no `$state` participates in.
-	// `editor.isActive('table')` is an IMPERATIVE read of ProseMirror state, so a
-	// `$derived` recomputes only when something it tracks changes — and nothing in
-	// Svelte's graph changes when the caret does.
-	//
-	// What carried it before was an accident: every caret move that could change
-	// the answer also rewrote `bubble.contextMenu`, dragging these along. That
-	// stopped being true in two reachable ways, both of which leave a stale answer
-	// here — the table section appears/disappears wrongly, and the header toggles
-	// below carry an `aria-pressed` describing a row the caret has left: an anchor
-	// (link/image) bubble has no selection at all, so nothing about a transaction
-	// touches its `contextMenu` while it is open.
-	//
-	// See `state/caret-tick.svelte.ts` and
+	// `bubble.caretTick` is read here and discarded, and that is the point: it is the
+	// reactive edge for an IMPERATIVE ProseMirror read (`isActive`), which no `$state`
+	// participates in. The instance goes through the liveness seam, so a destroyed
+	// editor reads as "no editor". See `state/caret-tick.svelte.ts` and
 	// docs/details/editor-bubbles.md §The caret tick.
 	const tableActions = $derived.by(() => {
 		// Inside the body: at component scope this would be an EAGER read, which
@@ -253,20 +255,28 @@
 	 * read by the shell's label, `isDialogSurface`, the card's modifier and the two
 	 * `keys` exceptions.
 	 *
-	 * The target TYPE is read here and nowhere else. `isText`/`isLink`/`isImage`
-	 * were three one-reader deriveds feeding two more (`showFormActive`,
-	 * `showCard`), so a single question had five names and a host config could
-	 * move one answer without the others.
+	 * The target TYPE is read here and nowhere else.
 	 *
-	 * The render GATE reads this surface's own `visible`, which is the same shape
-	 * of miss `roving.ts` records for `TableHandles` (`resolveBubbleButtons`
-	 * returning a truthy empty object): with a host config narrowing a section to
-	 * an empty list (`menus.link.edit: []`) a gate over the ACTION LISTS only was
-	 * false, so nothing rendered while `runMenuAction`, `openLinkForm` and the
-	 * document-press gate all still considered a bubble live and `focusEdge(null,
-	 * …)` was a silent no-op. The store was live and the surface was not.
+	 * The render GATE reads this surface's own `visible`, so a host config narrowing
+	 * a section to an empty list cannot leave a bubble live and invisible.
 	 */
 	type SurfaceKind = 'image' | 'link' | 'card' | 'actions';
+	// The type through its OWN derived, so the ladder below does not depend on the
+	// `contextMenu` OBJECT: that is a `$state.raw` the caret rewrites per
+	// transaction, and reading it directly made `surface` — and `bubbleKeys` and
+	// `contentKey` under it — allocate a fresh identity on every keystroke. A
+	// primitive derived stops the churn at the one value the ladder needs.
+	const menuType = $derived(bubble.contextMenu?.type ?? null);
+	// The four surface names, resolved ONCE per render and per name: a host
+	// override here, the shipped English in `constants.ts` beside the module's
+	// other user-facing text. Locals rather than `??` chains inside the ladder,
+	// so each branch keeps the one-line shape the fence reads.
+	const imageLabel = $derived(labels?.imageForm ?? IMAGE_FORM_LABEL);
+	const imageGroup = $derived(labels?.imageFormGroup ?? IMAGE_FORM_GROUP_LABEL);
+	const linkLabel = $derived(labels?.linkForm ?? LINK_FORM_LABEL);
+	const linkGroup = $derived(labels?.linkFormGroup ?? LINK_FORM_GROUP_LABEL);
+	const previewLabel = $derived(labels?.linkPreview ?? LINK_PREVIEW_LABEL);
+	const actionsLabel = $derived(labels?.bubbleActions ?? BUBBLE_ACTIONS_LABEL);
 	const surface = $derived.by(
 		(): {
 			kind: SurfaceKind;
@@ -276,7 +286,7 @@
 			 * so "live but invisible" is not expressible. */
 			visible: boolean;
 		} => {
-			const type = bubble.contextMenu?.type;
+			const type = menuType;
 			// No nested parens in a GUARD: `ContextBubble.test.ts` reads this ladder
 			// by matching `if (…) {? return { kind: … }`, and a guard whose inner
 			// pair closed first dropped its branch from the list the fence compared.
@@ -284,20 +294,20 @@
 			if (type === 'image' && bubble.contextImageAltOpen) {
 				return {
 					kind: 'image',
-					label: 'Edit image alt text',
-					groupLabel: 'Image alt text',
+					label: imageLabel,
+					groupLabel: imageGroup,
 					visible: true
 				};
 			}
 			if (linkLike && bubble.contextLinkOpen) {
-				return { kind: 'link', label: 'Edit link', groupLabel: 'Link details', visible: true };
+				return { kind: 'link', label: linkLabel, groupLabel: linkGroup, visible: true };
 			}
 			if (type === 'link') {
-				return { kind: 'card', label: 'Link preview', groupLabel: null, visible: true };
+				return { kind: 'card', label: previewLabel, groupLabel: null, visible: true };
 			}
 			return {
 				kind: 'actions',
-				label: 'Editor actions',
+				label: actionsLabel,
 				groupLabel: null,
 				visible: actions.length > 0 || tableActions.length > 0
 			};
@@ -326,26 +336,13 @@
 		itemSelector: surface.kind === 'card' ? BUBBLE_CARD_ROVE_SELECTOR : undefined,
 		arrows: surface.kind === 'card' ? ('both' as const) : undefined
 	});
-	// The display href, through the store's own verb rather than as a `||` chain
-	// here: the precedence is the MIRROR's contract (anchor side, mark side),
-	// and a second spelling of it in a component is how the form's field and the
-	// card's URL come to disagree about the same link. `bubble.contextMenu` is
-	// read as the argument, so the derivation still tracks the target.
+	// The display href, through the store's own verb: the precedence is the
+	// MIRROR's contract (anchor side, mark side), read as the argument so the
+	// derivation still tracks the target.
 	const liveHref = $derived(bubble.resolveDisplayHref(bubble.contextMenu?.href));
 	// The IMAGE half is not part of that mirror: an image target carries `src`
 	// and no link at all, so this is the one place the two shapes meet.
 	const liveTargetUrl = $derived(liveHref || bubble.contextMenu?.src || '');
-	/** The glyph for a `ContextMenuAction.palette` opened FROM THE BUBBLE. WHICH
-	 * panel an id opens is `PaletteConfig.ctxId` in the shell — the same table that
-	 * owns the label, the colours and the writer. TOTAL over `PaletteId`: a fifth
-	 * palette fails to compile here instead of silently rendering a plain button. */
-	const PALETTE_ICONS: Record<PaletteId, Component> = {
-		color: Palette,
-		highlight: Highlighter,
-		ctxColor: Palette,
-		ctxHighlight: Highlighter
-	};
-
 	// `editLink` comes from the SAME registry as every other bubble action
 	// (it renders inside the shared `{#each}` with no bespoke button), so a host
 	// that relabels it via `menus.link.edit` or overrides it through
@@ -468,32 +465,21 @@
 	// LinkForm's Escape/Cancel/Apply routes here instead of panel.closeMenu,
 	// which does not apply to the bubble.
 	function closeEditForm() {
-		// The MARK side of `linkHref`, read through the store's own reader so a
-		// third copy of "read the link mark" cannot exist. `markHref` is exported
-		// for exactly this: it guards the read and returns `''` on a torn-down
-		// editor, so the teardown below only has to decide what the form does next,
-		// not how the href was obtained.
+		// The MARK side of `linkHref`, through the store's own reader: it guards the
+		// read and returns `''` on a torn-down editor.
 		const ed = activeEditor();
 		const href = bubble.markHref(ed);
-		// `isActive` is a SEPARATE probe and can throw on its own (a destroyed
-		// editor throws there before `getAttributes` would), so it keeps the guard
-		// rather than joining the reader.
-		// Assigned in BOTH arms, so there is no initializer to write: a
-		// `let active = false` here was dead the moment the catch also assigned it.
+		// `isActive` is a SEPARATE probe that can throw on its own on a destroyed
+		// editor, so it keeps its own guard rather than joining the reader.
 		let active: boolean;
 		try {
 			active = typeof ed?.isActive === 'function' && ed.isActive('link');
 		} catch {
 			active = false;
 		}
-		// `adoptLinkMirror`, not two property assignments. A `linkHref` setter and a
-		// `contextLinkHasLink` setter here make this the module's THIRD writer to a
-		// field whose own docstring claims "two sources, two named writers" — and
-		// it takes the opposite policy from one of them: `syncHrefFromAnchor`
-		// deliberately does not clear when the anchor cannot be read, while this
-		// site wants `markHref`'s `''` to land on a torn-down editor. The verb puts
-		// the choice in the file that documents both, and moves both fields at once
-		// because they always move together.
+		// `adoptLinkMirror`, not two property assignments: it moves both fields at once
+		// (they always move together) and it WANTS `markHref`'s `''` to land, which is
+		// the opposite policy to `syncHrefFromAnchor`'s.
 		bubble.adoptLinkMirror(href, Boolean(href || active));
 		bubble.contextLinkOpen = false;
 		focusDocument();
@@ -504,27 +490,10 @@
 		focusDocument();
 	}
 
-	// The per-action PREDICATES, in `bubble-actions.ts`.
-	//
-	// They live there so they can be exercised without mounting this component:
-	// `pressed`, `disabled`, `state` and `anchorExtra` answer questions about the
-	// editor and the anchor, so every case needs a bubble opened on a real anchor
-	// plus a stub editor that answered whatever the case was about — and the
-	// answers are independent, so one mount carried one assertion.
-	// `bubble-actions.test.ts` reaches them directly. `pressed` is not read here:
-	// `state` is the row's entry point, and reading both would be the second call
-	// per row this exists to remove.
-	//
-	// WHAT STAYED, and why: `liveTargetUrl` is a `$derived` over state this
-	// component owns, and a `$derived` that reads state it does not own belongs in
-	// another module. So it is passed as a GETTER — read at call time, which is
-	// what keeps the module off the staleness `table-handle-actions.svelte.ts`
-	// records as a scar.
-	//
-	// `getHeaderState` answers `null` and is no longer backed by a derived: the
-	// header toggles are BAND actions, so `tableActions` can never contain one
-	// (see `SELECTION_TABLE_ACTION_IDS`), and this bubble therefore has no
-	// `aria-pressed` to compute. `TableHandles` keeps that question.
+	// The per-action PREDICATES, from `bubble-actions.ts` — testable without a mount.
+	// `liveTargetUrl` goes in as a GETTER because it is a `$derived` over state this
+	// component owns; `getHeaderState` answers `null` because the header toggles are
+	// BAND actions and never appear on `tableActions`.
 	const {
 		disabled: isActionDisabled,
 		disabledReason: actionDisabledReason,
@@ -589,9 +558,8 @@
 	};
 	/**
 	 * The action row's per-action answers, computed ONCE per render: the row, the
-	 * button snippet and the tip each used to re-ask, so a six-row bubble parsed
-	 * the target's href (`isSafeHref`) up to eighteen times per caret tick. The
-	 * caret tick is the invalidation EDGE for the editor reads.
+	 * button snippet and the tip all read this map. The caret tick is the
+	 * invalidation EDGE for the editor reads.
 	 */
 	const rowStates = $derived.by(() => {
 		// The caret tick is the edge for EDITOR reads — and the gate is the ROWS,
@@ -624,6 +592,14 @@
 			rows[id] = { ...actionState(id), copied: isCopyAction(id) && copiedFor(id) };
 		}
 		return rows;
+	});
+
+	// The `{#key isDialogSurface}` remount replaces the subtree that may hold
+	// focus, and a removed focused node does not reliably fire `focusout` — so
+	// the latch is released at the same boundary the shell is rebuilt at.
+	$effect(() => {
+		track(isDialogSurface);
+		return () => bubble.releaseFocusLatch();
 	});
 
 	onDestroy(() => {
@@ -750,21 +726,14 @@
 </script>
 
 {#snippet bubbleForm(label: string, form: Snippet)}
-	<!-- Group wrapper for both bubble forms. It carries NO pointer handler: an
-	     `onpointerdown` here would halt NATIVE propagation for Svelte's delegated
-	     walk and stop `doc-listeners.ts` seeing the press, and the focus half was
-	     already covered by `BubbleShell`'s `TEXT_FIELD_SELECTOR` early return. The
-	     group's `aria-label` names the FIELDS; the shell already names the surface. -->
+	<!-- No pointer handler: an `onpointerdown` here would halt native propagation
+	     and hide the press from `doc-listeners.ts`. The group names the FIELDS; the
+	     shell already names the surface. -->
 	<div class="ed-bubble-form" role="group" aria-label={label}>
 		{@render form()}
 	</div>
 {/snippet}
 
-<!-- No `imageForm()` / `editForm()` wrappers: they only forwarded to
-     `bubbleForm(<label>, <inner>)`, so the `{:else if}` chain two hundred lines
-     below could call that directly. Two extra names in the module's most-read
-     component, each of which a reader had to resolve to learn which surface the
-     branch rendered. -->
 {#snippet imageFormInner()}
 	<ImageForm
 		bind:alt={bubble.contextImageAlt}
@@ -782,23 +751,9 @@
 {/snippet}
 
 {#snippet linkPreviewCard()}
-	<!-- `LinkPreviewCard`, extracted whole. Everything it needs was already a
-     member of this file — `actions`, `isActionDisabled`, `copiedFor` and the one
-     verb `runBubbleAction` — so nothing here became a new decision; what stays
-     behind is the parent's job alone: resolving the editor and building
-     `actions`.
-
-     It went into a component rather than remaining a snippet because it carries
-     two policies that must not be re-derived: the WCAG 2.5.3 split (the reason
-     a button is disabled rides in the tip, never the accessible NAME) and the
-     stable name across the copy flash (the announcement is the editor-owned
-     live region's job, so the name must not flip too). A snippet is a place
-     somebody edits when adding an action, and both rules are invisible in the
-     output.
-
-     It also took the "may this href be opened" decision WITH it: the card used
-     to take `safe={safeLiveHref}` beside the `href` that answer is a function
-     of, so two props had to agree with nothing checking that they did. -->
+	<!-- Two policies travel with the card — WCAG 2.5.3's tip-not-name split and a
+     stable name across the copy flash — plus the "may this href be opened" gate
+     (derived, never a second prop). See docs/details/editor-accessibility.md. -->
 	<LinkPreviewCard
 		href={liveHref}
 		{actions}
@@ -816,29 +771,10 @@
 	disabled = false,
 	reason: string | null = null
 )}
-	<!-- `PanelTrigger`, and the reason it exists. This block WAS byte-comparable
-     to `Toolbar.svelte`'s `toolDropdown` — same `triggerAction` /
-     `aria-expanded` / `toggleMenu` quadruple — and the two had already
-     drifted on `aria-haspopup`: the toolbar took it as a PARAMETER, with a
-     comment explaining why a name list cannot work when the panel derives its
-     role from its own data, while this one hardcoded `"dialog"`. That was
-     correct only because the bubble's palettes happen to render
-     `PalettePanel`; nothing connected the two facts, so a panel swap would
-     have left the trigger promising a role no longer rendered.
-
-     `ed-cmb` stays the class because `roving.ts`'s `BUBBLE_ROVE_SELECTOR`
-     keys this surface's arrow-key navigation on it — the class is a
-     functional dependency here, not styling, which is why it is passed
-     explicitly rather than defaulted.
-
-     `disabled` comes from the row below, so the palette branch and its twin
-     one branch down agree on one predicate. -->
-	<!-- A `disabled` `<button>` takes no pointer events, so the reason `rowStates`
-	     already computed was unreachable — and this row needs `TipWrap` in both
-	     states, not only the disabled one: ONE tree for both, so flipping
-	     `disabled` never unmounts the trigger that holds focus. The REASON rides
-	     in the tip and never in the name (WCAG 2.5.3), the split `bubbleButton`
-	     states. -->
+	<!-- `PanelTrigger` + `TipWrap`, ONE tree for both states so flipping `disabled`
+	     never unmounts the trigger that holds focus. `ed-cmb` is a FUNCTIONAL class:
+	     `roving.ts`'s `BUBBLE_ROVE_SELECTOR` keys this surface's arrow nav on it.
+	     The reason rides in the tip, never in the name (WCAG 2.5.3). -->
 	{@const tip = reason ?? label}
 	<TipWrap {tip} {disabled} {label} description={reason ?? undefined}>
 		<PanelTrigger {panel} {menuId} {label} class="ed-cmb" {disabled}>
@@ -852,25 +788,15 @@
 	state: RowState | undefined,
 	actionType?: MenuTargetType
 )}
-	<!-- Shared wrapper (see `TipWrap`) so disabled actions stay keyboard-reachable.
-	     `pressed` is mirrored so a disabled toggle's state survives the inner
-	     button leaving the tab order. The wrapper is this surface's, not shared:
-	     `TableHandles` deliberately omits it (it never disables), so only the
-	     button chrome is the common part — see `BubbleButton`.
-
-	     The three answers come in as ONE value from `rowStates`; asking the
-	     predicates here again is what made this snippet the row's third call. -->
+	<!-- `TipWrap` keeps a disabled action keyboard-reachable and mirrors `pressed`;
+	     the three answers arrive as ONE `rowStates` value. See `BubbleButton`. -->
 	{@const disabled = state?.disabled ?? false}
 	{@const pressed = state?.pressed}
 	{@const copied = state?.copied ?? false}
-	<!-- **The reason rides in the TIP, never in the NAME.** The accessible name
-	     stays the action's own label (WCAG 2.5.3, Label in Name: a name of
-	     "Open — unsafe link" breaks voice control and leaves AT announcing a
-	     label with no visible counterpart), and the reason is the tip beside it
-	     — which is where it reaches a screen reader as a description.
-	     `disabledReason` is the same predicate the link card uses, so this row
-	     and the card a few pixels away say the SAME thing about the same
-	     disabled control. -->
+	<!-- **The reason rides in the TIP, never in the NAME** (WCAG 2.5.3) — see
+	     docs/details/editor-accessibility.md §Label in Name. `disabledReason` is
+	     the same predicate the link card uses, so this row and the card a few
+	     pixels away say the SAME thing about the same disabled control. -->
 	{@const tip = state?.reason ?? action.label}
 	<TipWrap {tip} {disabled} label={action.label} {pressed}>
 		<BubbleButton
@@ -891,34 +817,18 @@
 	     actions (insert/delete a row or column, toggle a header) belong to the
 	     handles' own menu, which is where the anchor for them lives — see
 	     `SELECTION_TABLE_ACTION_IDS`. Edit mode only. -->
-	<!-- `role="none"`, and it is load-bearing rather than decorative.
-	     `BubbleShell` above is a `role="toolbar"`, and `.ed-row` is `display: flex`
-	     — a real box in the accessibility tree, not `display: contents` the way
-	     `.ed-tgrid-row` and `.ed-tbc-inner` are. Without `role="none"` the shape
-	     is `toolbar` → `generic` → `button`, and a generic element between a
-	     composite widget and its widgets interrupts composite-widget navigation:
-	     the row's buttons stop being enumerated as toolbar members, which is what
-	     TalkBack/VoiceOver toolbar mode and the JAWS virtual cursor rely on.
-
-	     `TableHandles.svelte` renders the SAME `BubbleButton`s as direct children
-	     of the same `BubbleShell`, so the two bubbles must agree on exactly the
-	     property `BubbleShell` was extracted to unify — the identical defect
-	     `Swatches.svelte` was found and fixed for, with `role="none"` at
-	     `editor-accessibility.md`'s "a fence that asserts each role is right is
-	     not a fence that the roles are correctly NESTED". -->
+	<!-- `role="none"` is load-bearing: `BubbleShell` is a `role="toolbar"` and
+	     `.ed-row` is a real flex box, so without it a `generic` node sits between the
+	     composite widget and its widgets and the row stops being enumerated as
+	     toolbar members. -->
 	<div class="ed-row" role="none">
 		{#each rowActions as entry, i (entry.action.id)}
-			<!-- The separator BETWEEN the two groups, keyed on the index the
-			     table block starts at rather than written out before its own
-			     `{#each}`. Same output as the two-loop version. `groupSeparatorAt`
-			     is `-1` when there is no boundary, which is what keeps it off the
-			     first row. -->
+			<!-- The separator BETWEEN the groups, on `groupSeparatorAt`'s index (`-1`
+			     when there is no boundary, which keeps it off the first row). -->
 			{#if i === groupSeparatorAt}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
-			<!-- The danger divider obeys the same `i > 0` rule as the group
-			     separator: a host ordering `removeLink` first must not paint a
-			     leading divider. -->
+			<!-- Same `i > 0` rule as the group separator: no leading divider. -->
 			{#if entry.action.danger && i > 0}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
@@ -964,6 +874,7 @@
 			extraClass={surface.kind === 'card' ? 'ed-bubble--card' : ''}
 			label={surface.label}
 			role={isDialogSurface ? 'dialog' : 'toolbar'}
+			tabindex={isDialogSurface ? -1 : undefined}
 			below={bubble.contextMenu.below}
 			left={clampedX}
 			top={clampedY}

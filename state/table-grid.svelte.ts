@@ -36,7 +36,9 @@ const NO_STEP: [number, number] = [0, 0];
 // the two clamps one rule rather than two that agree by hand.
 function clampCell(v: number): number {
 	if (!Number.isFinite(v)) return 1;
-	return Math.max(1, Math.min(TABLE_GRID_SIZE, v));
+	// Truncated, not only clamped: a fractional cursor fails every cell's
+	// `tabindex` compare, leaving the grid with no tab stop at all.
+	return Math.max(1, Math.min(TABLE_GRID_SIZE, Math.trunc(v)));
 }
 
 /**
@@ -125,8 +127,13 @@ export function createTableGridState(
 	 */
 	function setHover(rows: number, cols: number) {
 		if (!latch.guard()) return;
-		if (tableHover && tableHover.rows === rows && tableHover.cols === cols) return;
-		tableHover = { rows, cols };
+		// Clamped HERE, the single writer, rather than at each of the four call
+		// sites: the cursor is the store's value, and an out-of-range one indexes
+		// a cell that does not exist.
+		const nextRows = clampCell(rows);
+		const nextCols = clampCell(cols);
+		if (tableHover && tableHover.rows === nextRows && tableHover.cols === nextCols) return;
+		tableHover = { rows: nextRows, cols: nextCols };
 	}
 
 	/** Clear the cursor. A dedicated verb rather than `setHover(0, 0)`: a
@@ -225,7 +232,10 @@ export function createTableGridState(
 		// selector to keep in step with the markup.
 		if (INPUT_TAG.test((e.target as HTMLElement | null)?.tagName ?? '')) return;
 		if (e.key === 'Tab') {
-			closeMenu();
+			// A cell's Tab advances into the typed form — closing here made the
+			// panel's keyboard alternative unreachable. Anywhere else in the panel
+			// it is the shared dismissal, and the fields return above.
+			if (!(e.target as HTMLElement | null)?.closest?.('button.ed-tcell')) closeMenu();
 			return;
 		}
 		if (e.key === 'Enter' || e.key === ' ') {
@@ -266,10 +276,9 @@ export function createTableGridState(
 					? clampCell(focusedRow)
 					: clampCell(tableHover?.rows ?? 1);
 				e.preventDefault();
-				const nextRows = row;
 				const nextCols = e.key === 'Home' ? 1 : TABLE_GRID_SIZE;
-				setHover(nextRows, nextCols);
-				focusCell(tableGridEl, nextRows, nextCols);
+				setHover(row, nextCols);
+				focusCell(tableGridEl, row, nextCols);
 			}
 			return;
 		}

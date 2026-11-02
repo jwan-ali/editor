@@ -24,12 +24,13 @@
 
 <script lang="ts">
 	import { asNode } from '../menu-dom';
-	import { BUTTON_CLASS, TABLE_SIZE_FORM_LABEL } from '../constants';
 	import {
+		BUTTON_CLASS,
 		TABLE_COLUMNS_LABEL,
 		TABLE_GRID_GROUP_LABEL,
 		TABLE_PANEL_LABEL,
 		TABLE_ROWS_LABEL,
+		TABLE_SIZE_FORM_LABEL,
 		TABLE_SIZE_HINT,
 		tableInsertLabel,
 		tablePreviewLabel
@@ -126,7 +127,9 @@
 				callHostValue(
 					'labels.tableCell',
 					() => cellLabel(r + 1, col + 1),
-					TABLE_GRID_LABELS[r][col]
+					TABLE_GRID_LABELS[r][col],
+					// The callback is the latch's ANCHOR — see `callHostValue`.
+					cellLabel
 				)
 			)
 		);
@@ -142,40 +145,46 @@
 			: window.matchMedia('(hover: hover) and (pointer: fine)');
 
 	/**
-	 * The live region's message IS the state, written by `onmouseenter` and
-	 * cleared by focus, leave, and a capability change.
-	 *
-	 * A region that mounts with its text announces nothing, each cell already
-	 * carries its own `aria-label` (so an arrow press would speak twice), and a
-	 * pointer move changes no focus — which is the one path that needs a region.
-	 * `hoverMedia` leaves the announcement to touch exploration on a coarse
-	 * pointer. Storing the sentence rather than `{ rows, cols }` keeps a second
-	 * copy of `grid.tableHover` out of the region; `announceHover`'s compare is
-	 * what stops an equal re-entry from invalidating it.
+	 * The cell the region is announcing — pointer-only, so NOT `grid.tableHover`,
+	 * which `onCellFocus` also writes: a keyboard move is announced by the cell's
+	 * own `aria-label`, and a region echoing it would speak twice. `hoverMedia`
+	 * leaves a coarse pointer to touch exploration.
 	 */
-	let hoverMessage = $state('');
+	let announcedHover = $state.raw<{ rows: number; cols: number } | null>(null);
+	/** The sentence is DERIVED from that cell, so a `cellLabel` swap re-renders it:
+	 * a stored string kept the previous language while every `aria-label` above had
+	 * already moved. */
+	const hoverMessage = $derived(
+		announcedHover ? cellLabels[announcedHover.rows - 1][announcedHover.cols - 1] : ''
+	);
 	// A hybrid device can gain or lose its fine pointer MID-HOVER, and nothing else
 	// clears the region until the pointer moves again — so the clear rides `change`.
 	const clearHoverMessage = () => {
-		hoverMessage = '';
+		if (announcedHover) announcedHover = null;
 	};
 	// A stubbed `matchMedia` in tests may answer without the listener pair.
-	const hoverListeners = new AbortController();
-	if (hoverMedia && typeof hoverMedia.addEventListener === 'function') {
-		hoverMedia.addEventListener('change', clearHoverMessage, { signal: hoverListeners.signal });
-		onDestroy(() => hoverListeners.abort());
+	if (hoverMedia) {
+		if (typeof hoverMedia.addEventListener === 'function') {
+			// The controller is created WITH the listener it releases: one controller
+			// per attachment, and none at all on a stub that answers neither pair —
+			// so there is no resource whose lifetime is a separate decision.
+			const listeners = new AbortController();
+			hoverMedia.addEventListener('change', clearHoverMessage, { signal: listeners.signal });
+			onDestroy(() => listeners.abort());
+		} else if (typeof hoverMedia.addListener === 'function') {
+			hoverMedia.addListener(clearHoverMessage);
+			onDestroy(() => hoverMedia.removeListener(clearHoverMessage));
+		}
 	}
 
 	function announceHover(rows: number, cols: number) {
 		if (hoverMedia && !hoverMedia.matches) return;
-		// This and the cell's `aria-label` are one sentence, from one table.
-		const message = cellLabels[rows - 1][cols - 1];
 		// The COMPARE is load-bearing for the same reason `grid.setHover`'s is:
 		// the pointer leaves and re-enters a cell constantly — across the
 		// `.ed-tgrid-lbl` strip below the grid, and within the cell's own box —
 		// and an equal write would invalidate the region for nothing.
-		if (message === hoverMessage) return;
-		hoverMessage = message;
+		if (announcedHover?.rows === rows && announcedHover.cols === cols) return;
+		announcedHover = { rows, cols };
 	}
 
 	/**
@@ -210,7 +219,17 @@
 		const el = (e.currentTarget ?? e.target) as HTMLElement | null;
 		const rows = Number(el?.dataset.row);
 		const cols = Number(el?.dataset.col);
-		if (!Number.isFinite(rows) || !Number.isFinite(cols) || rows < 1 || cols < 1) return null;
+		// BOTH bounds: a coordinate past the grid indexes a label row that does not
+		// exist, so drift here must refuse rather than throw inside the handler.
+		if (
+			!Number.isFinite(rows) ||
+			!Number.isFinite(cols) ||
+			rows < 1 ||
+			cols < 1 ||
+			rows > TABLE_GRID_SIZE ||
+			cols > TABLE_GRID_SIZE
+		)
+			return null;
 		return { rows, cols };
 	}
 
@@ -303,6 +322,18 @@
 	 */
 	const typedSize = $derived({ rows: clampSize(typed.rows), cols: clampSize(typed.cols) });
 
+	/** The submit label, CONTAINED like `cellLabels`: `labels.tableInsert` is a
+	 * host callback read during render, so a throw falls back to the module's own
+	 * sentence rather than taking the panel's render down. */
+	const insertLabelText = $derived(
+		callHostValue(
+			'labels.tableInsert',
+			() => insertLabel(typedSize.rows, typedSize.cols),
+			tableInsertLabel(typedSize.rows, typedSize.cols),
+			insertLabel
+		)
+	);
+
 	/** Normalize one field IN PLACE: the form is `novalidate`, so the clamp has to
 	 * reach the INPUT as well as the command. `clampSize` stays the one clamp. */
 	function clampTyped(field: SizeField) {
@@ -361,7 +392,7 @@
 		role="group"
 		aria-label={groupLabel}
 		onmouseleave={onGridLeave}
-		onblurcapture={(e) => {
+		onfocusoutcapture={(e) => {
 			// `roving` is focus-ONLY (the two-cursor rule), so it needs an
 			// `onblur` counterpart or it outlives focus. Without this, arrowing to
 			// 3×3 and then clicking the label strip would leave the visible
@@ -443,6 +474,7 @@
      as an affordance (spinners, AT range); `clampTyped` is what makes them true. -->
 	<form
 		class="ed-tsize"
+		role="group"
 		aria-label={TABLE_SIZE_FORM_LABEL}
 		novalidate
 		onsubmit={(e) => {
@@ -456,7 +488,7 @@
 		{@render sizeField('cols', columnsLabel)}
 		<!-- The size in the name, not a bare "Insert": see `typedSize`. -->
 		<button class={BUTTON_CLASS.primaryXs} type="submit">
-			{insertLabel(typedSize.rows, typedSize.cols)}
+			{insertLabelText}
 		</button>
 	</form>
 	<!-- The pointer-only announcement, sibling of the label strip and always

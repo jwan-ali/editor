@@ -325,16 +325,20 @@ describe('a command description is not announced twice', () => {
 		return { instance, items: [...document.querySelectorAll<HTMLElement>('.sc-item')] };
 	}
 
-	it('hides the description span on ordinary rows', async () => {
+	it('hides the description span on ordinary rows, and does not reference it', async () => {
 		const { instance, items } = await mountUploading(false);
 		try {
 			expect(items).toHaveLength(2);
 			for (const item of items) {
 				const desc = item.querySelector('.sc-desc');
 				expect(desc, 'every row renders a description span').not.toBeNull();
-				// The id the button points at MUST still resolve — that pairing is
-				// what the uploading row depends on.
-				expect(desc?.id).toBe(item.getAttribute('aria-describedby'));
+				// The span is `aria-hidden` on an ordinary row (its text is already
+				// inside the name), and a description computed through a hidden
+				// target contributes nothing — so the row must not name it at all.
+				// The POSITIVE direction (the uploading row's reference resolving) is
+				// the case below, which is what keeps this assertion from being
+				// satisfied by a wrapped that carries no `aria-describedby` anywhere.
+				expect(item.getAttribute('aria-describedby')).toBeNull();
 				expect(desc?.getAttribute('aria-hidden')).toBe('true');
 			}
 		} finally {

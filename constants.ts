@@ -73,6 +73,20 @@ export const IMAGE_ALT_SAVE_FAILED_MESSAGE = 'The alt text could not be saved.';
  * region AND rendered as the panel's only content, so one constant feeds both. */
 export const MENU_EMPTY_MESSAGE = 'No options';
 
+/** The slash popup's menu name, and the ONE empty-state sentence it renders
+ * twice (the always-mounted live region and the visible empty row). */
+export const SLASH_MENU_LABEL = 'Commands';
+export const SLASH_EMPTY_MESSAGE = 'No matching commands — press Esc to dismiss';
+
+/** The selection bubble's four accessible names — its action row, its link
+ * preview, and the two forms it can show. Host-overridable via `EditorLabels`. */
+export const BUBBLE_ACTIONS_LABEL = 'Editor actions';
+export const LINK_PREVIEW_LABEL = 'Link preview';
+export const LINK_FORM_LABEL = 'Edit link';
+export const LINK_FORM_GROUP_LABEL = 'Link details';
+export const IMAGE_FORM_LABEL = 'Edit image alt text';
+export const IMAGE_FORM_GROUP_LABEL = 'Image alt text';
+
 /** The copy confirmation and its failure, for the ambient live region. The
  * failure is its own sentence rather than `ACTION_FAILED_MESSAGE` because the
  * user asked to copy: "Could not copy" names the verb that did not happen. */
@@ -99,6 +113,11 @@ export const ACTION_FAILED_MESSAGE = 'Action could not be completed';
 export function bandMovedMessage(side: 'row' | 'column'): string {
 	return side === 'row' ? 'Row moved.' : 'Column moved.';
 }
+
+/** The live-region confirmation for a band command that CHANGES the document
+ * (a row or column leaving it) — {@link bandMovedMessage}'s counterpart. The
+ * band's own menu closes on the same press, so nothing else reports it. */
+export const BAND_ACTION_DONE_MESSAGE = 'Table updated.';
 
 /** The live-region notice for the band a DRAG is currently over.
  *
@@ -535,6 +554,11 @@ export const PALETTE_LABELS = Object.freeze({
 	highlight: 'Highlight'
 } as const);
 
+/** The palette panel's "no colour" control name — a control NAME (it is both the
+ * `aria-label` and the visible text), kept with the palette names it belongs
+ * with rather than at the component that happens to render it. */
+export const SWATCH_CLEAR_LABEL = 'None';
+
 /**
  * The class the code-block language menu's PORTAL carries.
  *
@@ -593,10 +617,28 @@ export function tablePreviewLabel(rows: number, cols: number): string {
  * pointer-free equivalent, so the shortcut travels with the group. */
 export const TABLE_BAND_INSTRUCTION =
 	'Alt+Arrow moves this row or column; Enter opens its actions.';
+/** The chord `TABLE_BAND_INSTRUCTION` names, in `aria-keyshortcuts` grammar.
+ *
+ * BESIDE the instruction sentence, so the shortcut a handle announces and the
+ * instruction its group announces cannot disagree. It is deliberately not a
+ * `SHORTCUTS` row: those prepend the platform modifier, and this chord carries
+ * its own (`TableHandles#onHandleKeyDown` tests `altKey` + `arrowAxis`).
+ *
+ * Two values, because the axis follows the handle's side — a row band moves
+ * vertically and a column band horizontally. */
+export const TABLE_BAND_KEYSHORTCUTS = Object.freeze({
+	row: 'Alt+ArrowUp Alt+ArrowDown',
+	column: 'Alt+ArrowLeft Alt+ArrowRight'
+} as const);
 
 /** The mount-failure row's announcement. The visible Retry control beside it is
  * the host's verb, so this is only the sentence. */
 export const EDITOR_LOAD_FAILED_MESSAGE = 'The editor failed to load.';
+/** The load status's always-mounted announcement, the Retry control's visible
+ * verb, and the below-the-fold hint. */
+export const EDITOR_LOADING_MESSAGE = 'Loading editor…';
+export const EDITOR_RETRY_LABEL = 'Retry';
+export const EDITOR_MORE_BELOW_LABEL = 'More below';
 export function rowHandleLabel(index: number): string {
 	return `Row ${index} actions`;
 }

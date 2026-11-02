@@ -119,33 +119,37 @@
 	 * with it the component↔props tie) compiled. */
 	type PanelEntryBrand = { readonly __panelEntry: true };
 
+	// The factory takes the map KEY, so a `MenuPanel` cannot be handed a `menuId`
+	// that disagrees with the slot it closes and announces for.
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	function panelEntry<C extends Component<any>>(
 		component: C,
-		props: () => Omit<ComponentProps<C>, keyof PanelProps>
-	): { component: C; props: () => Omit<ComponentProps<C>, keyof PanelProps> } & PanelEntryBrand {
-		return { component, props } as {
-			component: C;
-			props: () => Omit<ComponentProps<C>, keyof PanelProps>;
-		} & PanelEntryBrand;
+		props: (id: MenuId) => Omit<ComponentProps<C>, keyof PanelProps>
+	): {
+		component: C;
+		props: (id: MenuId) => Omit<ComponentProps<C>, keyof PanelProps>;
+	} & PanelEntryBrand {
+		return { component, props, __panelEntry: true };
 	}
 
 	const STATIC_PANELS = {
 		// `withEditor` is named HERE rather than spread onto every dispatched
 		// component below, so the prop list beside it stays the complete, checked
 		// list. See `PanelProps`.
-		blockType: panelEntry(MenuPanel, () => ({
-			menuId: 'blockType' as const,
+		blockType: panelEntry(MenuPanel, (id) => ({
+			menuId: id,
 			items: toolbar.blockTypeItems,
 			activeKey: toolbar.tb.blockType,
 			label: labels?.blockType ?? 'Block type',
 			withEditor
 		})),
-		align: panelEntry(MenuPanel, () => ({
-			menuId: 'align' as const,
+		align: panelEntry(MenuPanel, (id) => ({
+			menuId: id,
 			items: toolbar.alignItems,
 			activeKey: toolbar.tb.align,
-			label: labels?.align ?? 'Align',
+			// The SAME default as the trigger that opens this panel (`Toolbar`'s
+			// `alignLabel`): one menu with one name, whichever surface is reading it.
+			label: labels?.align ?? 'Align text',
 			withEditor
 		})),
 		find: panelEntry(FindPanel, () => ({
@@ -173,7 +177,7 @@
 		// shape is checked by `panelEntry`'s signature, where the component is known.
 	} satisfies Record<
 		Exclude<MenuId, PaletteId | 'link'>,
-		{ props: () => unknown } & PanelEntryBrand
+		{ props: (id: MenuId) => unknown } & PanelEntryBrand
 	>;
 
 	/**
@@ -190,7 +194,7 @@
 	type StaticPanelId = keyof typeof STATIC_PANELS;
 
 	function staticPanelFor(id: MenuId | null): StaticPanelId | null {
-		return id != null && id in STATIC_PANELS ? (id as StaticPanelId) : null;
+		return id != null && Object.hasOwn(STATIC_PANELS, id) ? (id as StaticPanelId) : null;
 	}
 
 	// One `$derived` for the whole map, so dispatching a panel does not
@@ -226,7 +230,7 @@
 			// under contravariance. That incomparability IS the reason the erasure is
 			// needed, so it is asserted rather than silenced.
 			spec: entry as unknown as DispatchedPanel,
-			props: entry.props()
+			props: entry.props(key)
 		};
 	});
 </script>

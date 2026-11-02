@@ -100,9 +100,11 @@ describe('PanelSwitch', () => {
 		// `MenuPanel`'s `label` is required and is what a screen reader announces;
 		// both entries supply one and they differ.
 		const shell = mountSwitch(makeShell());
+		// The SAME defaults `Toolbar` composes into its trigger names, so the
+		// trigger that owns a panel and the panel itself cannot diverge.
 		for (const [id, label] of [
 			['blockType', 'Block type'],
-			['align', 'Align']
+			['align', 'Align text']
 		] as const) {
 			openMenu(shell, id);
 			expect(document.querySelector('[role="menu"]')?.getAttribute('aria-label')).toBe(label);

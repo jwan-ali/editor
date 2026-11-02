@@ -236,18 +236,44 @@ export function callHostCallback(label: string, callback: () => void): void {
  * the module's own sentence, which is what the host would have got by omitting
  * the function.
  *
- * Reported once per `label`, not once per call: a cell-label function runs a
- * hundred times per grid open, and `reportDegradation` reaches the host channel
- * in production too — a broken host label would otherwise deliver a hundred
- * identical reports for one fault.
+ * Reported once per FAULT — not once per call, and not once per process: a
+ * cell-label function runs a hundred times per grid open, and
+ * `reportDegradation` reaches the host channel in production too, so a broken
+ * host label would otherwise deliver a hundred identical reports for one
+ * fault. A read that SUCCEEDS re-arms the gate: without that, a host that
+ * repairs its callback and later breaks it again is never reported a second
+ * time for the rest of the session.
  */
-const containedHostReads = new Set<string>();
-export function callHostValue<T>(label: string, read: () => T, fallback: T): T {
+const containedHostReads = new WeakMap<object, Set<string>>();
+/** Keyed per SOURCE — the host callback, when the caller passes one — because a
+ * label alone is not an identity: two mounted editors reading `labels.tableCell`
+ * through two different functions are two faults, and a label-keyed latch
+ * reported only the first until it healed. */
+const unanchoredHostReads = new Set<string>();
+export function callHostValue<T>(
+	label: string,
+	read: () => T,
+	fallback: T,
+	/** The HOST callback this read goes through, when the caller has it. Used as
+	 * the latch's identity so one surface's fault cannot silence another's. */
+	anchor?: object
+): T {
+	// Allocated ONCE per source: the set is stored on creation, so the common
+	// (successful) read does not build a throwaway one per call.
+	let faults = anchor ? containedHostReads.get(anchor) : unanchoredHostReads;
+	if (!faults) {
+		faults = new Set<string>();
+		containedHostReads.set(anchor!, faults);
+	}
 	try {
-		return read();
+		const value = read();
+		// The fault is closed, so the next one is a new report. `delete` on a set
+		// that does not hold the label is a no-op, which is the common path.
+		faults.delete(label);
+		return value;
 	} catch (error) {
-		if (!containedHostReads.has(label)) {
-			containedHostReads.add(label);
+		if (!faults.has(label)) {
+			faults.add(label);
 			reportDegradation(`${label} failed; using the module default.`, error);
 		}
 		return fallback;

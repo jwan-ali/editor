@@ -1542,9 +1542,11 @@ describe('every bind:this target in Editor.svelte is $state', () => {
 	// THE MUTATION: `let containerEl: HTMLDivElement | undefined;` (dropping the
 	// `$state`) fails the `containerEl` row.
 	//
-	// A `bind:this` assignment is NOT a Svelte signal write, so on a plain `let`
-	// the compiler emits `non_reactive_update` and any `$effect` that READS one of
-	// these has no dependency on it — it runs once on mount and never again.
+	// A `bind:this` assignment WRITES the variable. Behind `$state` that write is
+	// a signal write, so an `$effect` that READS one of these tracks the binding;
+	// on a plain `let` there is no signal behind it, the compiler emits
+	// `non_reactive_update`, and the effect is subscribed to nothing the binding
+	// changes — it runs once on mount and never again.
 	// `Editor.svelte` has an effect that measures the scroll container and wires
 	// `scroll` + `observeSize` against it, keyed on `ready`; if the container were
 	// ever made conditional the effect would never re-arm and the listeners would

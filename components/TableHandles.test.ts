@@ -1283,6 +1283,43 @@ describe('TableHandles.svelte', () => {
 		await m.unmount();
 	});
 
+	it('a keyboard move leaves the band mounted with its handle focused', async () => {
+		// The regression: a move re-renders the handle set (the index is part of
+		// the element key), so the button that was pressed is unmounted — and the
+		// pointer's teardown then reclaimed the caret, which left `Alt+Arrow`
+		// working exactly once and the handles gone after it.
+		//
+		// The pointer is left RESTING on the table here on purpose: that is the
+		// case the caret path yields to, and the one where a naive rebuild would
+		// keep the pre-move set.
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		const handle = handleButtons()[0]!;
+		handle.focus();
+		handle.dispatchEvent(new Event('focus', { bubbles: false }));
+		handle.dispatchEvent(
+			new KeyboardEvent('keydown', {
+				key: 'ArrowDown',
+				altKey: true,
+				bubbles: true,
+				cancelable: true
+			})
+		);
+		// The move settles a promise (the on-demand tables chunk), then a frame for
+		// the rebuilt button.
+		await Promise.resolve();
+		await Promise.resolve();
+		await nextFrame();
+		expect(handleButtons()).toHaveLength(2);
+		expect(
+			document.activeElement?.classList.contains('tbl-handle'),
+			'focus is back on a handle, not on <body>'
+		).toBe(true);
+		expect(m.announce).toHaveBeenCalled();
+		await m.unmount();
+	});
+
 	it('releases the pointer claim when the pointer leaves the container, so blur can drop the band', async () => {
 		// The latch: `pointerOverTable` is reset by the two arms that resolve "no
 		// table", but the arms that tear the band down for another reason — the
@@ -1471,6 +1508,24 @@ describe('TableHandles.svelte', () => {
 		window.dispatchEvent(new Event('scroll'));
 		await Promise.resolve();
 		expect(handle.hasAttribute('aria-controls')).toBe(false);
+		await m.unmount();
+	});
+
+	it('describes the handle band with the keyboard-reorder instruction', async () => {
+		// The group carries the instruction as a DESCRIPTION, and the id is
+		// allocated post-mount by `createFormIds` — so this is the assertion that
+		// fails when that allocation is read once at init instead of derived: both
+		// attributes then render `undefined` and a fence comparing them to each
+		// other would pass on the tautology.
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		const band = handleButtons()[0]!.parentElement!;
+		expect(band.getAttribute('role')).toBe('group');
+		const describedBy = band.getAttribute('aria-describedby');
+		expect(describedBy, 'the group names its instruction node').toBeTruthy();
+		expect(document.getElementById(describedBy!)).not.toBeNull();
+		expect(document.getElementById(describedBy!)!.textContent).toContain('Alt+Arrow');
 		await m.unmount();
 	});
 
@@ -1719,31 +1774,32 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 		// claim: the direct calls that remain must all be inside `clearHandles`
 		// itself, inside `onHandleFocusOut` (which has just been told focus left, so
 		// the guard would refuse anyway — and whose second arm exists for exactly
-		// that: it releases a band frozen under the latch), or on the DRAG's two
-		// exits — `onPointerUp`'s abort (no editor, no table, no target: there is
-		// nothing to move) and `commitDrop`'s teardown (a completed drop moved the
-		// DOM out from under the mounted band, so the stale set must go rather than
-		// be pinned by the latch), and on `commitDrop`'s REJECTION arm (the dynamic
-		// `@tiptap/pm/tables` import can fail, and a silently no-op drag would leave
-		// the band describing a row that never moved). All of them are followed by
-		// `focusDocument`, so nothing is left stranded on `<body>`.
+		// that: it releases a band frozen under the latch), on `onPointerUp`'s
+		// abort (no editor, no table, no target: there is nothing to move), and on
+		// the move's two exits in `releaseAfterMove`/`resumeBand`. A completed move
+		// renames the buttons, so the stale set must go rather than be pinned by
+		// the latch — and each exit answers the focus question for its own input
+		// (the pointer reclaims the caret, the keyboard refocuses the handle).
 		//
 		// The DECLARATION matches the same pattern; excluding it keeps the number an
 		// assertion about the discipline rather than about the spelling.
 		const direct = code.match(/(?<!function )\bdropHandles\(\)/g) ?? [];
 		expect(direct.length, 'only the intended call sites remain').toBe(6);
-		// The keyboard MOVE has the same shape as a completed drop (the DOM moved
-		// under pre-move indices), and it gets there by DELEGATING to `commitDrop`
-		// rather than by repeating its body: the repeat had no catch, so a chunk
-		// failure on that path was swallowed with nothing announced. The delegation
-		// is what this asserts now — the teardown itself is `commitDrop`'s, fenced
-		// below.
+		// The keyboard MOVE delegates to `commitDrop` rather than repeating its
+		// body: the repeat had no catch, so a chunk failure on that path was
+		// swallowed with nothing announced. What it does NOT share is the exit —
+		// `keepBand` hands the band to `resumeBand`, because reclaiming the caret
+		// there unmounted the button the user had just pressed.
 		expect(bodyOf('moveBandFromKeyboard')).toContain('commitDrop(');
+		expect(bodyOf('moveBandFromKeyboard')).toContain('tableEl, true);');
 		expect(bodyOf('onHandleFocusOut')).toContain('dropHandles();');
 		expect(bodyOf('onPointerUp')).toContain('dropHandles();');
 		expect(bodyOf('onPointerUp')).toContain('focusDocument();');
-		expect(bodyOf('commitDrop')).toContain('dropHandles();');
-		expect(bodyOf('commitDrop')).toContain('focusDocument();');
+		expect(bodyOf('releaseAfterMove')).toContain('if (keepBand)');
+		expect(bodyOf('releaseAfterMove')).toContain('dropHandles();');
+		expect(bodyOf('releaseAfterMove')).toContain('focusDocument();');
+		expect(bodyOf('resumeBand')).toContain('focusedHandleKey = null;');
+		expect(bodyOf('resumeBand')).toContain('button.focus();');
 		const clear = bodyOf('clearHandles');
 		expect(clear).toContain('if (handleFocused()) return;');
 		expect(clear).toContain('dropHandles();');

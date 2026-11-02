@@ -1,7 +1,9 @@
 // Shared editor types — split from Editor.svelte so hosts that only need the
-// types don't have to import from the component file. Editor.svelte re-exports
-// them; its `let { … } = $props()` is typed as HostProps (kept structurally in
-// sync — the doc comment below says so) to avoid a circular runtime import.
+// types don't have to import from the component file. They reach consumers
+// through the module's barrel (`index.ts`), NOT through `Editor.svelte`: that
+// file has no `<script module>` re-export, and its `let { … } = $props()` is
+// typed as HostProps (kept structurally in sync — see that type's doc) to avoid
+// a circular runtime import.
 
 import type { EditorMenusConfig } from './editor-menus';
 import type { UploadProgress, UploadResult } from './upload';
@@ -35,7 +37,13 @@ export type EditorFns = {
  * status sentences and error copy still live at their sites. Those need a
  * message-catalogue seam rather than a prop (a half-translated editor with an
  * English error paragraph is worse than none), and this type is the first
- * slice — the surface names — so that two editors on one page can already be	 * told apart. See docs/details/editor-accessibility.md §"Two editors on one page".
+ * slice — the surface names — so that two editors on one page can already be
+ * told apart. See docs/details/editor-accessibility.md §"Two editors on one page".
+ *
+ * The boundary is CHROME surface names only. The selection bubble's own surface
+ * labels (`Editor actions`, `Link preview`, `Edit link`, `Edit image alt text`)
+ * and every string INSIDE a surface are on the catalogue side of it, not here —
+ * say so before adding a field, so the two halves do not grow two dialects.
  *
  * The GENERATED control names are FUNCTION fields, because they vary per
  * control rather than per surface: a handle needs its index and a size-grid
@@ -59,6 +67,16 @@ export type EditorLabels = {
 	tableSize?: string;
 	/** The toolbar link form's dialog label. */
 	link?: string;
+	/** The selection bubble's four surfaces: its action row (`role="toolbar"`),
+	 * its link preview, and the two forms it can show — each form's surface name
+	 * and its field-group name. The bubble is the module's most-used floating
+	 * surface, so it is the one place an untranslatable name is most visible. */
+	bubbleActions?: string;
+	linkPreview?: string;
+	linkForm?: string;
+	linkFormGroup?: string;
+	imageForm?: string;
+	imageFormGroup?: string;
 	/** The table band's `role="group"` label. */
 	tableControls?: string;
 	/** The table band's action bubble label. */
@@ -77,7 +95,12 @@ export type EditorLabels = {
 	tableSizeHint?: string;
 };
 
-/** Props of `Editor.svelte`. Kept structurally in sync with its `$props()` destructure. */
+/** Props of `Editor.svelte`. Kept structurally in sync with its `$props()` destructure.
+ *
+ * Every field is optional BY CONSTRUCTION: the reverse-direction check
+ * (`Editor.svelte#assertPropsCovered`) only bites for names the type DECLARES, so
+ * all-optional is what makes the check possible. A required host prop is therefore
+ * not expressible here without replacing that mechanism. */
 export type HostProps = {
 	/**
 	 * Read once at mount: the document is set during wiring and later changes

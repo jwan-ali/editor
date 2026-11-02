@@ -122,14 +122,12 @@
 .tiptap-wrap .ed-dim {
 	color: var(--ed-muted-fg);
 }
-/* Placeholder spacer for menu items that lack a checkmark — same
-   dimensions as .ed-ic so the row stays aligned. Scoped: always inside the
-   wrap (MenuPanel renders at the component root). */
+/* Placeholder spacer for menu items that lack a checkmark. It wears `.ed-ic`
+   for the box (same dimensions, so the row stays aligned) and adds only the
+   display the SVG root does not need. Scoped: always inside the wrap (MenuPanel
+   renders at the component root). */
 .tiptap-wrap .ed-ic-sp {
 	display: inline-block;
-	width: var(--ed-icon);
-	height: var(--ed-icon);
-	flex-shrink: 0;
 }
 /* Visually-hidden labels live in tokens.css (shared with the slash popup's
    .sc-live — one declaration, two names). */
@@ -219,15 +217,10 @@ button.ed-trig--lbl {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
 }
-.ed-tbb:disabled {
-	opacity: var(--ed-disabled-opacity);
-	cursor: not-allowed;
-}
-/* Disabled-bubble parity with .ed-tbb/.ed-btn/.ed-ftgl: the unsafe-Open
-   affordance renders disabled with an explanatory tip — without dimming it
-   looks identical to an enabled button. */
-button.ed-cmb:disabled,
-button.ed-linkcard-act:disabled {
+/* ONE disabled dimming rule for every control that can be disabled. The same
+   two declarations were written out per control family, so a fifth family
+   would look enabled — an invisible failure rather than a loud one. */
+.tiptap-wrap :is(.ed-tbb, .ed-cmb, .ed-linkcard-act, .ed-btn):disabled {
 	opacity: var(--ed-disabled-opacity);
 	cursor: not-allowed;
 }
@@ -265,8 +258,8 @@ button.ed-btn {
    leaving the pair alone is structural and still true — collecting them would
    move each block out of its own file's position, and this module depends on
    source order in ways its own comments name: `.code-lang-menu` after
-   `.ed-panel--menu`, `button.ed-danger` after the shared icon-square rule,
-   `button.ed-btn--sm:hover` after the accent hover. One combined list is a
+   `.ed-panel--menu`,   `button.ed-danger` after the shared icon-square rule,
+   `button.ed-btn--xs.ed-btn--outline:hover` after the accent hover. One combined list is a
    tidier-looking rule and a subtler break than the duplication it removes. The
    pair is two lines and reads identically everywhere; leave it. See
    docs/details/editor-styling.md. */
@@ -277,22 +270,9 @@ button.ed-btn--xs {
 	background: var(--ed-primary);
 	color: var(--ed-primary-fg);
 }
-button.ed-btn--sm:hover,
-button.ed-btn--xs:hover {
-	background: var(--ed-primary);
-}
-/* The `color-mix()` half is an ENHANCEMENT behind a feature query, not a
-   second declaration in the same rule. A two-declaration pair is INERT when
-   the plain half contains a `var()`: both halves are then unchecked at parse
-   time, the cascade discards the plain one outright, and only the winner's
-   value is computed — where the unsupported function makes it invalid at
-   computed-value time, which resolves to `unset` rather than to the fallback.
-   The hover fill would VANISH (transparent) in exactly the engines the pair
-   exists to serve.
-
-   The query tests `color` for every site in the module: `color-mix()` is a
-   `<color>` function, so an engine that supports it accepts it wherever a
-   colour is accepted. See docs/details/editor-styling.md. */
+/* The `color-mix()` half rides in an `@supports` block, never as a second
+   declaration beside a plain one — the file header states the rule once, and
+   docs/details/editor-styling.md records the measurements. */
 @supports (color: color-mix(in srgb, red 50%, blue)) {
 	button.ed-btn--sm:hover,
 	button.ed-btn--xs:hover {
@@ -393,14 +373,6 @@ button.ed-btn--icon {
 button.ed-btn--icon:hover {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
-}
-/* `button.` prefixed like every other `ed-btn*` rule, so the note above it
-   ("applies to every `ed-btn*` … button rule below") stays true in one place.
-   It won anyway at (0,2,0) over the (0,1,1) base, so the disabled dimming
-   applied either way. */
-button.ed-btn:disabled {
-	opacity: var(--ed-disabled-opacity);
-	cursor: not-allowed;
 }
 /* The one danger ramp, at the specificity every carrier needs: a single
    `button.ed-danger` rule is (0,1,1), and the hover rules it has to beat are

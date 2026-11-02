@@ -49,14 +49,15 @@ export type UploadResult = { url: string; error?: '' } | { error: string; url?: 
  * The log for an upload that failed for a reason the user is only told about
  * indirectly.
  *
- * ONE string for both paths, and the `source` is what makes it a function: a
- * network failure inside the built-in uploader and a host `uploadImage` that
- * THREW are different bugs with different fixes, and the console has to tell
- * them apart. Mirrors `contextActionFailedMessage` in `editor-menus.ts` for the
+ * ONE string for all three paths, and the `source` is what makes it a function: a
+ * network failure inside the built-in uploader (`fetch`, or XHR when it was
+ * given a progress channel) and a host `uploadImage` that THREW are different
+ * bugs with different fixes, and the console has to tell them apart — including
+ * which of the two transports the built-in one actually took. Mirrors `contextActionFailedMessage` in `editor-menus.ts` for the
  * same reason; this one's six call sites are all in this file, so it is
  * exported only for `upload.test.ts`.
  */
-export function uploadFailedMessage(source: 'fetch' | 'host-callback'): string {
+export function uploadFailedMessage(source: 'fetch' | 'xhr' | 'host-callback'): string {
 	return `Editor: image upload failed (${source}).`;
 }
 
@@ -258,6 +259,10 @@ export function pickImageFile(
 		// initializer to order, so the TDZ hazard the ids carried is gone:
 		// `settle` and the handlers below close over these, and arming any of
 		// them in place would have read `settle` before its `const` initializer.
+		// Declared WITH the timers, because `settle` (which the ceiling timer can
+		// reach) dereferences it: a declaration further down is a TDZ hazard for
+		// any path that settles before that line.
+		const pickListeners = new AbortController();
 		const focusGraceTimer = createTimeout();
 		const fallbackTimer = createTimeout();
 		const ceilingTimer = createTimeout();
@@ -320,12 +325,9 @@ export function pickImageFile(
 			if (!settled) settle(input.files?.[0] ?? null);
 		};
 		ceilingTimer.set(() => settle(null), PICKER_CEILING_MS);
-		// One controller for this pick's four listeners: they are all short-lived,
-		// and a picker that has already settled must not be holding a window
-		// listener. The controller is declared beside the timers because it is
-		// the same kind of per-pick resource, and `settle` is a closure over
-		// both.
-		const pickListeners = new AbortController();
+		// One controller for this pick's four listeners, declared above: they are
+		// all short-lived, and a picker that has already settled must not be
+		// holding a window listener.
 		window.addEventListener('blur', onWindowBlur, { signal: pickListeners.signal });
 		input.addEventListener('change', () => settle(input.files?.[0] ?? null), {
 			signal: pickListeners.signal
@@ -443,7 +445,7 @@ function uploadImageFileViaXhr(
 				// the user-facing report, and an upload failure is not the
 				// silent-forever class `onError` exists for.
 				if (import.meta.env.DEV)
-					console.error(uploadFailedMessage('fetch'), new Error('XHR status 0'));
+					console.error(uploadFailedMessage('xhr'), new Error('XHR status 0'));
 				finish({ error: timedOut() ? IMAGE_UPLOAD_TIMEOUT_MESSAGE : IMAGE_UPLOAD_FAILED_MESSAGE });
 				return;
 			}
@@ -452,7 +454,7 @@ function uploadImageFileViaXhr(
 		xhr.onerror = () => {
 			signal?.removeEventListener('abort', onAbort);
 			if (import.meta.env.DEV)
-				console.error(uploadFailedMessage('fetch'), new Error('XHR network error'));
+				console.error(uploadFailedMessage('xhr'), new Error('XHR network error'));
 			finish({ error: timedOut() ? IMAGE_UPLOAD_TIMEOUT_MESSAGE : IMAGE_UPLOAD_FAILED_MESSAGE });
 		};
 		xhr.onabort = () => {
@@ -465,7 +467,7 @@ function uploadImageFileViaXhr(
 			xhr.send(fd);
 		} catch (err) {
 			signal?.removeEventListener('abort', onAbort);
-			if (import.meta.env.DEV) console.error(uploadFailedMessage('fetch'), err);
+			if (import.meta.env.DEV) console.error(uploadFailedMessage('xhr'), err);
 			finish({ error: IMAGE_UPLOAD_FAILED_MESSAGE });
 		}
 	});

@@ -43,8 +43,8 @@ export function createLiveMessage() {
 		message = '';
 		if (!next) {
 			// Nothing armed, and the blank above is the whole act: a retire here
-			// would only be able to cancel someone ELSE's repaint.
-			ticket++;
+			// would only be able to cancel someone ELSE's repaint. `mine` above has
+			// already superseded every earlier retire, so no second bump is needed.
 			return () => {};
 		}
 		let spoken = false;

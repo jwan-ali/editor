@@ -191,7 +191,7 @@
 				{#if active}
 					<span aria-hidden="true" class="ed-ic-wrap"><Check class="ed-ic"></Check></span>
 				{:else}
-					<span class="ed-ic-sp" aria-hidden="true"></span>
+					<span class="ed-ic ed-ic-sp" aria-hidden="true"></span>
 				{/if}
 			</button>
 		{/each}

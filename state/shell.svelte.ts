@@ -33,6 +33,7 @@ import { createContextMenuState } from './context-menu.svelte';
 import { createCaretTick } from './caret-tick.svelte';
 import { createTooltipState } from './tooltip.svelte';
 import { createTableGridState } from './table-grid.svelte';
+import { createLiveMessage } from './live-message.svelte';
 import { fireAndForget } from './defer';
 
 /** Config for one swatch palette panel (toolbar slot and bubble slot share it).
@@ -134,6 +135,11 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		findMirrorOpen = open;
 		opts.onFindOpen?.(open);
 	};
+
+	// The BAND's own announcement channel. It is a third region rather than the
+	// bubble's, for the reason the panel family got its own: a drag's drop target
+	// and a copy confirmation on one region would retire each other's sentence.
+	const bandLive = createLiveMessage();
 
 	const tooltip = createTooltipState({ getRootEl: opts.getWrapEl });
 	// Scoped closer AND a scoped trigger — see `createTableGridState`'s parameter
@@ -251,6 +257,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		// docstring argues is load-bearing. Calling it here too would run the whole
 		// close choreography twice.
 		tableGrid.destroy();
+		bandLive.destroy();
 		toolbar.destroy();
 		bubble.destroy();
 		// After the bubble, which is the writer: the counter is the shell's, and it
@@ -274,6 +281,10 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		tableGrid,
 		actions,
 		palettes,
+		announceBand: bandLive.announce,
+		get bandLiveMessage() {
+			return bandLive.message;
+		},
 		destroy
 	};
 }
