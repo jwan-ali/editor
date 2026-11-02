@@ -86,20 +86,18 @@ export function deferOnce(ms: number, fn: () => void): void {
  * move on" without the handler, so the `void` and the `.catch` cannot drift
  * apart the way two independent halves of a pair can.
  *
- * The handler is deliberately empty. Every caller is genuinely best-effort: a
- * focus attempt on a torn-down editor, an upload that outlived its component, a
- * menu that mounted into a detached node. Those are the module's documented
- * RECOVERABLE-BY-DESIGN cases. Anything that needs to REPORT belongs in a
- * status row, not here — this function's contract is that the failure is
- * dropped, so a caller that needs to know must not use it.
+ * The failure is DROPPED: every caller is the documented RECOVERABLE-BY-DESIGN
+ * kind, and anything that needs REPORTING belongs in a status row. PRODUCTION
+ * stays silent; DEV warns, because a rejection here is also how a BROKEN
+ * continuation (a throw inside `pickImage`) shows up once. Deliberately not
+ * `reportDegradation`: that channel reaches the host's `onError` in production.
  *
  * See docs/editor.md §"Repairs and degradation".
  */
 export function fireAndForget(promise: Promise<unknown>): void {
-	promise.catch(() => {
-		// Intentionally empty — see the docstring. The module's rule is that a
-		// swallowed rejection NAMES its cause; here the cause is the docstring's
-		// RECOVERABLE-BY-DESIGN claim, so the body itself stays empty.
+	promise.catch((error: unknown) => {
+		if (!import.meta.env.DEV) return;
+		console.warn('Editor: a fire-and-forget task rejected.', error);
 	});
 }
 

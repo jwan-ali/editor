@@ -719,9 +719,10 @@
 		// "the row stopped being where it was" is not an outcome a screen-reader
 		// user can perceive at all — the same reason the failure half has always
 		// had a sentence.
-		// A DECLINE is the documented `false`; the catch above is the only reported
-		// half, so this DEV breadcrumb is the only diagnostic for a refused move.
-		if (!ok && import.meta.env.DEV) {
+		// A DECLINE is the documented `false`, and the catch above is the only
+		// reported half — so this is the one diagnostic for a refused move. Not
+		// DEV-gated: the seam gates its console and reaches the host in production.
+		if (!ok) {
 			reportDegradation(`table band move was declined (${state.side} ${state.index} → ${target}).`);
 		}
 		announce?.(ok ? bandMovedMessage(state.side) : ACTION_FAILED_MESSAGE);
@@ -1168,13 +1169,10 @@
 		//
 		// See docs/details/editor-tables.md §The band decline is a NORMAL answer.
 		const decline = () => {
-			// The message carries no `Editor:` prefix — the seam adds it. Announced as
-			// well as logged: `bandCommand(...) === false` is the DOCUMENTED NORMAL
-			// answer for a stale band, and the DEV log is a developer breadcrumb the
-			// user gets nothing from. The wording is the string ContextBubble announces.
-			if (import.meta.env.DEV) {
-				reportDegradation(bandActionDeclinedMessage(id));
-			}
+			// The seam adds the `Editor:` prefix. Reported as well as announced:
+			// `bandCommand(...) === false` is the DOCUMENTED NORMAL answer for a
+			// stale band, and a breadcrumb the user gets nothing from. Not DEV-gated.
+			reportDegradation(bandActionDeclinedMessage(id));
 			announce?.(ACTION_FAILED_MESSAGE);
 			teardownBandBubble();
 		};
@@ -1203,12 +1201,18 @@
 				return;
 			}
 		} else {
+			// The TEARDOWN comes BEFORE the await. `openHandle` stays set while the
+			// promise is pending and `onPointerMove` returns early on it, so a host
+			// action that never answers froze the overlay outright. No ceiling can be
+			// imposed on a host promise, so this stops WAITING instead; nothing the
+			// teardown drops is needed (`handle`, `ed`, `tableEl` are captured above).
+			teardownBandBubble();
 			if (!(await outcome)) {
 				if (!alive.guard()) return;
 				decline();
 				return;
 			}
-			if (!alive.guard()) return;
+			return;
 		}
 		teardownBandBubble();
 	}
@@ -1469,6 +1473,9 @@
 	onDestroy(() => hoverPreview.destroy());
 	// …and a pending focus frame must not address a bubble that went with it.
 	onDestroy(() => focusFrame.destroy());
+	// …and the trigger's `aria-controls` must not outlive the bubble: only
+	// `closeBubble` released it, so an unmount with the bubble open stranded it.
+	onDestroy(() => setBubbleTrigger(null));
 </script>
 
 <!-- One band-bubble button. The band loop and the delete-table button are the

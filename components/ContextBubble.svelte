@@ -192,12 +192,6 @@
 	// (`resolveSelectionTableActions`), beside the resolver it filters: keeping
 	// the identity stable across caret ticks is what stops `rowActions` — and the
 	// `rowActionKey` built from it — re-allocating per keystroke.
-	// The three target kinds, each named ONCE: every surface question below is a
-	// combination of these, so a re-spelled `type === '…'` beside them is a second
-	// answer to the same question that can only drift.
-	const isText = $derived(bubble.contextMenu?.type === 'text');
-	const isLink = $derived(bubble.contextMenu?.type === 'link');
-	const isImage = $derived(bubble.contextMenu?.type === 'image');
 
 	/**
 	 * The action row as ONE list: selection actions, then caret-scoped table
@@ -254,37 +248,23 @@
 	const rowActionKey = $derived(
 		JSON.stringify(rowActions.map((entry) => [entry.action.id, entry.action.label]))
 	);
-	// The link PREVIEW card: a link target whose edit form is not open. It was a
-	// template `{@const}` only, which meant `bubbleKeys` (script scope) could
-	// not ask which surface it was on — and the card needs a different roving
-	// selector from the action row. Hoisted so both the template and the key
-	// handler read one definition.
-	const showCard = $derived(isLink && !bubble.contextLinkOpen);
-	/**
-	 * Whether the bubble is currently showing one of the three NON-ROW surfaces
-	 * (the link preview card, the link form, the alt-text form).
-	 *
-	 * Component scope rather than `{@const}`s in the block, because the RENDER
-	 * GATE reads it — and the gate considers the two action lists only. That is
-	 * the same shape of miss `roving.ts` already records as fixed for
-	 * `TableHandles` (`resolveBubbleButtons` returning a truthy empty object):
-	 * with a host config narrowing a section to an empty list
-	 * (`menus.link.edit: []`) the gate was false, so nothing rendered, while
-	 * `runMenuAction`, `openLinkForm` and the document-press gate all still
-	 * considered a bubble live and `focusEdge(null, …)` was a silent no-op. The
-	 * store was live and the surface was not.
-	 *
-	 * Built from `isText`/`isLink` rather than re-testing `type`: there is one
-	 * spelling of "is this target a link", and `showCard` below reads the same
-	 * derived, so the form gate and the card gate cannot disagree about the
-	 * target they are looking at.
-	 */
-	const showFormActive = $derived((isText || isLink) && bubble.contextLinkOpen);
-	const imageFormActive = $derived(isImage && bubble.contextImageAltOpen);
 	/**
 	 * WHICH surface, and its name — ONE decision, in the order the template renders,
-	 * read by the shell's label, `isFormSurface`, the card's modifier and the two
+	 * read by the shell's label, `isDialogSurface`, the card's modifier and the two
 	 * `keys` exceptions.
+	 *
+	 * The target TYPE is read here and nowhere else. `isText`/`isLink`/`isImage`
+	 * were three one-reader deriveds feeding two more (`showFormActive`,
+	 * `showCard`), so a single question had five names and a host config could
+	 * move one answer without the others.
+	 *
+	 * The render GATE reads this surface's own `visible`, which is the same shape
+	 * of miss `roving.ts` records for `TableHandles` (`resolveBubbleButtons`
+	 * returning a truthy empty object): with a host config narrowing a section to
+	 * an empty list (`menus.link.edit: []`) a gate over the ACTION LISTS only was
+	 * false, so nothing rendered while `runMenuAction`, `openLinkForm` and the
+	 * document-press gate all still considered a bubble live and `focusEdge(null,
+	 * …)` was a silent no-op. The store was live and the surface was not.
 	 */
 	type SurfaceKind = 'image' | 'link' | 'card' | 'actions';
 	const surface = $derived.by(
@@ -296,7 +276,12 @@
 			 * so "live but invisible" is not expressible. */
 			visible: boolean;
 		} => {
-			if (imageFormActive) {
+			const type = bubble.contextMenu?.type;
+			// No nested parens in a GUARD: `ContextBubble.test.ts` reads this ladder
+			// by matching `if (…) {? return { kind: … }`, and a guard whose inner
+			// pair closed first dropped its branch from the list the fence compared.
+			const linkLike = type === 'text' || type === 'link';
+			if (type === 'image' && bubble.contextImageAltOpen) {
 				return {
 					kind: 'image',
 					label: 'Edit image alt text',
@@ -304,10 +289,12 @@
 					visible: true
 				};
 			}
-			if (showFormActive) {
+			if (linkLike && bubble.contextLinkOpen) {
 				return { kind: 'link', label: 'Edit link', groupLabel: 'Link details', visible: true };
 			}
-			if (showCard) return { kind: 'card', label: 'Link preview', groupLabel: null, visible: true };
+			if (type === 'link') {
+				return { kind: 'card', label: 'Link preview', groupLabel: null, visible: true };
+			}
 			return {
 				kind: 'actions',
 				label: 'Editor actions',
@@ -316,7 +303,7 @@
 			};
 		}
 	);
-	// Derived FROM the kind rather than re-ORing the three inputs, so "is this a
+	// Derived FROM the kind rather than re-ORing the target flags, so "is this a
 	// labelled popup rather than the action row" cannot mean one thing for the
 	// render gate and another for the shell's `role`.
 	//
@@ -408,13 +395,13 @@
 	}
 	// ONE content key: a hand-maintained `void` list misses a `menus` change that
 	// keeps the action count identical, and every content swap has to tear down and
-	// rebuild the observer. It joins the merged row's ids AND labels — a label swap
-	// changes the measured width, an icon swap cannot (every glyph in the set is the
-	// same square). `\u0000` keeps the join injective: `rowActionKey` is serializer
-	// output, so no label can contain a raw NUL and spell another row's key.
-	const contentKey = $derived(
-		`${isLink}\u0000${isImage}\u0000${bubble.contextLinkOpen}\u0000${bubble.contextImageAltOpen}\u0000${rowActionKey}`
-	);
+	// rebuild the observer. `surface.kind` is the swap half — it changes on exactly
+	// the surface changes the old target/open flags spelled out — and the key joins
+	// the merged row's ids AND labels, because a label swap changes the measured
+	// width while an icon swap cannot (every glyph in the set is the same square).
+	// `\u0000` keeps the join injective: `rowActionKey` is serializer output, so no
+	// label can contain a raw NUL and spell another row's key.
+	const contentKey = $derived(`${surface.kind}\u0000${rowActionKey}`);
 	/** Whether a target is live — its OWN source, so the measure effect below runs
 	 * on open/close/content/element change and NOT per keystroke: `contextMenu` is
 	 * a `$state.raw` the caret rewrites every transaction, and reading it there

@@ -34,6 +34,7 @@
 		tableInsertLabel,
 		tablePreviewLabel
 	} from '../constants';
+	import { onDestroy } from 'svelte';
 	import { callHostValue } from '../state/defer';
 	import type { TableGridState } from '../state/table-grid.svelte';
 	import type { PanelState } from '../state/panel.svelte';
@@ -141,7 +142,8 @@
 			: window.matchMedia('(hover: hover) and (pointer: fine)');
 
 	/**
-	 * The live region's message IS the state, and `onmouseenter` is its ONE writer.
+	 * The live region's message IS the state, written by `onmouseenter` and
+	 * cleared by focus, leave, and a capability change.
 	 *
 	 * A region that mounts with its text announces nothing, each cell already
 	 * carries its own `aria-label` (so an arrow press would speak twice), and a
@@ -152,6 +154,17 @@
 	 * what stops an equal re-entry from invalidating it.
 	 */
 	let hoverMessage = $state('');
+	// A hybrid device can gain or lose its fine pointer MID-HOVER, and nothing else
+	// clears the region until the pointer moves again — so the clear rides `change`.
+	const clearHoverMessage = () => {
+		hoverMessage = '';
+	};
+	// A stubbed `matchMedia` in tests may answer without the listener pair.
+	const hoverListeners = new AbortController();
+	if (hoverMedia && typeof hoverMedia.addEventListener === 'function') {
+		hoverMedia.addEventListener('change', clearHoverMessage, { signal: hoverListeners.signal });
+		onDestroy(() => hoverListeners.abort());
+	}
 
 	function announceHover(rows: number, cols: number) {
 		if (hoverMedia && !hoverMedia.matches) return;
@@ -229,7 +242,7 @@
 	 * `mouseleave` does not bubble, so this fires on exit from the grid only.
 	 */
 	function onGridLeave() {
-		hoverMessage = '';
+		clearHoverMessage();
 		grid.clearHover();
 	}
 
@@ -243,6 +256,8 @@
 		// the cursor to here. Assigning through the setter would write a second,
 		// equal-but-distinct literal — and an equal write still invalidates.
 		grid.setHover(rows, cols);
+		// A keyboard move is not a hover; the cell's own `aria-label` speaks it.
+		clearHoverMessage();
 	}
 
 	function onCellClick(e: Event) {
@@ -370,7 +385,7 @@
 			// be dropped by `announceHover`'s compare. `grid.clearHover()` is
 			// deliberately NOT called — the pointer may still be over the grid, and
 			// its preview is then still true.
-			hoverMessage = '';
+			clearHoverMessage();
 		}}
 	>
 		{#each TABLE_GRID_CELLS as r (r)}
