@@ -933,16 +933,22 @@ export function uniqueActionIds(ids: readonly string[]): readonly string[] {
  * bubble used to hand-roll the same `{ menus, version }` cache, so a fix could
  * reach one path and miss the other). Frozen: the value is shared.
  */
-const selectionTableMemo = new WeakMap<
-	EditorMenusConfig,
-	{ version: number; actions: readonly ContextMenuAction[] }
->();
+const selectionTableMemo = new WeakMap<EditorMenusConfig, RegistryMemoEntry>();
 
 export function resolveSelectionTableActions(
 	menus: EditorMenusConfig = editorMenus
 ): readonly ContextMenuAction[] {
+	// The SAME contents fingerprint `resolveMenuActionsMemo` reads, for the same
+	// reason: `menus` is the outer key and it is compared by IDENTITY, so a host
+	// that edits `menus.table.edit` IN PLACE keeps that key. Delegating to the
+	// memoized resolver was not enough on its own — the outer entry was a cache
+	// in front of it, keyed only on `version`, so it handed back the previous
+	// filtered array for the life of the config. `sourceIds` is stored as a COPY
+	// because the host keeps mutating the original.
+	const sourceIds = configuredIdList(menus.table as MenuSectionConfig | undefined, 'edit');
 	const hit = selectionTableMemo.get(menus);
-	if (hit && hit.version === registryVersion) return hit.actions;
+	if (hit && hit.version === registryVersion && sameIdList(hit.sourceIds, sourceIds))
+		return hit.actions;
 	// FROZEN: the value is shared by every consumer of the bubble, so a mutating
 	// one would poison the cache silently.
 	const actions = Object.freeze(
@@ -950,7 +956,11 @@ export function resolveSelectionTableActions(
 			SELECTION_TABLE_ACTION_IDS.includes(action.id)
 		)
 	);
-	selectionTableMemo.set(menus, { version: registryVersion, actions });
+	selectionTableMemo.set(menus, {
+		version: registryVersion,
+		sourceIds: sourceIds ? [...sourceIds] : null,
+		actions
+	});
 	return actions;
 }
 

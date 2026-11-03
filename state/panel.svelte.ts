@@ -110,7 +110,7 @@ export function isCtxPaletteMenu(id: MenuId | null | undefined): boolean {
  * Three groups, one per kind of panel the slot names:
  *
  * - `.ed-item` (MenuPanel's command rows) and `.ed-sw` / `.ed-clear`
- *   (PalettePanel / Swatches' radios, which are not `.ed-item`).
+ *   (PalettePanel / Swatches' menuitemradios, which are not `.ed-item`).
  * - `button` and `.ed-tbc[tabindex="0"]` — the two form panels, `link` and
  *   `find`, whose controls are `.ed-btn` / `.ed-in` / `.ed-ftgl` and the
  *   `TipWrap` proxy span a disabled control leaves behind.
@@ -138,6 +138,14 @@ const PANEL_ROVE_SELECTOR = `.ed-item, .ed-sw, .ed-clear, ${ROVE_BUTTON_SELECTOR
  * already follows. Each panel keeps its OWN fallbacks (first row, empty state,
  * roving stop) beside its markup, because those are per-surface facts. */
 export const PANEL_CHECKED_SELECTOR = '[aria-checked="true"]';
+
+/** The panel's focus-on-open IDENTITY: slot + label, joined with a NUL so a host
+ * label containing the delimiter cannot forge another panel's key. One format,
+ * two consumers (`MenuPanel`, `PalettePanel`) — a third panel reads this instead
+ * of re-deriving a key it cannot check. */
+export function panelFocusKey(id: MenuId | null | undefined, label: string): string {
+	return `${id ?? ''}\u0000${label}`;
+}
 
 /** Per-panel traits, keyed by `MenuId`: the anchor side (the rest is clamped
  * on-screen) and whether the panel reclaims focus in its OWN close hook, so
@@ -518,17 +526,26 @@ export function createPanelState(opts: {
 			// The surface's own axis, declared next to its `role` in the markup
 			// (`PanelShell`'s `arrows` prop) and threaded here. `'vertical'` is
 			// right for a list-shaped panel; it is WRONG for the swatch palettes,
-			// which are a `flex-wrap` ROW carrying `role="radiogroup"` — so
+			// which are a `flex-wrap` ROW carrying `role="menu"` — so
 			// ArrowLeft/ArrowRight were neither consumed nor acted on there while
 			// ArrowUp/ArrowDown stepped along a horizontal strip, inverting the
-			// spatial mapping ARIA expects. A radiogroup must be navigable on all
-			// four arrows in its orientation.
+			// spatial mapping ARIA expects. A menu must be navigable on all four
+			// arrows in its orientation.
 			arrows,
 			close: () => {
 				if (owner) closeIfMenu(owner);
 			},
 			trigger: openTriggerEl
 		});
+	}
+
+	/** Announce only if no panel has OPENED since `epoch` was taken — the
+	 * close-then-settle rule `MenuPanel` and the shell's palette pick both need
+	 * (the epoch moves on opens, not closes, so a plain close still speaks).
+	 * `ContextBubble`'s gate is anchor identity, a different question. */
+	function announceIfOpen(epoch: number, message: string): void {
+		if (openEpoch !== epoch) return;
+		announce(message);
 	}
 
 	// Read-only slot access: every write goes through toggleMenu /
@@ -539,6 +556,7 @@ export function createPanelState(opts: {
 			return live.message;
 		},
 		announce,
+		announceIfOpen,
 		get openMenu() {
 			return openMenu;
 		},

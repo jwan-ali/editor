@@ -9,6 +9,7 @@
 	import type { WithEditor } from '../actions';
 	import type { EditorLabels } from '../types';
 	import { isPaletteMenu } from '../state/panel.svelte';
+	import { ALIGN_LABEL, BLOCK_TYPE_LABEL, LINK_PANEL_LABEL } from '../constants';
 	import MenuPanel from './MenuPanel.svelte';
 	import PalettePanel from './PalettePanel.svelte';
 	import TableGrid from './TableGrid.svelte';
@@ -132,6 +133,8 @@
 		return { component, props, __panelEntry: true };
 	}
 
+	// Names that belong to the SLOT (block type, align, the shell's link dialog)
+	// are resolved here; a single-surface panel's name is its own default.
 	const STATIC_PANELS = {
 		// `withEditor` is named HERE rather than spread onto every dispatched
 		// component below, so the prop list beside it stays the complete, checked
@@ -140,7 +143,7 @@
 			menuId: id,
 			items: toolbar.blockTypeItems,
 			activeKey: toolbar.tb.blockType,
-			label: labels?.blockType ?? 'Block type',
+			label: labels?.blockType ?? BLOCK_TYPE_LABEL,
 			withEditor
 		})),
 		align: panelEntry(MenuPanel, (id) => ({
@@ -149,7 +152,7 @@
 			activeKey: toolbar.tb.align,
 			// The SAME default as the trigger that opens this panel (`Toolbar`'s
 			// `alignLabel`): one menu with one name, whichever surface is reading it.
-			label: labels?.align ?? 'Align text',
+			label: labels?.align ?? ALIGN_LABEL,
 			withEditor
 		})),
 		find: panelEntry(FindPanel, () => ({
@@ -162,10 +165,12 @@
 			grid: tableGrid,
 			label: labels?.table,
 			groupLabel: labels?.tableSize,
+			formLabel: labels?.tableSizeForm,
 			cellLabel: labels?.tableCell,
 			rowsLabel: labels?.tableRows,
 			columnsLabel: labels?.tableColumns,
 			insertLabel: labels?.tableInsert,
+			previewLabel: labels?.tablePreview,
 			sizeHint: labels?.tableSizeHint
 		}))
 		// `unknown` as the value type, deliberately: Svelte's `Component<P>` is
@@ -254,7 +259,7 @@
 	<PanelShell
 		{panel}
 		role="dialog"
-		label={labels?.link ?? 'Add or edit link'}
+		label={labels?.link ?? LINK_PANEL_LABEL}
 		extraClass="ed-panel--link"
 	>
 		<!-- `onclose` is explicit rather than defaulted from `panel.closeMenu()`

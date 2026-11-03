@@ -17,7 +17,9 @@
 		bandDropTargetMessage,
 		bandEdgeMessage,
 		bandMovedMessage,
+		COLUMN_HANDLE_ROLE,
 		columnHandleLabel,
+		ROW_HANDLE_ROLE,
 		rowHandleLabel,
 		TABLE_ACTIONS_LABEL,
 		TABLE_BAND_INSTRUCTION,
@@ -634,6 +636,11 @@
 			// failing to load (offline, a stale deploy). Geometry refusals arrive as
 			// `false` instead. `fireAndForget` would drop it with no report at all.
 			reportDegradation('table move failed.', error);
+			// NOT marked stale, unlike the drag supersession below: this rejection is
+			// the failed chunk load, so no transaction was applied and the mounted
+			// band still describes the document truthfully. The `drag` path sets it
+			// because there the move DID apply. A `moveBandTo` that can fail halfway
+			// would make this arm wrong — say so before adding one.
 			if (!alive.guard() || drag) return;
 			await releaseAfterMove(ed, state.side, keepBand);
 			announce?.(ACTION_FAILED_MESSAGE);
@@ -1015,31 +1022,11 @@
 	);
 
 	/**
-	 * Where a handle's FOCUSOUT left focus, asked before anything is torn down.
-	 *
-	 * **The latch this file spends so much care on survives only if this arm can
-	 * see the destination.** Focus leaves the element being left before the next
-	 * one is focused, so dropping the handle set here unmounts the button the
-	 * browser is about to focus — and a focused element that is REMOVED does not
-	 * reliably fire focus events, so `onHandleFocus` runs, sets the key back, and
-	 * the element is then gone: the latch is stuck and
-	 * `clearHandles` is a no-op for the rest of the component's life. It is the
-	 * exact failure `dropHandles` documents, reached through the one door that
-	 * guard cannot cover, and it is reachable with Tab alone (row handle →
-	 * column handle, or either → the open bubble).
-	 *
-	 * **The listener is `focusout` and not `blur`, and that is load-bearing.**
-	 * `relatedTarget` is defined for `focusin`/`focusout`; `blur` carries it in
-	 * Chromium but not in WebKit, which is what Tauri renders in on macOS and
-	 * Linux — so a `blur` binding reads `undefined` there, `isOverlayChrome(null)`
-	 * is false, and the guard this function exists for is a no-op exactly in the
-	 * shipped desktop build. `focusout` bubbles, but the handler is bound on the
-	 * button itself and the button has no children, so the bubble cannot deliver
-	 * a descendant's event here.
-	 *
-	 * `isOverlayChrome` rather than a `.tbl-handle` test: the bubble is the other
-	 * surface focus can land in, and it is the same predicate every other arm on
-	 * this component uses to tell "ours" from "somewhere else".
+	 * Where a handle's FOCUSOUT left focus, asked before anything is torn down:
+	 * dropping the set here unmounts the button the browser is about to focus, and
+	 * a removed focused element fires no focus events, which strands the latch.
+	 * `focusout`, not `blur`: `relatedTarget` is undefined on `blur` in WebKit —
+	 * the engine Tauri renders in.
 	 */
 	function focusStaysInOverlay(e: FocusEvent): boolean {
 		return isOverlayChrome(asElement(e.relatedTarget));
@@ -1374,10 +1361,14 @@
 	}
 
 	function onWindowScrollOrResize(e: Event) {
-		// `resize` always invalidates (the clamp and the flip both depend on the
+		// `resize` invalidates the CLAMP and the flip (both depend on the
 		// viewport); a `scroll` only when it is one of the scrollers the table is
 		// placed against.
 		if (e.type === 'scroll' && !scrollMovesTheTable(e)) return;
+		// …but a resize that did not move the table is not this GESTURE's.
+		if (e.type === 'resize' && drag && handlesTableEl && handlesTableRect) {
+			if (sameRectWithin(handlesTableRect, handlesTableEl.getBoundingClientRect())) return;
+		}
 		// A refused teardown is RECORDED: `clearHandles` honours the focus latch, so
 		// the stale mark is what lets `onHandleFocusOut` drop the band at next blur.
 		handlesStale = true;
@@ -1450,6 +1441,8 @@
 		};
 	});
 
+	// The registry subscription's own root scope — see `createRegistryVersion`.
+	onDestroy(registry.destroy);
 	onDestroy(viewport.destroy);
 	// A pending hover frame must not repaint a band on a surface that is gone.
 	onDestroy(() => hoverPreview.destroy());
@@ -1517,9 +1510,9 @@
 />
 {#if handles.length > 0}
 	<!-- `role="group"`, and it is not decoration: `Editor.svelte` renders this
-	     overlay BEFORE the document host, so in reading order a screen-reader
-	     user meets "Row 2 actions" / "Column 1 actions" with nothing saying what
-	     they belong to. A group with a name is the cheapest answer that does not
+	     overlay AFTER the document host, so in reading order the handles follow
+	     the article — but "Row 2 actions" on its own still says nothing about
+	     what it acts on. A group with a name is the cheapest answer that does not
 	     change the roving contract (`role="none"` would DELETE the context this
 	     exists to add). The bubble stays OUTSIDE the group: it is its own named
 	     surface with its own keyboard contract. -->
@@ -1563,8 +1556,12 @@
 				style:top={`${handle.y}px`}
 				aria-label={handleLabel}
 				/* A button whose primary affordance is a drag: "row handle" names what it
-				   is, which its label ("Row 2 actions") and the painted band cannot. */
-				aria-roledescription={handle.side === 'row' ? 'row handle' : 'column handle'}
+				   is, which its label ("Row 2 actions") and the painted band cannot. The
+				   description is a LABEL field because a translated name followed by an
+				   English role is the same partial translation as the reverse. */
+				aria-roledescription={handle.side === 'row'
+					? (labels?.rowHandleRole ?? ROW_HANDLE_ROLE)
+					: (labels?.columnHandleRole ?? COLUMN_HANDLE_ROLE)}
 				aria-expanded={isOpen}
 				aria-keyshortcuts={handle.side === 'row'
 					? TABLE_BAND_KEYSHORTCUTS.row

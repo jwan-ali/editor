@@ -113,6 +113,18 @@
 	   sync and a re-skinned host cannot drift one surface. */
 	--ed-doc-min-h: 400px;
 	--ed-ctl-h: 1.7rem;
+	/* The compact popover's width, and the slash popup's height ceiling. The same
+	   16rem was written by hand on three surfaces — `.sc-pop` (its own scoped
+	   sheet), `.ed-form--compact` and `.ed-linkcard` — so a host widening one left
+	   the other two narrow. The 24rem ceiling belongs to the popup alone: the
+	   table panel and the bubble fill the viewport instead (see the shared-surface
+	   block at the end of this file). */
+	--ed-pop-w: 16rem;
+	/* The link-preview card's ceiling: wide enough for a URL, but a TOKEN rather
+	   than the literal `24rem` it used to be, so a theme that resizes the popover
+	   can bound the card too. */
+	--ed-pop-w-lg: 24rem;
+	--ed-pop-max-h: 24rem;
 	/* Table size picker's dimension. The source of truth is
 	   `TABLE_GRID_SIZE` in state/table-grid.svelte.ts (the labels and the cell
 	   count are built from it); this is its CSS twin, pinned by

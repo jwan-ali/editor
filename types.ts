@@ -40,15 +40,19 @@ export type EditorFns = {
  * slice — the surface names — so that two editors on one page can already be
  * told apart. See docs/details/editor-accessibility.md §"Two editors on one page".
  *
- * The boundary is CHROME surface names only. The selection bubble's own surface
- * labels (`Editor actions`, `Link preview`, `Edit link`, `Edit image alt text`)
- * and every string INSIDE a surface are on the catalogue side of it, not here —
- * say so before adding a field, so the two halves do not grow two dialects.
+ * The boundary is "a string the reader NAVIGATES by": surface names (the
+ * bubble's four included) plus the generated control names and role
+ * descriptions. Field labels, status sentences and error copy stay on the
+ * catalogue side.
  *
  * The GENERATED control names are FUNCTION fields, because they vary per
  * control rather than per surface: a handle needs its index and a size-grid
  * cell needs both dimensions. Every one is optional and defaults to today's
  * English, so a host that passes none renders the same names it always did.
+ *
+ * **Keep the object — and each function field — IDENTITY-STABLE between
+ * renders**, like `menus`: `TableGrid` builds 100 cell names from `tableCell` in
+ * one `$derived`, so an inline literal re-runs a hundred host calls per render.
  */
 export type EditorLabels = {
 	/** The formatting toolbar's `aria-label`. */
@@ -65,6 +69,8 @@ export type EditorLabels = {
 	 * `table`: the dialog and the grid it contains are two names, and the grid's
 	 * was the one string in the module a host could not reach. */
 	tableSize?: string;
+	/** The typed size FORM's name, inside that panel (`labels.tableSizeForm`). */
+	tableSizeForm?: string;
 	/** The toolbar link form's dialog label. */
 	link?: string;
 	/** The selection bubble's four surfaces: its action row (`role="toolbar"`),
@@ -93,6 +99,12 @@ export type EditorLabels = {
 	tableColumns?: string;
 	tableInsert?: (rows: number, cols: number) => string;
 	tableSizeHint?: string;
+	/** The size grid's pointer strip — the visible twin of `tableCell`'s sentence. */
+	tablePreview?: (rows: number, cols: number) => string;
+	/** A handle's `aria-roledescription`, the role DESCRIPTION beside its name
+	 * (`rowHandle`): without it a translated name is followed by an English role. */
+	rowHandleRole?: string;
+	columnHandleRole?: string;
 };
 
 /** Props of `Editor.svelte`. Kept structurally in sync with its `$props()` destructure.

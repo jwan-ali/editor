@@ -211,7 +211,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 			const epoch = panel.openEpoch;
 			fireAndForget(
 				Promise.resolve(runSettled(key, () => run(hex))).then((ok) => {
-					if (!ok && panel.openEpoch === epoch) panel.announce(ACTION_FAILED_MESSAGE);
+					if (!ok) panel.announceIfOpen(epoch, ACTION_FAILED_MESSAGE);
 				})
 			);
 		}

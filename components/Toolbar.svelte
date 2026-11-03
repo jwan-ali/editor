@@ -38,7 +38,12 @@
 		roveButtonsFromEvent
 	} from '../roving';
 
-	import { PALETTE_LABELS, UPLOADING_IMAGE_MESSAGE } from '../constants';
+	import {
+		ALIGN_LABEL,
+		BLOCK_TYPE_LABEL,
+		PALETTE_LABELS,
+		UPLOADING_IMAGE_MESSAGE
+	} from '../constants';
 	import { track } from '../state/track';
 	import IconToggle from './IconToggle.svelte';
 	import PanelTrigger from './PanelTrigger.svelte';
@@ -167,8 +172,8 @@
 	// panel it owns (including the composed `"<name>: <value>"` label) read one
 	// source. Before this the bar hard-coded them and a host renaming
 	// `labels.blockType` renamed the dialog while its trigger stayed English.
-	const blockTypeLabel = $derived(labels?.blockType ?? 'Block type');
-	const alignLabel = $derived(labels?.align ?? 'Align text');
+	const blockTypeLabel = $derived(labels?.blockType ?? BLOCK_TYPE_LABEL);
+	const alignLabel = $derived(labels?.align ?? ALIGN_LABEL);
 
 	// Shortcut text, formatted ONCE per platform state rather than per render.
 	// The toolbar re-renders on every caret tick, and a per-render `kbShortcut`

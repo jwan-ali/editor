@@ -34,7 +34,7 @@ const NO_STEP: [number, number] = [0, 0];
 // `createTableGridState` is on the `internals` seam, so a rewiring host's own
 // cursor driver can pass anything; and matching `wrapIndex`'s rule is what keeps
 // the two clamps one rule rather than two that agree by hand.
-function clampCell(v: number): number {
+export function clampCell(v: number): number {
 	if (!Number.isFinite(v)) return 1;
 	// Truncated, not only clamped: a fractional cursor fails every cell's
 	// `tabindex` compare, leaving the grid with no tab stop at all.
@@ -187,7 +187,15 @@ export function createTableGridState(
 		// failed/early attempt never leaves a stale highlight.
 		clearHover();
 		const editor = liveEditor(getEditor());
-		if (!editor || !hover) return;
+		// A press that reaches here has already had its preview cleared, and this
+		// panel has no status row — so a missing editor was a silently dead click
+		// on a panel that stayed open. `hover` alone stays silent: no cursor is a
+		// legitimate no-op (a keydown on the panel's own chrome).
+		if (!editor) {
+			reportDegradation('table insert failed — no live editor.');
+			return;
+		}
+		if (!hover) return;
 		// Clamped, like both arms in `tableGridKeys`, and this is the no-cursor
 		// arm — reachable from the keydown handler below, where the event target is
 		// not a cell. Passing `NaN` straight through is what `clampCell` is for,

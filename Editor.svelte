@@ -376,6 +376,24 @@
 	// `MOUNT_WAIT_FRAMES` iterations, and every one of them focused when the
 	// mount landed.
 	let focusTicket = 0;
+
+	// ONE normalization of the size cap, so the template and the DEV guard below
+	// read the same decision. `resolveContentCap` owns the interpretation: a
+	// NUMBER becomes pixels (`style:max-height={12}` emits `max-height: 12`,
+	// which the browser drops SILENTLY), and a value this property cannot use —
+	// a non-finite number, a negative one, a bare `-12px` — comes back as
+	// `undefined` so the stylesheet's clamp stays in force. Emitting it instead
+	// was worse than a no-op: the negative value also collapses the
+	// `min(var(--ed-doc-min-h), …)` floor, so one bad prop removed both limits.
+	// The resolution carries `invalid`, which is what the guard below reports;
+	// reading only the cap could not tell "not passed" from "refused".
+	//
+	// ABOVE ITS READERS: both effects below guard on it (`null` disables the
+	// scroll observers), and a derived read before its declaration is a TDZ error
+	// the moment an effect flushes synchronously during init.
+	const contentCapResolution = $derived(resolveContentCap(contentMaxHeight));
+	const contentCap = $derived(contentCapResolution.cap);
+
 	$effect(() => {
 		const el = containerEl;
 		// View mode has no scroller: the clamp is `.tiptap-edit`'s, and the inline
@@ -637,19 +655,6 @@
 	});
 	$effect(() => mountOnlyGuard.check());
 
-	// ONE normalization of the size cap, so the template and the DEV guard below
-	// read the same decision. `resolveContentCap` owns the interpretation: a
-	// NUMBER becomes pixels (`style:max-height={12}` emits `max-height: 12`,
-	// which the browser drops SILENTLY), and a value this property cannot use —
-	// a non-finite number, a negative one, a bare `-12px` — comes back as
-	// `undefined` so the stylesheet's clamp stays in force. Emitting it instead
-	// was worse than a no-op: the negative value also collapses the
-	// `min(var(--ed-doc-min-h), …)` floor, so one bad prop removed both limits.
-	// The resolution carries `invalid`, which is what the guard below reports;
-	// reading only the cap could not tell "not passed" from "refused".
-	const contentCapResolution = $derived(resolveContentCap(contentMaxHeight));
-	const contentCap = $derived(contentCapResolution.cap);
-
 	// The DEV guard for the SIZE CAP, and a separate one from the table above
 	// because `contentMaxHeight` is NOT mount-only — the template reads it live,
 	// so a change takes effect on the next render. An unparseable STRING is
@@ -864,17 +869,6 @@
 		/>
 	{/if}
 
-	{#if !mountReadonly && menusEnableTableHandles(menus)}
-		<TableHandles
-			editor={instance?.editor ?? null}
-			runAction={runContextAction}
-			{menus}
-			{labels}
-			{getContainerEl}
-			announce={shell.announceBand}
-		/>
-	{/if}
-
 	<!-- Dropdown panels. Fixed-position at the component root: outside the
 	     toolbar's horizontal scroller and the card's `overflow-clip`, anchored
 	     to their trigger by use:panel. One slot (`panel.openMenu`) — opening one
@@ -924,6 +918,23 @@
 			? undefined
 			: (contentCap ?? 'none')}
 	></div>
+
+	<!-- Table handles, deliberately AFTER the document host: the band's buttons
+	     are the last thing in TAB and reading order instead of the first. It is
+	     free visually — each handle is `position: fixed`, so a fixed box takes no
+	     space and is not painted by DOM order among z-indexed siblings — and it
+	     fixes the one thing the group label could not: a keyboard user no longer
+	     meets eight "Row N actions" buttons before the article. -->
+	{#if !mountReadonly && menusEnableTableHandles(menus)}
+		<TableHandles
+			editor={instance?.editor ?? null}
+			runAction={runContextAction}
+			{menus}
+			{labels}
+			{getContainerEl}
+			announce={shell.announceBand}
+		/>
+	{/if}
 
 	<!-- Skeleton shown while the editor JS loads (view mode's wrapper is
 	     height-less too, so the skeleton reads as "loading" rather than a blank

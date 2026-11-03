@@ -84,6 +84,13 @@ export const BUBBLE_ACTIONS_LABEL = 'Editor actions';
 export const LINK_PREVIEW_LABEL = 'Link preview';
 export const LINK_FORM_LABEL = 'Edit link';
 export const LINK_FORM_GROUP_LABEL = 'Link details';
+/** The toolbar's link PANEL — not the bubble's Edit form (`LINK_FORM_LABEL`). */
+export const LINK_PANEL_LABEL = 'Add or edit link';
+
+/** Read by BOTH the toolbar trigger and the panel it opens, so a rename cannot
+ * leave the trigger and its dialog disagreeing about their name. */
+export const BLOCK_TYPE_LABEL = 'Block type';
+export const ALIGN_LABEL = 'Align text';
 export const IMAGE_FORM_LABEL = 'Edit image alt text';
 export const IMAGE_FORM_GROUP_LABEL = 'Image alt text';
 
@@ -613,6 +620,10 @@ export function tableInsertLabel(rows: number, cols: number): string {
 export function tablePreviewLabel(rows: number, cols: number): string {
 	return `Insert ${rows} × ${cols} table`;
 }
+/** The handles' `aria-roledescription`: what the control IS, which its name
+ * (`Row 2 actions`) cannot say. A role description, not a name. */
+export const ROW_HANDLE_ROLE = 'row handle';
+export const COLUMN_HANDLE_ROLE = 'column handle';
 /** The band's announced instruction: reordering has no discoverable
  * pointer-free equivalent, so the shortcut travels with the group. */
 export const TABLE_BAND_INSTRUCTION =

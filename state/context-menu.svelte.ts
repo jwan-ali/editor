@@ -10,6 +10,8 @@ import {
 	editorMenus,
 	isCopyAction,
 	lookupContextAction,
+	resolveMenuActionsMemo,
+	resolveSelectionTableActions,
 	sectionActionIds,
 	warnOnce,
 	contextActionFailedMessage
@@ -605,6 +607,23 @@ export function createContextMenuState(opts: {
 	 * host owns the tiptap instance and calls `shell.destroy()` against a live
 	 * editor. `surface.test.ts` fences ACCESSORS, not methods.
 	 */
+	/**
+	 * Whether a TEXT target could render any row — the bubble's own render
+	 * condition, mirrored so this cannot answer a different question from the
+	 * surface it protects.
+	 *
+	 * `ContextBubble` gates on `actions.length > 0 || tableActions.length > 0`,
+	 * and that second arm is edit-mode only AND caret-in-a-table only. Read
+	 * through the same two resolvers (both memoized), so the empty-section case
+	 * is decided by the resolution rather than by the config's shape.
+	 */
+	function selectionBubbleHasRows(editor: Editor, menus: EditorMenusConfig): boolean {
+		if (resolveMenuActionsMemo('text', opts.getReadonly(), menus).length > 0) return true;
+		if (opts.getReadonly()) return false;
+		if (resolveSelectionTableActions(menus).length === 0) return false;
+		return typeof editor.isActive === 'function' && editor.isActive('table');
+	}
+
 	function refreshContextMenu() {
 		if (!latch.guard()) return;
 		const menus = opts.getMenus?.() ?? editorMenus;
@@ -627,6 +646,20 @@ export function createContextMenuState(opts: {
 		}
 		if (menus.text?.event === 'selection') {
 			if (!editor.state.selection.empty) {
+				// Bail BEFORE the two `coordsAtPos` layout reads below. A section
+				// that resolves to no rows (an empty or typo'd list, a
+				// readonly-filtered one) has no surface to place, and this store
+				// used to install a target anyway: two forced layouts per keystroke,
+				// plus a `contextMenu` that said "open" with no DOM behind it, so
+				// `ContextBubble`'s gate hid everything while the hover/grace and
+				// focus bookkeeping treated an invisible bubble as live.
+				//
+				// The close is scoped and matches the arm below: a text bubble that
+				// is already up must go when its last row does.
+				if (!selectionBubbleHasRows(editor, menus)) {
+					if (contextMenu?.type === 'text') setMenu(null);
+					return;
+				}
 				const containerEl = opts.getContainerEl();
 				if (!containerEl) return;
 				// Destroyed view: `coordsAtPos` fails inside rAF, so the

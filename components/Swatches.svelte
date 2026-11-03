@@ -21,7 +21,7 @@
 		colors: readonly string[];
 		current: string | null;
 		pick: (hex: string | null) => void;
-		/** Accessible name for the radiogroup. Required: it IS the group's
+		/** Accessible name for the swatch menu. Required: it IS the menu's
 		 * name, and the sole caller builds it from the palette's own label —
 		 * a generic default here would be what a screen reader announces. */
 		groupLabel: string;
@@ -68,7 +68,7 @@
 	 * each one reaches an inline `style="--sw: …"` and the palette is host config.
 	 *
 	 * A RETIRED hex — one the palette no longer carries, or one a document
-	 * brought with it — used to leave the radiogroup with NO checked radio at all:
+	 * brought with it — used to leave the menu with NO checked row at all:
 	 * every swatch reported `aria-checked="false"` while a colour really was
 	 * applied. So the applied colour is rendered as a swatch of its own: it is the
 	 * checked radio, the tab stop, and the one the group announces, and its name
@@ -115,20 +115,23 @@
 	so every arrow press would move focus twice.
 
 	The deferral is paired with `arrows="both"` on the `PanelShell` call, because
-	`role="radiogroup"` on a `flex-wrap` row is horizontal by layout: under the
+	`role="menu"` on a `flex-wrap` row is horizontal by layout: under the
 	`'vertical'` default ArrowLeft/ArrowRight were neither consumed nor acted on
 	while Up/Down stepped sideways along the strip. Enter/Space activate natively.
 -->
-<!-- No `tabindex` on the radiogroup: nothing ever focuses the container
+<!-- `role="menu"` with `menuitemradio` rows, not `radiogroup`/`radio`: a pick
+     CLOSES the panel — the `menu` model `MenuPanel` uses — while a radio group
+     promises a selection that persists. `aria-checked` and the roving stop hold. -->
+<!-- No `tabindex` on the menu: nothing ever focuses the container
      (`focusPanelOnOpen` targets a child swatch, `panelKeys` roves `.ed-sw`/`.ed-clear`),
-     and per ARIA a radiogroup's tab stop belongs to the checked radio, which
-     each swatch already provides. -->
-<div class="ed-pal" role="radiogroup" aria-label={groupLabel}>
-	<!-- `role="none"`, which is what this element is FOR: a radiogroup owns
-	     `radio` (or nested `radiogroup`) elements, and a plain wrapper between
-	     the two stops that enumeration. No CSS change — the attribute has no box
-	     of its own. See docs/details/editor-accessibility.md §"`role="none"`
-	     exists for the wrapper between a group and its members". -->
+     and per ARIA a menu's tab stop belongs to a member row, which each swatch
+     already provides. -->
+<div class="ed-pal" role="menu" aria-label={groupLabel}>
+	<!-- `role="none"`, which is what this element is FOR: a menu owns
+	     `menuitem*` elements, and a plain wrapper between the two stops that
+	     enumeration. No CSS change — the attribute has no box of its own. See
+	     docs/details/editor-accessibility.md §"`role="none"` exists for the
+	     wrapper between a group and its members". -->
 	<div class="ed-pal-grid" role="none">
 		{#each swatches as s (s.hex)}
 			<button
@@ -136,7 +139,7 @@
 				class="ed-sw"
 				class:is-on={s.checked}
 				style="--sw: {s.hex};"
-				role="radio"
+				role="menuitemradio"
 				aria-checked={s.checked}
 				tabindex={s.checked ? 0 : -1}
 				aria-label={s.name}
@@ -150,7 +153,7 @@
 		type="button"
 		class="ed-clear"
 		class:is-on={none}
-		role="radio"
+		role="menuitemradio"
 		aria-checked={none}
 		tabindex={none ? 0 : -1}
 		aria-label={CLEAR_LABEL}

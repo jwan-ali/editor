@@ -6,6 +6,7 @@
 	import {
 		PANEL_CHECKED_SELECTOR,
 		menuPanelRole,
+		panelFocusKey,
 		type MenuId,
 		type PanelState
 	} from '../state/panel.svelte';
@@ -21,7 +22,12 @@
 		/** No shortcut field, and the absence is the rule: the keymap binds no
 		 * block-type/align chord (`Alt+1..9` is the browser's own tab switch), and a
 		 * row may advertise only what is bound. See docs/details/editor-keyboard.md. */
-		action: (e: Editor) => void;
+		/** The command's RESULT is kept, and `false` is a REFUSAL — readonly, a
+		 * torn-down chain, a command that declined. `runItem` is the surface that
+		 * turns it into "do not close + announce", and typing this `void`
+		 * discarded it, so a press that did nothing closed the panel as if it had
+		 * worked. The toolbar's `cmd` returns `.run()` for the same reason. */
+		action: (e: Editor) => boolean | void;
 	};
 
 	let {
@@ -103,14 +109,15 @@
 	 * helper is deliberately not reachable from a dispatch site. See
 	 * docs/details/editor-context-menus.md. */
 	async function runItem(item: MenuItem) {
-		// Both halves are scoped: the close by `menuId`, the announcement by `openEpoch`.
+		// Both halves are scoped: the close by `menuId`, the announcement by
+		// `openEpoch` — through `announceIfOpen`, the one statement of that rule.
 		const epoch = panel.openEpoch;
 		const ok = await runSettled(item.key, () => withEditor(item.action));
 		// SCOPED, because the continuation outlives the press: by the time the
 		// result settles the slot may belong to another panel, and an unscoped
 		// close would shut that one. See `menuId`.
 		if (ok) panel.closeIfMenu(menuId);
-		else if (panel.openEpoch === epoch) panel.announce(contextActionFailedMessage(item.key));
+		else panel.announceIfOpen(epoch, contextActionFailedMessage(item.key));
 	}
 
 	/** The empty catalog, announced through the SHELL's always-mounted region (a
@@ -156,7 +163,7 @@
 	{label}
 	extraClass="ed-panel--menu"
 	{focusSelector}
-	focusKey={`${panel.openMenu ?? ''}\u0000${label}`}
+	focusKey={panelFocusKey(panel.openMenu, label)}
 >
 	{#if items.length === 0}
 		<!-- NOT `aria-hidden`. The always-mounted region above covers the

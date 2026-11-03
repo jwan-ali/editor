@@ -15,6 +15,7 @@ import {
 	resetWarnOnceLedger,
 	resolveMenuActions,
 	resolveMenuActionsMemo,
+	resolveSelectionTableActions,
 	unregisterContextAction,
 	warnUnreachableMenus
 } from './editor-menus';
@@ -475,6 +476,35 @@ describe('resolveMenuActionsMemo', () => {
 		(mine.text.edit as string[]).pop();
 		expect(resolveMenuActionsMemo('text', false, mine)).not.toBe(after);
 		expect(resolveMenuActionsMemo('text', false, mine).map((x) => x.id)).toEqual(['bold']);
+	});
+
+	it('the SELECTION table list re-derives on the same in-place mutation', () => {
+		// The sibling memo had the contents fingerprint and this one did not: the
+		// outer entry was keyed on `menus` identity + `registryVersion` only, so a
+		// host that pushed an id into `menus.table.edit` got the PREVIOUS filtered
+		// array back for the life of the config — and the bubble's selection-scoped
+		// row silently never appeared.
+		const mine = {
+			...editorMenus,
+			table: { ...editorMenus.table, edit: ['mergeOrSplit'] }
+		};
+		const before = resolveSelectionTableActions(mine);
+		const beforeIds = before.map((action) => action.id);
+		// Non-vacuity: an empty list would make the identity check below pass for
+		// the wrong reason.
+		expect(beforeIds.length).toBeGreaterThan(0);
+
+		// Same container identity — the property the old key was built from.
+		(mine.table.edit as string[]).push('deleteRow');
+		const after = resolveSelectionTableActions(mine);
+		expect(after).not.toBe(before);
+		// `deleteRow` is a BAND action, so the filtered set is unchanged: this
+		// asserts the entry was RE-DERIVED, not that the ids grew.
+		expect(after.map((action) => action.id)).toEqual(beforeIds);
+
+		// …and the re-derived entry is cached, so the fix did not cost the memo its
+		// purpose.
+		expect(resolveSelectionTableActions(mine)).toBe(after);
 	});
 
 	it('warns once when a fresh but identical config keeps arriving (the inline-literal shape)', () => {

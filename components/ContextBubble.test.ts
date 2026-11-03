@@ -960,10 +960,13 @@ describe('the bubble action row is one loop over one list', () => {
 
 	it('still separates the two groups with one group separator', () => {
 		const row = actionRowSource();
-		expect(row, 'the boundary is where the table group starts').toMatch(
-			/\{#if\s+i\s*===\s*groupSeparatorAt\}/
+		expect(row, 'ONE divider arm, gated on the boundary index').toMatch(
+			/\{#if\s+i\s*===\s*groupSeparatorAt\s*\|\|/
 		);
-		expect(row.match(/ed-sep ed-sep--tight/g) ?? []).toHaveLength(2);
+		// ONE arm, not two: a row that is both the group boundary and the first
+		// danger action used to paint two adjacent separators, which only the
+		// action catalog kept unreachable. The count is the fence for that.
+		expect(row.match(/ed-sep ed-sep--tight/g) ?? []).toHaveLength(1);
 	});
 
 	it('the danger separator is guarded against being the first child', () => {
@@ -972,10 +975,11 @@ describe('the bubble action row is one loop over one list', () => {
 		// calls "a rendering fault". The danger divider carries no such sentinel, and
 		// `removeLink`/`removeImage` both carry `danger: true` — so a host config
 		// that ordered one first (`menus.link.edit: ['removeLink', 'open']`) would
-		// paint a leading divider. One rule, two spellings.
+		// paint a leading divider. ONE arm now carries both halves, and the index
+		// guard is still the rule inside it.
 		const row = actionRowSource();
-		expect(row, 'the danger arm tests the index').toMatch(
-			/\{#if\s+entry\.action\.danger\s*&&\s*i\s*>\s*0\}/
+		expect(row, 'the danger half tests the index').toMatch(
+			/\|\|\s*\(entry\.action\.danger\s*&&\s*i\s*>\s*0\)/
 		);
 		// …and no separator arm is emitted WITHOUT a guard, so a future third
 		// divider cannot land without the check. (The group's own arm is

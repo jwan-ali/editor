@@ -127,7 +127,7 @@ describe('PalettePanel roving focus', () => {
 
 	it('a RETIRED current colour still leaves exactly one tab stop in the group', async () => {
 		// A document whose stored colour was retired from `TEXT_COLORS` must
-		// still get ONE focusable child — a radiogroup with none is a keyboard
+		// still get ONE focusable child — a menu with none is a keyboard
 		// trap with no way in.
 		//
 		// The tab stop is the RETIRED COLOUR'S OWN swatch, which the component
@@ -150,7 +150,7 @@ describe('PalettePanel roving focus', () => {
 		expect(stops[0]?.getAttribute('aria-label')).toBe(retired);
 		expect(swatches.filter((b) => b.getAttribute('aria-checked') === 'true')).toHaveLength(1);
 		// The clear button is a sibling tab stop, and must NOT also be 0 —
-		// exactly one tab stop per radiogroup, or Tab walks the swatches one at
+		// exactly one tab stop per menu, or Tab walks the swatches one at
 		// a time.
 		expect(root.querySelector('.ed-clear')?.getAttribute('tabindex')).not.toBe('0');
 		await unmount(instance);
@@ -169,8 +169,8 @@ describe('PalettePanel roving focus', () => {
 	});
 
 	it('roves on BOTH axes, because the strip is horizontal', async () => {
-		// This surface is a `flex-wrap` ROW of `role="radiogroup"`, so it must rove
-		// on BOTH axes — a radiogroup a keyboard user cannot traverse in its own
+		// This surface is a `flex-wrap` ROW of `role="menu"` rows, so it must rove
+		// on BOTH axes — a menu a keyboard user cannot traverse in its own
 		// orientation is not traversable. Asserted as focus MOVES, not only as the
 		// key being consumed: a consumption-only fence cannot see an inverted mapping.
 		const { instance, root } = await mountPalette(TEXT_COLORS[3]);
@@ -187,7 +187,7 @@ describe('PalettePanel roving focus', () => {
 		expect(focusName()).toBe('swatch#4');
 		press(root, 'ArrowLeft');
 		expect(focusName()).toBe('swatch#3');
-		// And the vertical, which ARIA also requires of a radiogroup.
+		// And the vertical, which ARIA also requires of a wrapping menu.
 		press(root, 'ArrowDown');
 		expect(focusName()).toBe('swatch#4');
 		press(root, 'ArrowUp');
@@ -195,8 +195,8 @@ describe('PalettePanel roving focus', () => {
 		await unmount(instance);
 	});
 
-	it('the radiogroup container itself is not a tab stop', async () => {
-		// Per ARIA a radiogroup's tab stop belongs to the checked radio, which the
+	it('the menu container itself is not a tab stop', async () => {
+		// Per ARIA a menu's tab stop belongs to a member row, which the
 		// swatches already provide; `focusPanelOnOpen` targets a child swatch and
 		// `panelKeys` roves `.ed-sw`/`.ed-clear`, so the container is not a tab stop.
 		const { instance, root } = await mountPalette(TEXT_COLORS[0]);

@@ -596,12 +596,17 @@
 
 	// The `{#key isDialogSurface}` remount replaces the subtree that may hold
 	// focus, and a removed focused node does not reliably fire `focusout` — so
-	// the latch is released at the same boundary the shell is rebuilt at.
+	// the latch is released at the same boundary the shell is rebuilt at. This
+	// effect's cleanup is ALSO the component's teardown release: Svelte runs
+	// effect cleanups at destroy, so it already covers the unmount case `onDestroy`
+	// used to handle separately. One invariant, one writer.
 	$effect(() => {
 		track(isDialogSurface);
 		return () => bubble.releaseFocusLatch();
 	});
 
+	// The registry subscription's own root scope — see `createRegistryVersion`.
+	onDestroy(registry.destroy);
 	onDestroy(() => {
 		copiedFlash.destroy();
 		// Real teardown of the measure coalescer (the effect above only
@@ -611,27 +616,14 @@
 		// component-scope rather than inside an `$effect` precisely so teardown
 		// releases exactly the instance this component created.
 		viewport.destroy();
-		// …and the focus LATCH, which the previous three lines left live. This
-		// component is mounted from `Editor.svelte` behind
-		// `{#if bubble.contextMenu && menus.enabled}`, and `menus` is a live
-		// swappable prop — so a host setting `menus.enabled = false` while the
-		// link form is open unmounts this bubble with `bubbleFocused` still `true`,
-		// and the next close then takes the `refocusIfSlotFree` branch and yanks
-		// the caret into a host control the user just clicked. That is the exact
-		// failure `refocusIfSlotFree` exists to prevent, so the component that can
-		// strand the latch has to be the one that clears it.
-		//
-		// `releaseFocusLatch` is the store's own verb, not a field write: the latch
-		// is the STORE's invariant (both close paths read it to decide whether a
-		// close must hand the caret back), and this component is only the thing
-		// that can observe the bubble going away without a close — `menus` is a
-		// live prop, so setting `enabled = false` while the link form is open
-		// unmounts this bubble with the latch still `true`.
-		//
-		// Not `bubble.close()`: that is the store's teardown and ends in
-		// `setMenu(null)`, which `Editor.svelte`'s `shell.destroy()` owns and may
-		// be running the other way round.
-		bubble.releaseFocusLatch();
+		// The focus LATCH is deliberately NOT released here. The `{#key
+		// isDialogSurface}` effect above owns that release, and its cleanup runs at
+		// destroy as well as at every swap — so it already covers the case this
+		// line existed for (the live `menus` prop going `enabled = false` while the
+		// link form is open unmounts the bubble with `bubbleFocused` still `true`).
+		// A second release here would be a second writer of the store's own
+		// invariant (`context-menu.svelte.ts#releaseFocusLatch`), which is the shape
+		// that grows a third one the next time a surface is added.
 	});
 	function flashCopied(actionId: string, anchor = bubble.contextMenu, extra = anchorExtra(anchor)) {
 		copiedFlash.flash(actionId, { el: anchor?.el ?? null, extra });
@@ -823,13 +815,14 @@
 	     toolbar members. -->
 	<div class="ed-row" role="none">
 		{#each rowActions as entry, i (entry.action.id)}
-			<!-- The separator BETWEEN the groups, on `groupSeparatorAt`'s index (`-1`
-			     when there is no boundary, which keeps it off the first row). -->
-			{#if i === groupSeparatorAt}
-				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
-			{/if}
-			<!-- Same `i > 0` rule as the group separator: no leading divider. -->
-			{#if entry.action.danger && i > 0}
+			<!-- ONE divider rule, so a row that is BOTH the group boundary and the
+			     first danger action cannot paint two separators side by side. The
+			     boundary index is `-1` when there is no boundary (which keeps it off
+			     the first row), and the danger arm carries the same `i > 0`. The
+			     overlap is unreachable only while `SELECTION_TABLE_ACTION_IDS` holds
+			     one non-danger id — a guard in another file, and `menus` is
+			     host-swappable, so the rule is stated here instead. -->
+			{#if i === groupSeparatorAt || (entry.action.danger && i > 0)}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
 			{@const pal = entry.action.palette ? palettes[entry.action.palette] : undefined}

@@ -210,7 +210,7 @@ describe('the navigation key set is spelled once', () => {
 	//    four arrows, and stepped ±1 in DOM order — so Up/Down moved horizontally
 	//    and, being `preventDefault`ed, took page scrolling away from a keyboard
 	//    user with focus in the bar.
-	//  - `Swatches.svelte` is a `radiogroup` on a `flex-wrap` ROW (so horizontal
+	//  - `Swatches.svelte` is a `menu` on a `flex-wrap` ROW (so horizontal
 	//    by layout) but inherited the `'vertical'` default, so Left/Right were
 	//    neither consumed nor acted on.
 	//
@@ -468,7 +468,7 @@ describe('focusEdge (Home/End)', () => {
 
 	it('jumps to the first and last rovable item', () => {
 		// Reached through `handleMenuKeys` elsewhere, but Home/End is the
-		// toolbar's and the palette radiogroups' own path — pin it directly.
+		// toolbar's and the palette menus' own path — pin it directly.
 		const container = row(3);
 		const items = [...container.querySelectorAll('button')];
 		focusEdge(container, 'button', 'first');

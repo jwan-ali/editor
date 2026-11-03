@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PANEL_CHECKED_SELECTOR, type PanelState } from '../state/panel.svelte';
+	import { PANEL_CHECKED_SELECTOR, panelFocusKey, type PanelState } from '../state/panel.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import Swatches from './Swatches.svelte';
 
@@ -37,7 +37,7 @@
 	const FOCUS_SELECTOR = `${PANEL_CHECKED_SELECTOR}, .ed-sw[tabindex="0"], .ed-clear[tabindex="0"]`;
 </script>
 
-<!-- `arrows="both"`: a `flex-wrap` ROW of radiogroup swatches, so the roving
+<!-- `arrows="both"`: a `flex-wrap` ROW of menuitemradios, so the roving
      axis is horizontal and must be navigable on BOTH axes — the vertical default
      left Left/Right inert while Up/Down stepped sideways along the strip. See
      `PanelShell`'s `arrows`.
@@ -52,7 +52,7 @@
 	extraClass="ed-panel--pal"
 	arrows="both"
 	focusSelector={FOCUS_SELECTOR}
-	focusKey={`${panel.openMenu ?? ''}\u0000${label}`}
+	focusKey={panelFocusKey(panel.openMenu, label)}
 >
 	<Swatches {colors} {current} {pick} groupLabel="{label} options" />
 </PanelShell>

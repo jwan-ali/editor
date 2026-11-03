@@ -2,16 +2,17 @@
 // so a `$derived` resolving the registry does not re-run (an open bubble keeps
 // the previous row set, silently). One home, so no surface can forget it.
 
-import { onMount } from 'svelte';
 import { onRegistryChange } from '../editor-menus';
 
-export function createRegistryVersion(): { readonly version: number } {
+export function createRegistryVersion(): { readonly version: number; destroy: () => void } {
 	let version = $state(0);
-	// `onMount`'s return is the cleanup, so a remount cannot leave a listener.
-	onMount(() => onRegistryChange(() => version++));
+	// `$effect.root`, not `onMount`: a `state/` store must work outside component
+	// init, where `onMount` registers nothing and leaves `version` frozen.
+	const stop = $effect.root(() => onRegistryChange(() => version++));
 	return {
 		get version() {
 			return version;
-		}
+		},
+		destroy: stop
 	};
 }

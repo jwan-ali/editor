@@ -5,11 +5,11 @@
 		UPLOADING_IMAGE_MESSAGE,
 		UPLOADING_IMAGE_ROW_LABEL
 	} from './constants';
-	import { isImageUploadingRow } from './slash-command.svelte.ts';
+	import { isImageUploadingRow } from './slash-command.svelte';
 	import { scrollItemIntoContainer } from './placement';
 	import { createFormIds } from './state/form-ids.svelte';
 	import LiveRegion from './components/LiveRegion.svelte';
-	import type { SlashCommandPopupState } from './slash-command.svelte.ts';
+	import type { SlashCommandPopupState } from './slash-command.svelte';
 	// tokens.css only: all styling here is scoped; the editor's shared
 	// chrome (editor.css) is imported by Editor.svelte, not this popup.
 	//
@@ -158,7 +158,8 @@
 					type="button"
 					role="menuitem"
 					tabindex="-1"
-					class="sc-item {i === popup.selectedIndex ? 'is-on' : ''}"
+					class="sc-item"
+					class:is-on={i === popup.selectedIndex}
 					aria-disabled={uploadingRow || undefined}
 					aria-label={uploadingRow ? UPLOADING_IMAGE_ROW_LABEL : undefined}
 					aria-describedby={uploadingRow ? rowIds.id(String(i)) : undefined}
@@ -213,7 +214,7 @@
 <style>
 	.sc-pop {
 		position: relative;
-		width: 16rem;
+		width: var(--ed-pop-w, 16rem);
 		/* The viewport clamp is TWO declarations, one per axis, and each reads
 		   a token rather than composing one: `.sc-pop` is one of the four
 		   `tokens.css` roots, so `--ed-clamp` and `--ed-vh` are declared on
@@ -231,7 +232,10 @@
 		   initial (`none`) — a ~45-row list rendering at full height, off-screen,
 		   with the width clamp still in force. */
 		max-width: var(--ed-clamp, calc(100vw - (var(--ed-viewport-margin, 8px) * 2)));
-		max-height: min(24rem, calc(var(--ed-vh, 100vh) - (var(--ed-viewport-margin, 8px) * 2)));
+		max-height: min(
+			var(--ed-pop-max-h, 24rem),
+			calc(var(--ed-vh, 100vh) - (var(--ed-viewport-margin, 8px) * 2))
+		);
 		box-shadow: var(
 			--ed-shadow-pop,
 			0 10px 15px -3px rgb(0 0 0 / 0.1),
