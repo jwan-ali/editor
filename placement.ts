@@ -191,8 +191,13 @@ export function clampBubbleY(
 	gap: number,
 	margin: number = VIEWPORT_MARGIN_PX
 ): number {
+	// `margin` is part of the guard AND part of the answer: a host that passed a
+	// custom margin got `VIEWPORT_MARGIN_PX` from this branch while every finite
+	// frame honoured its own number, so one unusable frame moved the bubble by
+	// the difference. The module default answers only when the margin is itself
+	// unusable — the one case where honouring it would produce `NaNpx`.
 	if (!allFinite(anchorY, height, viewportHeight, gap, margin)) {
-		return VIEWPORT_MARGIN_PX;
+		return allFinite(margin) ? margin : VIEWPORT_MARGIN_PX;
 	}
 	const raw = anchorY + (below ? gap : -gap);
 	// Unmeasured (first frame, jsdom): the raw anchor is what the caller wants,

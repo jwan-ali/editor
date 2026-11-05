@@ -282,6 +282,14 @@ describe('clampBubbleY', () => {
 		expect(clampBubbleY(100, true, 40, NaN, 10)).toBe(VIEWPORT_MARGIN_PX);
 		expect(clampBubbleY(100, true, 40, 800, NaN)).toBe(VIEWPORT_MARGIN_PX);
 	});
+
+	it('falls back to the CALLER’s margin, not the module default, when an input is unusable', () => {
+		expect(clampBubbleY(NaN, true, 40, 800, 10, 24)).toBe(24);
+		expect(clampBubbleY(100, false, 40, NaN, 10, 24)).toBe(24);
+		// A margin that is itself unusable cannot be honoured: `NaNpx` is the one
+		// answer this branch forbids.
+		expect(clampBubbleY(NaN, true, 40, 800, 10, NaN)).toBe(VIEWPORT_MARGIN_PX);
+	});
 });
 
 describe('anchorVisibleInContainer', () => {

@@ -46,17 +46,20 @@
 		href?: string;
 		withEditor: WithEditor;
 		/**
-		 * WHICH surface this form is on — and it selects behaviour, not layout.
-		 * So it is a string union and not `compact: boolean`: the flag chooses
-		 * THREE branches at once (no Cancel button; a
-		 * disabled "Open link" `TipWrap` button; and, by sitting in front of the
-		 * `{:else if href …}` arm, made the anchor below it UNREACHABLE). A reader
-		 * met `compact` where Cancel was being suppressed would reasonably take it
-		 * for a layout flag.
-		 *
-		 * A discriminated name says what it selects, and the unreachable arm is
-		 * visible rather than inferred: only `panel` renders the "open the current
-		 * link" anchor.
+	 * WHICH surface this form is on — and it selects behaviour, not layout.
+	 * So it is a string union and not `compact: boolean`: the flag chooses
+	 * TWO branches (a disabled "Open link" `TipWrap` button, and — by sitting in
+	 * front of the `{:else if href …}` arm — it makes the anchor below it
+	 * UNREACHABLE). A reader met `compact` here would reasonably take it for a
+	 * layout flag, which is what a name has to rule out.
+	 *
+	 * The DISMISS control is deliberately not one of the branches. Cancel renders
+	 * in both variants: `ImageForm` shows the same control in the same bubble,
+	 * and one dismissive action in two forms must not be two different controls.
+	 *
+	 * A discriminated name says what it selects, and the unreachable arm is
+	 * visible rather than inferred: only `panel` renders the "open the current
+	 * link" anchor.
 		 */
 		variant: 'panel' | 'bubble';
 		/**
@@ -269,11 +272,14 @@
 	{/snippet}
 
 	{#snippet actions(onEscape)}
-		{#if variant === 'panel'}
-			<button type="button" class={BUTTON_CLASS.outlineSm} onclick={onclose} onkeydown={onEscape}
-				>Cancel</button
-			>
-		{/if}
+		<!-- BOTH variants, and it used to be panel-only. Escape and a press outside
+		     stay the quick paths; this is the DISCOVERABLE one, and the bubble is a
+		     floating surface where a keyboard user has neither. `ImageForm` renders
+		     a Cancel beside its Save in this same bubble, so suppressing this one
+		     made one dismissive action two different controls. -->
+		<button type="button" class={BUTTON_CLASS.outlineSm} onclick={onclose} onkeydown={onEscape}>
+			Cancel
+		</button>
 		{#if variant === 'bubble'}
 			<!-- Shared wrapper (see TipWrap) so the disabled open-link stays keyboard-reachable. -->
 			<!-- WCAG 2.5.3 (Label in Name), same as the bubble's preview-card

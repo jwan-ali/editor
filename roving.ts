@@ -450,6 +450,10 @@ type MenuKeysOptions = {
 	arrows?: 'vertical' | 'both' | 'horizontal';
 };
 
+/** What the ROVING half needs once the dismissal keys are answered: `close` and
+ * `trigger` belong to Escape/Tab and to nothing below them. */
+type RoveKeysOptions = Pick<MenuKeysOptions, 'container' | 'itemSelector' | 'arrows'>;
+
 /**
  * The ONE place a key is mapped to a roving direction, so the axis a surface
  * declares and the arrows it consumes cannot drift apart — and so a fourth
@@ -487,6 +491,21 @@ export function arrowAxis(
  * the trigger. */
 export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean {
 	if (handleDismissKeys(e, opts.close, opts.trigger)) return true;
+	return roveMenuKeys(e, opts);
+}
+
+/**
+ * The ROVING half of {@link handleMenuKeys}, split out so a caller that already
+ * ran the dismissal does not run it twice.
+ *
+ * `handleBubbleKeys` is that caller: it has to know whether the key was Escape
+ * (only Escape reclaims the caret), and it sits above the typing guard, so it
+ * owns its own dismissal arm. Handing the event on to `handleMenuKeys` paid for
+ * a second `handleDismissKeys` — two `isComposing` reads and four key compares —
+ * on every hover-bubble keystroke, and left "dismissal happens exactly once" as
+ * a fact about two functions' internals instead of about the call graph.
+ */
+function roveMenuKeys(e: KeyboardEvent, opts: RoveKeysOptions): boolean {
 	if (isNavKey(e) && !isRovingNavKey(e)) return false;
 	if (typeof document === 'undefined') return false;
 	// Nothing to rove to ⇒ nothing consumed. A handler that consumes a key must
@@ -609,11 +628,13 @@ export function handleBubbleKeys(e: KeyboardEvent, opts: BubbleKeysOptions): boo
 	// `focusDocument` never reclaimed the caret. The guard was also redundant:
 	// nothing below reads `container` except `handleMenuKeys`, which already
 	// returns false for the roving keys on a null container.
-	const consumed = handleMenuKeys(e, {
+	// The ROVING half, not `handleMenuKeys`: the dismissal arm above has already
+	// answered Escape and Tab, and re-entering the full contract would evaluate
+	// `handleDismissKeys` a second time for every key that reached here — which
+	// is every key that was not a dismissal.
+	const consumed = roveMenuKeys(e, {
 		container: opts.container,
 		itemSelector: opts.itemSelector ?? BUBBLE_ROVE_SELECTOR,
-		close: opts.close,
-		trigger: null,
 		// `both` remains the DEFAULT, because a bubble caller that does not think
 		// about its axis is more likely to be a two-dimensional surface than a
 		// strictly-horizontal one. What stops the mistake is that no shipped caller
