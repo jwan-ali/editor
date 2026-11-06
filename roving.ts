@@ -61,7 +61,7 @@ function collectRoveSet(container: HTMLElement | null, selector: string): RoveSe
  *
  * See docs/details/editor-keyboard.md §The origin rule.
  */
-function roveOrigin(set: RoveSet, ...candidates: (Element | null)[]): Element | null {
+function roveOrigin(set: RoveSet, ...candidates: (EventTarget | null)[]): Element | null {
 	for (const candidate of candidates) {
 		if (!candidate) continue;
 		// `asElement`, not `instanceof`: these come from a `Document`-level
@@ -115,17 +115,10 @@ function roveFocusItems(set: RoveSet, current: Element | null, dir: 1 | -1): boo
 }
 
 /**
- * Did focus actually MOVE?
- *
- * `focus()` is a silent no-op on an element that is not focusable (a
- * `role="button"` with no `tabindex`) or is hidden by CSS (`display:none`,
- * which neither the `hidden`/`aria-hidden` nor the `inert` filter catches).
- * So "we called `focus()`" is not "focus moved", and the difference is the
- * stuck-focus symptom the roving filter exists to prevent: the keystroke is
- * consumed, nothing moves, and the user is trapped.
- *
- * The check is the ACTIVE element after the call — the only answer that
- * describes the outcome rather than the intention.
+ * Did focus actually MOVE? `focus()` is a silent no-op on an unfocusable or
+ * CSS-hidden element, which neither the item filter nor `inert` catches — so
+ * consuming the key on intent leaves the user trapped with a dead keystroke.
+ * The test is the ACTIVE element after the call: outcome, not intention.
  */
 function focusMoved(target: HTMLElement | undefined): boolean {
 	if (!target) return false;
@@ -172,11 +165,7 @@ export function roveButtonsFromEvent(
 ): boolean {
 	const set = collectRoveSet(container, selector);
 	if (!set.items.length) return false;
-	return roveFocusItems(
-		set,
-		roveOrigin(set, e.target as Element | null, composedActiveElement()),
-		dir
-	);
+	return roveFocusItems(set, roveOrigin(set, e.target, composedActiveElement()), dir);
 }
 
 /**
@@ -216,22 +205,11 @@ export function handleEscape(
 }
 
 /**
- * Escape and Tab — the two keys that close a floating surface no matter what has
- * focus INSIDE it. Split out of {@link handleMenuKeys} because every caller put
- * something above them, and the two things callers put there both swallowed them:
- *
- * - `handleBubbleKeys` and the panel slot both open with an `isTypingTarget`
- *   guard, because arrows must not be hijacked inside a text field. That guard
- *   also sat above Tab, so tabbing out of a bubble's link form left focus
- *   somewhere unknown on the page with the `role="dialog"` bubble still mounted
- *   — the blur-close is exempted while `contextLinkOpen` is true, so nothing
- *   closed it and nothing reclaimed the caret.
- * - Neither guard is about DISMISSAL. The arrows are what they were protecting;
- *   Escape and Tab were collateral.
- *
- * Extracted rather than reordered at each site because "these two keys always
- * act" is a POLICY, and a policy spelled at three sites is one site away from
- * disagreeing with the other two. See docs/details/editor-keyboard.md.
+ * Escape and Tab — the two keys that close a floating surface whatever has focus
+ * inside it. Split out of {@link handleMenuKeys} because each caller's guard sits
+ * ABOVE them and swallowed them: the typing guard is about ARROWS, and neither it
+ * nor the container guard is about dismissal. One policy, not three spellings.
+ * See docs/details/editor-keyboard.md.
  */
 export function handleDismissKeys(
 	e: KeyboardEvent,
@@ -286,8 +264,8 @@ function isInert(el: HTMLElement): boolean {
 		if ((el as HTMLElement & { inert?: boolean }).inert) return true;
 		return el.closest?.('[inert]') != null;
 	} catch {
-		// FAIL CLOSED, unlike {@link isTypingTarget} below and unlike
-		// `isTypingTarget`'s other sibling: returning `false` here makes the
+		// FAIL CLOSED, unlike {@link isTypingTarget}, which fails OPEN: returning
+		// `false` here makes the
 		// filter do precisely the thing it exists to prevent — `focus()` on an
 		// inert element is a silent no-op, so the arrow "moves" focus and focus
 		// stays put, which is the stuck-focus symptom the whole filter was
@@ -327,7 +305,7 @@ export function isTypingTarget(t: EventTarget | null): boolean {
 		return (t as Element | null)?.closest?.(TYPING_TARGET_SELECTOR) != null;
 	} catch {
 		// `closest` can throw under a partial DOM polyfill. This one fails OPEN,
-		// unlike `isInert` below: a target we cannot read is not a typing target,
+		// unlike {@link isInert}: a target we cannot read is not a typing target,
 		// so the guard does not suppress the arrows.
 		return false;
 	}
@@ -539,16 +517,25 @@ function roveMenuKeys(e: KeyboardEvent, opts: RoveKeysOptions): boolean {
 	if (isArrow && dir === null) return false;
 	const set = collectRoveSet(opts.container ?? null, opts.itemSelector);
 	if (!set.items.length) return false;
+	// The move is ATTEMPTED before anything is consumed, and its own answer is
+	// the return value. `roveFocusItems` reports whether focus actually landed
+	// (see `focusMoved`), which is the same contract the emptiness guards above
+	// enforce one state earlier: a collected row can still be un-focusable (CSS
+	// `display:none`, a hidden ancestor), and consuming on INTENT rather than on
+	// OUTCOME is the dead key those guards exist to prevent. `preventDefault()`
+	// belongs after the outcome for the same reason it sits below them.
+	let moved: boolean;
 	if (e.key === 'Home' || e.key === 'End') {
-		e.preventDefault();
-		roveFocusItems(set, null, e.key === 'Home' ? 1 : -1);
-		return true;
+		moved = roveFocusItems(set, null, e.key === 'Home' ? 1 : -1);
+	} else if (dir === null) {
+		return false;
+	} else {
+		// The origin is whichever candidate is actually one of the collected
+		// items — see `roveOrigin`.
+		moved = roveFocusItems(set, roveOrigin(set, e.target, composedActiveElement()), dir);
 	}
-	if (dir === null) return false;
+	if (!moved) return false;
 	e.preventDefault();
-	// The origin is whichever candidate is actually one of the collected items —
-	// see `roveOrigin`.
-	roveFocusItems(set, roveOrigin(set, e.target as Element | null, composedActiveElement()), dir);
 	return true;
 }
 
@@ -712,26 +699,10 @@ export function bubbleFocusIn(setFocused: (focused: boolean) => void): () => voi
 }
 
 /**
- * BOTH halves, as the pair a caller actually wants.
- *
- * `bubbleFocusIn` and `bubbleFocusLatch` above are two independent halves, and
- * every bubble composes them by hand in three lines — so `getContainer` gets
- * spelled two ways (a store field vs a component-local `$state`) and nothing
- * stops a third surface writing the inline
- * `onfocus={bubbleFocusIn((v) => (bubbleFocused = v))}` that both callers'
- * comments name as the thing this replaced. A seam its callers duplicate is not
- * a seam; this is the composition.
- *
- * Returned as a PAIR from one call, so `getContainer` and `setFocused` are
- * spelled once and both bubbles bind the pair as `BubbleShell`'s
- * `onfocus`/`onfocusout` props without re-spelling either. Not a stability
- * requirement: Svelte attaches a handler once per element and calls the current
- * function at dispatch, so a fresh closure per render would not re-wrap the DOM
- * listener — an earlier revision of these comments claimed it did.
- *
- * `getContainer` is a GETTER because the two callers hold different things —
- * `ContextBubble` reads the store field, `TableHandles` a local `$state` — and
- * taking the element would freeze whichever was read first.
+ * BOTH halves, as the pair a caller actually wants: composed per bubble, the
+ * two setters get spelled twice and `getContainer` two ways (a store field vs a
+ * local `$state`). A getter, not an element, so neither caller's read is frozen.
+ * See docs/details/editor-bubbles.md.
  */
 export function bubbleFocusLatchPair(
 	getContainer: () => HTMLElement | null,

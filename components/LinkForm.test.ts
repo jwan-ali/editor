@@ -171,6 +171,51 @@ describe('LinkForm', () => {
 		expect(document.body.querySelector('[role="alert"]')).toBeNull();
 	});
 
+	it('a failed APPLY is announced as an action error, not as an invalid URL', async () => {
+		// `withEditor` refuses a readonly editor, a torn-down chain and a throw —
+		// none of which the URL field can fix. Reporting one through `linkError`
+		// marked the URL `aria-invalid` and described it with "The link could not
+		// be applied.", the same defect the Remove channel was split out for.
+		const { withEditor } = await mountForm('https://example.com/', () => false);
+		await submit();
+
+		const alerts = [...document.body.querySelectorAll('[role="alert"]')];
+		expect(alerts).toHaveLength(1);
+		expect(alerts[0]?.textContent).toContain('could not be applied');
+		const urlInput = document.body.querySelector(
+			'input[placeholder^="Link URL"]'
+		) as HTMLInputElement;
+		expect(urlInput.getAttribute('aria-invalid'), 'the URL is not what failed').toBeNull();
+		expect(urlInput.getAttribute('aria-describedby')).toBeNull();
+		expect(withEditor, 'the apply was attempted').toHaveBeenCalled();
+	});
+
+	it('editing the display text does not retire a URL field error', async () => {
+		// Display text cannot make a blocked or missing URL valid, so its
+		// keystrokes must not clear the URL's error and `aria-invalid` while the
+		// URL is still refused — the form would look corrected and fail again.
+		await mountForm('javascript:alert(1)', () => true);
+		await submit();
+		expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
+			'scheme is blocked'
+		);
+
+		const textInput = document.body.querySelector(
+			'input[placeholder^="Display text"]'
+		) as HTMLInputElement;
+		textInput.value = 'Changed';
+		textInput.dispatchEvent(new Event('input', { bubbles: true }));
+		await tick();
+
+		expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
+			'scheme is blocked'
+		);
+		const urlInput = document.body.querySelector(
+			'input[placeholder^="Link URL"]'
+		) as HTMLInputElement;
+		expect(urlInput.getAttribute('aria-invalid')).toBe('true');
+	});
+
 	it('closes the form on Escape without letting the panel keydown also close the panel', async () => {
 		// The input's Escape `stopPropagation` keeps it from ALSO reaching
 		// `PanelShell`'s panel keydown: without the stop, one Escape tore down the

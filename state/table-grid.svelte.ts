@@ -238,19 +238,21 @@ export function createTableGridState(
 		// The TAG, not `closest('input, …')`: a keydown lands on the FOCUSED
 		// element, which is the field itself, so an ancestor walk would only add a
 		// selector to keep in step with the markup.
-		if (INPUT_TAG.test((e.target as HTMLElement | null)?.tagName ?? '')) return;
+		// ONE normalized target: a keydown lands on the FOCUSED element, and every
+		// branch below asks about that same node.
+		const target = e.target as HTMLElement | null;
+		if (INPUT_TAG.test(target?.tagName ?? '')) return;
 		if (e.key === 'Tab') {
 			// A cell's Tab advances into the typed form — closing here made the
 			// panel's keyboard alternative unreachable. Anywhere else in the panel
 			// it is the shared dismissal, and the fields return above.
-			if (!(e.target as HTMLElement | null)?.closest?.('button.ed-tcell')) closeMenu();
+			if (!target?.closest?.('button.ed-tcell')) closeMenu();
 			return;
 		}
 		if (e.key === 'Enter' || e.key === ' ') {
 			// Native button activation already clicks: let it win on button
 			// targets so Enter/Space doesn't insert twice (keydown insert +
 			// queued native click after closeMenu unmounts the grid).
-			const target = e.target as HTMLElement | null;
 			if (target?.closest?.('button')) return;
 			e.preventDefault();
 			insertTableFromGrid();
@@ -268,7 +270,7 @@ export function createTableGridState(
 		// The focused cell, read once: `Home`/`End` and the arrow path below
 		// both want it, and spelling this expression twice in one function is
 		// how they would drift.
-		const cell = (e.target as HTMLElement | null)?.closest?.('button') as HTMLElement | null;
+		const cell = target?.closest?.('button') as HTMLElement | null;
 		if (!dr && !dc) {
 			// Spreadsheet parity with the other floating surfaces (Home/End):
 			// jump to the first/last column of the current row. The row comes

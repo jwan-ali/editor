@@ -85,36 +85,48 @@ describe('BubbleShell', () => {
 			return e.defaultPrevented;
 		};
 
-		// A rovable set, and the shell as its own container: `handleMenuKeys`
-		// collects against `opts.container` first and returns false on an empty
-		// set, so without real buttons nothing is consumed and the axis could not
-		// be observed at all.
+		// A rovable set the shell can actually move focus INTO: `handleMenuKeys`
+		// collects against `opts.container` and returns false on an empty set, and
+		// a detached container's buttons cannot take focus at all — so a fixture
+		// that mounted them off-document would measure itself rather than the
+		// shell's consumption rule ("consuming a key means moving something").
+		//
+		// Mounted into a live wrapper that also HOLDS the buttons, because the
+		// shell's `keys` are fixed at mount: pointing them at the element the
+		// mount is about to create needs a second render, and that render replaces
+		// the element the buttons would have been appended to.
 		const withButtons = (props: Record<string, unknown>) => {
-			const { el } = render({
-				...props,
-				keys: {
-					container: null,
-					close: vi.fn(),
-					focusDocument: vi.fn(),
-					...(props.keys as object)
-				}
-			});
+			for (const instance of instances) unmount(instance as never);
+			instances = [];
+			document.body.innerHTML = '';
+
+			const container = document.createElement('div');
 			for (let i = 0; i < 3; i++) {
 				const b = document.createElement('button');
 				b.type = 'button';
 				b.className = 'ed-cmb';
-				el.appendChild(b);
+				container.appendChild(b);
 			}
-			// Re-point the container at the now-populated element.
-			return render({
-				...props,
-				keys: {
-					container: el,
-					close: vi.fn(),
-					focusDocument: vi.fn(),
-					...(props.keys as object)
-				}
-			}).el;
+			document.body.append(container);
+
+			const instance = mount(BubbleShell, {
+				target: container,
+				props: {
+					label: 'Editor actions',
+					left: 10,
+					top: 20,
+					...props,
+					keys: {
+						container,
+						close: vi.fn(),
+						focusDocument: vi.fn(),
+						...(props.keys as object)
+					}
+				} as never
+			});
+			instances.push(instance);
+			flushSync();
+			return container.querySelector('.ed-bubble') as HTMLElement;
 		};
 
 		const horizontal = withButtons({ role: 'toolbar' });

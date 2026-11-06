@@ -21,6 +21,7 @@
 	 * `tbl-bubble` modifier), so `ContextBubble.test.ts`, `TableHandles.test.ts`
 	 * and `media-queries.test.ts` all keep reading the same DOM.
 	 */
+	import type { Snippet } from 'svelte';
 	import {
 		handleBubbleKeys,
 		CONTENTEDITABLE_SELECTOR,
@@ -112,7 +113,7 @@
 		 * `arrows` below), not one function's private parameter list.
 		 */
 		keys: BubbleKeysOptions;
-		children?: import('svelte').Snippet;
+		children?: Snippet;
 	} = $props();
 
 	/**

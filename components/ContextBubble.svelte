@@ -452,13 +452,12 @@
 	// Y-clamp for tall surfaces (link card + edit form): the flip decides
 	// above/below, but a tall bubble near the edge would still overflow. The
 	// math is `clampBubbleY`'s (placement.ts, where the X half already lives and
-	// every sibling clamp is tested); what stays here is the one per-surface
-	// question — an unmeasured pill falls back to the raw anchor rather than to
-	// a clamp computed against height 0.
+	// every sibling clamp is tested), INCLUDING the unmeasured answer: the
+	// primitive's `height <= 0` branch returns the raw anchor, so restating it
+	// here would be a second spelling of one rule.
 	const clampedY = $derived.by(() => {
 		const menu = bubble.contextMenu;
 		if (!menu) return 0;
-		if (bubbleH <= 0) return menu.y + (menu.below ? BUBBLE_GAP_PX : -BUBBLE_GAP_PX);
 		return clampBubbleY(menu.y, menu.below, bubbleH, viewport.height, BUBBLE_GAP_PX);
 	});
 
@@ -586,7 +585,12 @@
 		// undefined`). `Record<string, RowState>` claimed every key exists — true
 		// of the ids in THIS loop and of nothing else, since the loop is the only
 		// writer and the ids come from a host-supplied config.
-		const rows: Partial<Record<string, RowState>> = {};
+		// `Object.create(null)`, not `{}`: the keys are host-supplied action ids,
+		// and `rows['__proto__'] = …` on an object literal sets the MAP's
+		// prototype instead of adding a row — after which every id absent from
+		// the map resolves to that object rather than `undefined`. A null-prototype
+		// record keeps the lookup honest without a reactive `Map`.
+		const rows: Partial<Record<string, RowState>> = Object.create(null);
 		for (const entry of rowActions) {
 			const id = entry.action.id;
 			rows[id] = { ...actionState(id), copied: isCopyAction(id) && copiedFor(id) };

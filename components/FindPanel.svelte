@@ -62,7 +62,7 @@
 	const GHOST_BTN = BUTTON_CLASS.iconGhost;
 	const REPLACE_BTN = BUTTON_CLASS.find;
 
-	function findInputKeys(e: KeyboardEvent, replace: boolean) {
+	function findInputKeys(e: KeyboardEvent, field: 'find' | 'replace') {
 		// An IME owns Enter and Escape while composing; the shared guard
 		// (`roving.ts#isComposing`) is what every raw keydown here opens with.
 		if (isComposing(e)) return;
@@ -72,7 +72,7 @@
 			// the `replace` split; and the gates are the ones the buttons render.
 			if (e.shiftKey) {
 				if (!find.findStepDisabled) find.stepFind(-1);
-			} else if (replace) {
+			} else if (field === 'replace') {
 				if (!find.findReplaceDisabled) find.replaceCurrent();
 			} else if (!find.findStepDisabled) {
 				find.stepFind(1);
@@ -153,7 +153,7 @@
 					find.findTerm = value;
 					find.applyFindTermDebounced();
 				}}
-				onkeydown={(e) => findInputKeys(e, false)}
+				onkeydown={(e) => findInputKeys(e, 'find')}
 			/>
 			<span class="ed-row ed-findopts">
 				{@render findToggle({
@@ -318,7 +318,7 @@
 						attrs={PLAIN_TEXT_INPUT_ATTRS}
 						class="ed-in ed-grow"
 						oninput={(value) => find.setReplaceTerm(value)}
-						onkeydown={(e) => findInputKeys(e, true)}
+						onkeydown={(e) => findInputKeys(e, 'replace')}
 					/>
 					<!-- No `onkeydown`, which is the invariant the `kbd="Enter"` chip
 					     depends on: cancelling the keydown cancels the button's own
