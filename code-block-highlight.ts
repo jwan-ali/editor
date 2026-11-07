@@ -1,8 +1,8 @@
-import type { Editor } from '@tiptap/core';
+import type { Editor, NodeViewRenderer, NodeViewRendererProps } from '@tiptap/core';
 // `Fragment` and `Slice` are model types; `Transaction` is a STATE type, and
 // `@tiptap/pm/model` does not re-export it (same split `slash-command.svelte.ts`
 // already follows for `PluginKey`).
-import type { Fragment, Slice } from '@tiptap/pm/model';
+import type { Attrs, Fragment, Mark, NodeType, Slice } from '@tiptap/pm/model';
 // `ViewMutationRecord` is ProseMirror's own input to `ignoreMutation`: a DOM
 // `MutationRecord` plus the synthetic `{ type: 'selection' }` the view also
 // feeds node views. Imported as a TYPE (erased at build), so it names the real
@@ -730,8 +730,21 @@ export type CodeBlockViewProps = {
 	editor: {
 		isDestroyed: boolean;
 		isEditable: boolean;
-		view: { dispatch: (tr: unknown) => void; focus: () => void };
-		state: { tr: { setNodeMarkup: (...args: unknown[]) => unknown } };
+		// The real signatures, not `unknown`: these members are CONTRAVARIANT, so a
+		// parameter type wider than ProseMirror's makes the whole props type reject
+		// tiptap's own `NodeViewRendererProps` — which is what forced the erased
+		// hand-off `addNodeView` used to need. Types only, so no new dependency.
+		view: { dispatch: (tr: Transaction) => void; focus: () => void };
+		state: {
+			tr: {
+				setNodeMarkup: (
+					pos: number,
+					type?: NodeType | null,
+					attrs?: Attrs | null,
+					marks?: readonly Mark[]
+				) => Transaction;
+			};
+		};
 	};
 	getPos: () => number | undefined | null;
 };
@@ -1192,14 +1205,14 @@ export const CodeBlockHighlight = withGatedCodeLanguage(
 	// selector can sit on top of it. The `pre > code` structure is rebuilt
 	// here, so the `language-*` class from renderHTML is reapplied manually.
 	addNodeView() {
-		// Factory's view type is intentionally minimal (testable without a
-		// live editor) — cast through unknown to satisfy tiptap's
-		// NodeViewRenderer which carries ProseMirror's ViewMutationRecord.
-		const renderer = (props: unknown) =>
-			createCodeBlockNodeView(props as unknown as CodeBlockViewProps) as unknown as Record<
-				string,
-				unknown
-			>;
-		return renderer as unknown as import('@tiptap/core').NodeViewRenderer;
+		// The factory's prop type is a STRUCTURAL SUBSET of what ProseMirror
+		// passes, so the hand-off is checked member by member instead of erased
+		// twice: `props` is tiptap's own type and the CALL below is what proves it
+		// still satisfies `CodeBlockViewProps` (the factory stays testable against
+		// stubs). Only the return is cast: `NodeViewRenderer` is tiptap's alias for
+		// a function returning ProseMirror's `NodeView`, and the factory is
+		// deliberately typed without either package's view type.
+		const renderer = (props: NodeViewRendererProps) => createCodeBlockNodeView(props);
+		return renderer as unknown as NodeViewRenderer;
 	}
 });

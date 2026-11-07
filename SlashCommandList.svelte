@@ -324,7 +324,9 @@
 	/* The shared icon box, not a literal: `.sc-pop` is a `tokens.css` root, so
 	   `--ed-icon` resolves here even though this sheet is scoped and the class
 	   sits on a lucide `<svg>` root (which never receives the scope class —
-	   hence `:global`). */
+	   hence `:global`). The BREADTH is the subject: `.sc-ic` is the class this
+	   template puts on every row's icon, including a host catalog item's, and a
+	   popup whose rows rendered at two icon sizes is the defect this prevents. */
 	.sc-pop :global(.sc-ic) {
 		width: var(--ed-icon, 0.875rem);
 		height: var(--ed-icon, 0.875rem);

@@ -356,9 +356,12 @@
 	}
 	// The GROWTH edge. `caretTick` is the module's "the document moved" signal
 	// (one bump per coalesced transaction) and `instance` is tracked so a retry
-	// re-arms the guard. In production the body is a folded-out read plus one
-	// `track`, so this costs a property access per transaction.
+	// re-arms the guard. The DEV guard sits ABOVE `track`, not only inside
+	// `checkUpdateCost`: a body folded out of production still left this effect
+	// SUBSCRIBED, so every transaction invalidated it to call a function whose
+	// first branch returns.
 	$effect(() => {
+		if (!import.meta.env.DEV) return;
 		track(caretTick.tick);
 		checkUpdateCost(instance);
 	});

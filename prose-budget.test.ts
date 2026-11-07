@@ -20,11 +20,14 @@ import { describe, expect, it } from 'vitest';
 import { moduleSources } from './testing/fence-blank';
 
 /**
- * Measured, not rounded down: `comments` is a hard count, so ordinary editing
- * will drift it by a few lines. `ratio` carries a tenth of a percent of headroom
- * for exactly that. Re-measure with the test's own message rather than guessing.
+ * The count IS the measurement, with no headroom, and that is the mechanism
+ * rather than an oversight: the rule is "prose belongs in a doc, and the code
+ * keeps the pointer", so the next comment line is meant to be paid for by a
+ * removal. The ratio's tenth of a percent is ROUNDING slack (a few lines at
+ * this size), not room for an essay. Re-measure with the test's own message
+ * rather than guessing, and lower both when a change removes prose.
  */
-const BUDGET = { comments: 15801, ratio: 0.5149 };
+const BUDGET = { comments: 15769, ratio: 0.5147 };
 
 describe('prose budget', () => {
 	it('the module does not grow more comment prose than it already has', () => {
@@ -58,11 +61,13 @@ describe('prose budget', () => {
 			.map((f) => `${f.rel} (${Math.round(f.share * 100)}%)`)
 			.join(', ');
 		const measured = `${comments} comment lines of ${lines} non-blank (${(ratio * 100).toFixed(2)}%); worst: ${worst}`;
-		expect(comments, `comment lines grew past the budget — ${measured}`).toBeLessThanOrEqual(
-			BUDGET.comments
-		);
-		expect(ratio, `comment share grew past the budget — ${measured}`).toBeLessThanOrEqual(
-			BUDGET.ratio
-		);
+		expect(
+			comments,
+			`comment lines grew past the budget — ${measured}; move the argument to docs/ rather than raising BUDGET`
+		).toBeLessThanOrEqual(BUDGET.comments);
+		expect(
+			ratio,
+			`comment share grew past the budget — ${measured}; move the argument to docs/ rather than raising BUDGET`
+		).toBeLessThanOrEqual(BUDGET.ratio);
 	});
 });

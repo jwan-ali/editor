@@ -146,12 +146,15 @@
 	const registry = createRegistryVersion();
 
 	/**
-	 * The target's TYPE through its OWN primitive derived. `contextMenu` is a
-	 * `$state.raw` the caret replaces per transaction, so every derivation that
-	 * reads the OBJECT re-runs on a keystroke; a derived returning a primitive is
-	 * what stops that churn at the one value the ladders below need.
+	 * The target's TYPE through its OWN primitive derived: `contextMenu` is a
+	 * `$state.raw` the caret replaces per transaction, so a derived returning a
+	 * primitive stops the churn at the one value the ladders below need.
 	 */
 	const menuType = $derived(bubble.contextMenu?.type ?? null);
+	/** Whether a target is live, through the same primitive path — read by the
+	 * close effect below and by `copiedFor`, so neither subscribes to the raw
+	 * object the caret replaces per transaction. */
+	const hasMenu = $derived(bubble.contextMenu !== null);
 
 	// Derived at component scope (not {@const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
@@ -330,7 +333,7 @@
 	 * the same rule applied to a config swap mid-open.
 	 */
 	$effect(() => {
-		if (bubble.contextMenu && !surface.visible) untrack(() => bubble.close());
+		if (hasMenu && !surface.visible) untrack(() => bubble.close());
 	});
 	/**
 	 * `BubbleShell`'s keyboard options, derived once per surface. The two
@@ -369,37 +372,23 @@
 	// `registerContextAction` is honored. A hand-built literal outside the loop
 	// would silently ignore both.
 
-	// Viewport clamping for the centered bubble: the template anchors it at
-	// the midpoint and centers via translate(-50%), so an edge anchor would
-	// push half the bubble off-screen. Panels solve this by measuring in
-	// positionPanel; the bubble measures its own width after render and
-	// clamps the center through the same `clampCenter` primitive. A
-	// ResizeObserver keeps the width current across content swaps the
-	// width-affecting inputs don't track (e.g. the keyboard table section
-	// appearing when the caret moves into a table); the manual voids cover
-	// jsdom/no-RO. Unmeasured (first frame, jsdom) falls back to the raw
-	// anchor. The viewport comes from `viewport` below, as reactive state: a
-	// resize with the bubble open must re-clamp, and a `$derived` cannot track a
-	// plain function call.
+	// Viewport clamping for the centered bubble: the template anchors it at the
+	// midpoint and centers via translate(-50%), so an edge anchor would push half
+	// the bubble off-screen. The bubble measures its own width after render and
+	// clamps through the same `clampCenter` primitive the panels use, with a
+	// ResizeObserver for content swaps; unmeasured (first frame, jsdom) falls back
+	// to the raw anchor.
 	let bubbleW = $state(0);
 	let bubbleH = $state(0);
 	// The viewport, as REACTIVE state — a `$derived` cannot track the plain
-	// `getViewport()` call the clamp below needs.
-	//
-	// The subscription, the snapshot, and the rAF-coalesced read all live in
-	// `state/viewport-watch.svelte.ts`, which `TableHandles` also uses. They were
-	// ~40 lines written out twice — a `vw`/`vh` pair, a `window.resize` listener,
-	// a `listenOnVisualViewport` pair, a coalescer and an `AbortController` — and
-	// the two had already diverged in the one part that is genuinely per-surface
-	// (this one clamps Y against the height, the table bubble does not), which is
-	// the clearest sign the shared part had no home.
+	// `getViewport()` call the clamp below needs. The subscription, the snapshot
+	// and the coalesced read live in `state/viewport-watch.svelte.ts`, which
+	// `TableHandles` also uses; only the Y clamp is this surface's own.
 	const viewport = createViewportWatch();
-	// Measurement reads (getBoundingClientRect forces layout) are coalesced to
-	// one rAF per burst: content swaps (card ↔ form ↔ action row) and the
-	// ResizeObserver can otherwise fire several synchronous reads per frame.
-	// Uses the module's shared `createRafCoalescer` like every other per-frame
-	// site. One rect read (not offsetWidth + offsetHeight): two property reads
-	// force two layouts back-to-back.
+	// Measurement reads (getBoundingClientRect forces layout) are coalesced to one
+	// rAF per burst: content swaps and the ResizeObserver can otherwise fire
+	// several synchronous reads per frame. One rect read, not offsetWidth +
+	// offsetHeight — two property reads force two layouts back-to-back.
 	const measureCoalescer = createRafCoalescer();
 	function scheduleMeasure(el: HTMLDivElement) {
 		measureCoalescer.schedule(() => {
@@ -419,11 +408,9 @@
 	// `\u0000` keeps the join injective: `rowActionKey` is serializer output, so no
 	// label can contain a raw NUL and spell another row's key.
 	const contentKey = $derived(`${surface.kind}\u0000${rowActionKey}`);
-	/** Whether a target is live — its OWN source, so the measure effect below runs
-	 * on open/close/content/element change and NOT per keystroke: `contextMenu` is
-	 * a `$state.raw` the caret rewrites every transaction, and reading it there
-	 * forced a layout plus a fresh observer each time. */
-	const hasMenu = $derived(bubble.contextMenu !== null);
+	// `hasMenu` is declared with the other primitives above: this effect must run
+	// on open/close/content/element change and NOT per keystroke — a raw read here
+	// forced a layout plus a fresh observer every transaction.
 	$effect(() => {
 		if (!hasMenu) {
 			bubbleW = 0;
@@ -646,9 +633,17 @@
 	function flashCopied(actionId: string, anchor = bubble.contextMenu, extra = anchorExtra(anchor)) {
 		copiedFlash.flash(actionId, { el: anchor?.el ?? null, extra });
 	}
+	/** The copy flash's anchor identity as PRIMITIVES — the element and the
+	 * anchor's "extra" — because `copiedFor` runs for every copy row inside
+	 * `rowStates`: reading `bubble.contextMenu` there subscribed the whole row map
+	 * to the raw object the caret replaces per transaction, so the `caretTick`
+	 * gate at the top of `rowStates` was invalidated anyway and bought nothing. */
+	const menuAnchorEl = $derived(bubble.contextMenu?.el ?? null);
+	const menuExtra = $derived(anchorExtra());
 	function copiedFor(actionId: string): boolean {
-		const anchor = bubble.contextMenu;
-		if (!anchor) return false;
+		if (!hasMenu) return false;
+		const el = menuAnchorEl;
+		const extra = menuExtra;
 		// `valueFor`, not a hand-rolled re-test of `live.key` + element + extra:
 		// the store owns the "does this flash still belong to what the reader is
 		// looking at" rule, and this surface contributes only the half only it
@@ -656,10 +651,7 @@
 		// the rule here AND in `Editor.svelte`'s bar is how a fix lands in the
 		// shipped copies and misses the shared one, so it lives in the store.
 		return (
-			copiedFlash.valueFor(actionId, (live) => {
-				if (live.el !== anchor.el) return false;
-				return live.extra === anchorExtra(anchor);
-			}) !== null
+			copiedFlash.valueFor(actionId, (live) => live.el === el && live.extra === extra) !== null
 		);
 	}
 	// Always-mounted live region reads this (not the per-button label swap).
