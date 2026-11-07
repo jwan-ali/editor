@@ -474,13 +474,10 @@
 		markLayoutStale();
 	});
 
-	// The bubble's render gate is in this file, so its CLOSE has to be too.
-	// `menus` is a live host prop, and turning it off unmounts `ContextBubble` —
-	// whose teardown only releases the focus latch. `refreshContextMenu` clears
-	// the state on the same flip, but only when a transaction or a pointermove
-	// calls it, so without this the store stayed "open" on a detached anchor and
-	// remounted at the stale position when menus came back. `close()` is
-	// `setMenu(null)`: it deliberately does not reclaim focus.
+	// The STORE owns "a bubble is open", so the render gate below reads it alone.
+	// `menus.enabled` is an EVENT-time question (the funnel, `refreshContextMenu`,
+	// `hover.ts`), and this close is its only render-driving writer.
+	// docs/details/editor-bubbles.md §"One gate for the bubble's surface".
 	$effect(() => {
 		if (!menus.enabled && bubble.contextMenu) bubble.close();
 	});
@@ -873,7 +870,7 @@
 		/>
 	{/if}
 
-	{#if bubble.contextMenu && menus.enabled}
+	{#if bubble.contextMenu}
 		<!-- `editor` is the same reactive edge `TableHandles` gets below, and it is
 		     the bubble's ONLY editor input: the `tableActions` / `rowStates`
 		     deriveds read the instance, and a plain accessor closure over

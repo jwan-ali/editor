@@ -76,7 +76,7 @@
 	// ONE field for both verbs: each action clears the channel before it runs, so
 	// the two outcomes are mutually exclusive, and `FormShell` renders one action
 	// error at a time. A field per verb was two homes for one message.
-	// See docs/details/editor-bubbles.md §"The link form has two error channels".
+	// See docs/details/editor-bubbles.md §"The link form has one action-error channel".
 	let actionError = $state<string | null>(null);
 	// Unique ids for the label/error wiring (multiple forms can mount at once).
 	// Hydration-safety rationale lives with the helper.

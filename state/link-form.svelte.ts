@@ -4,9 +4,8 @@
 //
 // It was a half of `context-menu.svelte.ts`, and it is its own store because
 // it is its own CONCERN: the bubble owns a floating surface and a geometry,
-// and this owns a form, a pair of drafts, and a MIRROR with two sources and
-// two named writers. The bubble drives the form's lifecycle; it does not own
-// the form's state.
+// and this owns a form, a pair of drafts, and the URL MIRROR. The bubble
+// drives the form's lifecycle; it does not own the form's state.
 //
 // The two surfaces the form serves are NOT the same surface — the bubble's
 // form is a `role="dialog"` inside a floating bubble, the toolbar's is a
@@ -14,19 +13,13 @@
 // point: a draft typed in one is the draft the other commits.
 //
 // The mirror, and the one thing worth reading before changing anything here:
-//
-// **TWO SOURCES, TWO NAMED WRITERS.** The ANCHOR ELEMENT and the DOCUMENT's
-// link MARK both know the URL, and they can legitimately disagree. The mirror
-// is last-writer-wins WITHIN a source and free to disagree ACROSS them, which
-// is why the two writers have DIFFERENT policies and why they are named:
-// `syncHrefFromAnchor` deliberately does not clear when the anchor cannot be
-// read, and `adoptLinkMirror` WANTS the mark's `''` to land.
-//
-// The form's lifecycle has an EPOCH, and it is not a latch: `openLinkForm`
-// awaits a `tick()` before it focuses, and a close → reopen race must not let
-// the stale open focus the NEW form. The epoch invalidates the outstanding
-// continuation; it does not refuse the methods. See
-// `docs/details/editor-bubbles.md` §linkHref.
+// TWO SOURCES (the anchor element and the document's link mark, which can
+// disagree) and THREE writers with three policies: `syncHrefFromAnchor` writes
+// the anchor side and does not clear when it cannot read, `writeMirror` (via the
+// guarded `adoptLinkMirror`) WANTS the mark's `''`, and `setMirrorHref` is the
+// funnel's href-only clear. The lifecycle has an EPOCH, not a latch, so a
+// close → reopen race cannot focus the new form. `docs/details/editor-bubbles.md`
+// §linkHref has the reasoning.
 
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
@@ -141,6 +134,7 @@ export function createLinkFormState(opts: {
 		el: HTMLElement | null | undefined,
 		menuHref?: string | undefined
 	): string | undefined {
+		if (!latch.guard()) return undefined;
 		const next = el?.getAttribute('href') ?? menuHref;
 		if (next !== undefined) linkHref = next;
 		return next;
@@ -411,20 +405,12 @@ export function createLinkFormState(opts: {
 		return linkHref || menuHref || '';
 	}
 
-	/**
-	 * The HREF-ONLY mirror write: the field cleared for a target that carries no
-	 * link, and the URL re-seeded on the `editLink` path — both of them leaving the
-	 * "has a link" answer alone.
-	 *
-	 * A verb rather than a field assignment, because the mirror has TWO sources
-	 * with TWO policies and a bare assignment from outside would be a third
-	 * writer free to take the opposite one — `syncHrefFromAnchor` deliberately
-	 * does not clear, while this one WANTS the mark's `''` to land. The policy is
-	 * chosen HERE, by name, rather than at each call site: `setMenu` clears the
-	 * mirror through it whenever the target it is installing is not a link, so no
-	 * opener has to know which of the funnel's arms reach the subordinate reset.
-	 */
+	/** The HREF-ONLY mirror write: `setMenu`'s clear for a target carrying no
+	 * link, and the `editLink` reseed. A verb, not a field assignment, so the
+	 * policy is chosen here rather than at each call site; the pair write is
+	 * `writeMirror`. */
 	function setMirrorHref(href: string): void {
+		if (!latch.guard()) return;
 		linkHref = href;
 	}
 

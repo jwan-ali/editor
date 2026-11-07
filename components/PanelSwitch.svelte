@@ -109,12 +109,9 @@
 	// `panelEntry`, not `panel`: this file has a `panel` PROP (the state store)
 	// that the template reads twenty times, and shadowing it with a local function
 	// silently retargeted every one of those reads at the helper.
-	// The constraint is `Component<any>`, not `Component<PanelProps>`: Svelte's
-	// `Component<P>` is contravariant in `P`, so a `PanelProps` bound would reject
-	// every real component (each takes MORE than `panel` + `withEditor`). `any` here
-	// admits the component; the CHECK that matters is the `props` return, which is
-	// resolved from the same `C` — so the two halves cannot describe different
-	// components.
+	// `Component<never>`, not `Component<PanelProps>`: `Component<P>` is
+	// contravariant in `P`, so `never` admits every component while
+	// `ComponentProps<C>` below still ties the props to it.
 	/** The brand only `panelEntry` adds, so the `satisfies` below checks the ENTRY
 	 * SHAPE too: with `unknown` a hand-written literal that lost the wrapper (and
 	 * with it the component↔props tie) compiled. */
