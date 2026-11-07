@@ -130,6 +130,7 @@ describe('table-grid state', () => {
 		for (let r = 1; r <= 10; r++)
 			for (let c = 1; c <= 10; c++) {
 				const b = document.createElement('button');
+				b.className = 'ed-tcell';
 				b.dataset.row = String(r);
 				b.dataset.col = String(c);
 				if (r === 1 && c === 1) b.id = 'cur';
@@ -232,6 +233,7 @@ describe('table-grid state', () => {
 		);
 		const container = document.createElement('div');
 		const b = document.createElement('button');
+		b.className = 'ed-tcell';
 		b.dataset.row = '2';
 		b.dataset.col = '2';
 		container.appendChild(b);
@@ -286,6 +288,34 @@ describe('table-grid state', () => {
 		Object.defineProperty(keyed, 'target', { value: cell });
 		s.tableGridKeys(keyed);
 		expect(s.tableHover).toEqual({ rows: 3, cols: 1 });
+	});
+
+	it('Home/End on the typed-size form do not jump focus into the grid', () => {
+		// The panel's typed form lives inside the same surface, so its submit
+		// button is a `button` with no `data-row`. Reading `closest('button')`
+		// treated that as "no cursor yet" and fell through to the hover row:
+		// `preventDefault()` plus a `focusCell()` that yanked the user out of
+		// the field they were in.
+		const s = createTableGridState(
+			() => null,
+			vi.fn(),
+			() => null
+		);
+		s.tableHover = { rows: 3, cols: 5 };
+		const container = document.createElement('div');
+		const cell = document.createElement('button');
+		cell.className = 'ed-tcell';
+		cell.dataset.row = '3';
+		cell.dataset.col = '5';
+		const submit = document.createElement('button');
+		submit.type = 'submit';
+		container.append(cell, submit);
+		s.tableGridEl = container;
+		const e = new KeyboardEvent('keydown', { key: 'End', cancelable: true });
+		Object.defineProperty(e, 'target', { value: submit });
+		s.tableGridKeys(e);
+		expect(e.defaultPrevented).toBe(false);
+		expect(s.tableHover).toEqual({ rows: 3, cols: 5 });
 	});
 
 	it('Home/End jump to the first/last column of the current row', () => {

@@ -270,7 +270,9 @@ export function createTableGridState(
 		// The focused cell, read once: `Home`/`End` and the arrow path below
 		// both want it, and spelling this expression twice in one function is
 		// how they would drift.
-		const cell = target?.closest?.('button') as HTMLElement | null;
+		// The CELL, not any button: the panel's typed-size form has its own
+		// controls, and a key landing on one must not be read as a grid cursor.
+		const cell = target?.closest?.('button.ed-tcell') as HTMLElement | null;
 		if (!dr && !dc) {
 			// Spreadsheet parity with the other floating surfaces (Home/End):
 			// jump to the first/last column of the current row. The row comes
@@ -281,6 +283,10 @@ export function createTableGridState(
 			// on no cell at all — nothing focused yet, so the preview is the
 			// only cursor that exists — does the hover row stand in.
 			if (e.key === 'Home' || e.key === 'End') {
+				// A BUTTON that is not a cell owns its own Home/End: falling through
+				// to the hover cursor below would read its missing `data-row` as "no
+				// cursor yet" and move focus out of the typed form into the grid.
+				if (!cell && target?.closest?.('button')) return;
 				const focusedRow = cell ? Number(cell.dataset.row) : Number.NaN;
 				const row = Number.isFinite(focusedRow)
 					? clampCell(focusedRow)

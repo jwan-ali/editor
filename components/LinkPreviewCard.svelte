@@ -88,6 +88,9 @@
 		{/if}
 	</div>
 	<div class="ed-linkcard-actions">
+		<!-- No `onkeydown` on this wrapper, unlike `LinkForm`'s: the card has no form
+		     to dismiss, so Escape SHOULD reach `BubbleShell` and close the bubble.
+		     `TipWrap`'s handler stays optional for exactly this split. -->
 		{#each actions as action (action.id)}
 			<!-- PER ACTION, and the id is what makes it so: `disabled(action.id)` reads
 			     `action`, where a bare `isActionDisabled('open')` would be

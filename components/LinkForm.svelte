@@ -72,16 +72,19 @@
 	// `linkError`: a refusal from `withEditor` (readonly, dead chain, throw) is
 	// not a bad URL, so reporting it there marked the field `aria-invalid`,
 	// described it as the failure and moved focus to it.
+	//
+	// ONE field for both verbs: each action clears the channel before it runs, so
+	// the two outcomes are mutually exclusive, and `FormShell` renders one action
+	// error at a time. A field per verb was two homes for one message.
 	// See docs/details/editor-bubbles.md §"The link form has two error channels".
-	let removeError = $state<string | null>(null);
-	let applyError = $state<string | null>(null);
+	let actionError = $state<string | null>(null);
 	// Unique ids for the label/error wiring (multiple forms can mount at once).
 	// Hydration-safety rationale lives with the helper.
 	const formIds = createFormIds('ed-link');
 	const urlId = $derived(formIds.id('url'));
 	const textId = $derived(formIds.id('text'));
 	const errId = $derived(formIds.id('err'));
-	const removeErrId = $derived(formIds.id('rmerr'));
+	const actionErrId = $derived(formIds.id('actionerr'));
 	// Two answers, not two spellings of one: `typed` asks whether ANYTHING was
 	// typed (empty and blocked get different copy and opposite behaviour, so it
 	// must not normalize), `openHref` is `safeHrefOrNull`, the module's one
@@ -98,13 +101,12 @@
 	 * next thing the user does supersedes the last. Both fields clear these (a
 	 * keystroke cannot invalidate a dispatch refusal), while only the URL
 	 * field's retires `linkError`. The `_value` is `TextField`'s signature. */
-	const clearActionErrors = () => {
-		removeError = null;
-		applyError = null;
+	const clearActionError = () => {
+		actionError = null;
 	};
 	const clearUrlError = (_value: string) => {
 		linkError = null;
-		clearActionErrors();
+		clearActionError();
 	};
 
 	/** Remove the link from the selection. Named rather than an inline `onclick`
@@ -116,13 +118,13 @@
 		// blocked scheme followed by a failed Remove rendered both paragraphs at
 		// once and left the URL announced as the invalid field.
 		linkError = null;
-		applyError = null;
+		actionError = null;
 		const result = withEditor((e) => focusedChain(e).extendMarkRange('link').unsetLink().run());
 		if (result === false) {
 			// The ACTION's error, not the URL's — and the focus STAYS on the
 			// Remove button, which is where the user is and where the retry is.
 			// Moving it to the URL field said the URL was what needed fixing.
-			removeError = LINK_REMOVE_FAILED_MESSAGE;
+			actionError = LINK_REMOVE_FAILED_MESSAGE;
 			return;
 		}
 		linkUrl = '';
@@ -131,7 +133,7 @@
 	}
 
 	/** The URL's own validity — nothing about whether the editor can take the
-	 * write, which is `applyError`'s half of the split. */
+	 * write, which is the action channel's half of the split. */
 	function fieldError(): string | null {
 		// Blocked: the user typed something that normalizes, and the gate
 		// rejected it. Keep the form open — closing as if applied would silently
@@ -146,7 +148,7 @@
 	function apply() {
 		// Apply supersedes a failed Remove, and a click is not a keystroke, so the
 		// field's own clear never sees it.
-		clearActionErrors();
+		clearActionError();
 		const invalid = fieldError();
 		if (invalid) {
 			linkError = invalid;
@@ -158,7 +160,7 @@
 		if (result === false || result === 'failed') {
 			// The ACTION's error, not the URL's. Focus stays on the submit button
 			// the user pressed, which is where the retry is.
-			applyError = LINK_APPLY_FAILED_MESSAGE;
+			actionError = LINK_APPLY_FAILED_MESSAGE;
 			return;
 		}
 		linkUrl = '';
@@ -184,12 +186,12 @@
      rather than on the link modifier. -->
 <FormShell
 	{errId}
-	actionErrId={removeErrId}
+	{actionErrId}
 	class={variant === 'bubble' ? 'ed-form--compact' : 'ed-form--link'}
 	{onclose}
 	onsubmit={apply}
 	error={linkError}
-	actionError={removeError ?? applyError}
+	{actionError}
 >
 	<!-- `onEscape` is `FormShell`'s, handed to both rows: do NOT re-derive a local
 	     `escapeToClose`. Escape in a field must not also reach the panel's keydown
@@ -205,7 +207,7 @@
 			oninput={(value) => {
 				linkText = value;
 				// NOT the URL error: this field cannot make a blocked URL valid.
-				clearActionErrors();
+				clearActionError();
 			}}
 			onkeydown={onEscape}
 		/>
