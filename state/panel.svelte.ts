@@ -414,6 +414,16 @@ export function createPanelState(opts: {
 		};
 	}
 
+	/** Re-adopt an element a slot change left mounted: `setSlot` drops it, but a
+	 * swap to the SAME component keeps the node (so `panelAction` does not
+	 * re-run), leaving the panel unpositioned and its roving container null. See
+	 * editor-shell.md §"Write protection". Position only; the observer is live. */
+	function adoptPanelEl(el: HTMLDivElement) {
+		if (!latch.guard()) return;
+		openPanelEl = el;
+		positionPanel(el);
+	}
+
 	function positionPanel(el: HTMLDivElement) {
 		const anchor = openTriggerEl;
 		const id = openMenu;
@@ -590,6 +600,7 @@ export function createPanelState(opts: {
 		setPanelHooks,
 		triggerAction,
 		panelAction,
+		adoptPanelEl,
 		repositionPanels,
 		panelKeys,
 		/** Idempotent teardown of the same resources every state in this family

@@ -114,7 +114,7 @@
 		// of this same menu while the action settles passes the id check, which is
 		// exactly the surface a stale continuation must not shut.
 		const epoch = panel.openEpoch;
-		const ok = await runSettled(item.key, () => withEditor(item.action));
+		const ok = await runSettled(item.key, () => withEditor(item.action, { mutating: true }));
 		if (ok) panel.closeIfOpen(epoch, menuId);
 		else panel.announceIfOpen(epoch, contextActionFailedMessage(item.key));
 	}

@@ -109,9 +109,10 @@
 	// `panelEntry`, not `panel`: this file has a `panel` PROP (the state store)
 	// that the template reads twenty times, and shadowing it with a local function
 	// silently retargeted every one of those reads at the helper.
-	// `Component<never>`, not `Component<PanelProps>`: `Component<P>` is
-	// contravariant in `P`, so `never` admits every component while
-	// `ComponentProps<C>` below still ties the props to it.
+	// `Component<any>`, not `Component<PanelProps>`: the props are erased (see
+	// `PanelProps`), and `Component<never>` is rejected where Svelte requires a
+	// `Component<any>` — so the `any` and this suppression are the working form.
+	// `ComponentProps<C>` below is what still ties the props to the component.
 	/** The brand only `panelEntry` adds, so the `satisfies` below checks the ENTRY
 	 * SHAPE too: with `unknown` a hand-written literal that lost the wrapper (and
 	 * with it the component↔props tie) compiled. */
@@ -182,17 +183,9 @@
 		{ props: (id: MenuId) => unknown } & PanelEntryBrand
 	>;
 
-	/**
-	 * The `MenuId` this component can dispatch, derived from the MAP rather than
-	 * from the `MenuId` union.
-	 *
-	 * The other direction round — union minus palette minus `link` — is a
-	 * subtraction, and a subtraction cannot fail. Reading the keys back off the
-	 * map means a `MenuId` with no entry shows up as "not a static panel" and
-	 * falls through to the explicit branches below, which is a visible no-op
-	 * rather than a compile error; the `satisfies` above is what makes it a
-	 * compile error, and this type is only for the lookup.
-	 */
+	/** The `MenuId` this component can dispatch, read off the MAP: an id with no
+	 * entry falls through to the explicit branches below (a visible no-op), while
+	 * the `satisfies` above is what makes it a compile error. */
 	type StaticPanelId = keyof typeof STATIC_PANELS;
 
 	function staticPanelFor(id: MenuId | null): StaticPanelId | null {
@@ -203,15 +196,9 @@
 	// invalidate four unrelated records, and a caret move re-reads the props of
 	// the open panel only.
 	//
-	// The cast is at the DISPATCH, not at the entries. `STATIC_PANELS` holds four
-	// different components with four different prop sets, so rendering
-	// `resolved.spec.component` means handing Svelte a union — and it demands the
-	// intersection of their props, which no single one of them satisfies. That is a
-	// real limit of a dynamic component, not something the entry types can fix, and
-	// it is the ONE place in this file where the component and its props are no
-	// longer linked by the compiler. Putting it here rather than four times inside
-	// the map is the difference between one documented erasure and four invisible
-	// ones: the entries above stay exactly as checked as `PanelProps` allows.
+	// The cast is at the DISPATCH, not at the entries: rendering a union of four
+	// components demands the intersection of their props, which none satisfies.
+	// That erasure lives here once so the entries above stay fully checked.
 	type DispatchedPanel = {
 		component: Component<PanelProps>;
 		props: () => Record<string, unknown>;

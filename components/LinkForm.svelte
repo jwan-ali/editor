@@ -119,7 +119,9 @@
 		// once and left the URL announced as the invalid field.
 		linkError = null;
 		actionError = null;
-		const result = withEditor((e) => focusedChain(e).extendMarkRange('link').unsetLink().run());
+		const result = withEditor((e) => focusedChain(e).extendMarkRange('link').unsetLink().run(), {
+			mutating: true
+		});
 		if (result === false) {
 			// The ACTION's error, not the URL's — and the focus STAYS on the
 			// Remove button, which is where the user is and where the retry is.
@@ -156,7 +158,9 @@
 			return;
 		}
 		linkError = null;
-		const result = withEditor((editor) => applyLink(editor, linkUrl, linkText));
+		const result = withEditor((editor) => applyLink(editor, linkUrl, linkText), {
+			mutating: true
+		});
 		if (result === false || result === 'failed') {
 			// The ACTION's error, not the URL's. Focus stays on the submit button
 			// the user pressed, which is where the retry is.

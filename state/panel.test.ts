@@ -286,6 +286,22 @@ describe('panel state', () => {
 		p.openMenuForced('find', trigger);
 		expect(p.openPanelEl).toBe(panel);
 	});
+
+	it('adoptPanelEl re-registers an element a slot change left mounted', () => {
+		// `blockType` → `align` keeps the same `MenuPanel` node: `panelAction`
+		// does not re-run, so without re-adoption the store holds no element —
+		// the panel is never re-positioned and its arrow keys rove nowhere.
+		const p = makePanel();
+		const trigger = document.createElement('button');
+		p.toggleMenu('blockType', trigger);
+		const panel = document.createElement('div');
+		p.panelAction(panel);
+		p.toggleMenu('align', trigger);
+		expect(p.openPanelEl, 'the slot change drops the reference').toBe(null);
+		p.adoptPanelEl(panel);
+		expect(p.openPanelEl, 'the surviving node is handed back').toBe(panel);
+	});
+
 	it('openMenuForced displaces another panel with onClose for it', () => {
 		const p = makePanel();
 		const closed: string[] = [];

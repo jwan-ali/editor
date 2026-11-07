@@ -46,6 +46,26 @@ describe('table-grid state', () => {
 		expect(insertTable).toHaveBeenCalledWith({ rows: 3, cols: 2, withHeaderRow: true });
 	});
 
+	it('insertTableFromGrid refuses a readonly document', () => {
+		// The dispatch declares `mutating`, so `withEditor`'s readonly refusal lands
+		// on the same `false` arm as a dead editor: no write, panel stays open.
+		const close = vi.fn();
+		const insertTable = vi.fn(() => ({ run: vi.fn() }));
+		const editor = {
+			isEditable: false,
+			chain: () => ({ focus: () => ({ insertTable }) })
+		} as unknown as import('@tiptap/core').Editor;
+		const s = createTableGridState(
+			() => editor,
+			close,
+			() => null
+		);
+		s.tableHover = { rows: 3, cols: 2 };
+		s.insertTableFromGrid();
+		expect(insertTable).not.toHaveBeenCalled();
+		expect(close).not.toHaveBeenCalled();
+	});
+
 	it('a stale Escape refocuses NOTHING, because the trigger getter is scoped', () => {
 		// The defect: `handleEscape` closes and then focuses the trigger it is given,
 		// unconditionally, while `getOpenTriggerEl` answered for the CURRENT slot. A

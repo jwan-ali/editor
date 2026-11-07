@@ -113,6 +113,19 @@
 		untrack(() => focusPanelOnOpen(el, panel.openTriggerEl, focusSelector));
 	});
 	/**
+	 * Re-adopt the element after a slot change that kept it mounted (same
+	 * component as the previous slot), where `use:panel.panelAction` does not
+	 * re-run. See editor-shell.md §"Write protection". The identity check keeps
+	 * the mount run from paying a second layout read.
+	 */
+	$effect(() => {
+		const id = panel.openMenu;
+		if (!id || !element) return;
+		if (panel.openPanelEl === element) return;
+		panel.adoptPanelEl(element);
+	});
+
+	/**
 	 * The shared panel keys, bound to THIS surface's axis.
 	 *
 	 * A named function rather than an inline arrow in the markup: it keeps the

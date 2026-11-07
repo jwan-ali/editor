@@ -3,6 +3,7 @@
 import type { Editor } from '@tiptap/core';
 import { handleEscape, isNavKey, isRovingNavKey } from '../roving';
 import { liveEditor } from '../panel-focus';
+import { withEditor } from '../actions';
 
 import { focusedChain } from '../menu-dom';
 import { createLatch, reportDegradation } from './defer';
@@ -204,16 +205,15 @@ export function createTableGridState(
 		// ARGUMENTS.
 		const rows = clampCell(hover.rows);
 		const cols = clampCell(hover.cols);
-		// The one editor-mutating `.run()` in the state layer, and it is guarded
-		// above: a throw here escapes through Svelte's event dispatch with
-		// the panel already open and the preview gone.
-		try {
-			if (focusedChain(editor).insertTable({ rows, cols, withHeaderRow: true }).run() === false)
-				return;
-		} catch (error) {
-			reportDegradation('table insert failed.', error);
-			return;
-		}
+		// The one editor-MUTATING call in the state layer, so it goes through the
+		// shared seam and declares itself: `withEditor` refuses a non-editable
+		// document and contains a teardown-race throw, both as `false`.
+		const inserted = withEditor(
+			editor,
+			(live) => focusedChain(live).insertTable({ rows, cols, withHeaderRow: true }).run(),
+			{ mutating: true }
+		);
+		if (!inserted) return;
 		closeMenu();
 	}
 

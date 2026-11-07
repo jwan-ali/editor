@@ -121,4 +121,19 @@ describe('PanelSwitch', () => {
 		mountSwitch(makeShell());
 		expect(document.querySelector('.ed-panel')).toBeNull();
 	});
+
+	it('re-registers the panel when the slot swaps to the SAME component', () => {
+		// `blockType` → `align` keeps the `MenuPanel` node mounted, so
+		// `use:panel.panelAction` does not re-run. A null `openPanelEl` here means
+		// the panel is never re-anchored and its roving container is gone.
+		const shell = mountSwitch(makeShell());
+		openMenu(shell, 'blockType');
+		const el = document.querySelector('.ed-panel');
+		expect(shell.panel.openPanelEl).toBe(el);
+
+		openMenu(shell, 'align');
+		expect(document.querySelector('.ed-panel'), 'the node survives the swap').toBe(el);
+		expect(shell.panel.openPanelEl, 'and is handed back to the store').toBe(el);
+		expect(el?.getAttribute('aria-label')).toBe('Align text');
+	});
 });
