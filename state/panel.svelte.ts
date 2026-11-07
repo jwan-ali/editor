@@ -147,21 +147,18 @@ export function panelFocusKey(id: MenuId | null | undefined, label: string): str
 	return `${id ?? ''}\u0000${label}`;
 }
 
-/** Per-panel traits, keyed by `MenuId`: the anchor side (the rest is clamped
- * on-screen) and whether the panel reclaims focus in its OWN close hook, so
- * Escape must not refocus the trigger. ONE record rather than two tables over
- * the same vocabulary — the compiler only catches the one you remembered. */
-const PANEL_TRAITS: Record<MenuId, { align: 'start' | 'end'; selfRefocus: boolean }> = {
-	blockType: { align: 'start', selfRefocus: false },
-	align: { align: 'start', selfRefocus: false },
-	color: { align: 'start', selfRefocus: false },
-	highlight: { align: 'start', selfRefocus: false },
-	link: { align: 'start', selfRefocus: true },
-	find: { align: 'end', selfRefocus: true },
-	table: { align: 'start', selfRefocus: false },
-	ctxColor: { align: 'start', selfRefocus: false },
-	ctxHighlight: { align: 'start', selfRefocus: false }
-};
+/** Panels anchored by their RIGHT edge, so the panel hangs leftward from its
+ * trigger; every other id is left-aligned and clamped on-screen. The set holds
+ * the EXCEPTION rather than a record repeating `'start'` for eight ids to state
+ * one `'end'`, so a new panel is left-aligned by existing and the ids that opt
+ * out are the whole list. */
+const END_ALIGNED: ReadonlySet<MenuId> = new Set<MenuId>(['find']);
+
+/** Panels that reclaim focus in their OWN close hook, so Escape must not pull
+ * focus back to the trigger. Two ids with two different verbs: the find bar
+ * returns the caret to the document, the link form hands it to its first
+ * field. */
+const SELF_REFOCUS: ReadonlySet<MenuId> = new Set<MenuId>(['find', 'link']);
 
 export function createPanelState(opts: {
 	getReadonly: () => boolean;
@@ -459,7 +456,7 @@ export function createPanelState(opts: {
 			return;
 		}
 		const left = clampLeft(
-			PANEL_TRAITS[id].align === 'end' ? rect.right - width : rect.left,
+			END_ALIGNED.has(id) ? rect.right - width : rect.left,
 			width,
 			viewport.width
 		);
@@ -497,7 +494,7 @@ export function createPanelState(opts: {
 			// bubble.close + closeMenu instead of double-closing.
 			e.preventDefault();
 			// The find bar and the toolbar link form refocus the document
-			// themselves in their close hooks — `PANEL_TRAITS` records which.
+			// themselves in their close hooks — `SELF_REFOCUS` records which.
 			// Every other panel follows the shared contract (close + refocus
 			// trigger).
 			const trigger = openTriggerEl;
@@ -508,8 +505,8 @@ export function createPanelState(opts: {
 			// panel owns the slot.
 			if (closing) closeIfMenu(closing);
 			// A panel that reclaims focus in its own close hook keeps it — see
-			// `PANEL_TRAITS`, which is where that fact is declared.
-			if (closing && !PANEL_TRAITS[closing].selfRefocus) trigger?.focus();
+			// `SELF_REFOCUS`, which is where that fact is declared.
+			if (closing && !SELF_REFOCUS.has(closing)) trigger?.focus();
 			return;
 		}
 		// Skip while typing in editable fields — shared predicate with the
@@ -548,6 +545,20 @@ export function createPanelState(opts: {
 		announce(message);
 	}
 
+	/** Close the slot only if `id` still owns it AND no panel has OPENED since
+	 * `epoch` was taken — the close half of {@link announceIfOpen}'s rule.
+	 *
+	 * `closeIfMenu(id)` alone is not enough for a continuation that outlives its
+	 * press: a host action settling across a reopen of the SAME menu passes the
+	 * id check and then shuts the panel the user has just opened. The epoch is
+	 * the ticket that says "this continuation's surface is still the one on
+	 * screen", and it moves on opens only — so a close followed by a settle
+	 * still closes, which is the normal path. */
+	function closeIfOpen(epoch: number, id: MenuId): boolean {
+		if (openEpoch !== epoch) return false;
+		return closeIfMenu(id);
+	}
+
 	// Read-only slot access: every write goes through toggleMenu /
 	// openMenuForced / closeMenu / closeIfMenu so the open/close hooks and
 	// slot invariants can't be bypassed (openPanelEl is set by use:panel).
@@ -557,6 +568,7 @@ export function createPanelState(opts: {
 		},
 		announce,
 		announceIfOpen,
+		closeIfOpen,
 		get openMenu() {
 			return openMenu;
 		},

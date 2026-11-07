@@ -33,7 +33,7 @@
 	import type { Editor } from '@tiptap/core';
 	import type { WithEditor } from '../actions';
 	import { Check } from '@lucide/svelte';
-	import { onDestroy, type Component, type Snippet } from 'svelte';
+	import { onDestroy, untrack, type Component, type Snippet } from 'svelte';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import { sameContextTarget } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
@@ -145,6 +145,14 @@
 	// previous row set — and an unregister left the row on screen.
 	const registry = createRegistryVersion();
 
+	/**
+	 * The target's TYPE through its OWN primitive derived. `contextMenu` is a
+	 * `$state.raw` the caret replaces per transaction, so every derivation that
+	 * reads the OBJECT re-runs on a keystroke; a derived returning a primitive is
+	 * what stops that churn at the one value the ladders below need.
+	 */
+	const menuType = $derived(bubble.contextMenu?.type ?? null);
+
 	// Derived at component scope (not {@const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
 	//
@@ -159,9 +167,10 @@
 	const actions = $derived.by(() => {
 		// Read inside the body (an eager read registers no dependency).
 		track(registry.version);
-		return bubble.contextMenu
-			? resolveMenuActionsMemo(bubble.contextMenu.type, readonly, menus)
-			: EMPTY;
+		// `menuType`, not `bubble.contextMenu.type`: reading the raw target object
+		// subscribed this to every caret transaction for a value that only moves
+		// when the target TYPE changes.
+		return menuType ? resolveMenuActionsMemo(menuType, readonly, menus) : EMPTY;
 	});
 	// `bubble.caretTick` is read here and discarded, and that is the point: it is the
 	// reactive edge for an IMPERATIVE ProseMirror read (`isActive`), which no `$state`
@@ -175,11 +184,7 @@
 		// …and the same for a host registration, which can add or remove a table
 		// action (`menus.table.edit` is resolved through the registry on demand).
 		track(registry.version);
-		if (
-			readonly ||
-			bubble.contextMenu?.type !== 'text' ||
-			!(activeEditor()?.isActive('table') ?? false)
-		)
+		if (readonly || menuType !== 'text' || !(activeEditor()?.isActive('table') ?? false))
 			return EMPTY;
 		// ONLY the selection actions: `mergeOrSplit`. The rest of `menus.table.edit`
 		// is the BAND's menu — insert/delete a row or column, toggle a header —
@@ -261,12 +266,6 @@
 	 * a section to an empty list cannot leave a bubble live and invisible.
 	 */
 	type SurfaceKind = 'image' | 'link' | 'card' | 'actions';
-	// The type through its OWN derived, so the ladder below does not depend on the
-	// `contextMenu` OBJECT: that is a `$state.raw` the caret rewrites per
-	// transaction, and reading it directly made `surface` — and `bubbleKeys` and
-	// `contentKey` under it — allocate a fresh identity on every keystroke. A
-	// primitive derived stops the churn at the one value the ladder needs.
-	const menuType = $derived(bubble.contextMenu?.type ?? null);
 	// The four surface names, resolved ONCE per render and per name: a host
 	// override here, the shipped English in `constants.ts` beside the module's
 	// other user-facing text. Locals rather than `??` chains inside the ladder,
@@ -323,6 +322,17 @@
 	// the `role=` below.
 	const isDialogSurface = $derived(surface.kind !== 'actions');
 	/**
+	 * A target the surface cannot render is not an open bubble. `menus` is a live
+	 * host prop, so narrowing a section to zero rows while its bubble is up used
+	 * to leave `contextMenu` set with no DOM behind it: no close choreography, a
+	 * focus latch nothing releases, and Escape with nothing to dismiss. The store
+	 * already refuses to OPEN such a target (`selectionBubbleHasRows`); this is
+	 * the same rule applied to a config swap mid-open.
+	 */
+	$effect(() => {
+		if (bubble.contextMenu && !surface.visible) untrack(() => bubble.close());
+	});
+	/**
 	 * `BubbleShell`'s keyboard options, derived once per surface. The two
 	 * card-only entries are this surface's decision: the card is not the action
 	 * row (so it takes `BUBBLE_CARD_ROVE_SELECTOR`) and it is the one
@@ -336,13 +346,23 @@
 		itemSelector: surface.kind === 'card' ? BUBBLE_CARD_ROVE_SELECTOR : undefined,
 		arrows: surface.kind === 'card' ? ('both' as const) : undefined
 	});
+	// The target's own fields, each read through a PRIMITIVE derived. `contextMenu`
+	// is a `$state.raw` the caret replaces per transaction, so a derivation that
+	// read it directly re-evaluated on every keystroke — the three below did, and
+	// each returned the same primitive. A derived returning a primitive is what
+	// stops the churn: its own consumers only invalidate when the VALUE moves.
+	const menuHref = $derived(bubble.contextMenu?.href);
+	const menuSrc = $derived(bubble.contextMenu?.src);
+	const menuX = $derived(bubble.contextMenu?.x ?? 0);
+	const menuY = $derived(bubble.contextMenu?.y ?? 0);
+	const menuBelow = $derived(bubble.contextMenu?.below ?? false);
 	// The display href, through the store's own verb: the precedence is the
 	// MIRROR's contract (anchor side, mark side), read as the argument so the
 	// derivation still tracks the target.
-	const liveHref = $derived(bubble.resolveDisplayHref(bubble.contextMenu?.href));
+	const liveHref = $derived(bubble.resolveDisplayHref(menuHref));
 	// The IMAGE half is not part of that mirror: an image target carries `src`
 	// and no link at all, so this is the one place the two shapes meet.
-	const liveTargetUrl = $derived(liveHref || bubble.contextMenu?.src || '');
+	const liveTargetUrl = $derived(liveHref || menuSrc || '');
 	// `editLink` comes from the SAME registry as every other bubble action
 	// (it renders inside the shared `{#each}` with no bespoke button), so a host
 	// that relabels it via `menus.link.edit` or overrides it through
@@ -444,22 +464,16 @@
 	// What stays here is the CLAMP: unmeasured (first frame, jsdom) falls back to
 	// the raw anchor, which is a per-surface decision about when an unmeasured
 	// pill is better than a wrongly-clamped one.
-	const clampedX = $derived.by(() => {
-		const menu = bubble.contextMenu;
-		if (!menu || bubbleW <= 0) return menu?.x ?? 0;
-		return clampCenter(menu.x, bubbleW, viewport.width);
-	});
+	const clampedX = $derived(bubbleW > 0 ? clampCenter(menuX, bubbleW, viewport.width) : menuX);
 	// Y-clamp for tall surfaces (link card + edit form): the flip decides
 	// above/below, but a tall bubble near the edge would still overflow. The
 	// math is `clampBubbleY`'s (placement.ts, where the X half already lives and
 	// every sibling clamp is tested), INCLUDING the unmeasured answer: the
 	// primitive's `height <= 0` branch returns the raw anchor, so restating it
 	// here would be a second spelling of one rule.
-	const clampedY = $derived.by(() => {
-		const menu = bubble.contextMenu;
-		if (!menu) return 0;
-		return clampBubbleY(menu.y, menu.below, bubbleH, viewport.height, BUBBLE_GAP_PX);
-	});
+	const clampedY = $derived(
+		clampBubbleY(menuY, menuBelow, bubbleH, viewport.height, BUBBLE_GAP_PX)
+	);
 
 	// LinkForm's Escape/Cancel/Apply routes here instead of panel.closeMenu,
 	// which does not apply to the bubble.

@@ -506,18 +506,26 @@
 	 * hidden tab parks `requestAnimationFrame`, so the slice is usually the wait
 	 * that completes — and a mount that resolves on the frame would otherwise
 	 * leave one slice timer armed per iteration, up to `MOUNT_WAIT_FRAMES`.
+	 *
+	 * BOTH halves are cancelled: a slice that wins leaves the frame callback
+	 * armed, which is one live closure per iteration of a spin that can run
+	 * `MOUNT_WAIT_FRAMES` times. It resolves nothing when it finally fires (the
+	 * promise is settled), so the cancel is about the handle, not the outcome.
 	 */
 	function waitForFrameOrSlice(): Promise<void> {
 		return new Promise((resolve) => {
 			let settled = false;
 			const timer = createTimeout();
+			let frame: number | undefined;
 			const done = () => {
 				if (settled) return;
 				settled = true;
 				timer.clear();
+				if (frame !== undefined && typeof cancelAnimationFrame === 'function')
+					cancelAnimationFrame(frame);
 				resolve();
 			};
-			if (typeof requestAnimationFrame === 'function') requestAnimationFrame(done);
+			if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(done);
 			timer.set(done, MOUNT_WAIT_SLICE_MS);
 		});
 	}

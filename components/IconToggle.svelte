@@ -122,6 +122,7 @@
 	pressed={proxyPressed}
 	{expanded}
 	{ariaControls}
+	{ariaKeyShortcuts}
 	{busy}
 	{onkeydown}
 >

@@ -178,16 +178,22 @@
 		});
 	}
 
-	/** Whether this handle is carried in a live drag. `dragging` FIRST: `drag` is
-	 * plain state the template must not depend on alone. */
+	/** Whether this handle is carried in a live drag. `dragging` FIRST, so the
+	 * threshold flag decides before the pair is compared — both are reactive, and
+	 * the flag is the one that flips at the moment the visual appears. */
 	function isCarried(handle: Pick<HandlePosition, 'side' | 'index'>): boolean {
 		return dragging && drag?.side === handle.side && drag?.index === handle.index;
 	}
 
 	/**
 	 * An armed or live drag: the press arms it, the threshold below separates a
-	 * drag from the click that opens the band bubble. Plain, not `$state` —
-	 * nothing renders from it; the visual is `preview`'s drop band.
+	 * drag from the click that opens the band bubble.
+	 *
+	 * `$state.raw` because `isCarried` reads it from the TEMPLATE
+	 * (`class:is-dragging`): as a plain `let` it worked only because `dragging`
+	 * short-circuits the read first, which is an ordering the next edit to that
+	 * expression silently breaks. `raw` because it is replaced wholesale on press
+	 * and never mutated field-wise.
 	 */
 	let drag: {
 		side: HandleSide;
@@ -197,7 +203,7 @@
 		/** WHICH pointer owns the gesture: without it a second finger's
 		 * `pointermove` steers the drop band and its `pointerup` commits it. */
 		pointerId: number;
-	} | null = null;
+	} | null = $state.raw(null);
 	/** The band under the pointer while dragging — the destination `moveBandTo`
 	 * gets on release. `null` from `dropTargetIndex` means "no cell under the
 	 * pointer" (a column gap), which keeps the previous target. */
@@ -1173,6 +1179,10 @@
 				decline(true);
 				return;
 			}
+			// The same liveness gate the decline arm takes, for the same reason: the
+			// teardown ran BEFORE the await, so a surface torn down while the promise
+			// was pending must not speak a completion into its channel.
+			if (!alive.guard()) return;
 			announce?.(BAND_ACTION_DONE_MESSAGE);
 			return;
 		}

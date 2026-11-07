@@ -88,7 +88,6 @@
 	// The empty-state sentence is `MENU_EMPTY_MESSAGE` (constants.ts): the live
 	// region's message and the visible text below are one value, so a re-word
 	// cannot reach only one of them.
-	const FOCUS_SELECTOR_ACTIVE = PANEL_CHECKED_SELECTOR;
 	const FOCUS_SELECTOR_FIRST = '.ed-item';
 	/** The empty state, which is the only thing rendered for an empty catalog —
 	 * without it a keyboard open matched nothing, so focus stayed on the trigger
@@ -96,7 +95,7 @@
 	 * the panel was unreachable from the keyboard. */
 	const FOCUS_SELECTOR_EMPTY = '.ed-item--empty';
 	const focusSelector = $derived.by(() => {
-		if (items.some((item) => item.key === activeKey)) return FOCUS_SELECTOR_ACTIVE;
+		if (items.some((item) => item.key === activeKey)) return PANEL_CHECKED_SELECTOR;
 		return items.length > 0 ? FOCUS_SELECTOR_FIRST : FOCUS_SELECTOR_EMPTY;
 	});
 
@@ -109,14 +108,14 @@
 	 * helper is deliberately not reachable from a dispatch site. See
 	 * docs/details/editor-context-menus.md. */
 	async function runItem(item: MenuItem) {
-		// Both halves are scoped: the close by `menuId`, the announcement by
-		// `openEpoch` — through `announceIfOpen`, the one statement of that rule.
+		// Both halves are scoped by the SAME ticket: the close by `menuId` and
+		// `openEpoch` (`closeIfOpen`), the announcement by `openEpoch`
+		// (`announceIfOpen`). The id alone is not enough for the close — a reopen
+		// of this same menu while the action settles passes the id check, which is
+		// exactly the surface a stale continuation must not shut.
 		const epoch = panel.openEpoch;
 		const ok = await runSettled(item.key, () => withEditor(item.action));
-		// SCOPED, because the continuation outlives the press: by the time the
-		// result settles the slot may belong to another panel, and an unscoped
-		// close would shut that one. See `menuId`.
-		if (ok) panel.closeIfMenu(menuId);
+		if (ok) panel.closeIfOpen(epoch, menuId);
 		else panel.announceIfOpen(epoch, contextActionFailedMessage(item.key));
 	}
 

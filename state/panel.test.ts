@@ -321,6 +321,27 @@ describe('panel state', () => {
 		expect(p.closeIfMenu('ctxColor')).toBe(false); // already closed
 	});
 
+	it('closeIfOpen refuses a continuation whose menu was reopened since', () => {
+		// The id alone cannot tell a stale continuation from a live one when the
+		// SAME menu is reopened while an async action settles; the open ticket
+		// can. `announceIfOpen` has always compared it — this is the close half.
+		const p = makePanel();
+		const onClose = vi.fn();
+		p.setPanelHooks({ onClose });
+		const el = document.createElement('button');
+		p.toggleMenu('blockType', el);
+		const epoch = p.openEpoch;
+		p.closeMenu();
+		p.toggleMenu('blockType', el);
+		onClose.mockClear();
+		expect(p.closeIfOpen(epoch, 'blockType')).toBe(false);
+		expect(p.openMenu).toBe('blockType');
+		expect(onClose).not.toHaveBeenCalled();
+		// The ticket taken with the open that IS on screen closes it.
+		expect(p.closeIfOpen(p.openEpoch, 'blockType')).toBe(true);
+		expect(p.openMenu).toBe(null);
+	});
+
 	it('a panel keydown reports the id it captured, not whatever owns the slot after', () => {
 		// Svelte unmounts a displaced panel asynchronously, so a keydown can
 		// land in the frame AFTER the slot changed hands. Both the Escape path

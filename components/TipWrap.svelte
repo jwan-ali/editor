@@ -19,6 +19,13 @@
 		pressed,
 		/** A disclosure's state, mirrored with `ariaControls` for the same reason. */
 		expanded,
+		/**
+		 * `aria-keyshortcuts`, mirrored for the same reason `pressed` is: in the
+		 * disabled state the inner control is `aria-hidden`, so a shortcut left on
+		 * it is announced for a control nothing can reach — and the disabled
+		 * controls are exactly the ones whose shortcut a user needs to know.
+		 */
+		ariaKeyShortcuts,
 		/** The region a disclosure owns. `undefined` renders no attribute. */
 		ariaControls,
 		/**
@@ -47,6 +54,9 @@
 		description?: string;
 		pressed?: boolean;
 		expanded?: boolean;
+		/** `aria-keyshortcuts` for the DISABLED proxy; enabled state keeps it on
+		 * the real control. */
+		ariaKeyShortcuts?: string | undefined;
 		ariaControls?: string | undefined;
 		busy?: boolean;
 		onkeydown?: (e: KeyboardEvent) => void;
@@ -94,6 +104,7 @@
 	{...proxyDescriptionAttr}
 	aria-pressed={disabled ? pressed : undefined}
 	aria-expanded={disabled ? expanded : undefined}
+	aria-keyshortcuts={disabled ? ariaKeyShortcuts : undefined}
 	aria-controls={disabled ? ariaControls : undefined}
 	aria-busy={disabled ? busy : undefined}
 	{onkeydown}
