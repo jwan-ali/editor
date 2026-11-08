@@ -8,9 +8,12 @@
  * a button's visible `kbd` chip and the shortcut it announces are derived from
  * ONE row. See docs/details/editor-testing.md.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import Toolbar from './Toolbar.svelte';
+import { TOOLBAR_ACTION_LABELS } from '../constants';
 import { createPanelState } from '../state/panel.svelte';
 import { createToolbarState, markPlatformKnown, resetPlatformMemo } from '../state/toolbar.svelte';
 
@@ -295,5 +298,23 @@ describe('the bar’s name and the Image button’s name', () => {
 		)!;
 		expect(idle.dataset.tip).toBe('Image');
 		expect(idle.hasAttribute('aria-busy')).toBe(false);
+	});
+});
+
+describe('the toolbar label record', () => {
+	// `ToolbarActionLabelId` is `keyof typeof TOOLBAR_ACTION_LABELS`, so a key
+	// added to the record type-checks at every consumer while nothing renders it
+	// — a translation string a host can override and no user can ever see. The
+	// bar is the record's only consumer, so the two sets have to be the same.
+	it('has exactly one entry per control the bar renders, and no orphan keys', () => {
+		const source = readFileSync(
+			resolve(process.cwd(), 'src/lib/editor/components/Toolbar.svelte'),
+			'utf8'
+		);
+		const rendered = [...source.matchAll(/\bact\('([A-Za-z]+)'\)/g)].map((match) => match[1]);
+		expect(new Set(rendered).size, 'no control calls act() twice').toBe(rendered.length);
+		expect([...rendered].sort(), 'and every id is named by the record').toEqual(
+			Object.keys(TOOLBAR_ACTION_LABELS).sort()
+		);
 	});
 });

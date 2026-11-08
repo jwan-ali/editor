@@ -686,6 +686,17 @@ export const EDITOR_LOADING_MESSAGE = 'Loading editor…';
 export const EDITOR_RETRY_LABEL = 'Retry';
 export const EDITOR_MORE_BELOW_LABEL = 'More below';
 
+/** The status row's ROOT class, shared by the component that renders it and the
+ * store that asks "does the row hold focus or the pointer?"
+ * (`state/upload.svelte.ts#isStatusFocused`). One spelling, so the state layer
+ * stops hard-coding a selector a re-skin could rename out from under it.
+ *
+ * The `.ed-imgstatus` rules in `editor-chrome.css` are the one literal left,
+ * because a stylesheet cannot import from here; `media-queries.test.ts` fences
+ * those selectors, so dropping the class fails a test instead of silently
+ * disarming the fade guard. */
+export const IMAGE_STATUS_ROW_CLASS = 'ed-imgstatus';
+
 /** The image status row's controls and three Dismiss tips, overridable through
  * `EditorLabels.imageStatusActions`. `retry` reuses {@link EDITOR_RETRY_LABEL}
  * rather than restating the word; the tips are keyed by kind because one word
@@ -717,7 +728,7 @@ export const TOOLBAR_ACTION_LABELS = Object.freeze({
 	bulletList: 'Bullet list',
 	orderedList: 'Numbered list',
 	taskList: 'Task list',
-	insertTable: 'Insert table',
+	insertTable: TABLE_PANEL_LABEL,
 	divider: 'Divider',
 	image: 'Image',
 	removeImage: 'Remove image',

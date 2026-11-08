@@ -27,6 +27,18 @@ export type EditorFns = {
 };
 
 /**
+ * A formatting-toolbar control's name, as `EditorLabels.toolbarActions` keys
+ * it — derived from the label record, like the two id unions below.
+ */
+export type ToolbarActionLabelId = keyof typeof TOOLBAR_ACTION_LABELS;
+
+/** A find-bar control's name, as `EditorLabels.findControls` keys it. */
+export type FindControlLabelId = keyof typeof FIND_CONTROL_LABELS;
+
+/** A status-row control's name, as `EditorLabels.imageStatusActions` keys it. */
+export type ImageStatusLabelId = keyof typeof IMAGE_STATUS_LABELS;
+
+/**
  * The module's own accessible NAMES, as host overrides — the strings a
  * screen-reader user navigates the surfaces by, so the ones a localising host
  * must reach, and the ones that must differ when a page carries two editors.
@@ -42,18 +54,6 @@ export type EditorFns = {
  *
  * See docs/details/editor-accessibility.md §"Two editors on one page".
  */
-/**
- * A formatting-toolbar control's name, as `EditorLabels.toolbarActions` keys
- * it — derived from the label record, like the two id unions below.
- */
-export type ToolbarActionLabelId = keyof typeof TOOLBAR_ACTION_LABELS;
-
-/** A find-bar control's name, as `EditorLabels.findControls` keys it. */
-export type FindControlLabelId = keyof typeof FIND_CONTROL_LABELS;
-
-/** A status-row control's name, as `EditorLabels.imageStatusActions` keys it. */
-export type ImageStatusLabelId = keyof typeof IMAGE_STATUS_LABELS;
-
 export type EditorLabels = {
 	/** The formatting toolbar's `aria-label`. */
 	toolbar?: string;

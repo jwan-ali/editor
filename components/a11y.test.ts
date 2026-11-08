@@ -1173,8 +1173,11 @@ describe('a live region announces TEXT, not the controls beside it', () => {
 			resolve(process.cwd(), 'src/lib/editor/components/ImageStatusRow.svelte'),
 			'utf8'
 		);
-		// The role rides on the ANNOUNCER spans, not on the row.
-		const row = /<div\s+class="ed-imgstatus"[\s\S]*?>/.exec(source)?.[0] ?? '';
+		// The role rides on the ANNOUNCER spans, not on the row. The row's class
+		// is `IMAGE_STATUS_ROW_CLASS` (`constants.ts`) so the store's containment
+		// test shares the spelling, hence both forms are accepted here.
+		const row =
+			/<div\s+class=(?:"ed-imgstatus"|\{IMAGE_STATUS_ROW_CLASS\})[\s\S]*?>/.exec(source)?.[0] ?? '';
 		expect(row, 'the status row is a div').not.toBe('');
 		expect(row, 'the ROW is not the live region').not.toMatch(/role=/);
 		for (const role of ['status', 'alert']) {

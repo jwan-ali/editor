@@ -7,7 +7,8 @@
 		BUTTON_CLASS,
 		IMAGE_PROGRESS_INDETERMINATE_LABEL,
 		IMAGE_PROGRESS_LABEL,
-		IMAGE_STATUS_LABELS
+		IMAGE_STATUS_LABELS,
+		IMAGE_STATUS_ROW_CLASS
 	} from '../constants';
 	import type { EditorLabels, ImageStatusLabelId } from '../types';
 
@@ -130,7 +131,7 @@
 {#if upload.imageStatus}
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
-		class="ed-imgstatus"
+		class={IMAGE_STATUS_ROW_CLASS}
 		class:is-ok={!isError}
 		bind:this={rowEl}
 		onfocusin={() => upload.pauseStatusExpiry('focus')}

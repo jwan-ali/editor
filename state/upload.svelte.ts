@@ -31,6 +31,7 @@ import {
 	IMAGE_INSERTED_MESSAGE,
 	IMAGE_INSERT_FAILED_MESSAGE,
 	IMAGE_STATUS_MS,
+	IMAGE_STATUS_ROW_CLASS,
 	PICKER_OPEN_MESSAGE,
 	UPLOAD_CANCELLED_MESSAGE,
 	imagesInsertedMessage,
@@ -310,7 +311,7 @@ export function createUploadState(opts: {
 			// ambient read is the shadow HOST, so the `closest` never matches and a
 			// keyboard user sitting on Retry would have the row cleared under them.
 			const active = composedActiveElement() as HTMLElement | null;
-			return Boolean(active?.closest?.('.ed-imgstatus'));
+			return Boolean(active?.closest?.(`.${IMAGE_STATUS_ROW_CLASS}`));
 		} catch {
 			// Named benign cause: the ambient-DOM read is the one thing here that
 			// can fail, and a document that broke is not a document the row can be
@@ -377,12 +378,14 @@ export function createUploadState(opts: {
 		// says nothing the second time. Blank the row, then write it back on the
 		// next task — the same blank-then-write `announce` uses for exactly this.
 		//
-		// NOT while the row holds focus: blanking unmounts the row, and the
-		// Retry/Dismiss focus it is holding with it. A skipped re-announcement is
-		// the cheaper of the two failures — the same priority `armStatusTimer`
-		// states for the fade.
+		// NOT while a REASON holds the row — focus or a parked pointer. Blanking
+		// unmounts the row, taking the Retry/Dismiss focus with it; and a remounted
+		// row under a still pointer receives no new `pointerenter`, so the hold the
+		// reasons exist for is lost until the pointer happens to move again. A
+		// skipped re-announcement is the cheaper of the two failures — the same
+		// priority `armStatusTimer` states for the fade.
 		const repeated = imageStatusRow?.message === message && imageStatusRow.kind === kind;
-		if (repeated && !isStatusFocused()) {
+		if (repeated && statusPauses.size === 0) {
 			imageStatusRow = null;
 			statusRepaint.set(() => {
 				if (latch.guard()) imageStatusRow = { message, kind };
@@ -400,7 +403,13 @@ export function createUploadState(opts: {
 		// A new message does not retire a pending retry: the Retry set outlives
 		// the row that introduced it, and `clearStaleStatus` (the start of an
 		// upload) is the thing that owns clearing both.
-		if (failedFiles.length > 0) return;
+		//
+		// A HELD row does not start fading either, and this arm is the only place
+		// that could: for a row the reasons hold, `resumeStatusExpiry` is the
+		// arming path, so arming here starts the fade under the pointer/focus that
+		// just asked it to wait — and there is no second `pointerenter`/`focusin`
+		// left to clear it again, because nothing moved.
+		if (failedFiles.length > 0 || statusPauses.size > 0) return;
 		armStatusTimer();
 	}
 
@@ -416,6 +425,10 @@ export function createUploadState(opts: {
 	 * leaving re-arms it once NO reason holds it, unless the row is retryable
 	 * (which never fades). Self-contained — the component owns the listeners. */
 	function pauseStatusExpiry(reason: 'focus' | 'pointer' = 'focus') {
+		// Guarded like every other writer here, so the latch really is the one
+		// teardown contract: an event already in flight must not record a reason
+		// on a destroyed store, where nothing is left to resume it.
+		if (!latch.guard()) return;
 		statusPauses.add(reason);
 		statusTimer.clear();
 	}
@@ -904,9 +917,11 @@ export function createUploadState(opts: {
 		statusTimer.destroy();
 		statusRepaint.destroy();
 		statusRearms = 0;
-		// The same owner as the other two sites. `destroy()` has already latched
-		// the handle, so `markStatusRetryable`'s `pauseStatusExpiry` is a no-op
-		// and the reset is idempotent — which is what the comment above needs.
+		// The same owner as the other two sites: `clearImageStatus` is
+		// `clearStaleStatus` + the retry slot, so the row, the held reasons, the
+		// re-arm budget and `failedFiles` all go with ONE call. Idempotent, and
+		// deliberately unguarded so the closing latch does not keep it from
+		// emptying what it must.
 		clearImageStatus();
 	}
 
@@ -938,7 +953,13 @@ export function createUploadState(opts: {
 			return imageUploading;
 		},
 		get canRetryUpload() {
-			return failedFiles.length > 0 && !imageUploading;
+			// The row's KIND is part of the answer, not just the set: the two are
+			// written separately, and a host reporting a notice or a success over a
+			// pending retry used to leave a green "Image inserted." beside a Retry
+			// that re-uploads a different, older file. Every path in here pairs an
+			// `error` row with the set, so this only removes a state the view could
+			// not honestly describe.
+			return imageStatusRow?.kind === 'error' && failedFiles.length > 0 && !imageUploading;
 		},
 		pickImage,
 		/**

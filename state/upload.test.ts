@@ -76,6 +76,52 @@ describe('upload state', () => {
 		expect(state.imageStatus).toBe(null);
 	});
 
+	it('a NEW status does not arm the fade while a reason still holds the row', async () => {
+		// `showImageStatus` used to arm unconditionally: the pause set gated only
+		// the RESUME path, so a second surface reporting while the pointer rested
+		// on the row started the fade from under it — and nothing was left to
+		// re-pause, because the pointer had not moved.
+		const { state } = makeState();
+		state.showImageStatus('first');
+		state.pauseStatusExpiry('pointer');
+		state.showImageStatus('second');
+		await vi.advanceTimersByTimeAsync(IMAGE_STATUS_MS * 2);
+		expect(state.imageStatus, 'the hover still holds it').toBe('second');
+		state.resumeStatusExpiry('pointer');
+		await vi.advanceTimersByTimeAsync(IMAGE_STATUS_MS);
+		expect(state.imageStatus).toBe(null);
+	});
+
+	it('does not blank a held row to re-announce it', () => {
+		// The blank-then-write is how a repeated sentence is spoken twice, and it
+		// unmounts the row: under a parked pointer that loses the hold the pause
+		// records, because the remounted row gets no new `pointerenter`.
+		const { state } = makeState();
+		state.showImageStatus('same');
+		state.pauseStatusExpiry('pointer');
+		state.showImageStatus('same');
+		expect(state.imageStatus).toBe('same');
+	});
+
+	it('offers Retry only for an ERROR row', async () => {
+		// The row's kind and the retry set are two writes, so a host reporting a
+		// confirmation over a pending retry left a green row beside a Retry that
+		// re-uploads the older failed file. Retry is a property OF the error row.
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		};
+		const { state } = makeState({
+			getEditor: () => editor,
+			doUpload: () => Promise.resolve({ error: 'too big' })
+		});
+		await state.uploadAndInsert(new File([new Uint8Array(1)], 'a.png', { type: 'image/png' }));
+		expect(state.canRetryUpload).toBe(true);
+
+		state.showImageStatus('Image inserted.', 'success');
+		expect(state.canRetryUpload, 'a success row carries no Retry').toBe(false);
+	});
+
 	it('destroy stops the auto-clear timer and clears the status (teardown contract)', async () => {
 		const { state } = makeState();
 		state.showImageStatus('boom');
