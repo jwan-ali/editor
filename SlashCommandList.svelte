@@ -55,17 +55,27 @@
 	// empty→non-empty transition scrolls because `listEl` changed, not because a
 	// list happened to change beside it.
 	let listEl = $state<HTMLDivElement | undefined>();
+
+	/** The row the KEYBOARD owns. `announcedIndex`, not `selectedIndex`: hover also
+	 * writes the latter, so scrolling on it meant resting the pointer scrolled the
+	 * list out from under the reader. Clamped for the reason `liveMessage` states. */
+	const scrollIndex = $derived(
+		popup.items.length === 0
+			? -1
+			: Math.min(popup.announcedIndex ?? popup.selectedIndex, popup.items.length - 1)
+	);
+
 	$effect(() => {
 		const el = listEl;
 		if (!el) return;
-		// The ARRAY, not its length: a filter change can keep the count and
-		// reorder the rows, which moves the active row without moving the number.
-		const items = popup.items;
-		if (items.length === 0) return;
-		// The index is the selection half: scroll on every selection change.
+		// The ARRAY, not its length, is what `scrollIndex` reads: a filter change
+		// can keep the count and reorder the rows, which moves the active row
+		// without moving the number.
+		const index = scrollIndex;
+		if (index < 0) return;
 		// Indexed lookup (not `.is-on`): the class lags the state by a frame
 		// during filtering, while the index is always current.
-		const active = el.querySelectorAll('.sc-item')[popup.selectedIndex] as HTMLElement | undefined;
+		const active = el.querySelectorAll('.sc-item')[index] as HTMLElement | undefined;
 		if (active) scrollItemIntoContainer(el, active);
 	});
 
@@ -154,8 +164,8 @@
 				     promise the two call sites have to keep. -->
 				{@const rowId = rowIds.id(String(i))}
 				<!-- Hover highlights visually only (selectedIndex): the live region
-				     follows announcedIndex (keyboard selection) so mouse
-				     browsing never spams announcements. The uploading Image
+				     and the scroll effect follow announcedIndex (keyboard selection)
+				     so mouse browsing never spams announcements. The uploading Image
 				     row is hover-skipped like Enter/Tab skip it — otherwise
 				     hover lands the selection on a dead row. -->
 				<button

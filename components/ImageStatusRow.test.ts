@@ -132,4 +132,39 @@ describe('ImageStatusRow.svelte', () => {
 
 		await unmount(instance);
 	});
+
+	it('draws the bar only while a transfer runs, and names the unit it counts', async () => {
+		// The attempt's counters survive the attempt ENDING (`resetAttemptState`
+		// runs on cancel, on the stale clear and on the next acquire), so a
+		// finished BATCH left a determinate bar at 100% beside its success sentence,
+		// while a single upload cleared `progress` on lease release and showed none.
+		const finished = {
+			...makeUpload(),
+			imageStatus: 'Image inserted.',
+			imageStatusKind: 'success' as const,
+			canRetryUpload: false,
+			uploadProgressKnown: true,
+			uploadPercent: 100,
+			uploadBatch: { done: 3, total: 3 }
+		};
+		const idle = await mountRow(finished as unknown as ReturnType<typeof makeUpload>);
+		expect(document.body.querySelector('[role="progressbar"]')).toBeNull();
+		await unmount(idle);
+
+		// `aria-valuenow` is a PERCENTAGE while the sentences beside it count
+		// FILES, so the bar carries the counts as its value text.
+		const running = {
+			...finished,
+			imageStatus: 'Uploading images…',
+			imageStatusKind: 'notice' as const,
+			imageUploading: true,
+			uploadPercent: 40,
+			uploadBatch: { done: 2, total: 5 }
+		};
+		const bar = await mountRow(running as unknown as ReturnType<typeof makeUpload>);
+		const el = document.body.querySelector('[role="progressbar"]');
+		expect(el).not.toBeNull();
+		expect(el?.getAttribute('aria-valuetext')).toBe('2 of 5 images');
+		await unmount(bar);
+	});
 });

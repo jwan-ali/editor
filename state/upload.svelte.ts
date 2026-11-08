@@ -211,6 +211,11 @@ export function createUploadState(opts: {
 	 * A BATCH is always knowable: its denominator is a file COUNT, so the bar
 	 * is determinate even when every individual transfer reports no total. */
 	const uploadProgressKnown = $derived(batchTotal > 1 ? true : progressIsMeasurable(progress));
+	/** The batch's FILE counts while a multi-file attempt is running, else `null` —
+	 * the only place the unit the bar's percentage is measured in is available. */
+	const uploadBatch = $derived(
+		batchTotal > 1 ? { done: Math.min(batchDone, batchTotal), total: batchTotal } : null
+	);
 
 	/**
 	 * Bind a progress channel to ONE attempt, and forget it when the attempt
@@ -931,6 +936,9 @@ export function createUploadState(opts: {
 		},
 		get uploadProgressKnown() {
 			return uploadProgressKnown;
+		},
+		get uploadBatch() {
+			return uploadBatch;
 		},
 		/** True while a Cancel would have something to act on. This IS
 		 * `imageUploading` — the two are one question, and two names for it mean

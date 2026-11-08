@@ -93,6 +93,17 @@ export const BLOCK_TYPE_LABEL = 'Block type';
 export const ALIGN_LABEL = 'Align text';
 export const IMAGE_FORM_LABEL = 'Edit image alt text';
 
+/** One HOST-LABEL lookup: the host's override for `id`, else the module default.
+ * `??`, not `||` — an override of `''` is a deliberate "no name". The group is
+ * read at call time, so a post-mount `labels` swap lands without a remount. */
+export function hostLabel<K extends string>(
+	group: Partial<Record<K, string>> | undefined,
+	defaults: Record<K, string>,
+	id: K
+): string {
+	return group?.[id] ?? defaults[id];
+}
+
 /** The link form's control names and placeholders, overridable through
  * `EditorLabels.linkFormControls`. They were literals inside `LinkForm.svelte`,
  * so the one surface a host could NAME (`labels.linkForm`) still had an English
@@ -288,6 +299,12 @@ export const IMAGE_INSERT_FAILED_MESSAGE = 'Image could not be inserted.';
  * host that translates the row's buttons through `labels` could not reach these. */
 export const IMAGE_PROGRESS_LABEL = 'Image upload progress';
 export const IMAGE_PROGRESS_INDETERMINATE_LABEL = 'Image upload in progress';
+
+/** The determinate bar's `aria-valuetext`: `aria-valuenow` is a PERCENTAGE, while
+ * every sentence beside the bar counts FILES. */
+export function imageBatchProgressLabel(done: number, total: number): string {
+	return `${done} of ${total} images`;
+}
 
 /** Oversized file. A function so the size and the cap cannot drift apart
  * (the value is derived from `MAX_IMAGE_BYTES`, which the same message names). */
@@ -646,6 +663,12 @@ export function paletteGroupLabel(name: string): string {
  * `aria-label` and the visible text), kept with the palette names it belongs
  * with rather than at the component that happens to render it. */
 export const SWATCH_CLEAR_LABEL = 'None';
+
+/** A swatch whose colour is NOT in the palette: a NAME, not the raw hex a screen
+ * reader spells out. The hex stays inside it to tell two custom swatches apart. */
+export function customColorLabel(hex: string): string {
+	return `Custom colour (${hex})`;
+}
 
 /**
  * The class the code-block language menu's PORTAL carries.

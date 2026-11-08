@@ -31,6 +31,7 @@ async function mountPalette(current: string | null = null) {
 		props: {
 			panel,
 			label: 'Text color',
+			groupLabel: 'Text color options',
 			colors: TEXT_COLORS,
 			current,
 			pick: (hex) => picked.push(hex)
@@ -147,7 +148,7 @@ describe('PalettePanel roving focus', () => {
 		expect(stops).toHaveLength(1);
 		// …and it is the one for the retired colour, checked.
 		expect(stops[0]?.getAttribute('aria-checked')).toBe('true');
-		expect(stops[0]?.getAttribute('aria-label')).toBe(retired);
+		expect(stops[0]?.getAttribute('aria-label')).toBe('Custom colour (#ff00ff)');
 		expect(swatches.filter((b) => b.getAttribute('aria-checked') === 'true')).toHaveLength(1);
 		// The clear button is a sibling tab stop, and must NOT also be 0 —
 		// exactly one tab stop per menu, or Tab walks the swatches one at

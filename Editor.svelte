@@ -350,8 +350,9 @@
 		}
 		if (warnedUpdateCost) return;
 		warnedUpdateCost = true;
-		console.warn(
-			`Editor: onUpdate is set on a large document (size ${size}), which serializes to markdown on every transaction. Pass onUpdateDebounceMs (e.g. 300), or omit onUpdate and read getJSON() at submit time.`
+		// The module's one logging seam, never a bare console call (see `defer.ts`).
+		reportDegradation(
+			`onUpdate is set on a large document (size ${size}), which serializes to markdown on every transaction. Pass onUpdateDebounceMs (e.g. 300), or omit onUpdate and read getJSON() at submit time.`
 		);
 	}
 	// The GROWTH edge. `caretTick` is the module's "the document moved" signal
@@ -706,8 +707,9 @@
 		}
 		if (warnedContentCap) return;
 		warnedContentCap = true;
-		console.warn(
-			`Editor: contentMaxHeight ("${contentMaxHeight}") is not a usable size cap — the editor keeps its default scroll clamp.`
+		// The seam, not a bare console call — see `checkUpdateCost`.
+		reportDegradation(
+			`contentMaxHeight ("${contentMaxHeight}") is not a usable size cap — the editor keeps its default scroll clamp.`
 		);
 	});
 

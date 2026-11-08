@@ -262,10 +262,12 @@ describe('the size cap: refused, not emitted, when the property cannot use it', 
 	// the `null` arm — UNCAPPED. The old code got both halves wrong at once: a
 	// non-finite number became that `null`, and the DEV guard bailed on `null` first,
 	// so `NaN` silently removed the cap with nothing in the console.
-	let warn: MockInstance<typeof console.warn>;
+	// `console.error`, because the refusal reports through `reportDegradation`
+	// (the module's one logging seam) rather than a bare `console.warn`.
+	let warn: MockInstance<typeof console.error>;
 
 	beforeEach(() => {
-		warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		warn = vi.spyOn(console, 'error').mockImplementation(() => {});
 	});
 
 	afterEach(() => {

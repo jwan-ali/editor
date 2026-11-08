@@ -4,6 +4,7 @@
 	import { createFormIds } from '../state/form-ids.svelte';
 	import {
 		BUTTON_CLASS,
+		hostLabel,
 		IMAGE_ALT_SAVE_FAILED_MESSAGE,
 		IMAGE_FORM_LABELS,
 		PROSE_INPUT_ATTRS
@@ -32,7 +33,7 @@
 	/** One control's name, or its module default — the keyed override every other
 	 * surface in the module offers (`LinkForm`'s is the sibling). */
 	const controlName = (id: ImageFormLabelId): string =>
-		labels?.imageFormControls?.[id] ?? IMAGE_FORM_LABELS[id];
+		hostLabel(labels?.imageFormControls, IMAGE_FORM_LABELS, id);
 
 	let error = $state<string | null>(null);
 	// Same id strategy as LinkForm, from the shared helper — and the reason the

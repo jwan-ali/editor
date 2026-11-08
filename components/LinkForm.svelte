@@ -6,6 +6,7 @@
 	import { createFormIds } from '../state/form-ids.svelte';
 	import {
 		BUTTON_CLASS,
+		hostLabel,
 		LINK_APPLY_FAILED_MESSAGE,
 		LINK_FORM_LABELS,
 		LINK_REMOVE_FAILED_MESSAGE,
@@ -107,7 +108,7 @@
 	 * surface in the module offers (`FindPanel`'s `controlName` is the sibling).
 	 * Read during render, so a host swap lands without remounting the form. */
 	const controlName = (id: LinkFormLabelId): string =>
-		labels?.linkFormControls?.[id] ?? LINK_FORM_LABELS[id];
+		hostLabel(labels?.linkFormControls, LINK_FORM_LABELS, id);
 
 	/** Retire the ACTION errors: the form reports one outcome at a time, and the
 	 * next thing the user does supersedes the last. Both fields clear these (a

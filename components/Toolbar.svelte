@@ -42,6 +42,7 @@
 		ALIGN_LABEL,
 		BLOCK_TYPE_LABEL,
 		EDITOR_TOOLBAR_LABEL,
+		hostLabel,
 		TOOLBAR_ACTION_LABELS,
 		UPLOADING_IMAGE_MESSAGE
 	} from '../constants';
@@ -183,7 +184,7 @@
 	// it. Read during render, so a post-mount `labels` swap reaches the buttons
 	// like every other optional prop.
 	const act = (id: ToolbarActionLabelId): string =>
-		labels?.toolbarActions?.[id] ?? TOOLBAR_ACTION_LABELS[id];
+		hostLabel(labels?.toolbarActions, TOOLBAR_ACTION_LABELS, id);
 
 	// Shortcut text, formatted ONCE per platform state rather than per render.
 	// The toolbar re-renders on every caret tick, and a per-render `kbShortcut`

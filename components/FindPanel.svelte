@@ -23,6 +23,7 @@
 		FIND_PANEL_LABEL,
 		FIND_PATTERN_INVALID_MESSAGE,
 		FIND_PATTERN_TOO_LONG_MESSAGE,
+		hostLabel,
 		PLAIN_TEXT_INPUT_ATTRS
 	} from '../constants';
 	import type { EditorLabels, FindControlLabelId } from '../types';
@@ -66,7 +67,7 @@
 	/** One control's name — the host override for the key, else the module
 	 * default; read during render like every other optional prop. */
 	const controlName = (id: FindControlLabelId): string =>
-		labels?.findControls?.[id] ?? FIND_CONTROL_LABELS[id];
+		hostLabel(labels?.findControls, FIND_CONTROL_LABELS, id);
 
 	/** The counter's text: the numbers come from the store, the miss WORD from the
 	 * control table (the store holds no labels). `idle`, `pending` and `error`

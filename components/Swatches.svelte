@@ -3,14 +3,18 @@
 
 	// COLOR_NAMES is exhaustive over the palette hexes (a missing name is a
 	// compile error there); documents can still reference retired hexes, so the
-	// lookup runs through a widened string-keyed view and falls back to the hex.
+	// lookup runs through a widened string-keyed view and falls back to a NAME.
 	// Invariant — module scope: one instance per app, not per component.
 	const NAMED: Readonly<Record<string, string>> = COLOR_NAMES;
 </script>
 
 <script lang="ts">
 	import { Ban } from '@lucide/svelte';
-	import { isSafeCssColor, SWATCH_CLEAR_LABEL as CLEAR_LABEL } from '../constants';
+	import {
+		customColorLabel,
+		isSafeCssColor,
+		SWATCH_CLEAR_LABEL as CLEAR_LABEL
+	} from '../constants';
 
 	let {
 		colors,
@@ -29,7 +33,8 @@
 
 	/** Human-readable name for aria-label/tooltips — hex codes read terribly. */
 	function colorName(hex: string): string {
-		return NAMED[hex.toLowerCase()] ?? hex;
+		// A sentence containing the hex, not the bare hex: this is announced.
+		return NAMED[hex.toLowerCase()] ?? customColorLabel(hex);
 	}
 
 	// Stored colors can arrive in any case (pasted HTML, older documents) and
@@ -72,7 +77,7 @@
 	 * every swatch reported `aria-checked="false"` while a colour really was
 	 * applied. So the applied colour is rendered as a swatch of its own: it is the
 	 * checked radio, the tab stop, and the one the group announces, and its name
-	 * falls back to the hex.
+	 * falls back to `customColorLabel` (a sentence, not the bare hex).
 	 */
 	const swatches = $derived.by(() => {
 		// Function-local scratch built and discarded inside one evaluation, read by

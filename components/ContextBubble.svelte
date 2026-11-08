@@ -564,12 +564,19 @@
 	// stable across scroll-repositions (which only move x/y), so a legit
 	// flash survives scrolling but never leaks onto a new anchor.
 	//
-	// The window, the retirement and the destroy latch are `createCopyFlash`'s,
-	// shared with `Editor.svelte`'s readonly copy confirmation. What stays here is
-	// the PAYLOAD (the anchor identity, which is this surface's concern and has no
-	// counterpart in the other) and the comparison that decides whether the live
-	// flash still belongs to what the reader is looking at.
+	// The window, the retirement and the destroy latch are `createCopyFlash`'s
+	// (`state/copy-flash.svelte.ts`, exposed to a host on the `internals` seam; this
+	// surface is its only production caller). What stays here is the PAYLOAD (the
+	// anchor identity, which is this surface's concern) and the comparison that
+	// decides whether the live flash still belongs to what the reader is looking at.
 	//
+	/** The copy flash's anchor identity as PRIMITIVES (element + the anchor's
+	 * "extra"), so `copiedFor` — called for every copy row inside `rowStates` —
+	 * does not subscribe that whole map to the raw `bubble.contextMenu` object.
+	 * Declared ABOVE `rowStates` because `$derived` is otherwise only lazily safe. */
+	const menuAnchorEl = $derived(bubble.contextMenu?.el ?? null);
+	const menuExtra = $derived(anchorExtra());
+
 	/** One row's answers — see `rowStates`. */
 	type RowState = {
 		pressed: boolean | undefined;
@@ -657,13 +664,6 @@
 	function flashCopied(actionId: string, anchor: typeof bubble.contextMenu, extra: string) {
 		copiedFlash.flash(actionId, { el: anchor?.el ?? null, extra });
 	}
-	/** The copy flash's anchor identity as PRIMITIVES — the element and the
-	 * anchor's "extra" — because `copiedFor` runs for every copy row inside
-	 * `rowStates`: reading `bubble.contextMenu` there subscribed the whole row map
-	 * to the raw object the caret replaces per transaction, so the `caretTick`
-	 * gate at the top of `rowStates` was invalidated anyway and bought nothing. */
-	const menuAnchorEl = $derived(bubble.contextMenu?.el ?? null);
-	const menuExtra = $derived(anchorExtra());
 	function copiedFor(actionId: string): boolean {
 		if (!hasMenu) return false;
 		const el = menuAnchorEl;
@@ -671,9 +671,9 @@
 		// `valueFor`, not a hand-rolled re-test of `live.key` + element + extra:
 		// the store owns the "does this flash still belong to what the reader is
 		// looking at" rule, and this surface contributes only the half only it
-		// knows — its anchor element and that anchor's "extra" identity. Spelling
-		// the rule here AND in `Editor.svelte`'s bar is how a fix lands in the
-		// shipped copies and misses the shared one, so it lives in the store.
+		// knows — its anchor element and that anchor's "extra" identity. A second
+		// spelling here is how a fix lands in one surface and misses the other, so
+		// the rule lives in the store.
 		return (
 			copiedFlash.valueFor(actionId, (live) => live.el === el && live.extra === extra) !== null
 		);

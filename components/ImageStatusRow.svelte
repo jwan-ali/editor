@@ -5,6 +5,8 @@
 	import type { UploadState } from '../state/upload.svelte';
 	import {
 		BUTTON_CLASS,
+		hostLabel,
+		imageBatchProgressLabel,
 		IMAGE_PROGRESS_INDETERMINATE_LABEL,
 		IMAGE_PROGRESS_LABEL,
 		IMAGE_STATUS_LABELS,
@@ -46,10 +48,18 @@
 	const isError = $derived(kind === 'error');
 	const isSuccess = $derived(kind === 'success');
 
+	/** The determinate bar's `aria-valuetext`: the batch's FILE counts, or
+	 * `undefined` outside a batch, where the percentage IS the whole story. */
+	const batchValueText = $derived(
+		upload.uploadBatch
+			? imageBatchProgressLabel(upload.uploadBatch.done, upload.uploadBatch.total)
+			: undefined
+	);
+
 	/** One control's name, or its module default — the keyed override every other
-	 * surface in the module offers (`Toolbar`'s `act()` is the sibling). */
+	 * surface in the module offers, through the shared `hostLabel` lookup. */
 	const statusName = (id: ImageStatusLabelId): string =>
-		labels?.imageStatusActions?.[id] ?? IMAGE_STATUS_LABELS[id];
+		hostLabel(labels?.imageStatusActions, IMAGE_STATUS_LABELS, id);
 
 	// Per-instance ids: two editors can each mount a status row, so the message
 	// id cannot be a literal — and the buttons here reference it by IDREF.
@@ -166,15 +176,14 @@
 			     and reporting 0% for an upload already under way would be a
 			     lie in the one place the user cannot see the sheen.
 
-			     The condition is `upload.uploadProgressKnown` — the field
-			     that says what the two forms MEAN — and NOT
-			     `upload.uploadPercent !== null`, which answers a DIFFERENT
-			     question (a computed percentage). The two agree today, so
-			     nothing was wrong; but the field that says what the two
-			     forms MEAN had zero production consumers outside this
-			     comment, which is the drift shape this module's fences exist
-			     to catch. Read the field that says it. -->
-		{#if upload.uploadProgressKnown}
+			     TWO questions: `uploadProgressKnown` picks the FORM (determinate
+			     vs indeterminate) — never `upload.uploadPercent !== null`, which
+			     answers a computed question — and `upload.imageUploading` decides
+			     whether a bar is drawn AT ALL. A finished or failed BATCH keeps its
+			     counters (only `clearStaleStatus`/`cancelUpload` reset them), so
+			     "knowable" alone left a determinate bar at 100% beside the final
+			     sentence while a single upload showed none. -->
+		{#if upload.imageUploading && upload.uploadProgressKnown}
 			<span
 				class="ed-imgbar"
 				role="progressbar"
@@ -182,6 +191,7 @@
 				aria-valuemin="0"
 				aria-valuemax="100"
 				aria-valuenow={upload.uploadPercent}
+				aria-valuetext={batchValueText}
 			>
 				<span class="ed-imgbar-fill" style:width="{upload.uploadPercent}%"></span>
 			</span>
