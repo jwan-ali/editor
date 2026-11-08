@@ -41,6 +41,7 @@
 	import {
 		ALIGN_LABEL,
 		BLOCK_TYPE_LABEL,
+		EDITOR_TOOLBAR_LABEL,
 		TOOLBAR_ACTION_LABELS,
 		UPLOADING_IMAGE_MESSAGE
 	} from '../constants';
@@ -61,7 +62,7 @@
 		pickImage,
 		imageUploading,
 		ready,
-		label = 'Editor toolbar',
+		label = EDITOR_TOOLBAR_LABEL,
 		labels,
 		element = $bindable<HTMLDivElement | null>(null)
 	}: {
@@ -79,10 +80,11 @@
 		 * reach a literal here. */
 		label?: string;
 		/**
-		 * The two SURFACE names this bar composes into a trigger name
-		 * (`blockType`, `align`). Control names stay at their sites — see
-		 * `EditorLabels`' boundary note — but a trigger that owns a panel carries
-		 * that panel's name, so the host override has to reach it too.
+		 * The two SURFACE names this bar folds into a trigger's name
+		 * (`blockType`, `align`) — plus, through `act()` below,
+		 * `labels.toolbarActions`, which is the bar's CONTROL names. A trigger that
+		 * owns a panel carries that panel's name, so the host override reaches both,
+		 * and a panel is never named differently from the control that opens it.
 		 */
 		labels?: EditorLabels;
 		element?: HTMLDivElement | null;

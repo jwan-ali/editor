@@ -630,6 +630,18 @@ export const PALETTE_LABELS = Object.freeze({
 	highlight: 'Highlight'
 } as const);
 
+/** The swatch menu's default accessible name — the palette's own name plus the
+ * noun that says what the menu IS.
+ *
+ * A FUNCTION, and the whole string rather than a suffix constant, because the
+ * name and the noun have to be replaced TOGETHER: a host that translated
+ * `Text color` and got an English ` options` appended would ship the exact
+ * partial translation the name seam exists to prevent. `EditorLabels.paletteGroup`
+ * replaces the result outright. */
+export function paletteGroupLabel(name: string): string {
+	return `${name} options`;
+}
+
 /** The palette panel's "no colour" control name — a control NAME (it is both the
  * `aria-label` and the visible text), kept with the palette names it belongs
  * with rather than at the component that happens to render it. */
@@ -743,6 +755,16 @@ export const IMAGE_STATUS_LABELS = Object.freeze({
 	dismissErrorTip: 'Dismiss upload error',
 	dismissNoticeTip: 'Dismiss upload message'
 });
+
+/** The formatting toolbar's `aria-label` default, overridable through
+ * `EditorLabels.toolbar`.
+ *
+ * A constant rather than the prop's literal default for the same reason as
+ * every sibling (`TABLE_PANEL_LABEL`, `IMAGE_PROGRESS_LABEL`): a host building
+ * its own label catalogue can import the string it is replacing, and
+ * `EditorLabels.toolbar`'s "falls back to today's English" has a value to name.
+ * Two editors on one page still have to override it — the default is one name. */
+export const EDITOR_TOOLBAR_LABEL = 'Editor toolbar';
 
 /** The formatting toolbar's control names, overridable through
  * `EditorLabels.toolbarActions`. One record, like {@link IMAGE_STATUS_LABELS},

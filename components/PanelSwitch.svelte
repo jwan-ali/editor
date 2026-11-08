@@ -7,9 +7,10 @@
 	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import type { PaletteConfig, PaletteId } from '../state/shell.svelte';
 	import type { WithEditor } from '../actions';
-	import type { EditorLabels } from '../types';
+	import type { EditorLabels, ToolbarActionLabelId } from '../types';
 	import { isPaletteMenu } from '../state/panel.svelte';
-	import { ALIGN_LABEL, BLOCK_TYPE_LABEL, LINK_PANEL_LABEL } from '../constants';
+	import { callHostValue } from '../state/defer';
+	import { ALIGN_LABEL, BLOCK_TYPE_LABEL, LINK_PANEL_LABEL, paletteGroupLabel } from '../constants';
 	import MenuPanel from './MenuPanel.svelte';
 	import PalettePanel from './PalettePanel.svelte';
 	import TableGrid from './TableGrid.svelte';
@@ -206,9 +207,55 @@
 		props: () => Record<string, unknown>;
 	};
 
+	/** The palette SLOT, or null — the raw form of {@link palette}, so the label
+	 * lookups below can name the slot without narrowing a second time. */
+	const paletteId = $derived(isPaletteMenu(panel.openMenu) ? panel.openMenu : null);
+
 	/** The palette config the slot names, or null. Narrowed once here, so the
 	 * template reads a value instead of asserting on the record. */
-	const palette = $derived(isPaletteMenu(panel.openMenu) ? palettes[panel.openMenu] : null);
+	const palette = $derived(paletteId ? palettes[paletteId] : null);
+
+	/** Which TOOLBAR control opens each palette slot.
+	 *
+	 * A palette's panel and the trigger that opened it are one control with one
+	 * name (`Toolbar`'s `act()` reads `labels.toolbarActions`), so the panel reads
+	 * the SAME field here — a translated trigger beside an English dialog is the
+	 * divergence the name seam exists to remove. The `ctx*` slots map onto the
+	 * same two controls: the bubble's colour row opens the toolbar's palette.
+	 *
+	 * Typed against `ToolbarActionLabelId`, so a renamed action is a compile
+	 * error rather than an empty name. */
+	const PALETTE_ACTION: Record<PaletteId, ToolbarActionLabelId> = {
+		color: 'textColor',
+		ctxColor: 'textColor',
+		highlight: 'highlight',
+		ctxHighlight: 'highlight'
+	};
+
+	/** The palette's DIALOG name: the host's name for the control that opened it,
+	 * falling back to the shipped palette name (the two defaults are one string
+	 * today — `TOOLBAR_ACTION_LABELS.textColor` IS `PALETTE_LABELS.color`). */
+	const paletteLabel = $derived(
+		paletteId && palette
+			? (labels?.toolbarActions?.[PALETTE_ACTION[paletteId]] ?? palette.label)
+			: ''
+	);
+
+	/** The swatch menu's name, WHOLE (`labels.paletteGroup`): the palette's name
+	 * and the module's " options" noun are one string, so a localising host is
+	 * never left with a translated name and an English tail. Contained like every
+	 * other host callback read during render (`TableGrid`'s `cellLabel`), so a
+	 * throw reports and falls back rather than taking the panel down. */
+	const paletteGroupName = $derived(
+		paletteLabel
+			? callHostValue(
+					'labels.paletteGroup',
+					() => (labels?.paletteGroup ?? paletteGroupLabel)(paletteLabel),
+					paletteGroupLabel(paletteLabel),
+					labels?.paletteGroup
+				)
+			: ''
+	);
 
 	const resolved = $derived.by(() => {
 		const id = panel.openMenu;
@@ -232,7 +279,8 @@
 {:else if palette}
 	<PalettePanel
 		{panel}
-		label={palette.label}
+		label={paletteLabel}
+		groupLabel={paletteGroupName}
 		colors={palette.colors}
 		current={palette.current()}
 		pick={palette.pick}

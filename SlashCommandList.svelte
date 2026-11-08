@@ -149,6 +149,10 @@
 				     spinner reverts, `aria-disabled` disappears, and hover lands
 				     the selection on a row whose click is a no-op. -->
 				{@const uploadingRow = isImageUploadingRow(popup, i)}
+				<!-- ONE id per row, read by the attribute and the span both: the two
+				     are the same value, and spelling the expression twice made that a
+				     promise the two call sites have to keep. -->
+				{@const rowId = rowIds.id(String(i))}
 				<!-- Hover highlights visually only (selectedIndex): the live region
 				     follows announcedIndex (keyboard selection) so mouse
 				     browsing never spams announcements. The uploading Image
@@ -162,7 +166,7 @@
 					class:is-on={i === popup.selectedIndex}
 					aria-disabled={uploadingRow || undefined}
 					aria-label={uploadingRow ? UPLOADING_IMAGE_ROW_LABEL : item.title}
-					aria-describedby={rowIds.id(String(i))}
+					aria-describedby={rowId}
 					onmouseenter={() => {
 						if (!uploadingRow) popup.selectedIndex = i;
 					}}
@@ -191,7 +195,7 @@
 						     that state belongs to the row that owns it, not to the popup's atomic,
 						     popup-global live region, which announced it against whichever row the
 						     arrows were on (see that region's comment). -->
-						<span id={rowIds.id(String(i))} class="sc-desc"
+						<span id={rowId} class="sc-desc"
 							>{uploadingRow ? UPLOADING_IMAGE_MESSAGE : item.description}</span
 						>
 					</span>

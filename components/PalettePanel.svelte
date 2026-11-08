@@ -1,17 +1,25 @@
 <script lang="ts">
 	import { PANEL_CHECKED_SELECTOR, panelFocusKey, type PanelState } from '../state/panel.svelte';
+	import { paletteGroupLabel } from '../constants';
 	import PanelShell from './PanelShell.svelte';
 	import Swatches from './Swatches.svelte';
 
 	let {
 		panel,
 		label,
+		groupLabel,
 		colors,
 		current,
 		pick
 	}: {
 		panel: PanelState;
 		label: string;
+		/** The swatch menu's accessible name, WHOLE (`labels.paletteGroup`'s
+		 * resolved value). Optional, for a caller that mounts this panel on its
+		 * own; defaulted at the use site rather than as a prop default because
+		 * `ctxColor` ↔ `ctxHighlight` swap in place on ONE mounted instance (see
+		 * `focusKey` below), and a default would keep the first palette's name. */
+		groupLabel?: string;
 		colors: readonly string[];
 		current: string | null;
 		pick: (hex: string | null) => void;
@@ -54,5 +62,5 @@
 	focusSelector={FOCUS_SELECTOR}
 	focusKey={panelFocusKey(panel.openMenu, label)}
 >
-	<Swatches {colors} {current} {pick} groupLabel="{label} options" />
+	<Swatches {colors} {current} {pick} groupLabel={groupLabel ?? paletteGroupLabel(label)} />
 </PanelShell>

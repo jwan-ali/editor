@@ -56,9 +56,12 @@ export type ImageFormLabelId = keyof typeof IMAGE_FORM_LABELS;
  * must reach, and the ones that must differ when a page carries two editors.
  * Every field is optional and falls back to today's English.
  *
- * Deliberately NOT every user-facing string: the typed table-size form's field
- * labels, statuses and error copy stay at their sites pending a message
- * catalogue. Every control NAME is here, including the surfaces that used to
+ * Deliberately NOT every user-facing string: status sentences and the forms'
+ * error copy stay at their sites pending a message catalogue, because a
+ * partially translated editor (an English error paragraph inside a localised
+ * dialog) is worse than a uniformly English one. Every control NAME is here,
+ * including the typed table-size form's four fields (`tableRows`,
+ * `tableColumns`, `tableInsert`, `tableSizeHint`) and the surfaces that used to
  * spell theirs inline (`findControls`, `imageStatusActions`, `linkFormControls`,
  * `imageFormControls`). The generated ones are FUNCTION fields because they vary
  * per control. Keep the object (and
@@ -108,6 +111,13 @@ export type EditorLabels = {
 	linkFormControls?: Partial<Record<LinkFormLabelId, string>>;
 	imageForm?: string;
 	imageFormGroup?: string;
+	/** A palette's swatch-menu name, WHOLE: it receives the palette's own name
+	 * and returns the menu's label. A function, and no separate suffix field,
+	 * because the name and the module's " options" noun have to be replaced
+	 * together — a suffix left in English survives a translated
+	 * `toolbarActions.textColor` and is the partial translation this seam exists
+	 * to remove. Defaults to `paletteGroupLabel(name)`. */
+	paletteGroup?: (name: string) => string;
 	/** The alt-text form's label, placeholder, empty-alt hint and its Cancel /
 	 * Save verbs. Defaults from `IMAGE_FORM_LABELS`. */
 	imageFormControls?: Partial<Record<ImageFormLabelId, string>>;
