@@ -478,8 +478,15 @@
 	// `menus.enabled` is an EVENT-time question (the funnel, `refreshContextMenu`,
 	// `hover.ts`), and this close is its only render-driving writer.
 	// docs/details/editor-bubbles.md §"One gate for the bubble's surface".
+	// OPEN-NESS, not the target: `contextMenu` is one `$state.raw` the caret
+	// replaces on every transaction, so reading it here subscribed this effect to
+	// every keystroke for an answer that only changes on open/close — and the
+	// template gate below to the same. A `$derived` boolean re-runs its readers
+	// only when the boolean moves. `ContextBubble`'s `hasMenu` is the same seam.
+	const bubbleOpen = $derived(bubble.contextMenu !== null);
+
 	$effect(() => {
-		if (!menus.enabled && bubble.contextMenu) bubble.close();
+		if (!menus.enabled && bubbleOpen) bubble.close();
 	});
 
 	$effect(() => {
@@ -870,7 +877,7 @@
 		/>
 	{/if}
 
-	{#if bubble.contextMenu}
+	{#if bubbleOpen}
 		<!-- `editor` is the same reactive edge `TableHandles` gets below, and it is
 		     the bubble's ONLY editor input: the `tableActions` / `rowStates`
 		     deriveds read the instance, and a plain accessor closure over
@@ -961,10 +968,12 @@
 	     tokens cascade to it. -->
 	{#if mountState === 'failed'}
 		<!-- The live region is the MESSAGE, not the row: an `aria-atomic="true"`
-		     region reads out its whole content, so a row whose region held the
-		     Retry button announced "The editor failed to load. Retry" and the
-		     user could not tell which words were the message and which were the
-		     control. The module's own rule, stated for the popup in
+		region reads out its whole content, so a row whose region held the
+		Retry button announced "The editor failed to load. Retry" and the
+		user could not tell which words were the message and which were the
+		control. The announcer itself is ALWAYS MOUNTED below — a region that
+		enters the tree with its text announces nothing reliably — and this
+		row's message is plain text. The module's own rule, stated for the popup in
 		     `state/panel.svelte.ts#announce` and for every dispatch surface in
 		     `docs/details/editor-accessibility.md`. -->
 		<!-- The failure detail rides on the ROW, not on the alert span: the span is
@@ -976,7 +985,7 @@
 		     focusable, so the same string reaches AT through the one control. -->
 		<div class="ed-loadfail" title={loadErrorDetail || undefined}>
 			<CircleAlert class="ed-ic" aria-hidden="true"></CircleAlert>
-			<span role="alert" aria-atomic="true">{EDITOR_LOAD_FAILED_MESSAGE}</span>
+			<span>{EDITOR_LOAD_FAILED_MESSAGE}</span>
 			{#if loadErrorDetail}
 				<span id={loadErrorId} class="ed-sr-only">{loadErrorDetail}</span>
 			{/if}
@@ -1019,6 +1028,14 @@
 	     layout to hold. See docs/details/editor-accessibility.md. -->
 	<span class="ed-sr-only" role="status" aria-atomic="true"
 		>{#if mountState === 'loading'}{EDITOR_LOADING_MESSAGE}{/if}</span
+	>
+
+	<!-- The failure message's ANNOUNCER. Always mounted, for the reason the
+	     loading region above states: a region and its text entering the tree in
+	     the same frame announce nothing reliably. The visible row is content;
+	     this span is the channel. -->
+	<span class="ed-sr-only" role="alert" aria-atomic="true"
+		>{#if mountState === 'failed'}{EDITOR_LOAD_FAILED_MESSAGE}{/if}</span
 	>
 
 	<TooltipOverlay {tooltip} />

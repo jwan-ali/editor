@@ -1049,10 +1049,13 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		// load the editor bundle") would otherwise be the only description of it —
 		// the same "one fault, one sentence" rule the constructor arm above follows.
 		//
-		// What the guard does NOT do is release anything, and it should not be
-		// read as doing so: the first constructor may already have appended its
-		// ProseMirror view to the container before it threw, and there is no handle
-		// to it here — the assignment never completed.
+		// Nothing needs releasing before this retry, and that is a fact about
+		// tiptap's constructor rather than a hope: it builds the document
+		// (`createDoc`, where a content-validation error is raised) BEFORE it
+		// mounts (`mount` → `createView`), and its `setOptions` early-returns
+		// while there is no view. The failed attempt therefore never reached the
+		// container, so there is no orphaned ProseMirror view to hand to
+		// `destroy()` here — none was created.
 		try {
 			editor = new Editor({ ...editorOptions, content: emptyDoc() });
 		} catch (retryError) {

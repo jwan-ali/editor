@@ -35,7 +35,11 @@
 	import { Check } from '@lucide/svelte';
 	import { onDestroy, untrack, type Component, type Snippet } from 'svelte';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
-	import { sameContextTarget } from '../state/context-menu.svelte';
+	import {
+		bubbleActionRowVisible,
+		isTableActive,
+		sameContextTarget
+	} from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import type { PaletteConfig } from '../state/shell.svelte';
 	import type { EditorLabels } from '../types';
@@ -175,20 +179,27 @@
 		// when the target TYPE changes.
 		return menuType ? resolveMenuActionsMemo(menuType, readonly, menus) : EMPTY;
 	});
-	// `bubble.caretTick` is read here and discarded, and that is the point: it is the
-	// reactive edge for an IMPERATIVE ProseMirror read (`isActive`), which no `$state`
-	// participates in. The instance goes through the liveness seam, so a destroyed
+	// `bubble.caretTick` is read through `inTable` and discarded, and that is the
+	// point: it is the reactive edge for an IMPERATIVE ProseMirror read
+	// (`isActive`), which no `$state` participates in. The instance goes through
+	// the liveness seam, and `isTableActive` guards the call, so a destroyed
 	// editor reads as "no editor". See `state/caret-tick.svelte.ts` and
 	// docs/details/editor-bubbles.md §The caret tick.
-	const tableActions = $derived.by(() => {
-		// Inside the body: at component scope this would be an EAGER read, which
-		// registers no dependency.
+	/**
+	 * Whether the caret is in a table — this component's half of the SHARED bubble
+	 * gate (`bubbleActionRowVisible`), and the one reactive read of the imperative
+	 * probe. Both `tableActions` and `surface.visible` consume it, so the rows and
+	 * the gate cannot disagree.
+	 */
+	const inTable = $derived.by(() => {
 		track(bubble.caretTick);
-		// …and the same for a host registration, which can add or remove a table
-		// action (`menus.table.edit` is resolved through the registry on demand).
+		return isTableActive(activeEditor());
+	});
+	const tableActions = $derived.by(() => {
+		// …a host registration can add or remove a table action
+		// (`menus.table.edit` is resolved through the registry on demand).
 		track(registry.version);
-		if (readonly || menuType !== 'text' || !(activeEditor()?.isActive('table') ?? false))
-			return EMPTY;
+		if (readonly || menuType !== 'text' || !inTable) return EMPTY;
 		// ONLY the selection actions: `mergeOrSplit`. The rest of `menus.table.edit`
 		// is the BAND's menu — insert/delete a row or column, toggle a header —
 		// addressed by a handle, and `TableHandles` renders it there. Listing the
@@ -307,11 +318,15 @@
 			if (type === 'link') {
 				return { kind: 'card', label: previewLabel, groupLabel: null, visible: true };
 			}
+			// THE shared gate, not a second copy of `actions.length || …`: the store
+			// refuses to OPEN a target this function answers `false` for, so a host
+			// config that empties a section cannot be honoured by one side and
+			// hidden by the other.
 			return {
 				kind: 'actions',
 				label: actionsLabel,
 				groupLabel: null,
-				visible: actions.length > 0 || tableActions.length > 0
+				visible: menuType ? bubbleActionRowVisible(menuType, menus, readonly, inTable) : false
 			};
 		}
 	);
@@ -329,8 +344,9 @@
 	 * host prop, so narrowing a section to zero rows while its bubble is up used
 	 * to leave `contextMenu` set with no DOM behind it: no close choreography, a
 	 * focus latch nothing releases, and Escape with nothing to dismiss. The store
-	 * already refuses to OPEN such a target (`selectionBubbleHasRows`); this is
-	 * the same rule applied to a config swap mid-open.
+	 * already refuses to OPEN such a target (`bubbleActionRowVisible`, which
+	 * this gate calls too); this is the same rule applied to a config swap
+	 * mid-open.
 	 */
 	$effect(() => {
 		if (hasMenu && !surface.visible) untrack(() => bubble.close());
@@ -481,11 +497,16 @@
 		// (they always move together) and it WANTS `markHref`'s `''` to land, which is
 		// the opposite policy to `syncHrefFromAnchor`'s.
 		bubble.adoptLinkMirror(href, Boolean(href || active));
+		// A FORM-owned close, not a funnel reset: it keeps `linkHref` for the
+		// preview card this close returns to, which the store's
+		// `closeSubordinateForms` would clear with the flag.
 		bubble.contextLinkOpen = false;
 		focusDocument();
 	}
 
 	function closeImageForm() {
+		// Same as `closeEditForm`: this closes the form surface, not the bubble's
+		// whole subordinate set.
 		bubble.contextImageAltOpen = false;
 		focusDocument();
 	}
@@ -630,7 +651,10 @@
 		// invariant (`context-menu.svelte.ts#releaseFocusLatch`), which is the shape
 		// that grows a third one the next time a surface is added.
 	});
-	function flashCopied(actionId: string, anchor = bubble.contextMenu, extra = anchorExtra(anchor)) {
+	/** Both identity halves are REQUIRED: the only caller already holds them, and
+	 * defaults here would re-read the store at call time — a second, unpaired
+	 * read of the very fields the caller just compared. */
+	function flashCopied(actionId: string, anchor: typeof bubble.contextMenu, extra: string) {
 		copiedFlash.flash(actionId, { el: anchor?.el ?? null, extra });
 	}
 	/** The copy flash's anchor identity as PRIMITIVES — the element and the
@@ -865,7 +889,7 @@
 	</div>
 {/snippet}
 
-{#if bubble.contextMenu && surface.visible}
+{#if hasMenu && surface.visible}
 	<!-- `{#key}` on the surface KIND, so the shell is re-created when its ROLE
 	     changes: a `role` swapped in place on a node already in the a11y tree is
 	     one browsers may ignore, and `aria-orientation` plus the keydown axis
@@ -878,7 +902,7 @@
 			label={surface.label}
 			role={isDialogSurface ? 'dialog' : 'toolbar'}
 			tabindex={isDialogSurface ? -1 : undefined}
-			below={bubble.contextMenu.below}
+			below={menuBelow}
 			left={clampedX}
 			top={clampedY}
 			onfocus={onBubbleFocusIn}

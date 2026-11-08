@@ -1207,16 +1207,31 @@ describe('a live region announces TEXT, not the controls beside it', () => {
 		const source = readFileSync(resolve(process.cwd(), 'src/lib/editor/Editor.svelte'), 'utf8');
 		const row = /<div class="ed-loadfail"[\s\S]*?<\/div>/.exec(source)?.[0] ?? '';
 		expect(row, 'the failure row is found').not.toBe('');
-		// The ROW's own opening tag carries no role — the message span inside it
-		// does, and that is the point.
+		// The ROW is content, not the announcement channel. The alert region is
+		// mounted unconditionally below, OUTSIDE the failure gate, so the sentence
+		// reaches a screen reader even though the row and its text enter the tree
+		// together.
 		const openTag = /<div class="ed-loadfail"[^>]*>/.exec(row)?.[0] ?? '';
 		expect(openTag, 'the row opening tag is found').not.toBe('');
 		expect(openTag, 'the ROW is not the live region').not.toMatch(/role=/);
-		expect(row, 'the MESSAGE carries the role').toMatch(/role="alert"/);
-		// The button is a sibling of the message span, not inside it.
-		const message = /<span role="alert"[\s\S]*?<\/span>/.exec(row)?.[0] ?? '';
-		expect(message, 'the message span is found').not.toBe('');
-		expect(message, 'the message holds no button').not.toMatch(/<button/);
+		expect(row, 'the visible message is plain text — nothing is announced twice').not.toMatch(
+			/role="alert"/
+		);
+		expect(row, 'the message span is found').toMatch(
+			/<span>\{EDITOR_LOAD_FAILED_MESSAGE\}<\/span>/
+		);
+		// The alert region is mounted ABOVE the gate, so the text's arrival is a
+		// content change to a region that already exists.
+		const alertAt = source.search(/class="ed-sr-only" role="alert"/);
+		expect(alertAt, 'errors are announced from an always-mounted region').toBeGreaterThan(-1);
+		const gate = source.lastIndexOf("{#if mountState === 'failed'}");
+		expect(gate, 'the visible row is gated').toBeGreaterThan(-1);
+		expect(alertAt, 'the alert region is mounted above the gate').toBeLessThan(gate);
+		// …and the announcer holds no button.
+		const announcer =
+			/<span class="ed-sr-only" role="alert"[\s\S]*?<\/span/.exec(source)?.[0] ?? '';
+		expect(announcer, 'the alert announcer is found').not.toBe('');
+		expect(announcer, 'the alert announcer holds no button').not.toMatch(/<button/);
 	});
 });
 

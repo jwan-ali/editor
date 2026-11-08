@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { blankSourceComments } from '../testing/fence-blank';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import type { Editor } from '@tiptap/core';
 import { createContextMenuState } from './context-menu.svelte';
 import type { MenuId } from './panel.svelte';
 import { editorMenus } from '../editor-menus';
@@ -77,6 +78,26 @@ describe('context-menu state', () => {
 			expect(() => s.openTableMenu(), String(edit)).not.toThrow();
 			expect(s.openTableMenu(), String(edit)).toBe(false);
 		}
+	});
+
+	it('openTableMenu declines when the editor throws from isActive', () => {
+		// `isActive` throws on a destroyed instance, and this method is reached
+		// from a rAF / raw keydown path where an escaping throw is an uncaught
+		// listener error. `liveEditor` only filters `isDestroyed === true`, so the
+		// probe itself carries the guard — the rule `bubble-actions.ts` already
+		// follows. Regression: this store used to call `editor.isActive` raw.
+		const s = makeState({
+			getEditor: () =>
+				({
+					isActive: () => {
+						throw new Error('destroyed');
+					}
+				}) as unknown as Editor,
+			getMenus: () => ({ enabled: true, table: { event: 'handle', edit: ['mergeOrSplit'] } })
+		});
+		expect(() => s.openTableMenu()).not.toThrow();
+		expect(s.openTableMenu()).toBe(false);
+		expect(s.contextMenu).toBeNull();
 	});
 
 	// An armed hover open must not take over a bubble that opened AFTER it.
@@ -911,6 +932,47 @@ describe('context-menu state', () => {
 		s.contextLinkText = 'Draft label';
 		await s.openLinkForm('', 'accumulate');
 		expect(s.contextLinkText).toBe('Draft label');
+	});
+
+	it('seeds the anchor label without splitting a surrogate pair', async () => {
+		// `editLink` seeds the form's display text from `menu.el.textContent`,
+		// capped at `FIND_SEED_MAX_CHARS`. Capping with `String#slice` cuts UTF-16
+		// CODE UNITS, so an emoji straddling the boundary leaves a lone surrogate
+		// in the field — and then in the document on apply. The cap is
+		// `Array.from`-based for the same reason `ImageForm.clampedAlt` and
+		// `sanitizeImageAlt` are.
+		const chain = { focus: () => chain, setTextSelection: () => chain, run: () => true };
+		const editor = {
+			isDestroyed: false,
+			getAttributes: () => ({}),
+			isActive: () => false,
+			view: { posAtDOM: () => 1 },
+			chain: () => chain,
+			state: { selection: { from: 0, to: 0, empty: true }, doc: { textBetween: () => '' } }
+		} as never;
+		const s = makeState({ getEditor: () => editor });
+		const el = document.createElement('a');
+		el.setAttribute('href', 'https://example.com');
+		// 99 ASCII code units, then an emoji whose high surrogate is code unit
+		// 100 — exactly the boundary a UTF-16 slice cuts at.
+		el.textContent = `${'a'.repeat(99)}😀tail`;
+		document.body.appendChild(el);
+		try {
+			s.openContextMenu('link', el);
+			expect(
+				s.runMenuAction({ id: 'editLink', label: 'Edit link', hook: 'editLink' }),
+				'the hook opened the form'
+			).toBe(true);
+			// The reseed runs after `openLinkForm`'s `tick()`.
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(s.contextLinkText).toBe(`${'a'.repeat(99)}😀`);
+			expect(s.contextLinkText, 'a lone surrogate reached the field').not.toMatch(
+				/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+			);
+		} finally {
+			s.destroy();
+			el.remove();
+		}
 	});
 
 	it('openLinkForm focuses the label field on an empty fresh form, else the URL', async () => {

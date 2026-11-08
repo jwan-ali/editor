@@ -113,6 +113,50 @@ function sameContextMenu(current: ContextMenuTarget | null, next: ContextMenuTar
 	);
 }
 
+/**
+ * Is the caret inside a table? The ONE guarded `isActive` probe of the table
+ * question.
+ *
+ * `isActive` reads ProseMirror state and throws once the instance is destroyed,
+ * which a rAF-coalesced refresh or a `selectionUpdate` can land in — the reason
+ * `bubble-actions.ts` already wraps its identical call. Every site that asks
+ * "table?" for the bubble goes through here, so the store and the component
+ * cannot answer it differently. (`TableHandles` and the press handler ask for
+ * their own purposes and never feed this gate.)
+ */
+export function isTableActive(editor: Editor | null | undefined): boolean {
+	if (!editor || typeof editor.isActive !== 'function') return false;
+	try {
+		return editor.isActive('table');
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Would a target of `type` render any row in the bubble's action row?
+ *
+ * THE one rule, shared by the store's open guard and `ContextBubble`'s render
+ * gate. It used to exist twice — `selectionBubbleHasRows` here and
+ * `surface.visible` in the component — so a host config that emptied a section
+ * could be refused by one and accepted by the other.
+ *
+ * `inTable` is the CALLER's read rather than an `editor` parameter because the
+ * two reach the answer differently: the store asks imperatively, while the
+ * component needs its `$derived` subscribed to `caretTick`, which only the
+ * component can do.
+ */
+export function bubbleActionRowVisible(
+	type: 'text' | 'link' | 'image',
+	menus: EditorMenusConfig,
+	readonly: boolean,
+	inTable: boolean
+): boolean {
+	if (resolveMenuActionsMemo(type, readonly, menus).length > 0) return true;
+	if (type !== 'text' || readonly || !inTable) return false;
+	return resolveSelectionTableActions(menus).length > 0;
+}
+
 export type ContextMenuTarget = {
 	/** The bubble only ever targets link/image (hover + readonly click) or
 	 * text (selection). There is no `'table'` target: the table UI is the
@@ -402,9 +446,12 @@ export function createContextMenuState(opts: {
 	}
 
 	/**
-	 * The bubble's subordinate forms, closed — and the ONE writer for the flags
-	 * that say they are open, so the conditions that reset them cannot disagree
-	 * about the list.
+	 * The bubble's subordinate forms, closed — the ONE writer for the flags on the
+	 * FUNNEL's close paths, so the conditions that reset them cannot disagree
+	 * about the list. A form's OWN close (`ContextBubble`'s `closeEditForm` /
+	 * `closeImageForm`) writes its own flag directly: it closes one surface, not
+	 * the pair, and the link arm deliberately keeps `linkHref` for the preview
+	 * card the close returns to.
 	 *
 	 * The LINK half belongs to the link store (its flags and its mirror are one
 	 * verb there, and that store's docstring says why); the IMAGE-ALT half is the
@@ -441,6 +488,9 @@ export function createContextMenuState(opts: {
 			focusEdge(contextMenuEl, BUBBLE_ROVE_SELECTOR, 'first');
 		} finally {
 			queueMicrotask(() => {
+				// Latch-guarded like every other write in this store: this runs a
+				// microtask later, so a teardown can land between the open and it.
+				if (!latch.guard()) return;
 				keepOpenForKeyboardFocus = false;
 			});
 		}
@@ -567,7 +617,7 @@ export function createContextMenuState(opts: {
 		)
 			return false;
 		const editor = liveEditor(opts.getEditor());
-		if (!editor || !editor.isActive('table')) return false;
+		if (!editor || !isTableActive(editor)) return false;
 		const containerEl = opts.getContainerEl();
 		if (!containerEl) return false;
 		// After the fallible placement, for the reason the same ordering note
@@ -607,23 +657,6 @@ export function createContextMenuState(opts: {
 	 * host owns the tiptap instance and calls `shell.destroy()` against a live
 	 * editor. `surface.test.ts` fences ACCESSORS, not methods.
 	 */
-	/**
-	 * Whether a TEXT target could render any row — the bubble's own render
-	 * condition, mirrored so this cannot answer a different question from the
-	 * surface it protects.
-	 *
-	 * `ContextBubble` gates on `actions.length > 0 || tableActions.length > 0`,
-	 * and that second arm is edit-mode only AND caret-in-a-table only. Read
-	 * through the same two resolvers (both memoized), so the empty-section case
-	 * is decided by the resolution rather than by the config's shape.
-	 */
-	function selectionBubbleHasRows(editor: Editor, menus: EditorMenusConfig): boolean {
-		if (resolveMenuActionsMemo('text', opts.getReadonly(), menus).length > 0) return true;
-		if (opts.getReadonly()) return false;
-		if (resolveSelectionTableActions(menus).length === 0) return false;
-		return typeof editor.isActive === 'function' && editor.isActive('table');
-	}
-
 	function refreshContextMenu() {
 		if (!latch.guard()) return;
 		const menus = opts.getMenus?.() ?? editorMenus;
@@ -656,7 +689,7 @@ export function createContextMenuState(opts: {
 				//
 				// The close is scoped and matches the arm below: a text bubble that
 				// is already up must go when its last row does.
-				if (!selectionBubbleHasRows(editor, menus)) {
+				if (!bubbleActionRowVisible('text', menus, opts.getReadonly(), isTableActive(editor))) {
 					if (contextMenu?.type === 'text') setMenu(null);
 					return;
 				}
@@ -1024,7 +1057,15 @@ export function createContextMenuState(opts: {
 					// `<input>` holds — the same ceiling `openLinkForm` puts on its own
 					// selection seed, so a pasted link wrapping a large block cannot put
 					// a multi-megabyte string on the form.
-					const anchorText = (menu.el.textContent ?? '').trim().slice(0, FIND_SEED_MAX_CHARS);
+					// `Array.from` then slice, never `String#slice`: a UTF-16 cut can
+					// split a surrogate pair and put a lone surrogate into the field —
+					// the same hazard `ImageForm`'s `clampedAlt` and `sanitizeImageAlt`
+					// are written around.
+					const anchorChars = Array.from((menu.el.textContent ?? '').trim());
+					const anchorText =
+						anchorChars.length <= FIND_SEED_MAX_CHARS
+							? anchorChars.join('')
+							: anchorChars.slice(0, FIND_SEED_MAX_CHARS).join('').trimEnd();
 					if (anchorText && !link.contextLinkText) link.contextLinkText = anchorText;
 				})
 			);
