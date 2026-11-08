@@ -1,39 +1,18 @@
 // The find bar's REGEX VALIDATOR — a seam between the state layer and the
 // tiptap layer, for the same reason `slash-handlers.ts` is one.
 //
-// **The engine that compiles a regex-mode search term is RE2JS, not the
-// platform's `RegExp`.** `@tiptap/extension-find-and-replace` compiles a
-// regex-mode term with `RE2JS.compile` and swallows the failure, so an
-// unsupported pattern produces an EMPTY result set rather than an error — and
-// a local `new RegExp(term)` check answers a DIFFERENT question from the one
-// the search asks. Measured against the installed `re2js@2.8.6`:
+// The engine that compiles a regex-mode term is RE2JS, not the platform's
+// `RegExp`, so the gate has to be the extension's OWN compiler: a local
+// `new RegExp(term)` answers a different question and both refused patterns
+// RE2 accepts and accepted ones the search then silently never ran ("No
+// results" for a pattern that was never searched). It cannot be imported here
+// — a tiptap VALUE import would put the whole graph in the eager host barrel —
+// so `mount-editor.ts` installs the compiler through `setFindRegexValidator`.
+// Without one installed the gate is the platform engine: conservative, and the
+// only one the standalone state layer has.
 //
-//   pattern        native `RegExp`   RE2JS      what the bar did
-//   (?i)hello      throws            OK         "invalid pattern" — a valid
-//                                                pattern was REFUSED
-//   a{2,           throws            OK         "invalid pattern" — refused
-//   (?<=foo)bar    OK                throws     ACCEPTED, then the search
-//                                                silently found nothing
-//
-// The third row is the severe one: the bar said "No results" for a pattern
-// that was never searched, so a broken search was indistinguishable from an
-// empty document. The first two are false refusals of patterns RE2 accepts.
-//
-// So the gate has to be the extension's OWN compiler. It cannot be imported
-// here: `@tiptap/extension-find-and-replace` is a tiptap VALUE import, and a
-// static one would put the whole tiptap graph in the eager host barrel — the
-// exact regression `extensions.ts`'s header and `surface.test.ts` exist to
-// prevent. `mount-editor.ts` therefore loads it through the deferred graph it
-// already has and hands the COMPILER in through this seam.
-//
-// The fallback — no validator installed — is the platform engine, which is
-// the gate the module used before this seam existed. The find bar cannot be
-// opened before the editor mounts (every entry point is a toolbar press or a
-// keyboard shortcut the editor owns), so in the shipped path the extension's
-// compiler is always the authority; the fallback is the state layer's
-// standalone-test configuration, and it is the CONSERVATIVE one — a pattern
-// the platform rejects is refused rather than passed through to an engine
-// that might accept it.
+// The measurement table and the three false-answer cases are in
+// docs/details/editor-find-replace.md §"The regex gate".
 
 /** The extension's compiler, as the seam speaks it: does this term compile?
  *

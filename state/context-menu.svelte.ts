@@ -129,6 +129,7 @@ export function isTableActive(editor: Editor | null | undefined): boolean {
 	try {
 		return editor.isActive('table');
 	} catch {
+		// Torn-down instance: `isActive` read ProseMirror state that no longer exists.
 		return false;
 	}
 }

@@ -25,38 +25,52 @@ export type EditorFns = {
 };
 
 /**
- * The module's own accessible NAMES, as host overrides.
+ * The module's own accessible NAMES, as host overrides — the strings a
+ * screen-reader user navigates the surfaces by, so the ones a localising host
+ * must reach, and the ones that must differ when a page carries two editors.
+ * Every field is optional and falls back to today's English.
  *
- * These are the strings a screen-reader user navigates the editor's surfaces
- * by — the toolbar's, the two command panels', the link dialog's and the table
- * band's — so they are the ones a host localising the editor must be able to
- * change, and the ones that must differ when a page carries two editors. Every
- * field is optional and falls back to today's English.
+ * Deliberately NOT every user-facing string: field labels, statuses and error
+ * copy stay at their sites pending a message catalogue. The generated control
+ * names are FUNCTION fields because they vary per control. Keep the object (and
+ * each function field) IDENTITY-STABLE, like `menus`: `TableGrid` builds 100
+ * cell names from `tableCell` in one `$derived`.
  *
- * It is deliberately NOT every user-facing string in the module: field labels,
- * status sentences and error copy still live at their sites. Those need a
- * message-catalogue seam rather than a prop (a half-translated editor with an
- * English error paragraph is worse than none), and this type is the first
- * slice — the surface names — so that two editors on one page can already be
- * told apart. See docs/details/editor-accessibility.md §"Two editors on one page".
- *
- * The boundary is "a string the reader NAVIGATES by": surface names (the
- * bubble's four included) plus the generated control names and role
- * descriptions. Field labels, status sentences and error copy stay on the
- * catalogue side.
- *
- * The GENERATED control names are FUNCTION fields, because they vary per
- * control rather than per surface: a handle needs its index and a size-grid
- * cell needs both dimensions. Every one is optional and defaults to today's
- * English, so a host that passes none renders the same names it always did.
- *
- * **Keep the object — and each function field — IDENTITY-STABLE between
- * renders**, like `menus`: `TableGrid` builds 100 cell names from `tableCell` in
- * one `$derived`, so an inline literal re-runs a hundred host calls per render.
+ * See docs/details/editor-accessibility.md §"Two editors on one page".
  */
+/**
+ * A formatting-toolbar control's name, as `EditorLabels.toolbarActions` keys
+ * it — one id per control in the bar.
+ */
+export type ToolbarActionLabelId =
+	| 'undo'
+	| 'redo'
+	| 'bold'
+	| 'italic'
+	| 'strike'
+	| 'inlineCode'
+	| 'link'
+	| 'textColor'
+	| 'highlight'
+	| 'blockquote'
+	| 'codeBlock'
+	| 'bulletList'
+	| 'orderedList'
+	| 'taskList'
+	| 'insertTable'
+	| 'divider'
+	| 'image'
+	| 'removeImage'
+	| 'clearFormatting'
+	| 'find';
+
 export type EditorLabels = {
 	/** The formatting toolbar's `aria-label`. */
 	toolbar?: string;
+	/** The bar's CONTROL names, keyed by control. The two SURFACE keys below
+	 * cover only the triggers that own a panel, so before this the trigger said
+	 * `Bold` in English beside a translated `blockType` menu. */
+	toolbarActions?: Partial<Record<ToolbarActionLabelId, string>>;
 	/** The block-type menu's `aria-label`. */
 	blockType?: string;
 	/** The alignment menu's `aria-label`. */
@@ -189,29 +203,19 @@ export type HostProps = {
 	onUpdateDebounceMs?: number;
 	onFindOpen?: (open: boolean) => void;
 	/**
-	 * The module's non-user-facing failures: the class that DEGRADES SILENTLY AND
-	 * FOREVER (a detached anchor, a band command that threw, a host callback that
-	 * threw), as opposed to the ones the UI reports itself (the upload status row,
-	 * the Retry row, a live-region sentence).
+	 * The module's non-user-facing failures — the class that degrades silently
+	 * and forever (a detached anchor, a band command that threw, a host callback
+	 * that threw), as opposed to the ones the UI reports itself. `message` is the
+	 * module's own sentence, unprefixed, so a host can forward it to its own sink;
+	 * `error` is the caught value when there was one.
 	 *
-	 * `message` is the module's own sentence with no prefix (`reportDegradation`
-	 * adds the `Editor: ` it logs with), so a host can forward it to its own
-	 * sink — a log aggregator, `Sentry.captureException`, a dev overlay — without
-	 * re-writing it. `error` is the caught value when there was one.
+	 * It exists because the console channel is DEV-only by design, which left a
+	 * shipped build with no breadcrumb for anything in this class. Read LIVE, and
+	 * delivered to EVERY mounted editor's handler — two editors sharing one
+	 * handler hear a fault twice. A throw from it is swallowed. Not the same rule
+	 * as `onContentError`, which is about the DOCUMENT.
 	 *
-	 * WHY IT EXISTS: the seam behind this is DEV-only on the console, by design
-	 * (a hot-path failure would log once per keystroke in production). Without a
-	 * host channel that policy meant a shipped build had NO breadcrumb for
-	 * anything in this class, while the user got only "Action could not be
-	 * completed".
-	 *
-	 * Read LIVE (the installed sink closes over the prop), so adding a handler
-	 * after mount takes effect without remounting. A report is delivered to EVERY
-	 * mounted editor's handler: the module's failures are raised from functions
-	 * with no owner to name, so a single "newest mount owns the channel" slot
-	 * either misrouted them or dropped them on unmount. Two editors given the
-	 * SAME handler therefore hear one fault twice — share one handler and dedupe
-	 * by `message` if that matters. A throw from this handler is swallowed.
+	 * See docs/details/editor-public-surface.md §`onError`.
 	 */
 	onError?: (message: string, error?: unknown) => void;
 	/** Invalid stored JSON (initialValue or setJSON): the editor renders an
@@ -278,25 +282,16 @@ export type HostProps = {
 	 * and re-clamps the bar on the next frame. */
 	headerHeight?: number;
 	/**
-	 * Cap for the edit-mode document scroller. `undefined` (default) keeps
-	 * the CSS clamp (`100dvh - header - below - 3rem`, see editor.css) so the
-	 * page never strands scroll past the docked box. `null` disables the cap
-	 * (`max-height: none` — the document grows with the page, for ported
-	 * hosts without viewport-docked chrome). A string sets an explicit cap
-	 * (any CSS length, e.g. `'60vh'`). Readonly has no scroller and ignores it
-	 * (the style stays unset there even when a cap is passed).
+	 * Cap for the edit-mode document scroller. `undefined` (default) keeps the CSS
+	 * clamp so the page never strands scroll past the docked box; `null` disables
+	 * the cap; a string sets an explicit one. A NUMBER is pixels, because an
+	 * inline `max-height: 12` is invalid and the browser would silently fall back
+	 * to the stylesheet's own clamp. A cap the property cannot use (non-finite,
+	 * negative, bare `'-12px'`) is treated as `undefined` and DEV-warned rather
+	 * than emitted, since `max-height` is non-negative and a negative value also
+	 * collapses the `min()` floor the same prop feeds. Readonly ignores it.
 	 *
-	 * A NUMBER is accepted as pixels, because the alternative is silent: an
-	 * inline `max-height: 12` is invalid, the browser drops the declaration, and
-	 * the stylesheet's own clamp applies instead — the host gets a cap it did not
-	 * ask for with nothing in the console. `placement.ts#resolveContentCap`
-	 * normalizes both shapes before they reach the DOM.
-	 *
-	 * A cap the property cannot use — a non-finite number (`NaN`), a negative
-	 * number, a bare `'-12px'` — is treated as `undefined` (the default clamp) and
-	 * DEV-warned, rather than emitted: `max-height` is non-negative, and a
-	 * negative value also collapses the `min()` floor the same prop feeds, so
-	 * emitting it silently removed both limits.
+	 * See `placement.ts#resolveContentCap`.
 	 */
 	contentMaxHeight?: string | number | null;
 };
