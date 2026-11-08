@@ -120,9 +120,15 @@ describe('ImageStatusRow.svelte', () => {
 		retry!.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: dismiss! }));
 		expect(upload.resumeStatusExpiry).not.toHaveBeenCalled();
 
+		// The pointer is a SECOND pause reason, named on its own call: the store
+		// holds the fade until both reasons have resumed.
+		document.body.querySelector('.ed-imgstatus')!.dispatchEvent(new Event('pointerenter'));
+		expect(upload.pauseStatusExpiry).toHaveBeenCalledWith('pointer');
+
 		// Focus genuinely leaving the row is still the resume signal.
 		dismiss!.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
 		expect(upload.resumeStatusExpiry).toHaveBeenCalledTimes(1);
+		expect(upload.resumeStatusExpiry).toHaveBeenCalledWith('focus');
 
 		await unmount(instance);
 	});

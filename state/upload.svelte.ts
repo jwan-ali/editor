@@ -350,7 +350,7 @@ export function createUploadState(opts: {
 			// The owner of "the row is gone", rather than another hand-written
 			// copy of the same three statements. Safe inside the fired callback:
 			// `statusTimer` is already undefined by the time this runs, so
-			// `markStatusRetryable`'s `pauseStatusExpiry` has nothing to clear.
+			// `markStatusRetryable`'s clear has nothing to clear.
 			clearImageStatus();
 		}, IMAGE_STATUS_MS);
 	}
@@ -404,17 +404,27 @@ export function createUploadState(opts: {
 		armStatusTimer();
 	}
 
+	/** Which reasons hold the fade, so two sources cannot resume each other's
+	 * pause: the row is paused by focus AND by a parked pointer, and a focusout
+	 * while hovered used to re-arm the timer under the pointer. */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- read imperatively
+	const statusPauses = new Set<'focus' | 'pointer'>();
+
 	/** Focus guard seam for the status row (`ImageStatusRow.svelte` wires
 	 * `onfocusin`/`onfocusout`/`onpointerenter`/`onpointerleave`): focusing
 	 * Retry/Dismiss — or parking a pointer on the row — disarms the fade;
-	 * leaving re-arms it unless the row is retryable (which never fades).
-	 * Self-contained — no DOM lookup here, the component owns the listeners. */
-	function pauseStatusExpiry() {
+	 * leaving re-arms it once NO reason holds it, unless the row is retryable
+	 * (which never fades). Self-contained — the component owns the listeners. */
+	function pauseStatusExpiry(reason: 'focus' | 'pointer' = 'focus') {
+		statusPauses.add(reason);
 		statusTimer.clear();
 	}
 
-	function resumeStatusExpiry() {
-		if (!latch.guard() || !imageStatusRow || failedFiles.length > 0 || statusTimer.pending) return;
+	function resumeStatusExpiry(reason: 'focus' | 'pointer' = 'focus') {
+		if (!latch.guard()) return;
+		statusPauses.delete(reason);
+		if (statusPauses.size > 0) return;
+		if (!imageStatusRow || failedFiles.length > 0 || statusTimer.pending) return;
 		armStatusTimer();
 	}
 
@@ -445,7 +455,7 @@ export function createUploadState(opts: {
 	 * stated rather than unified.
 	 * See docs/details/editor-upload.md §`state/upload.svelte.ts`. */
 	function markStatusRetryable() {
-		pauseStatusExpiry();
+		statusTimer.clear();
 		statusRearms = 0;
 	}
 
@@ -455,6 +465,8 @@ export function createUploadState(opts: {
 		// A new upload starts a fresh re-arm budget; the previous row's backstop
 		// count must not carry over (it exists to stop a focused row from
 		// churning its timer forever).
+		// The row these reasons describe is gone with the pause it held.
+		statusPauses.clear();
 		markStatusRetryable();
 		// A queued re-announcement blank must not outlive the row it was blanking.
 		// Clearing is not a reactive write, so it does not break the rule below.

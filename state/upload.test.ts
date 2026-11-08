@@ -62,6 +62,20 @@ describe('upload state', () => {
 		expect(state.imageStatus).toBe(null);
 	});
 
+	it('a focus resume cannot arm the fade while the pointer still holds it', async () => {
+		const { state } = makeState();
+		state.showImageStatus('boom');
+		state.pauseStatusExpiry('focus');
+		state.pauseStatusExpiry('pointer');
+		// Focus leaves the row while the pointer is parked on it.
+		state.resumeStatusExpiry('focus');
+		await vi.advanceTimersByTimeAsync(IMAGE_STATUS_MS);
+		expect(state.imageStatus, 'the hover still holds the row').toBe('boom');
+		state.resumeStatusExpiry('pointer');
+		await vi.advanceTimersByTimeAsync(IMAGE_STATUS_MS);
+		expect(state.imageStatus).toBe(null);
+	});
+
 	it('destroy stops the auto-clear timer and clears the status (teardown contract)', async () => {
 		const { state } = makeState();
 		state.showImageStatus('boom');

@@ -8,7 +8,7 @@
 import type { EditorMenusConfig } from './editor-menus';
 import type { UploadProgress, UploadResult } from './upload';
 // Type-only (erased): the id unions below are `keyof typeof` the label objects.
-import type { FIND_CONTROL_LABELS, IMAGE_STATUS_LABELS } from './constants';
+import type { FIND_CONTROL_LABELS, IMAGE_STATUS_LABELS, TOOLBAR_ACTION_LABELS } from './constants';
 
 /** Editor API handed to the host via `onReady`. Calls after teardown are silent no-ops. */
 export type EditorFns = {
@@ -44,29 +44,9 @@ export type EditorFns = {
  */
 /**
  * A formatting-toolbar control's name, as `EditorLabels.toolbarActions` keys
- * it — one id per control in the bar.
+ * it — derived from the label record, like the two id unions below.
  */
-export type ToolbarActionLabelId =
-	| 'undo'
-	| 'redo'
-	| 'bold'
-	| 'italic'
-	| 'strike'
-	| 'inlineCode'
-	| 'link'
-	| 'textColor'
-	| 'highlight'
-	| 'blockquote'
-	| 'codeBlock'
-	| 'bulletList'
-	| 'orderedList'
-	| 'taskList'
-	| 'insertTable'
-	| 'divider'
-	| 'image'
-	| 'removeImage'
-	| 'clearFormatting'
-	| 'find';
+export type ToolbarActionLabelId = keyof typeof TOOLBAR_ACTION_LABELS;
 
 /** A find-bar control's name, as `EditorLabels.findControls` keys it. */
 export type FindControlLabelId = keyof typeof FIND_CONTROL_LABELS;

@@ -104,12 +104,11 @@
 		 * A CALLBACK, not the `bubble` store: the only thing this surface needs
 		 * from the bubble is the ability to say something, and handing over the
 		 * whole store to say it would be a prop-drilling step for one method.
-		 * Omitted — as in tests — and the decline stays silent. A host mounting this
-		 * surface DIRECTLY must supply one: every reorder outcome (the drop target,
-		 * the move, the failure) reaches assistive tech only through this callback,
-		 * because the rest of the gesture is pixels.
+		 * Required, because every reorder outcome (the drop target, the move, the
+		 * failure) reaches assistive tech only through this callback — the rest of
+		 * the gesture is pixels, so an omitted one is a silent surface.
 		 */
-		announce?: (message: string) => void;
+		announce: (message: string) => void;
 	} = $props();
 
 	// `makeEditorSeam` — one call, so this surface and `ContextBubble` build the
@@ -585,7 +584,7 @@
 		// inside one.
 		if (target !== dragTarget) {
 			dragTarget = target;
-			announce?.(bandDropTargetMessage(state.side, target));
+			announce(bandDropTargetMessage(state.side, target));
 		}
 		setPreview(
 			targetBandRect({ side: state.side, index: target }, tableEl, tableEl.getBoundingClientRect())
@@ -614,7 +613,7 @@
 			focusDocument();
 			// A gap release is a cancel — nothing was attempted; a gone editor or
 			// table is the failure this announces.
-			if (!ed || !tableEl) announce?.(ACTION_FAILED_MESSAGE);
+			if (!ed || !tableEl) announce(ACTION_FAILED_MESSAGE);
 			return;
 		}
 		fireAndForget(commitDrop(ed, state, target, tableEl));
@@ -649,7 +648,7 @@
 			// would make this arm wrong — say so before adding one.
 			if (!alive.guard() || drag) return;
 			await releaseAfterMove(ed, state.side, keepBand);
-			announce?.(ACTION_FAILED_MESSAGE);
+			announce(ACTION_FAILED_MESSAGE);
 			return;
 		}
 		// A new drag may have started while that promise settled: its band is not
@@ -671,7 +670,7 @@
 		if (!ok) {
 			reportDegradation(`table band move was declined (${state.side} ${state.index} → ${target}).`);
 		}
-		announce?.(ok ? bandMovedMessage(state.side) : ACTION_FAILED_MESSAGE);
+		announce(ok ? bandMovedMessage(state.side) : ACTION_FAILED_MESSAGE);
 	}
 
 	/**
@@ -735,7 +734,7 @@
 		// Alt+Arrow at the first/last band was indistinguishable from a key that
 		// never reached the button.
 		if (target < 1 || target > bandCount(tableEl, handle.side)) {
-			announce?.(bandEdgeMessage(handle.side, target < 1 ? 'start' : 'end'));
+			announce(bandEdgeMessage(handle.side, target < 1 ? 'start' : 'end'));
 			return;
 		}
 		// The drag's commit, not a copy: the copy this replaced had no catch, so a
@@ -1065,10 +1064,10 @@
 	function onHandleClick(e: MouseEvent, handle: HandlePosition) {
 		e.stopPropagation();
 		// The click that ENDS a drag is its release, not a request for the band
-		// bubble. Cleared here so one suppressed click cannot swallow the next.
+		// bubble — but `detail === 0` is a keyboard/programmatic activation.
 		if (suppressClickKey === handleKey(handle)) {
 			suppressClickKey = null;
-			return;
+			if (e.detail !== 0) return;
 		}
 		// REFUSE the open when the band resolves to no buttons, BEFORE any state
 		// write: `bubbleButtons` still holds the previous handle's answer here (it is
@@ -1139,7 +1138,7 @@
 			// The seam adds the `Editor:` prefix. Reported as well as announced, and
 			// not DEV-gated: `false` is the DOCUMENTED NORMAL answer for a stale band.
 			reportDegradation(bandActionDeclinedMessage(id));
-			announce?.(ACTION_FAILED_MESSAGE);
+			announce(ACTION_FAILED_MESSAGE);
 			// The async arm tore down before its await, so it passes `true`.
 			if (!tornDown) teardownBandBubble();
 		};
@@ -1183,11 +1182,11 @@
 			// teardown ran BEFORE the await, so a surface torn down while the promise
 			// was pending must not speak a completion into its channel.
 			if (!alive.guard()) return;
-			announce?.(BAND_ACTION_DONE_MESSAGE);
+			announce(BAND_ACTION_DONE_MESSAGE);
 			return;
 		}
 		teardownBandBubble();
-		announce?.(BAND_ACTION_DONE_MESSAGE);
+		announce(BAND_ACTION_DONE_MESSAGE);
 	}
 
 	// Header toggles are band-scoped (not caret-scoped): pressed state comes

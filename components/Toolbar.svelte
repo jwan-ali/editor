@@ -41,7 +41,7 @@
 	import {
 		ALIGN_LABEL,
 		BLOCK_TYPE_LABEL,
-		PALETTE_LABELS,
+		TOOLBAR_ACTION_LABELS,
 		UPLOADING_IMAGE_MESSAGE
 	} from '../constants';
 	import { track } from '../state/track';
@@ -180,8 +180,8 @@
 	// could rename the block-type dialog and still get `Bold` in English beside
 	// it. Read during render, so a post-mount `labels` swap reaches the buttons
 	// like every other optional prop.
-	const act = (id: ToolbarActionLabelId, fallback: string): string =>
-		labels?.toolbarActions?.[id] ?? fallback;
+	const act = (id: ToolbarActionLabelId): string =>
+		labels?.toolbarActions?.[id] ?? TOOLBAR_ACTION_LABELS[id];
 
 	// Shortcut text, formatted ONCE per platform state rather than per render.
 	// The toolbar re-renders on every caret tick, and a per-render `kbShortcut`
@@ -519,14 +519,14 @@
 	{#snippet tableChildren()}<Table2 class="ed-ic" aria-hidden="true"></Table2>{/snippet}
 	{@render toolButton({
 		Icon: Undo2,
-		label: act('undo', 'Undo'),
+		label: act('undo'),
 		disabled: !toolbar.tb.undo,
 		action: undoAction,
 		shortcut: 'UNDO'
 	})}
 	{@render toolButton({
 		Icon: Redo2,
-		label: act('redo', 'Redo'),
+		label: act('redo'),
 		disabled: !toolbar.tb.redo,
 		action: redoAction,
 		shortcut: 'REDO'
@@ -543,7 +543,7 @@
 	})}
 	{@render toolButton({
 		Icon: Bold,
-		label: act('bold', 'Bold'),
+		label: act('bold'),
 		active: toolbar.tb.bold,
 		action: boldAction,
 		shortcut: 'BOLD',
@@ -551,7 +551,7 @@
 	})}
 	{@render toolButton({
 		Icon: Italic,
-		label: act('italic', 'Italic'),
+		label: act('italic'),
 		active: toolbar.tb.italic,
 		action: italicAction,
 		shortcut: 'ITALIC',
@@ -559,7 +559,7 @@
 	})}
 	{@render toolButton({
 		Icon: Strikethrough,
-		label: act('strike', 'Strikethrough'),
+		label: act('strike'),
 		active: toolbar.tb.strike,
 		action: strikeAction,
 		shortcut: 'STRIKE',
@@ -567,7 +567,7 @@
 	})}
 	{@render toolButton({
 		Icon: Code,
-		label: act('inlineCode', 'Inline code'),
+		label: act('inlineCode'),
 		active: toolbar.tb.code,
 		action: codeAction,
 		shortcut: 'CODE',
@@ -575,19 +575,19 @@
 	})}
 	{@render toolDropdown({
 		name: 'color',
-		label: act('textColor', PALETTE_LABELS.color),
+		label: act('textColor'),
 		active: toolbar.tb.color !== null,
 		children: textColorChildren
 	})}
 	{@render toolDropdown({
 		name: 'highlight',
-		label: act('highlight', PALETTE_LABELS.highlight),
+		label: act('highlight'),
 		active: toolbar.tb.highlight !== null,
 		children: highlightChildren
 	})}
 	{@render toolDropdown({
 		name: 'link',
-		label: act('link', 'Link'),
+		label: act('link'),
 		active: toolbar.tb.link,
 		children: linkChildren,
 		shortcut: 'LINK'
@@ -595,7 +595,7 @@
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton({
 		Icon: Quote,
-		label: act('blockquote', 'Blockquote'),
+		label: act('blockquote'),
 		active: toolbar.tb.quote,
 		action: quoteAction,
 		shortcut: 'QUOTE',
@@ -603,7 +603,7 @@
 	})}
 	{@render toolButton({
 		Icon: SquareCode,
-		label: act('codeBlock', 'Code block'),
+		label: act('codeBlock'),
 		active: toolbar.tb.codeBlock,
 		action: codeBlockAction,
 		shortcut: 'CODE_BLOCK',
@@ -622,7 +622,7 @@
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton({
 		Icon: List,
-		label: act('bulletList', 'Bullet list'),
+		label: act('bulletList'),
 		active: toolbar.tb.bulletList,
 		action: bulletListAction,
 		shortcut: 'BULLET',
@@ -630,7 +630,7 @@
 	})}
 	{@render toolButton({
 		Icon: ListOrdered,
-		label: act('orderedList', 'Numbered list'),
+		label: act('orderedList'),
 		active: toolbar.tb.orderedList,
 		action: orderedListAction,
 		shortcut: 'ORDERED',
@@ -638,7 +638,7 @@
 	})}
 	{@render toolButton({
 		Icon: ListChecks,
-		label: act('taskList', 'Task list'),
+		label: act('taskList'),
 		active: toolbar.tb.taskList,
 		action: taskListAction,
 		shortcut: 'TASK',
@@ -650,13 +650,13 @@
 	     know about, which is the drift the record exists to prevent. -->
 	{@render toolDropdown({
 		name: 'table',
-		label: act('insertTable', 'Insert table'),
+		label: act('insertTable'),
 		children: tableChildren,
 		shortcut: 'TABLE'
 	})}
 	{@render toolButton({
 		Icon: Minus,
-		label: act('divider', 'Divider'),
+		label: act('divider'),
 		action: horizontalRuleAction,
 		shortcut: 'DIVIDER'
 	})}
@@ -675,7 +675,7 @@
 		{/if}
 	{/snippet}
 	{@render toolButton({
-		label: act('image', 'Image'),
+		label: act('image'),
 		tip: imageTip,
 		disabled: imageUploading,
 		action: pickImage,
@@ -684,19 +684,19 @@
 	})}
 	{@render toolButton({
 		Icon: ImageOff,
-		label: act('removeImage', 'Remove image'),
+		label: act('removeImage'),
 		disabled: !toolbar.tb.image,
 		action: deleteAction
 	})}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton({
 		Icon: RemoveFormatting,
-		label: act('clearFormatting', 'Clear marks and nodes'),
+		label: act('clearFormatting'),
 		action: clearMarksAction
 	})}
 	{@render toolDropdown({
 		name: 'find',
-		label: act('find', 'Find & replace'),
+		label: act('find'),
 		children: findChildren,
 		shortcut: 'FIND'
 	})}

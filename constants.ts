@@ -699,6 +699,32 @@ export const IMAGE_STATUS_LABELS = Object.freeze({
 	dismissNoticeTip: 'Dismiss upload message'
 });
 
+/** The formatting toolbar's control names, overridable through
+ * `EditorLabels.toolbarActions`. One record, like {@link IMAGE_STATUS_LABELS},
+ * so the English defaults have one home instead of twenty literals in the bar. */
+export const TOOLBAR_ACTION_LABELS = Object.freeze({
+	undo: 'Undo',
+	redo: 'Redo',
+	bold: 'Bold',
+	italic: 'Italic',
+	strike: 'Strikethrough',
+	inlineCode: 'Inline code',
+	textColor: PALETTE_LABELS.color,
+	highlight: PALETTE_LABELS.highlight,
+	link: 'Link',
+	blockquote: 'Blockquote',
+	codeBlock: 'Code block',
+	bulletList: 'Bullet list',
+	orderedList: 'Numbered list',
+	taskList: 'Task list',
+	insertTable: 'Insert table',
+	divider: 'Divider',
+	image: 'Image',
+	removeImage: 'Remove image',
+	clearFormatting: 'Clear marks and nodes',
+	find: 'Find & replace'
+});
+
 export function rowHandleLabel(index: number): string {
 	return `Row ${index} actions`;
 }

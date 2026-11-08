@@ -72,7 +72,7 @@
 	function onStatusFocusOut(e: FocusEvent) {
 		const next = asNode(e.relatedTarget);
 		if (next && rowEl?.contains(next)) return;
-		upload.resumeStatusExpiry();
+		upload.resumeStatusExpiry('focus');
 	}
 
 	/**
@@ -84,7 +84,7 @@
 	function onStatusPointerLeave() {
 		const active = asNode(composedActiveElement());
 		if (active && rowEl?.contains(active)) return;
-		upload.resumeStatusExpiry();
+		upload.resumeStatusExpiry('pointer');
 	}
 </script>
 
@@ -133,9 +133,9 @@
 		class="ed-imgstatus"
 		class:is-ok={!isError}
 		bind:this={rowEl}
-		onfocusin={() => upload.pauseStatusExpiry()}
+		onfocusin={() => upload.pauseStatusExpiry('focus')}
 		onfocusout={onStatusFocusOut}
-		onpointerenter={() => upload.pauseStatusExpiry()}
+		onpointerenter={() => upload.pauseStatusExpiry('pointer')}
 		onpointerleave={onStatusPointerLeave}
 	>
 		{#if isSuccess}

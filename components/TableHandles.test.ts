@@ -512,7 +512,8 @@ describe('TableHandles.svelte', () => {
 			target: document.body,
 			props: {
 				editor,
-				runAction: vi.fn()
+				runAction: vi.fn(),
+				announce: vi.fn()
 			}
 		});
 		try {
@@ -579,7 +580,8 @@ describe('TableHandles.svelte', () => {
 			props: {
 				editor,
 				runAction: vi.fn(),
-				getContainerEl: () => container
+				getContainerEl: () => container,
+				announce: vi.fn()
 			}
 		});
 		try {
@@ -654,7 +656,8 @@ describe('TableHandles.svelte', () => {
 			props: {
 				editor,
 				runAction: vi.fn(),
-				getContainerEl: () => container
+				getContainerEl: () => container,
+				announce: vi.fn()
 			}
 		});
 		try {
@@ -738,7 +741,8 @@ describe('TableHandles.svelte', () => {
 			props: {
 				editor,
 				runAction: vi.fn(),
-				getContainerEl: () => container
+				getContainerEl: () => container,
+				announce: vi.fn()
 			}
 		});
 		try {
@@ -1351,7 +1355,8 @@ describe('TableHandles.svelte', () => {
 			props: {
 				editor,
 				runAction: vi.fn(),
-				getContainerEl: () => container
+				getContainerEl: () => container,
+				announce: vi.fn()
 			}
 		});
 		try {
@@ -1456,7 +1461,8 @@ describe('TableHandles.svelte', () => {
 			props: {
 				editor,
 				runAction: vi.fn(),
-				getContainerEl: () => scroller
+				getContainerEl: () => scroller,
+				announce: vi.fn()
 			}
 		});
 		const restore = withRects(

@@ -1211,11 +1211,9 @@ export function createFindState(opts: {
 			return findInput;
 		},
 		set findInput(v: HTMLInputElement | null) {
-			// `table-grid.svelte.ts`'s setter carries the same guard and the same
-			// reason: `destroy()` nulls this field and THEN closes its latch, so a
-			// `bind:this` unmount write landing between the two was accepted while
-			// every method refused — leaving a detached node the store still
-			// believes it owns, which `scrollToCurrentMatch` then operates on.
+			// The guard refuses every write once `destroy()` has closed the latch —
+			// including a `bind:this` unmount write, so a torn-down store cannot
+			// re-adopt a detached node `scrollToCurrentMatch` would then operate on.
 			if (!latch.guard()) return;
 			findInput = v;
 		},
