@@ -1,7 +1,7 @@
 /**
  * The prose budget, as a fence instead of a preference.
  *
- * `docs/editor.md` records the debt this test closes: the module carries ~52%
+ * `docs/editor.md` records the debt this test closes: the module carries ~51%
  * comment lines against its own two rules (an argument longer than a paragraph
  * belongs in a doc, and the code keeps the pointer), and NOTHING enforced
  * either, so the ratio grew with every well-argued block. A budget is the
@@ -27,7 +27,7 @@ import { moduleSources } from './testing/fence-blank';
  * this size), not room for an essay. Re-measure with the test's own message
  * rather than guessing, and lower both when a change removes prose.
  */
-const BUDGET = { comments: 15759, ratio: 0.5132 };
+const BUDGET = { comments: 15691, ratio: 0.508 };
 
 describe('prose budget', () => {
 	it('the module does not grow more comment prose than it already has', () => {

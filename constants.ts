@@ -630,6 +630,15 @@ export const PALETTE_IDS = Object.freeze([
 /** Palette panels share text/highlight configs under two MenuId aliases each. */
 export type PaletteId = (typeof PALETTE_IDS)[number];
 
+/** The palettes the SELECTION BUBBLE owns. A literal tuple, not a `ctx*` prefix filter over
+ * {@link PALETTE_IDS}: a spelling is not a declaration that an id belongs to the bubble, and the
+ * filter made any future `ctx*` id bubble-owned by accident. `satisfies` keeps it in the
+ * vocabulary, so a renamed or removed id is a compile error rather than an empty predicate. */
+export const CTX_PALETTE_IDS = Object.freeze([
+	'ctxColor',
+	'ctxHighlight'
+] as const satisfies readonly PaletteId[]);
+
 /**
  * The two palette NAMES, in one place because three surfaces render the same
  * palette: the toolbar trigger (`Toolbar.svelte`), the bubble's action

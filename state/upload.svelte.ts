@@ -869,7 +869,7 @@ export function createUploadState(opts: {
 		// give up (destroyed, no editor, lease refused, empty batch) and the
 		// captured `files` is the last reference to a file the user asked us to
 		// try again. Clearing here instead drops it on the floor with the Retry
-		// button already gone. The arm below decides, from the OUTCOME.
+		// button already gone.
 		//
 		// `fireAndForget`, which carries the handler for the same reason
 		// `Editor.svelte` does: `uploadAndInsertFiles` is `try { … } finally { … }`

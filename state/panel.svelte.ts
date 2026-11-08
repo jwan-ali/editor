@@ -38,7 +38,7 @@ import {
 // `.svelte.ts` from there would put runes in a module that has none. The tuple
 // lives in `constants.ts`; this is the same binding, so the two files cannot
 // disagree and `internals.ts` needs no change.
-import { PALETTE_IDS, type PaletteId } from '../constants';
+import { CTX_PALETTE_IDS, PALETTE_IDS, type PaletteId } from '../constants';
 import { callHostCallback, createLatch } from './defer';
 import { createLiveMessage } from './live-message.svelte';
 export { PALETTE_IDS, type PaletteId };
@@ -82,19 +82,13 @@ export const ARIA_HASPOPUP = menuPanelRole;
 /**
  * Whether `id` is a palette subordinate to the selection bubble.
  *
- * Derived from `PALETTE_IDS` — the declared vocabulary — rather than from the
- * spelling of the id. A future `ctx*` palette orphans with the bubble by being
- * added to that tuple, which every `Record<MenuId | PaletteId, …>` already
- * fails to compile until it is handled; the prefix test this replaces asked
- * "does the name look like a bubble palette", so a host-added id that merely
- * STARTED with `ctx` became bubble-owned while having no `PaletteConfig` and no
- * panel to render. Lives here because `panel.svelte.ts` owns the `MenuId`
- * vocabulary.
+ * Read from the DECLARED tuple in `constants.ts`, not from the spelling of the id. A prefix
+ * filter made every future `ctx*` id bubble-owned by accident — the defect this docstring used
+ * to describe while the code did the opposite — and it accepted a host-added id with no
+ * `PaletteConfig` behind it.
  */
-const CTX_PALETTE_IDS: readonly string[] = PALETTE_IDS.filter((id) => id.startsWith('ctx'));
-
 export function isCtxPaletteMenu(id: MenuId | null | undefined): boolean {
-	return id != null && CTX_PALETTE_IDS.includes(id);
+	return id != null && (CTX_PALETTE_IDS as readonly string[]).includes(id);
 }
 
 /** Rove selector for panel keydown: every focusable control a panel can host.

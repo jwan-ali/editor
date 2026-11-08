@@ -380,7 +380,7 @@ describe('panel state', () => {
 		expect(onClose).not.toHaveBeenCalled();
 	});
 
-	it('isCtxPaletteMenu prefix-matches, so future ctx palettes orphan too', () => {
+	it('isCtxPaletteMenu reads the DECLARED bubble tuple, not the id spelling', () => {
 		expect(isCtxPaletteMenu('ctxColor')).toBe(true);
 		expect(isCtxPaletteMenu('ctxHighlight')).toBe(true);
 		expect(isCtxPaletteMenu('color')).toBe(false);

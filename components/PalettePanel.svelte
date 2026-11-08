@@ -26,10 +26,6 @@
 		current: string | null;
 		pick: (hex: string | null) => void;
 	} = $props();
-
-	// The checked swatch, else the roving tab stop `Swatches` guarantees — one
-	// policy, owned beside `PANEL_CHECKED_SELECTOR` (docs/details/editor-focus.md).
-	const FOCUS_SELECTOR = PALETTE_PANEL_FOCUS_SELECTOR;
 </script>
 
 <!-- `arrows="both"`: a `flex-wrap` ROW of menuitemradios, so the roving
@@ -46,7 +42,7 @@
 	{label}
 	extraClass="ed-panel--pal"
 	arrows="both"
-	focusSelector={FOCUS_SELECTOR}
+	focusSelector={PALETTE_PANEL_FOCUS_SELECTOR}
 	focusKey={panelFocusKey(panel.openMenu, label)}
 >
 	<Swatches {colors} {current} {pick} {groupLabel} />
