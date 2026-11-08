@@ -19,10 +19,13 @@
 	import TextField from './TextField.svelte';
 	import {
 		BUTTON_CLASS,
+		FIND_CONTROL_LABELS,
+		FIND_PANEL_LABEL,
 		FIND_PATTERN_INVALID_MESSAGE,
 		FIND_PATTERN_TOO_LONG_MESSAGE,
 		PLAIN_TEXT_INPUT_ATTRS
 	} from '../constants';
+	import type { EditorLabels, FindControlLabelId } from '../types';
 	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import IconToggle from './IconToggle.svelte';
@@ -32,7 +35,8 @@
 		find,
 		readonly,
 		closeFindBar,
-		label = 'Find and replace'
+		label = FIND_PANEL_LABEL,
+		labels
 	}: {
 		panel: PanelState;
 		find: FindState;
@@ -40,6 +44,9 @@
 		closeFindBar: () => void;
 		/** The dialog's accessible name (`HostProps.labels.find`). */
 		label?: string;
+		/** The bar's CONTROL names and placeholders
+		 * (`HostProps.labels.findControls`). */
+		labels?: EditorLabels;
 	} = $props();
 	// Component scope, never inside a `$derived`: `createFormIds` allocates
 	// `$state` and registers an `onMount`, so a derived calling it re-registered
@@ -55,6 +62,11 @@
 	// The fold's target, from the same allocator: the chevron's `aria-controls`
 	// cannot point at an id another generator owns.
 	const replaceRowId = $derived(formIds.id('replace-row'));
+
+	/** One control's name — the host override for the key, else the module
+	 * default; read during render like every other optional prop. */
+	const controlName = (id: FindControlLabelId): string =>
+		labels?.findControls?.[id] ?? FIND_CONTROL_LABELS[id];
 
 	// The gates and the counter state are the STORE's answers — this panel never
 	// re-combines the input flags into a fifth answer (see `state/find.svelte.ts`).
@@ -140,10 +152,10 @@
 			     from this panel's own id allocator. -->
 			<TextField
 				id={inputId}
-				label="Find"
+				label={controlName('find')}
 				bind:input={find.findInput}
 				value={find.findTerm}
-				placeholder="Find…"
+				placeholder={controlName('findPlaceholder')}
 				attrs={PLAIN_TEXT_INPUT_ATTRS}
 				invalid={find.findPatternUnusable}
 				describedBy={find.findPatternUnusable ? errorId : undefined}
@@ -158,21 +170,21 @@
 			<span class="ed-row ed-findopts">
 				{@render findToggle({
 					Icon: CaseSensitive,
-					label: 'Match case',
+					label: controlName('matchCase'),
 					active: find.findCaseSensitive,
 					action: () => find.toggleFindOption('case')
 				})}
 				{@render findToggle({
 					Icon: WholeWord,
-					label: 'Whole word',
+					label: controlName('wholeWord'),
 					active: find.findWholeWord,
 					disabled: find.findRegex,
 					action: () => find.toggleFindOption('word'),
-					reason: find.findRegex ? 'Whole word (unavailable with regex)' : undefined
+					reason: find.findRegex ? controlName('wholeWordUnavailable') : undefined
 				})}
 				{@render findToggle({
 					Icon: Regex,
-					label: 'Use regular expression',
+					label: controlName('regex'),
 					active: find.findRegex,
 					action: () => find.toggleFindOption('regex')
 				})}
@@ -209,7 +221,7 @@
 	{#if find.canUndoReplaceAll}
 		<!-- The toolbar already has an `Undo`, so the NAME is distinct while the
 		     visible word stays short. ONE value behind both, via `{@const}`. -->
-		{@const undoReplaceAllLabel = 'Undo replace all'}
+		{@const undoReplaceAllLabel = controlName('undoReplaceAll')}
 		<div class="ed-row ed-gap ed-findoutcome">
 			<button
 				type="button"
@@ -218,7 +230,7 @@
 				data-tip={undoReplaceAllLabel}
 				onclick={() => find.undoReplaceAll()}
 			>
-				Undo
+				{controlName('undoVisible')}
 			</button>
 		</div>
 	{/if}
@@ -226,7 +238,7 @@
 	     results with Enter too); only the replace fold is edit-only. -->
 	<div class="ed-row ed-gap">
 		{#if !readonly}
-			{@const replaceLabel = 'Toggle replace'}
+			{@const replaceLabel = controlName('toggleReplace')}
 			<span class="ed-lead">
 				<!-- A DISCLOSURE, not a toggle: `expanded` renders `aria-expanded`
 				     instead of `aria-pressed`, with `aria-controls` naming the
@@ -251,15 +263,15 @@
 		<span class="ed-grow" aria-hidden="true"></span>
 		<!-- Neither `aria-keyshortcuts` nor the `kbd` chip: Enter/Shift+Enter only
 		     step while focus is in the inputs. Close below declares both, correctly. -->
-		{@render stepper('Previous match', ArrowUp, () => find.stepFind(-1))}
-		{@render stepper('Next match', ArrowDown, () => find.stepFind(1))}
+		{@render stepper(controlName('previous'), ArrowUp, () => find.stepFind(-1))}
+		{@render stepper(controlName('next'), ArrowDown, () => find.stepFind(1))}
 		<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 		<!-- `IconToggle` with no `pressed` — its "not a toggle" mode — so the
 		     `kbd` chip and `aria-keyshortcuts` come from the shared seams. -->
 		<IconToggle
 			class={GHOST_BTN}
-			label="Close find and replace"
-			tip="Close"
+			label={controlName('closeName')}
+			tip={controlName('close')}
 			kbd="Esc"
 			ariaKeyShortcuts="Escape"
 			icon={X}
@@ -282,8 +294,8 @@
 				(`tip`, the proxy's `label`, the button's `aria-label`) — see
 				`docs/details/editor-accessibility.md`. Declared here because
 				`{@const}` must be an immediate child of the block. -->
-				{@const replaceOneLabel = 'Replace current match'}
-				{@const replaceAllLabel = 'Replace all matches'}
+				{@const replaceOneLabel = controlName('replaceOne')}
+				{@const replaceAllLabel = controlName('replaceAll')}
 				<!-- ONE prop factory: the pair differs only in label, `kbd` chip
 				and action. The chip is on the single replace only — the steppers
 				above withhold theirs because their binding is input-scoped. -->
@@ -312,9 +324,9 @@
 					     push into the extension. -->
 					<TextField
 						id={replaceInputId}
-						label="Replace with"
+						label={controlName('replaceWith')}
 						value={find.findReplaceTerm}
-						placeholder="Replace…"
+						placeholder={controlName('replacePlaceholder')}
 						attrs={PLAIN_TEXT_INPUT_ATTRS}
 						class="ed-in ed-grow"
 						oninput={(value) => find.setReplaceTerm(value)}
@@ -324,10 +336,10 @@
 					     depends on: cancelling the keydown cancels the button's own
 					     activation. To take Enter away, take it out of the tab order. -->
 					<IconToggle {...replaceButton(replaceOneLabel, 'Enter', () => find.replaceCurrent())}>
-						{#snippet iconContent()}Replace{/snippet}
+						{#snippet iconContent()}{controlName('replaceVisible')}{/snippet}
 					</IconToggle>
 					<IconToggle {...replaceButton(replaceAllLabel, null, () => find.replaceAll())}>
-						{#snippet iconContent()}Replace all{/snippet}
+						{#snippet iconContent()}{controlName('replaceAllVisible')}{/snippet}
 					</IconToggle>
 				</div>
 			{/if}

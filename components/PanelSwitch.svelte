@@ -157,6 +157,8 @@
 			find,
 			readonly,
 			label: labels?.find,
+			// The whole object, so a new `findControls` key needs no second prop.
+			labels,
 			closeFindBar: find.close
 		})),
 		table: panelEntry(TableGrid, () => ({

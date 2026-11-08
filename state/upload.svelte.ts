@@ -79,7 +79,10 @@ export function createUploadState(opts: {
 	 * absent" was representable and every writer had to remember both halves.
 	 * `$state.raw` because it is replaced wholesale, never field-written — the
 	 * same shape `state/copy-flash.svelte.ts` uses for its flash. */
-	let imageStatusRow = $state.raw<{ message: string; kind: 'error' | 'success' } | null>(null);
+	let imageStatusRow = $state.raw<{
+		message: string;
+		kind: 'error' | 'success' | 'notice';
+	} | null>(null);
 	// Files that failed to upload — powers the status line's Retry button
 	// (Editor.svelte). Cleared on the next successful pick/insert or dismiss.
 	// A batch can fail N files, so this is the whole failed subset, not just
@@ -296,7 +299,8 @@ export function createUploadState(opts: {
 		// only the bytes kept the row's determinate bar (and its `aria-valuenow`)
 		// on a stale fraction — "Upload cancelled." with a 33 % bar on it.
 		resetAttemptState();
-		showImageStatus(UPLOAD_CANCELLED_MESSAGE);
+		// `notice`, not the default: a cancel is non-fault, so no red/alert arm.
+		showImageStatus(UPLOAD_CANCELLED_MESSAGE, 'notice');
 	}
 
 	function isStatusFocused(): boolean {
@@ -366,7 +370,7 @@ export function createUploadState(opts: {
 	 * surface's report lands here.
 	 * See docs/details/editor-upload.md §`state/upload.svelte.ts`.
 	 */
-	function showImageStatus(message: string, kind: 'error' | 'success' = 'error') {
+	function showImageStatus(message: string, kind: 'error' | 'success' | 'notice' = 'error') {
 		if (!latch.guard()) return;
 		// A repeated sentence is not a new announcement: `ImageStatusRow`'s two
 		// live regions key off the row's TEXT, so "Image inserted." twice in a row
@@ -913,10 +917,10 @@ export function createUploadState(opts: {
 		get imageStatus() {
 			return imageStatusRow?.message ?? null;
 		},
-		/** The live row's urgency, defaulting to `error` — the kind only has a
-		 * meaning while `imageStatus` is non-null. */
-		get imageStatusKind(): 'error' | 'success' {
-			return imageStatusRow?.kind ?? 'error';
+		/** The live row's urgency, or `null` when no row is showing — the kind is
+		 * a property OF a row, so an absent row must not answer `'error'`. */
+		get imageStatusKind(): 'error' | 'success' | 'notice' | null {
+			return imageStatusRow?.kind ?? null;
 		},
 		get imageUploading() {
 			return imageUploading;

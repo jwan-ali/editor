@@ -1,82 +1,54 @@
 <script lang="ts">
-	import { CircleAlert, CircleCheck } from '@lucide/svelte';
+	import { CircleAlert, CircleCheck, Info } from '@lucide/svelte';
 	import { asNode, composedActiveElement } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import type { UploadState } from '../state/upload.svelte';
 	import {
 		BUTTON_CLASS,
 		IMAGE_PROGRESS_INDETERMINATE_LABEL,
-		IMAGE_PROGRESS_LABEL
+		IMAGE_PROGRESS_LABEL,
+		IMAGE_STATUS_LABELS
 	} from '../constants';
+	import type { EditorLabels, ImageStatusLabelId } from '../types';
 
 	/**
-	 * The image-upload STATUS ROW: the only upload UI in the module.
+	 * The image-upload STATUS ROW: the only upload UI in the module, and a VIEW
+	 * only — every decision (message, kind, leases, progress, which buttons are
+	 * offered) comes from `createUploadState`.
 	 *
-	 * It is a VIEW and nothing else. Every decision — the message, its kind, whether
-	 * a lease is held, whether the progress is knowable, whether Retry and Cancel
-	 * are offered — is already answered by `createUploadState`, and the three
-	 * callbacks are the shell's because they each end in the shell's own focus
-	 * reclaim. Nothing here reads the editor, and nothing here schedules anything;
-	 * that is the layering rule this module states for `components/*.svelte`, and
-	 * keeping it is why the extraction is safe.
-	 *
-	 * ## The announcement regions are always mounted
-	 *
-	 * They live OUTSIDE the `{#if upload.imageStatus}`, one per urgency, and the
-	 * message arrives as text in a region that already exists. That is the rule
-	 * the rest of the module states for `LiveRegion.svelte` ("a region and its
-	 * text never enter the a11y tree in the same frame") and the one this file
-	 * used to break in the shape it is easiest to miss: `role="alert"` insertion
-	 * is generally still announced, so failures survived, while the SUCCESS arm's
-	 * `role="status"` commonly was not — the messages most likely never spoken
-	 * being "Image inserted." and the batch summaries.
-	 *
-	 * Two regions rather than one keyed on the kind, because a keyed region
-	 * re-mounts WITH its message when the kind flips, which is the hazard again
-	 * for exactly the arm that needed the fix. Two always-mounted regions mean
-	 * `role` never mutates in place and never has to: the wrong-urgency one is
-	 * simply empty. The visible row below is not a live region and carries no
-	 * role, so nothing is announced twice.
-	 *
-	 * ## The live region is the MESSAGE, not the row
-	 *
-	 * The role sits on the message span and NOT on the row, so the Retry /
-	 * Cancel / Dismiss controls are outside it. That is the module's own rule —
-	 * `MenuPanel.svelte` states it for the popup ("the live region is a SIBLING
-	 * of the panel, not a child of it") and `editor-accessibility.md` states it
-	 * as "every dispatch surface that can decline says so or says nothing at
-	 * all" — and it matters for what is ANNOUNCED: an `aria-atomic="true"`
-	 * region reads out its whole content, so a row whose region held the
-	 * buttons announced "Image upload failed. Cancel Retry Dismiss" and the
-	 * user could not tell which words were the message and which were
-	 * actionable.
-	 *
-	 * ## Cancel and Retry are DESCRIBED by the message
-	 *
-	 * They are the two controls whose name says nothing about what they act on:
-	 * a reader who tabs into the row after the alert has passed got "Retry,
-	 * button" with no statement of what failed. `aria-describedby` points them at
-	 * the message span, which is already on screen and already reached by the
-	 * region. Dismiss does NOT get it, and the reason is mechanical rather than a
-	 * judgement: it is the one button with a `data-tip`, and the tooltip
-	 * mechanism owns `aria-describedby` on a tip target (it writes and clears the
-	 * attribute as the pill shows and hides) — a static value there would be
-	 * overwritten on the first hover and then removed. Its tip carries the
-	 * context instead.
+	 * Two announcer regions are mounted OUTSIDE the `{#if upload.imageStatus}`,
+	 * because a region that enters the tree with its text is announced
+	 * unreliably — the success arm was the one silently lost. The split is by
+	 * urgency, and the urgency is the store's THREE-way kind: only `error`
+	 * reaches `role="alert"`; `success` and `notice` (a cancel) speak politely.
+	 * The role sits on the message span, so the buttons stay outside the
+	 * `aria-atomic` region; Cancel and Retry are described by the message, while
+	 * Dismiss's tip owns its context. See
+	 * `docs/details/editor-accessibility.md` §"The always-mounted live region".
 	 */
 	let {
 		upload,
 		onRetry,
 		onCancel,
-		onDismiss
+		onDismiss,
+		labels
 	}: {
 		upload: UploadState;
 		onRetry: () => void;
 		onCancel: () => void;
 		onDismiss: () => void;
+		/** The row's CONTROL names (`HostProps.labels.imageStatusActions`). */
+		labels?: EditorLabels;
 	} = $props();
 
-	const isSuccess = $derived(upload.imageStatusKind === 'success');
+	const kind = $derived(upload.imageStatusKind);
+	const isError = $derived(kind === 'error');
+	const isSuccess = $derived(kind === 'success');
+
+	/** One control's name, or its module default — the keyed override every other
+	 * surface in the module offers (`Toolbar`'s `act()` is the sibling). */
+	const statusName = (id: ImageStatusLabelId): string =>
+		labels?.imageStatusActions?.[id] ?? IMAGE_STATUS_LABELS[id];
 
 	// Per-instance ids: two editors can each mount a status row, so the message
 	// id cannot be a literal — and the buttons here reference it by IDREF.
@@ -146,20 +118,20 @@
 	</button>
 {/snippet}
 
-<!-- The announcers. `ed-sr-only` and `aria-atomic="true"`: the region reads its
-     whole content out, and its content is only ever the message. -->
+<!-- The announcers: `aria-atomic`, and the content is only the message. The
+     alert arm is `error` only — a notice is polite, not an interruption. -->
 <span class="ed-sr-only" role="status" aria-atomic="true"
-	>{isSuccess ? (upload.imageStatus ?? '') : ''}</span
+	>{isError ? '' : (upload.imageStatus ?? '')}</span
 >
 <span class="ed-sr-only" role="alert" aria-atomic="true"
-	>{isSuccess ? '' : (upload.imageStatus ?? '')}</span
+	>{isError ? (upload.imageStatus ?? '') : ''}</span
 >
 
 {#if upload.imageStatus}
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="ed-imgstatus"
-		class:is-ok={isSuccess}
+		class:is-ok={!isError}
 		bind:this={rowEl}
 		onfocusin={() => upload.pauseStatusExpiry()}
 		onfocusout={onStatusFocusOut}
@@ -168,8 +140,10 @@
 	>
 		{#if isSuccess}
 			<CircleCheck class="ed-ic-s" aria-hidden="true"></CircleCheck>
-		{:else}
+		{:else if isError}
 			<CircleAlert class="ed-ic-s" aria-hidden="true"></CircleAlert>
+		{:else}
+			<Info class="ed-ic-s" aria-hidden="true"></Info>
 		{/if}
 		<!-- The visible message. NOT a live region: the announcement is made by
 			     the always-mounted pair above, which is what lets a success be spoken
@@ -220,15 +194,25 @@
 			</span>
 		{/if}
 		{#if upload.canCancelUpload}
-			{@render statusButton({ label: 'Cancel', onclick: onCancel, describedBy: messageId })}
+			{@render statusButton({
+				label: statusName('cancel'),
+				onclick: onCancel,
+				describedBy: messageId
+			})}
 		{/if}
 		{#if upload.canRetryUpload}
-			{@render statusButton({ label: 'Retry', onclick: onRetry, describedBy: messageId })}
+			{@render statusButton({
+				label: statusName('retry'),
+				onclick: onRetry,
+				describedBy: messageId
+			})}
 		{/if}
 		{@render statusButton({
-			label: 'Dismiss',
+			label: statusName('dismiss'),
 			onclick: onDismiss,
-			tip: isSuccess ? 'Dismiss upload confirmation' : 'Dismiss upload error'
+			tip: statusName(
+				isSuccess ? 'dismissSuccessTip' : isError ? 'dismissErrorTip' : 'dismissNoticeTip'
+			)
 		})}
 	</div>
 {/if}

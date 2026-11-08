@@ -871,6 +871,7 @@
 
 		<ImageStatusRow
 			upload={uploadState}
+			{labels}
 			onRetry={retryImageUpload}
 			onCancel={cancelImageUpload}
 			onDismiss={dismissImageStatus}

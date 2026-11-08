@@ -7,6 +7,8 @@
 
 import type { EditorMenusConfig } from './editor-menus';
 import type { UploadProgress, UploadResult } from './upload';
+// Type-only (erased): the id unions below are `keyof typeof` the label objects.
+import type { FIND_CONTROL_LABELS, IMAGE_STATUS_LABELS } from './constants';
 
 /** Editor API handed to the host via `onReady`. Calls after teardown are silent no-ops. */
 export type EditorFns = {
@@ -30,9 +32,11 @@ export type EditorFns = {
  * must reach, and the ones that must differ when a page carries two editors.
  * Every field is optional and falls back to today's English.
  *
- * Deliberately NOT every user-facing string: field labels, statuses and error
- * copy stay at their sites pending a message catalogue. The generated control
- * names are FUNCTION fields because they vary per control. Keep the object (and
+ * Deliberately NOT every user-facing string: the typed table-size form's field
+ * labels, statuses and error copy stay at their sites pending a message
+ * catalogue. Every control NAME is here, including the two surfaces that used
+ * to spell theirs inline (`findControls`, `imageStatusActions`). The generated
+ * ones are FUNCTION fields because they vary per control. Keep the object (and
  * each function field) IDENTITY-STABLE, like `menus`: `TableGrid` builds 100
  * cell names from `tableCell` in one `$derived`.
  *
@@ -64,6 +68,12 @@ export type ToolbarActionLabelId =
 	| 'clearFormatting'
 	| 'find';
 
+/** A find-bar control's name, as `EditorLabels.findControls` keys it. */
+export type FindControlLabelId = keyof typeof FIND_CONTROL_LABELS;
+
+/** A status-row control's name, as `EditorLabels.imageStatusActions` keys it. */
+export type ImageStatusLabelId = keyof typeof IMAGE_STATUS_LABELS;
+
 export type EditorLabels = {
 	/** The formatting toolbar's `aria-label`. */
 	toolbar?: string;
@@ -77,6 +87,11 @@ export type EditorLabels = {
 	align?: string;
 	/** The find/replace dialog's `aria-label`. */
 	find?: string;
+	/** The find bar's field labels, placeholders, toggles, steppers and
+	 * replace/undo verbs. Defaults from `FIND_CONTROL_LABELS`. */
+	findControls?: Partial<Record<FindControlLabelId, string>>;
+	/** The status row's Retry / Cancel / Dismiss names and its three tips. */
+	imageStatusActions?: Partial<Record<ImageStatusLabelId, string>>;
 	/** The table-size panel's `aria-label`. */
 	table?: string;
 	/** The size grid's `role="group"` label, inside that panel. Separate from

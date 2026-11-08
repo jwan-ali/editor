@@ -82,6 +82,30 @@ describe('ImageStatusRow.svelte', () => {
 		await unmount(ok);
 	});
 
+	it('announces a cancel as a polite notice, not a failure', async () => {
+		// A cancel is something the user ASKED for. It must not reach the assertive
+		// arm, the destructive colour or the alert icon — those are the failure
+		// arm's, and borrowing them reports the user's own choice as an error.
+		const cancelled = {
+			...makeUpload(),
+			imageStatus: 'Image upload cancelled.',
+			imageStatusKind: 'notice' as const,
+			canRetryUpload: false
+		};
+		const instance = await mountRow(cancelled as unknown as ReturnType<typeof makeUpload>);
+
+		expect(document.body.querySelector('[role="status"]')?.textContent).toBe(
+			'Image upload cancelled.'
+		);
+		expect(document.body.querySelector('[role="alert"]')?.textContent).toBe('');
+		expect(
+			document.body.querySelector('.ed-imgstatus')?.classList.contains('is-ok'),
+			'the non-fault colour is applied'
+		).toBe(true);
+
+		await unmount(instance);
+	});
+
 	it('stays paused while focus moves between the row’s own buttons', async () => {
 		// `focusout` fires on the button being LEFT, so resuming on every one of
 		// them re-armed the expiry timer between each pair of tabs — burning the

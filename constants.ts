@@ -184,6 +184,35 @@ export const FIND_REPLACE_UNAVAILABLE_REASON =
 export const FIND_STEP_INVALID_PATTERN_REASON = 'Stepping unavailable until the pattern is valid';
 export const FIND_STEP_NO_TERM_REASON = 'Stepping unavailable without a search term';
 
+/** The find bar's dialog name — with every other panel default, here rather than
+ * inline in the component. */
+export const FIND_PANEL_LABEL = 'Find and replace';
+
+/** The find bar's CONTROL names and placeholders, overridable per key through
+ * `EditorLabels.findControls`. One entry serves both the visible text and the
+ * accessible name, so a rename keeps the name containing the label (WCAG 2.5.3). */
+export const FIND_CONTROL_LABELS = Object.freeze({
+	find: 'Find',
+	findPlaceholder: 'Find…',
+	matchCase: 'Match case',
+	wholeWord: 'Whole word',
+	wholeWordUnavailable: 'Whole word (unavailable with regex)',
+	regex: 'Use regular expression',
+	previous: 'Previous match',
+	next: 'Next match',
+	close: 'Close',
+	closeName: 'Close find and replace',
+	toggleReplace: 'Toggle replace',
+	replaceWith: 'Replace with',
+	replacePlaceholder: 'Replace…',
+	replaceOne: 'Replace current match',
+	replaceAll: 'Replace all matches',
+	replaceVisible: 'Replace',
+	replaceAllVisible: 'Replace all',
+	undoReplaceAll: 'Undo replace all',
+	undoVisible: 'Undo'
+});
+
 /** Toolbar picker pressed while the native dialog is still open. The first
  * dialog stays alive (aborting it would swallow the user's selection), so
  * the second press reports instead of silently doing nothing. */
@@ -654,6 +683,19 @@ export const EDITOR_LOAD_FAILED_MESSAGE = 'The editor failed to load.';
 export const EDITOR_LOADING_MESSAGE = 'Loading editor…';
 export const EDITOR_RETRY_LABEL = 'Retry';
 export const EDITOR_MORE_BELOW_LABEL = 'More below';
+
+/** The image status row's controls and three Dismiss tips, overridable through
+ * `EditorLabels.imageStatusActions`. `retry` reuses {@link EDITOR_RETRY_LABEL}
+ * rather than restating the word; the tips are keyed by kind because one word
+ * would describe none of the three. */
+export const IMAGE_STATUS_LABELS = Object.freeze({
+	cancel: 'Cancel',
+	retry: EDITOR_RETRY_LABEL,
+	dismiss: 'Dismiss',
+	dismissSuccessTip: 'Dismiss upload confirmation',
+	dismissErrorTip: 'Dismiss upload error',
+	dismissNoticeTip: 'Dismiss upload message'
+});
 export function rowHandleLabel(index: number): string {
 	return `Row ${index} actions`;
 }

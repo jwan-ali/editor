@@ -486,6 +486,7 @@ describe('upload state', () => {
 		// The cancellation row survives the batch's completion, rather than being
 		// replaced by a success message about the subset that finished first.
 		expect(state.imageStatus).toBe(UPLOAD_CANCELLED_MESSAGE);
+		expect(state.imageStatusKind).toBe('notice');
 		expect(state.imageStatus).not.toContain('nserted');
 		// And nothing became retryable: the user did not ask to try again.
 		expect(state.canRetryUpload).toBe(false);
@@ -762,6 +763,9 @@ describe('upload state', () => {
 		state.cancelUpload();
 		expect(state.canCancelUpload).toBe(false);
 		expect(state.imageStatus).toBe(UPLOAD_CANCELLED_MESSAGE);
+		// It is a NOTICE, not an error: the row stays non-fault, so the view draws
+		// it neutrally and announces it politely.
+		expect(state.imageStatusKind).toBe('notice');
 		// A cancel is not a failure: the file is not queued for another attempt.
 		expect(state.canRetryUpload).toBe(false);
 		// …and the bar is cleared, so it cannot sit frozen mid-way.

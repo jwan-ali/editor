@@ -655,8 +655,9 @@ button.ed-linkcard-act.ed-danger {
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
-/* Success confirmation shares the row (same polite live region) in the
-   normal foreground — destructive red would misread as an error. */
+/* Non-fault rows — a success, and the cancel NOTICE — share the row (polite
+   live region) in the normal foreground; destructive red would misread either
+   as an error. The store's three-way kind is what puts them here. */
 .ed-imgstatus.is-ok {
 	color: var(--ed-muted-fg);
 }
@@ -702,6 +703,8 @@ button.ed-linkcard-act.ed-danger {
 /* Success and cancel rows are not faults, so the ROW's text is the muted
    foreground rather than destructive red — that is `.ed-imgstatus.is-ok`
    above, and it is a `color`, so the message and the Dismiss button change.
+   The row's ICON and its live-region urgency come from the same kind: only
+   `error` reaches the alert arm (`ImageStatusRow.svelte`).
 
    The PROGRESS BAR deliberately has no `is-ok` counterpart. A rule that
    set `background: var(--ed-primary)` would be byte-identical to the base
