@@ -8,6 +8,8 @@ import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import {
 	FIND_REPLACE_UNAVAILABLE_REASON,
+	FIND_STEP_INVALID_PATTERN_REASON,
+	FIND_STEP_NO_TERM_REASON,
 	MAX_SHAPE_TEST_LENGTH,
 	replaceAllMessage
 } from '../constants';
@@ -1019,12 +1021,13 @@ export function createFindState(opts: {
 	/** WHY a stepper is unavailable, or `null` when it is not — the gate and the
 	 * sentence a disabled stepper shows in its tip, from ONE expression. The panel
 	 * used to carry a bare `disabled` sourced from a different pair of conditions,
-	 * so a disabled stepper's tip said nothing about the refusal. */
+	 * so a disabled stepper's tip said nothing about the refusal. The sentences
+	 * live in `constants.ts`. */
 	const findStepReason = $derived(
 		patternErrorShown
-			? 'Stepping unavailable until the pattern is valid'
+			? FIND_STEP_INVALID_PATTERN_REASON
 			: findTerm === ''
-				? 'Stepping unavailable without a search term'
+				? FIND_STEP_NO_TERM_REASON
 				: null
 	);
 	const findStepDisabled = $derived(findStepReason !== null);

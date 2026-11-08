@@ -138,17 +138,16 @@
 	let hoverMedia: MediaQueryList | null = null;
 
 	/**
-	 * The cell the region is announcing — pointer-only, so NOT `grid.tableHover`,
-	 * which `onCellFocus` also writes: a keyboard move is announced by the cell's
-	 * own `aria-label`, and a region echoing it would speak twice. `hoverMedia`
-	 * leaves a coarse pointer to touch exploration.
+	 * The cell the region has ANNOUNCED — a memo of what has been spoken, not a
+	 * third cursor: pointer-only, compared in `announceHover` so a sentence is
+	 * never repeated, cleared where what was said stops being true.
 	 */
-	let announcedHover = $state.raw<{ rows: number; cols: number } | null>(null);
+	let spokenHover = $state.raw<{ rows: number; cols: number } | null>(null);
 	/** The sentence is DERIVED from that cell, so a `cellLabel` swap re-renders it:
 	 * a stored string kept the previous language while every `aria-label` above had
 	 * already moved. */
 	const hoverMessage = $derived(
-		announcedHover ? cellLabels[announcedHover.rows - 1][announcedHover.cols - 1] : ''
+		spokenHover ? cellLabels[spokenHover.rows - 1][spokenHover.cols - 1] : ''
 	);
 	/** The strip's text: `sizeHint` while nothing is hovered, else `previewLabel`
 	 * with the same contained fallback `cellLabels` uses. */
@@ -165,7 +164,7 @@
 	// A hybrid device can gain or lose its fine pointer MID-HOVER, and nothing else
 	// clears the region until the pointer moves again — so the clear rides `change`.
 	const clearHoverMessage = () => {
-		if (announcedHover) announcedHover = null;
+		if (spokenHover) spokenHover = null;
 	};
 	/** The hover subscription: released with the query it attached to, and tolerant
 	 * of a `matchMedia` stub that offers neither listener shape. */
@@ -196,8 +195,8 @@
 	function announceHover(rows: number, cols: number) {
 		if (hoverMedia && !hoverMedia.matches) return;
 		// The COMPARE is load-bearing, as in `grid.setHover`: an equal write invalidates.
-		if (announcedHover?.rows === rows && announcedHover.cols === cols) return;
-		announcedHover = { rows, cols };
+		if (spokenHover?.rows === rows && spokenHover.cols === cols) return;
+		spokenHover = { rows, cols };
 	}
 
 	/**

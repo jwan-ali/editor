@@ -180,6 +180,10 @@ export const FIND_PATTERN_TOO_LONG_MESSAGE =
 export const FIND_REPLACE_UNAVAILABLE_REASON =
 	'Replacing unavailable — this editor has no replace command';
 
+/** Why the match steppers are refused — the sibling of the reason above. */
+export const FIND_STEP_INVALID_PATTERN_REASON = 'Stepping unavailable until the pattern is valid';
+export const FIND_STEP_NO_TERM_REASON = 'Stepping unavailable without a search term';
+
 /** Toolbar picker pressed while the native dialog is still open. The first
  * dialog stays alive (aborting it would swallow the user's selection), so
  * the second press reports instead of silently doing nothing. */

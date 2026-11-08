@@ -657,7 +657,7 @@ button.ed-linkcard-act.ed-danger {
 }
 /* Success confirmation shares the row (same polite live region) in the
    normal foreground — destructive red would misread as an error. */
-.ed-imgstatus.ed-imgok {
+.ed-imgstatus.is-ok {
 	color: var(--ed-muted-fg);
 }
 /* Upload progress, and the two ways it can be drawn.
@@ -700,10 +700,10 @@ button.ed-linkcard-act.ed-danger {
 	}
 }
 /* Success and cancel rows are not faults, so the ROW's text is the muted
-   foreground rather than destructive red — that is `.ed-imgstatus.ed-imgok`
+   foreground rather than destructive red — that is `.ed-imgstatus.is-ok`
    above, and it is a `color`, so the message and the Dismiss button change.
 
-   The PROGRESS BAR deliberately has no `ed-imgok` counterpart. A rule that
+   The PROGRESS BAR deliberately has no `is-ok` counterpart. A rule that
    set `background: var(--ed-primary)` would be byte-identical to the base
    `.ed-imgbar-fill` rule and so change nothing in either theme, and a comment
    claiming the bar was "tinted with the row's own foreground" would describe a

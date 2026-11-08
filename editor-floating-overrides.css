@@ -418,7 +418,7 @@
 	   classes at (0,1,0), so `.tiptap-wrap X` is what raises these above them. */
 	.tiptap-wrap .ed-form-err,
 	.tiptap-wrap .ed-miss,
-	.tiptap-wrap .ed-imgstatus:not(.ed-imgok) {
+	.tiptap-wrap .ed-imgstatus:not(.is-ok) {
 		forced-color-adjust: none;
 		color: Mark;
 	}
