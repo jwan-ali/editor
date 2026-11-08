@@ -1060,13 +1060,14 @@ export function createFindState(opts: {
 						? 'miss'
 						: 'idle'
 	);
-	const findCountLabel = $derived(
-		findCountState === 'hits'
-			? `${findIndex + 1}/${findTotal}`
-			: findCountState === 'miss'
-				? 'No results'
-				: ''
-	);
+	/**
+	 * The counter's NUMBERS (`"3/12"`), or blank. The miss WORD is not here: this
+	 * store holds no labels, so a literal was the one find string a localising
+	 * host could not reach. `FindPanel` composes it from
+	 * `FIND_CONTROL_LABELS.noResults` (overridable through
+	 * `EditorLabels.findControls`), reading the state below.
+	 */
+	const findCountLabel = $derived(findCountState === 'hits' ? `${findIndex + 1}/${findTotal}` : '');
 
 	return {
 		get findTerm() {

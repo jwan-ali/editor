@@ -1636,7 +1636,15 @@
 			{/each}
 			{#if bubbleButtons.deleteTable}
 				{@const del = bubbleButtons.deleteTable}
-				<span class="ed-sep" aria-hidden="true"></span>
+				<!-- The separator needs a band to separate. `resolveBubbleButtons`
+				     answers `{ band: [], deleteTable }` for a host whose `table.edit`
+				     names only the band-LESS delete (and for a handle-less resolve), so
+				     an unconditional span becomes the bubble's FIRST child — a leading
+				     divider, which reads as a rendering fault. `ContextBubble` states the
+				     same rule as `groupSeparatorAt`; this is its sibling. -->
+				{#if bubbleButtons.band.length > 0}
+					<span class="ed-sep" aria-hidden="true"></span>
+				{/if}
 				{@render bubbleButton({ action: del, fallbackIcon: Table2 })}
 			{/if}
 		</BubbleShell>

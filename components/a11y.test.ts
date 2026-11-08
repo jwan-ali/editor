@@ -1298,7 +1298,12 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// names why the control is unavailable. Two different values on purpose, so
 		// the tip/label rule cannot ask them to match. (The tag-to-tag rule above
 		// already accepts the same pair for the same reason.)
-		'LinkForm.svelte: TipWrap tip="canOpen ? openLinkLabel : \'Open link — unavailable until the URL is valid\'" / label="openLinkLabel"',
+		//
+		// Both branches now come from `LINK_FORM_LABELS` — the name, and the
+		// name-plus-reason sentence a host can translate — which is why the fence
+		// cannot tell this split from a drift: it compares the SOURCE expressions,
+		// and the two sides read as one identifier against one ternary.
+		'LinkForm.svelte: TipWrap tip="canOpen ? openLinkLabel : controlName(\'openUnavailableTip\')" / label="openLinkLabel"',
 		// `LinkPreviewCard` names the action and describes the outcome from two
 		// different props, so the text-level rule cannot see through either
 		// boundary; the shared component is where the pairing is expressed.

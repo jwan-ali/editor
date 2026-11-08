@@ -2,7 +2,13 @@
 	import type { WithEditor } from '../actions';
 	import { Check } from '@lucide/svelte';
 	import { createFormIds } from '../state/form-ids.svelte';
-	import { BUTTON_CLASS, IMAGE_ALT_SAVE_FAILED_MESSAGE, PROSE_INPUT_ATTRS } from '../constants';
+	import {
+		BUTTON_CLASS,
+		IMAGE_ALT_SAVE_FAILED_MESSAGE,
+		IMAGE_FORM_LABELS,
+		PROSE_INPUT_ATTRS
+	} from '../constants';
+	import type { EditorLabels, ImageFormLabelId } from '../types';
 	import { MAX_ALT_LENGTH } from '../upload';
 	import FormShell from './FormShell.svelte';
 	import TextField from './TextField.svelte';
@@ -11,13 +17,22 @@
 		alt = $bindable(''),
 		input = $bindable<HTMLInputElement | null>(null),
 		withEditor,
+		labels,
 		onclose
 	}: {
 		alt: string;
 		input: HTMLInputElement | null;
 		withEditor: WithEditor;
+		/** The field label, placeholder, empty-alt hint and verbs
+		 * (`HostProps.labels.imageFormControls`). */
+		labels?: EditorLabels;
 		onclose: () => void;
 	} = $props();
+
+	/** One control's name, or its module default — the keyed override every other
+	 * surface in the module offers (`LinkForm`'s is the sibling). */
+	const controlName = (id: ImageFormLabelId): string =>
+		labels?.imageFormControls?.[id] ?? IMAGE_FORM_LABELS[id];
 
 	let error = $state<string | null>(null);
 	// Same id strategy as LinkForm, from the shared helper — and the reason the
@@ -111,10 +126,10 @@
 	{#snippet children(onEscape)}
 		<TextField
 			id={inputId}
-			label="Image alt text"
+			label={controlName('altLabel')}
 			bind:input
 			value={alt}
-			placeholder="Describe the image"
+			placeholder={controlName('altPlaceholder')}
 			attrs={PROSE_INPUT_ATTRS}
 			maxlength={MAX_ALT_LENGTH}
 			invalid={!!error}
@@ -134,10 +149,7 @@
 		     re-read on demand; an `aria-live` region here would re-announce the hint on
 		     every keystroke as the field empties and refills. -->
 		{#if altIsEmpty}
-			<p id={hintId} class="ed-form-hint">
-				No alt text — a screen reader will skip this image. Leave it empty only if the image is
-				decorative.
-			</p>
+			<p id={hintId} class="ed-form-hint">{controlName('emptyAltHint')}</p>
 		{/if}
 	{/snippet}
 	{#snippet actions(onEscape)}
@@ -145,11 +157,11 @@
 		     one dismissive action in two forms must not be two different controls.
 		     `onkeydown` is the load-bearing half either way; see `FormShell`. -->
 		<button type="button" class={BUTTON_CLASS.outlineSm} onclick={onclose} onkeydown={onEscape}>
-			Cancel
+			{controlName('cancel')}
 		</button>
 		<button type="submit" class={BUTTON_CLASS.primarySm} onkeydown={onEscape}>
 			<Check class="ed-ic" aria-hidden="true"></Check>
-			Save
+			{controlName('save')}
 		</button>
 	{/snippet}
 </FormShell>

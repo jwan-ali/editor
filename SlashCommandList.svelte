@@ -161,8 +161,8 @@
 					class="sc-item"
 					class:is-on={i === popup.selectedIndex}
 					aria-disabled={uploadingRow || undefined}
-					aria-label={uploadingRow ? UPLOADING_IMAGE_ROW_LABEL : undefined}
-					aria-describedby={uploadingRow ? rowIds.id(String(i)) : undefined}
+					aria-label={uploadingRow ? UPLOADING_IMAGE_ROW_LABEL : item.title}
+					aria-describedby={rowIds.id(String(i))}
 					onmouseenter={() => {
 						if (!uploadingRow) popup.selectedIndex = i;
 					}}
@@ -177,31 +177,21 @@
 					{/if}
 					<span class="sc-txt">
 						<span class="sc-title">{item.title}</span>
-						<!-- The `id` is what `aria-describedby` on the UPLOADING row resolves,
-						     and no other row references it: a description computed through an
-						     `aria-hidden` target contributes nothing, so the attribute on the
-						     other rows was a relationship the browser could not honour.
-					     The uploading message is here rather than in the popup's live
-					     region precisely because the region is atomic and popup-global:
-					     announcing it there told AT that whichever row the arrows were on was
-					     uploading.
-
-					     `aria-hidden` on the ordinary rows, and the reason is name-from-content.
-					     `role="menuitem"` on a `<button>` takes its accessible NAME from its
-					     contents, so `item.description` was ALREADY inside the name — and then
-					     `aria-describedby` pointed at this same span, so every command's
-					     description was spoken twice, on every row, forever.
-
-					     The uploading row was the one that worked, and only because its
-					     explicit `aria-label` (`UPLOADING_IMAGE_ROW_LABEL`) REPLACES
-					     name-from-content. I.e. the single row that opts out of the mechanism is
-					     the only one the mechanism was needed for. Hiding the span for every
-					     other row leaves the description reachable and un-duplicated, and the
-					     live region still speaks `item.title` on selection. -->
-						<span
-							id={rowIds.id(String(i))}
-							class="sc-desc"
-							aria-hidden={uploadingRow ? undefined : 'true'}
+						<!-- ONE described-by target per row, and a name that never contains it.
+						     `role="menuitem"` on a `<button>` takes its accessible name from its
+						     contents, so `item.description` sat inside every row's name while
+						     `aria-describedby` pointed at this same span: the description was spoken
+						     twice. The fix is the PAIRING, not hiding the span. Every row names itself
+						     with `aria-label={item.title}`, which REPLACES name-from-content, so the
+						     description is announced once, as the description. Hiding the span instead
+						     took the description out of the accessible tree altogether — no name, no
+						     description — and left the title as the only thing a screen-reader user
+						     ever heard.
+						     The uploading row is the same shape with a different name and message:
+						     that state belongs to the row that owns it, not to the popup's atomic,
+						     popup-global live region, which announced it against whichever row the
+						     arrows were on (see that region's comment). -->
+						<span id={rowIds.id(String(i))} class="sc-desc"
 							>{uploadingRow ? UPLOADING_IMAGE_MESSAGE : item.description}</span
 						>
 					</span>

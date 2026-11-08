@@ -765,6 +765,7 @@
 		bind:alt={bubble.contextImageAlt}
 		bind:input={bubble.contextImageAltInput}
 		{withEditor}
+		{labels}
 		onclose={closeImageForm}
 	/>
 {/snippet}
@@ -773,7 +774,14 @@
 	<!-- The bind list lives in `BubbleLinkForm`, shared with the toolbar's link
 	     panel — see that component's header. `liveHref` rather than
 	     `bubble.linkHref` is the one thing that differs here. -->
-	<BubbleLinkForm {bubble} {withEditor} href={liveHref} variant="bubble" onclose={closeEditForm} />
+	<BubbleLinkForm
+		{bubble}
+		{withEditor}
+		href={liveHref}
+		variant="bubble"
+		{labels}
+		onclose={closeEditForm}
+	/>
 {/snippet}
 
 {#snippet linkPreviewCard()}

@@ -117,12 +117,19 @@
 	 * component as the previous slot), where `use:panel.panelAction` does not
 	 * re-run. See editor-shell.md §"Write protection". The identity check keeps
 	 * the mount run from paying a second layout read.
+	 *
+	 * `untrack` on the guard, and it is load-bearing: `adoptPanelEl` WRITES
+	 * `panel.openPanelEl`, so reading that field here made the effect depend on a
+	 * value it writes — every adoption re-invalidated itself and re-ran once more
+	 * only to hit the guard. The two reads that should re-run it are the slot
+	 * (`openMenu`) and the node (`element`).
 	 */
 	$effect(() => {
 		const id = panel.openMenu;
-		if (!id || !element) return;
-		if (panel.openPanelEl === element) return;
-		panel.adoptPanelEl(element);
+		const el = element;
+		if (!id || !el) return;
+		if (untrack(() => panel.openPanelEl) === el) return;
+		panel.adoptPanelEl(el);
 	});
 
 	/**

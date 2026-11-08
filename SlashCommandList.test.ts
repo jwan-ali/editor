@@ -289,15 +289,16 @@ describe('the portalled rows carry their own font reset', () => {
 	});
 });
 
-describe('a command description is not announced twice', () => {
+describe('a command description is announced once, as the description', () => {
 	// `role="menuitem"` on a `<button>` takes its accessible NAME from its
-	// contents — so the in-button `.sc-desc` span is already inside the name, and
-	// `aria-describedby` pointing at that same span announces it AGAIN. Every
-	// ordinary row spoke its description twice, on every visit.
+	// contents — so the in-button `.sc-desc` span used to be inside the name, and
+	// `aria-describedby` pointing at that same span announced it AGAIN.
 	//
-	// The uploading row was correct only because its explicit `aria-label`
-	// REPLACES name-from-content — the one row the mechanism was needed for is
-	// the one that opted out of it.
+	// The one fix that keeps the description is the PAIRING: every row names
+	// itself with `aria-label` (the title), and every row references its span.
+	// Hiding the span instead took the description out of the accessible tree
+	// entirely — no name and no description — which is what these tests now
+	// fence: the span stays visible to AT, and the NAME never absorbs it.
 	//
 	// This reads the REAL rendered attributes rather than the source, so it also
 	// covers `class={…}` and any later change of spelling.
@@ -325,30 +326,31 @@ describe('a command description is not announced twice', () => {
 		return { instance, items: [...document.querySelectorAll<HTMLElement>('.sc-item')] };
 	}
 
-	it('hides the description span on ordinary rows, and does not reference it', async () => {
+	it('names each row by its title and resolves its description span', async () => {
 		const { instance, items } = await mountUploading(false);
 		try {
 			expect(items).toHaveLength(2);
 			for (const item of items) {
 				const desc = item.querySelector('.sc-desc');
 				expect(desc, 'every row renders a description span').not.toBeNull();
-				// The span is `aria-hidden` on an ordinary row (its text is already
-				// inside the name), and a description computed through a hidden
-				// target contributes nothing — so the row must not name it at all.
-				// The POSITIVE direction (the uploading row's reference resolving) is
-				// the case below, which is what keeps this assertion from being
-				// satisfied by a wrapped that carries no `aria-describedby` anywhere.
-				expect(item.getAttribute('aria-describedby')).toBeNull();
-				expect(desc?.getAttribute('aria-hidden')).toBe('true');
+				const label = item.getAttribute('aria-label');
+				// The NAME is the title, because an explicit `aria-label` REPLACES
+				// name-from-content — so the description is not swallowed by it.
+				expect(label, 'every row names itself').toBe(item.querySelector('.sc-title')?.textContent);
+				expect(label).not.toContain(desc!.textContent!);
+				// …and the row still reaches the span: the description is announced
+				// ONCE, as the row's description, rather than dropped.
+				const describedBy = item.getAttribute('aria-describedby');
+				expect(describedBy, 'the row must resolve its description').toBeTruthy();
+				expect(document.getElementById(describedBy!)?.textContent).toBe(desc!.textContent);
+				expect(desc?.getAttribute('aria-hidden')).toBeNull();
 			}
 		} finally {
 			unmount(instance);
 		}
 	});
 
-	it('the uploading row keeps its description announced', async () => {
-		// The non-vacuity half: hiding every row unconditionally would pass the
-		// test above and drop the upload progress message.
+	it('the uploading row names its state and describes it with the message', async () => {
 		const { instance, items } = await mountUploading(true);
 		try {
 			const image = items.find((el) =>
@@ -360,6 +362,9 @@ describe('a command description is not announced twice', () => {
 			);
 			expect(image?.querySelector('.sc-desc')?.getAttribute('aria-hidden')).toBeNull();
 			expect(image?.querySelector('.sc-desc')?.textContent).toBe(UPLOADING_IMAGE_MESSAGE);
+			// The other row is untouched by the upload state.
+			const other = items.find((el) => el !== image);
+			expect(other?.getAttribute('aria-label')).toBe('Paragraph');
 		} finally {
 			unmount(instance);
 		}

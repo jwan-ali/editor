@@ -262,6 +262,7 @@
 			{withEditor}
 			href={bubble.linkHref}
 			variant="panel"
+			{labels}
 			onclose={() => panel.closeMenu()}
 		/>
 	</PanelShell>

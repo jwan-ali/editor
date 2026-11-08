@@ -68,6 +68,13 @@
 	const controlName = (id: FindControlLabelId): string =>
 		labels?.findControls?.[id] ?? FIND_CONTROL_LABELS[id];
 
+	/** The counter's text: the numbers come from the store, the miss WORD from the
+	 * control table (the store holds no labels). `idle`, `pending` and `error`
+	 * stay blank — only `miss` has something to say that is not a count. */
+	const countMessage = $derived(
+		find.findCountState === 'miss' ? controlName('noResults') : find.findCountLabel
+	);
+
 	// The gates and the counter state are the STORE's answers — this panel never
 	// re-combines the input flags into a fifth answer (see `state/find.svelte.ts`).
 	// Two control shapes from the shared map, named for the control each is.
@@ -196,7 +203,7 @@
 		<LiveRegion
 			srOnly={false}
 			class="ed-count{find.findCountState === 'miss' ? ' ed-miss' : ''}"
-			message={find.findCountLabel}
+			message={countMessage}
 		/>
 	</div>
 	<!-- Per-instance id from `createFormIds`; the alert names it, the count region stays empty. -->

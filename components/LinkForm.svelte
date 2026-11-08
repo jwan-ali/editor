@@ -7,11 +7,13 @@
 	import {
 		BUTTON_CLASS,
 		LINK_APPLY_FAILED_MESSAGE,
+		LINK_FORM_LABELS,
 		LINK_REMOVE_FAILED_MESSAGE,
 		LINK_SCHEME_BLOCKED_MESSAGE,
 		LINK_URL_REQUIRED_MESSAGE,
 		PLAIN_TEXT_INPUT_ATTRS
 	} from '../constants';
+	import type { EditorLabels, LinkFormLabelId } from '../types';
 	import TextField from './TextField.svelte';
 	import TipWrap from './TipWrap.svelte';
 	import FormShell from './FormShell.svelte';
@@ -25,6 +27,7 @@
 		href = '',
 		withEditor,
 		variant,
+		labels,
 		onclose
 	}: {
 		linkUrl: string;
@@ -52,6 +55,9 @@
 		 * the branches — `ImageForm` shows the same control in the same bubble.
 		 */
 		variant: 'panel' | 'bubble';
+		/** The field labels, placeholders and verbs
+		 * (`HostProps.labels.linkFormControls`). */
+		labels?: EditorLabels;
 		/**
 		 * REQUIRED, and there is no `panel.closeMenu()` fallback.
 		 *
@@ -96,6 +102,12 @@
 	// "test the current link" anchor and the field cannot show two spellings of one
 	// link.
 	const currentHref = $derived(safeHrefOrNull(href));
+
+	/** One control's name, or its module default — the keyed override every other
+	 * surface in the module offers (`FindPanel`'s `controlName` is the sibling).
+	 * Read during render, so a host swap lands without remounting the form. */
+	const controlName = (id: LinkFormLabelId): string =>
+		labels?.linkFormControls?.[id] ?? LINK_FORM_LABELS[id];
 
 	/** Retire the ACTION errors: the form reports one outcome at a time, and the
 	 * next thing the user does supersedes the last. Both fields clear these (a
@@ -203,10 +215,10 @@
 	{#snippet children(onEscape)}
 		<TextField
 			id={textId}
-			label="Display text"
+			label={controlName('textLabel')}
 			bind:input={linkTextInput}
 			value={linkText}
-			placeholder="Display text"
+			placeholder={controlName('textPlaceholder')}
 			attrs={PLAIN_TEXT_INPUT_ATTRS}
 			oninput={(value) => {
 				linkText = value;
@@ -217,11 +229,11 @@
 		/>
 		<TextField
 			id={urlId}
-			label="Link URL"
+			label={controlName('urlLabel')}
 			bind:input={linkInput}
 			value={linkUrl}
 			inputmode="url"
-			placeholder="Link URL (https://…)"
+			placeholder={controlName('urlPlaceholder')}
 			invalid={!!linkError}
 			describedBy={linkError ? errId : undefined}
 			attrs={PLAIN_TEXT_INPUT_ATTRS}
@@ -240,15 +252,15 @@
 		     a Cancel beside its Save in this same bubble, so suppressing this one
 		     made one dismissive action two different controls. -->
 		<button type="button" class={BUTTON_CLASS.outlineSm} onclick={onclose} onkeydown={onEscape}>
-			Cancel
+			{controlName('cancel')}
 		</button>
 		{#if variant === 'bubble'}
 			<!-- Shared wrapper (see TipWrap) so the disabled open-link stays keyboard-reachable. -->
 			<!-- WCAG 2.5.3 (Label in Name): the name stays the plain "Open link", the
 			     reason it is unavailable rides in the tip as the description. -->
-			{@const openLinkLabel = 'Open link'}
+			{@const openLinkLabel = controlName('open')}
 			<TipWrap
-				tip={canOpen ? openLinkLabel : 'Open link — unavailable until the URL is valid'}
+				tip={canOpen ? openLinkLabel : controlName('openUnavailableTip')}
 				disabled={!canOpen}
 				label={openLinkLabel}
 				onkeydown={onEscape}
@@ -282,7 +294,7 @@
 				</button>
 			</TipWrap>
 		{:else if currentHref}
-			{@const openLabel = 'Open current link'}
+			{@const openLabel = controlName('openCurrent')}
 			<a
 				class="ed-form-open"
 				href={currentHref}
@@ -295,7 +307,7 @@
 			</a>
 		{/if}
 		{#if hasLink}
-			{@const removeLabel = 'Remove link'}
+			{@const removeLabel = controlName('remove')}
 			<button
 				type="button"
 				class="{BUTTON_CLASS.icon} ed-danger"
@@ -311,6 +323,8 @@
 		     the handler into this snippet: Escape on the submit button would
 		     otherwise reach the bubble behind this form and close the bubble too
 		     (`ContextBubble.test.ts` pins it). -->
-		<button type="submit" class={BUTTON_CLASS.primarySm} onkeydown={onEscape}>Apply</button>
+		<button type="submit" class={BUTTON_CLASS.primarySm} onkeydown={onEscape}
+			>{controlName('apply')}</button
+		>
 	{/snippet}
 </FormShell>

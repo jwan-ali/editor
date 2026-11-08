@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { WithEditor } from '../actions';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
+	import type { EditorLabels } from '../types';
 	import LinkForm from './LinkForm.svelte';
 
 	/**
@@ -30,6 +31,8 @@
 		href,
 		/** Which surface this form is on; selects behaviour, not layout. See `LinkForm`. */
 		variant,
+		/** The form's control names (`HostProps.labels.linkFormControls`). */
+		labels,
 		/** Collapse the edit form (bubble) or close the slot (panel). */
 		onclose
 	}: {
@@ -37,6 +40,7 @@
 		withEditor: WithEditor;
 		href: string;
 		variant: 'panel' | 'bubble';
+		labels?: EditorLabels;
 		onclose: () => void;
 	} = $props();
 </script>
@@ -52,5 +56,6 @@
 	{href}
 	{withEditor}
 	{variant}
+	{labels}
 	{onclose}
 />

@@ -92,6 +92,36 @@ export const LINK_PANEL_LABEL = 'Add or edit link';
 export const BLOCK_TYPE_LABEL = 'Block type';
 export const ALIGN_LABEL = 'Align text';
 export const IMAGE_FORM_LABEL = 'Edit image alt text';
+
+/** The link form's control names and placeholders, overridable through
+ * `EditorLabels.linkFormControls`. They were literals inside `LinkForm.svelte`,
+ * so the one surface a host could NAME (`labels.linkForm`) still had an English
+ * body. `openUnavailableTip` is a separate key because WCAG 2.5.3 keeps the
+ * reason out of the name; its default is the full shipped sentence. */
+export const LINK_FORM_LABELS = Object.freeze({
+	textLabel: 'Display text',
+	textPlaceholder: 'Display text',
+	urlLabel: 'Link URL',
+	urlPlaceholder: 'Link URL (https://…)',
+	cancel: 'Cancel',
+	apply: 'Apply',
+	open: 'Open link',
+	openUnavailableTip: 'Open link — unavailable until the URL is valid',
+	openCurrent: 'Open current link',
+	remove: 'Remove link'
+});
+
+/** The alt-text form's controls and its empty-alt hint, overridable through
+ * `EditorLabels.imageFormControls`. The hint is keyed beside the controls
+ * because it reaches AT through the field's `aria-describedby`, like a name. */
+export const IMAGE_FORM_LABELS = Object.freeze({
+	altLabel: 'Image alt text',
+	altPlaceholder: 'Describe the image',
+	emptyAltHint:
+		'No alt text — a screen reader will skip this image. Leave it empty only if the image is decorative.',
+	cancel: 'Cancel',
+	save: 'Save'
+});
 export const IMAGE_FORM_GROUP_LABEL = 'Image alt text';
 
 /** The copy confirmation and its failure, for the ambient live region. The
@@ -212,7 +242,11 @@ export const FIND_CONTROL_LABELS = Object.freeze({
 	replaceVisible: 'Replace',
 	replaceAllVisible: 'Replace all',
 	undoReplaceAll: 'Undo replace all',
-	undoVisible: 'Undo'
+	undoVisible: 'Undo',
+	/** The counter's MISS word. The store composes its numbers (`"3/12"`); the
+	 * word belongs here with the bar's other user-facing text, or a localising
+	 * host gets a translated counter that says "No results" in English. */
+	noResults: 'No results'
 });
 
 /** Toolbar picker pressed while the native dialog is still open. The first

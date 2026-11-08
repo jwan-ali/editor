@@ -8,7 +8,13 @@
 import type { EditorMenusConfig } from './editor-menus';
 import type { UploadProgress, UploadResult } from './upload';
 // Type-only (erased): the id unions below are `keyof typeof` the label objects.
-import type { FIND_CONTROL_LABELS, IMAGE_STATUS_LABELS, TOOLBAR_ACTION_LABELS } from './constants';
+import type {
+	FIND_CONTROL_LABELS,
+	IMAGE_FORM_LABELS,
+	IMAGE_STATUS_LABELS,
+	LINK_FORM_LABELS,
+	TOOLBAR_ACTION_LABELS
+} from './constants';
 
 /** Editor API handed to the host via `onReady`. Calls after teardown are silent no-ops. */
 export type EditorFns = {
@@ -38,6 +44,12 @@ export type FindControlLabelId = keyof typeof FIND_CONTROL_LABELS;
 /** A status-row control's name, as `EditorLabels.imageStatusActions` keys it. */
 export type ImageStatusLabelId = keyof typeof IMAGE_STATUS_LABELS;
 
+/** A link-form control's name, as `EditorLabels.linkFormControls` keys it. */
+export type LinkFormLabelId = keyof typeof LINK_FORM_LABELS;
+
+/** An alt-text form control's name, as `EditorLabels.imageFormControls` keys it. */
+export type ImageFormLabelId = keyof typeof IMAGE_FORM_LABELS;
+
 /**
  * The module's own accessible NAMES, as host overrides — the strings a
  * screen-reader user navigates the surfaces by, so the ones a localising host
@@ -46,9 +58,10 @@ export type ImageStatusLabelId = keyof typeof IMAGE_STATUS_LABELS;
  *
  * Deliberately NOT every user-facing string: the typed table-size form's field
  * labels, statuses and error copy stay at their sites pending a message
- * catalogue. Every control NAME is here, including the two surfaces that used
- * to spell theirs inline (`findControls`, `imageStatusActions`). The generated
- * ones are FUNCTION fields because they vary per control. Keep the object (and
+ * catalogue. Every control NAME is here, including the surfaces that used to
+ * spell theirs inline (`findControls`, `imageStatusActions`, `linkFormControls`,
+ * `imageFormControls`). The generated ones are FUNCTION fields because they vary
+ * per control. Keep the object (and
  * each function field) IDENTITY-STABLE, like `menus`: `TableGrid` builds 100
  * cell names from `tableCell` in one `$derived`.
  *
@@ -90,8 +103,14 @@ export type EditorLabels = {
 	linkPreview?: string;
 	linkForm?: string;
 	linkFormGroup?: string;
+	/** The link form's field labels, placeholders and its Cancel / Open / Remove /
+	 * Apply verbs. Defaults from `LINK_FORM_LABELS`. */
+	linkFormControls?: Partial<Record<LinkFormLabelId, string>>;
 	imageForm?: string;
 	imageFormGroup?: string;
+	/** The alt-text form's label, placeholder, empty-alt hint and its Cancel /
+	 * Save verbs. Defaults from `IMAGE_FORM_LABELS`. */
+	imageFormControls?: Partial<Record<ImageFormLabelId, string>>;
 	/** The table band's `role="group"` label. */
 	tableControls?: string;
 	/** The table band's action bubble label. */
