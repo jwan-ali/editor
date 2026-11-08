@@ -51,23 +51,13 @@ export type LinkFormLabelId = keyof typeof LINK_FORM_LABELS;
 export type ImageFormLabelId = keyof typeof IMAGE_FORM_LABELS;
 
 /**
- * The module's own accessible NAMES, as host overrides — the strings a
- * screen-reader user navigates the surfaces by, so the ones a localising host
- * must reach, and the ones that must differ when a page carries two editors.
- * Every field is optional and falls back to today's English.
- *
- * Deliberately NOT every user-facing string: status sentences and the forms'
- * error copy stay at their sites pending a message catalogue, because a
- * partially translated editor (an English error paragraph inside a localised
- * dialog) is worse than a uniformly English one. Every control NAME is here,
- * including the typed table-size form's four fields (`tableRows`,
- * `tableColumns`, `tableInsert`, `tableSizeHint`) and the surfaces that used to
- * spell theirs inline (`findControls`, `imageStatusActions`, `linkFormControls`,
- * `imageFormControls`). The generated ones are FUNCTION fields because they vary
- * per control. Keep the object (and
- * each function field) IDENTITY-STABLE, like `menus`: `TableGrid` builds 100
- * cell names from `tableCell` in one `$derived`.
- *
+ * The module's own accessible NAMES, as host overrides — the strings a screen-reader
+ * user navigates by, and the ones that must differ when a page carries two editors.
+ * Every field is optional and falls back to today's English. Deliberately NOT every
+ * user-facing string: status sentences and error copy stay at their sites pending a
+ * message catalogue, because a partial translation is worse than a uniform one.
+ * Keep the object (and each function field) IDENTITY-STABLE, like `menus`:
+ * `TableGrid` builds 100 cell names from `tableCell` in one `$derived`.
  * See docs/details/editor-accessibility.md §"Two editors on one page".
  */
 export type EditorLabels = {
@@ -152,130 +142,66 @@ export type EditorLabels = {
  * all-optional is what makes the check possible. A required host prop is therefore
  * not expressible here without replacing that mechanism. */
 export type HostProps = {
-	/**
-	 * Read once at mount: the document is set during wiring and later changes
-	 * are ignored — drive post-mount updates via `EditorFns.setJSON`.
-	 */
+	/** Read once at mount: later changes are ignored — drive post-mount updates via
+	 * `EditorFns.setJSON`. */
 	initialValue?: string;
-	/**
-	 * Read once at mount: the editor instance is created editable or not, and
-	 * the Escape/Ctrl+F keydown is bound to document (readonly) vs the
-	 * wrapper (edit) at that moment. Flipping the prop afterwards does nothing —
-	 * remount with `{#key readonly}` if the mode can change. The shell state
-	 * (panel positioning, edit-only event wiring) reads the same mount value,
-	 * so a post-mount flip would leave UI and instance out of sync.
-	 */
+	/** Read once at mount: the instance is created editable or not, and the keydown is
+	 * bound at that moment. Flipping it afterwards does nothing — remount with
+	 * `{#key readonly}` if the mode can change. */
 	readonly?: boolean;
-	/**
-	 * Read once at mount: it becomes the editor surface's `aria-label`, and
-	 * `mount-editor.ts#buildEditorOptions` writes `editorProps.attributes` when the
-	 * instance is constructed. Changing it afterwards leaves the surface announcing
-	 * the `'Rich text editor'` fallback with no error — remount, or write the
-	 * attribute on the surface yourself. DEV-warns on a post-mount change.
-	 *
-	 * An EMPTY string is not "no label": per the accessible-name computation it
-	 * contributes nothing AND suppresses the name the content would otherwise
-	 * supply, so the mount path treats it as absent and falls back.
-	 */
+	/** Read once at mount: it becomes the surface's `aria-label`, written when the
+	 * instance is constructed, so a later change is a no-op (DEV-warned) — remount, or
+	 * write the attribute yourself. An EMPTY string contributes nothing and suppresses
+	 * the name the content would supply, so the mount path treats it as absent. */
 	ariaLabel?: string;
-	/**
-	 * Read once at mount, like `ariaLabel`: it becomes the surface's
-	 * `aria-labelledby`, and when present it wins over `ariaLabel`. DEV-warns on a
-	 * post-mount change.
-	 */
+	/** Read once at mount, like `ariaLabel`: the surface's `aria-labelledby`, which
+	 * wins over `ariaLabel` when present. DEV-warns on a post-mount change. */
 	ariaLabelledby?: string;
-	/**
-	 * The editor is wired: hands over the read/write surface for its document.
-	 *
-	 * **A throw from this handler is CONTAINED**, like every other host callback
-	 * in the module (`onUpdate`, `onContentError`, the upload handlers): it is
-	 * reported through the module's one logging policy (`onError` in
-	 * production, plus the DEV console) and the editor stays mounted. That is
-	 * the difference between a host's own coding error and a failed mount — this
-	 * callback used to tear the instance down and let the caller report it as
-	 * "the editor failed to load", which pointed at the wrong cause and offered
-	 * a Retry that could not help.
-	 */
+	/** The editor is wired: hands over the read/write surface for its document.
+	 * **A throw from this handler is CONTAINED** like every other host callback —
+	 * reported through `onError` plus the DEV console, and the editor stays mounted:
+	 * it is a host coding error, not a failed mount. */
 	onReady?: (fns: EditorFns) => void;
-	/** Fires on every doc-change transaction (not selection-only — wired to
-	 * tiptap's `onUpdate`): the markdown serialization itself runs per call
-	 * (one full-document pass per keystroke by design), so keep the handler
-	 * cheap (flip a dirty flag; defer heavier work). Omit the handler when
-	 * you only need the document at submit time — absence skips the
-	 * serialization entirely. Presence is read live per transaction (not
-	 * snapshotted at mount), so adding a handler from `undefined` later
-	 * takes effect without remounting. Does NOT fire for programmatic `setJSON`
-	 * restores (those apply with `emitUpdate: false` by design — see
-	 * `EditorFns.setJSON`), so the dirty flag only tracks user edits. */
+	/** Fires on every doc-change transaction (not selection-only). The markdown
+	 * serialization runs per call, so keep the handler cheap; omit it when you only
+	 * need the document at submit time — absence skips serialization. Read live, and
+	 * NOT fired for programmatic `setJSON` restores, so a dirty flag tracks user edits
+	 * only. */
 	onUpdate?: (markdown: string) => void;
-	/**
-	 * Quiet period before `onUpdate` runs, in milliseconds. `0` (default) keeps
-	 * the per-frame coalescing the editor already does: at most one full-document
-	 * markdown pass per animation frame, which for ordinary typing is one per
-	 * keystroke.
-	 *
-	 * Set it when the handler is expensive (a network autosave) or the document is
-	 * large: a burst then costs ONE serialization of the final state instead of
-	 * one per frame. Read live per transaction, like `onUpdate` itself, and
-	 * clamped to `0 … UPDATE_DEBOUNCE_MAX_MS`. Non-finite and negative values are
-	 * treated as `0`.
-	 *
-	 * A pending debounce is DROPPED on teardown, exactly as a pending frame is
-	 * today — the document itself is never at risk (read it from `getJSON()`),
-	 * only the callback the host would have received.
-	 */
+	/** Quiet period before `onUpdate`, in ms. `0` (default) keeps the per-frame
+	 * coalescing — at most one full-document pass per frame. Set it for an expensive
+	 * handler or a large document; clamped to `0 … UPDATE_DEBOUNCE_MAX_MS`, non-finite
+	 * and negative values treated as `0`. A pending debounce is DROPPED on teardown
+	 * (the document is never at risk — read it from `getJSON()`). */
 	onUpdateDebounceMs?: number;
 	onFindOpen?: (open: boolean) => void;
-	/**
-	 * The module's non-user-facing failures — the class that degrades silently
-	 * and forever (a detached anchor, a band command that threw, a host callback
-	 * that threw), as opposed to the ones the UI reports itself. `message` is the
-	 * module's own sentence, unprefixed, so a host can forward it to its own sink;
-	 * `error` is the caught value when there was one.
-	 *
-	 * It exists because the console channel is DEV-only by design, which left a
-	 * shipped build with no breadcrumb for anything in this class. Read LIVE, and
-	 * delivered to EVERY mounted editor's handler — two editors sharing one
-	 * handler hear a fault twice. A throw from it is swallowed. Not the same rule
-	 * as `onContentError`, which is about the DOCUMENT.
-	 *
-	 * See docs/details/editor-public-surface.md §`onError`.
-	 */
+	/** The module's non-user-facing failures — the class that degrades silently and
+	 * forever (a detached anchor, a thrown band command or host callback). `message`
+	 * is unprefixed; `error` is the caught value when there was one. Read LIVE and
+	 * delivered to EVERY mounted editor's handler, so two editors sharing one hear a
+	 * fault twice; a throw from it is swallowed. Not `onContentError`, which is about
+	 * the DOCUMENT. See docs/details/editor-public-surface.md §`onError`. */
 	onError?: (message: string, error?: unknown) => void;
 	/** Invalid stored JSON (initialValue or setJSON): the editor renders an
 	 * empty document and hands the message here; omit to fall back to a
 	 * console.warn breadcrumb. */
 	onContentError?: (message: string) => void;
-	/** Override image upload (receives uploadUrl via closure if you need it).
-	 * Receives the upload-session signal so the built-in fetch aborts on
-	 * teardown; custom hosts may ignore it (their late result is still
-	 * dropped silently).
-	 *
-	 * **The returned promise must SETTLE, including after an abort.** Every
-	 * built-in wait in this module has a deadline (`UPLOAD_FETCH_TIMEOUT_MS`,
-	 * `PICKER_CEILING_MS`); a host's promise cannot get one without inventing a
-	 * deadline for work the editor does not own. So a callback that never
-	 * settles holds the per-editor upload lease and the status row for the life
-	 * of the editor, and every later upload is refused with
-	 * `UPLOAD_IN_FLIGHT_MESSAGE`. Honour the signal, settle with
-	 * `{ ok: false }` (or reject — a rejection is reported as a failure), and
-	 * settle on teardown even if the request outlives it.
-	 * See docs/details/editor-upload.md §"The host transport". */
+	/** Override image upload. Receives the upload-session signal (the built-in fetch
+	 * aborts on teardown; a late result is dropped). **The returned promise must
+	 * SETTLE, including after an abort** — every built-in wait here has a deadline,
+	 * a host's cannot, so a callback that never settles holds the upload lease for the
+	 * life of the editor and later uploads are refused. Honour the signal, settle with
+	 * `{ ok: false }` (or reject). See docs/details/editor-upload.md §"The host transport". */
 	uploadImage?: (
 		file: File,
 		signal?: AbortSignal,
-		/** The progress channel, when the editor has one to give. Supplying it
-		 * is what makes the status row show a real bar; omitting it costs nothing
-		 * and the row falls back to indeterminate. Optional and third so every
-		 * existing two-argument host still satisfies the type. */
+		/** The progress channel: supplying it is what makes the row show a real bar.
+		 * Optional and third so every two-argument host still satisfies the type. */
 		onProgress?: (p: UploadProgress) => void
 	) => Promise<UploadResult>;
-	/** Upload endpoint for the default uploader (ignored when `uploadImage` is provided).
-	 * When both are absent the editor warns (`UPLOAD_NOT_CONFIGURED_MESSAGE`)
-	 * instead of POSTing — there is no portable default.
-	 *
-	 * The value is the HOST's to validate: it goes straight to the transport.
-	 * See docs/details/editor-upload.md. */
+	/** Upload endpoint for the default uploader (ignored when `uploadImage` is
+	 * provided; with neither, the editor warns instead of POSTing). The value is the
+	 * HOST's to validate — it goes straight to the transport. */
 	uploadUrl?: string;
 	/**
 	 * Accessible-name overrides for the module's own surfaces. Read live, like
@@ -284,38 +210,19 @@ export type HostProps = {
 	 * See `EditorLabels`.
 	 */
 	labels?: EditorLabels;
-	/** Context-menu config, read live (defaults to global `editorMenus` for
-	 * backwards compat). Swapping the object post-mount takes effect without
-	 * remounting.
-	 *
-	 * **Keep the object STABLE between renders.** The action resolver's memo is
-	 * keyed on this object's IDENTITY (`memoByMenus` in `editor-menus.ts`), so an
-	 * inline literal built per render is a new key every time, and the memo misses
-	 * on every keystroke that re-derives a bubble's action row — the exact churn
-	 * it exists to remove. Swapping is for a MEANINGFUL change (a feature flag, a
-	 * different surface), not for re-serialising the same config. */
+	/** Context-menu config, read live. **Keep the object STABLE between renders**: the
+	 * action resolver's memo is keyed on its IDENTITY (`memoByMenus` in
+	 * `editor-menus.ts`), so an inline literal misses the memo on every keystroke that
+	 * re-derives a bubble's action row. Swap it for a meaningful change, not for
+	 * re-serialising the same config. */
 	menus?: EditorMenusConfig;
-	/** App chrome height for the sticky toolbar offset + readonly find-bar clamp
-	 * (default 0 — the portable default). WebLARS passes the stacked sticky
-	 * sum: 56 (NavHeader h-14) + 56 (form bar h-14) = 112 on edit pages, 56 on
-	 * the view page (NavHeader only).
-	 *
-	 * LIVE, not mount-only: `Editor.svelte` normalises it as a `$derived`
-	 * (`max(0, finite)`), and the shell and the find bar read that through a
-	 * getter at placement time — so a post-mount change re-offsets the toolbar
-	 * and re-clamps the bar on the next frame. */
+	/** App chrome height for the sticky toolbar offset and the readonly find-bar clamp
+	 * (default 0). WebLARS passes its stacked sticky sum. LIVE, not mount-only: the
+	 * shell and the find bar read it through a getter at placement time. */
 	headerHeight?: number;
-	/**
-	 * Cap for the edit-mode document scroller. `undefined` (default) keeps the CSS
-	 * clamp so the page never strands scroll past the docked box; `null` disables
-	 * the cap; a string sets an explicit one. A NUMBER is pixels, because an
-	 * inline `max-height: 12` is invalid and the browser would silently fall back
-	 * to the stylesheet's own clamp. A cap the property cannot use (non-finite,
-	 * negative, bare `'-12px'`) is treated as `undefined` and DEV-warned rather
-	 * than emitted, since `max-height` is non-negative and a negative value also
-	 * collapses the `min()` floor the same prop feeds. Readonly ignores it.
-	 *
-	 * See `placement.ts#resolveContentCap`.
-	 */
+	/** Cap for the edit-mode document scroller: `undefined` (default) keeps the CSS
+	 * clamp, `null` disables it, a string sets one, a NUMBER is pixels (an inline
+	 * `max-height: 12` would be invalid). An unusable value is treated as `undefined`
+	 * and DEV-warned. Readonly ignores it. See `placement.ts#resolveContentCap`. */
 	contentMaxHeight?: string | number | null;
 };

@@ -1,5 +1,9 @@
 <script lang="ts">
-	import { PANEL_CHECKED_SELECTOR, panelFocusKey, type PanelState } from '../state/panel.svelte';
+	import {
+		PALETTE_PANEL_FOCUS_SELECTOR,
+		panelFocusKey,
+		type PanelState
+	} from '../state/panel.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import Swatches from './Swatches.svelte';
 
@@ -23,24 +27,9 @@
 		pick: (hex: string | null) => void;
 	} = $props();
 
-	/**
-	 * Where the current swatch is, as ONE selector for both halves.
-	 *
-	 * A runtime `querySelector` for `'[aria-checked="true"]'` followed by a
-	 * conditional fallback is the same question `MenuPanel` answered by CLASS
-	 * (`.ed-item.is-on`), in a pair whose comments both called the behaviour "the
-	 * same contract". Two answers, and the divergence was invisible because both
-	 * happened to work.
-	 *
-	 * A selector LIST settles it: the checked swatch is found by the attribute
-	 * `Swatches` already writes (so it is the same value the roving tab stop
-	 * moves to), and if the current hex is one `Swatches` no longer offers —
-	 * a retired colour — there is no checked swatch and the list falls through
-	 * to the roving tab stop it guarantees. `Swatches` is the component that
-	 * owns that guarantee, which is why the fallback names its classes rather
-	 * than counting rows.
-	 */
-	const FOCUS_SELECTOR = `${PANEL_CHECKED_SELECTOR}, .ed-sw[tabindex="0"], .ed-clear[tabindex="0"]`;
+	// The checked swatch, else the roving tab stop `Swatches` guarantees — one
+	// policy, owned beside `PANEL_CHECKED_SELECTOR` (docs/details/editor-focus.md).
+	const FOCUS_SELECTOR = PALETTE_PANEL_FOCUS_SELECTOR;
 </script>
 
 <!-- `arrows="both"`: a `flex-wrap` ROW of menuitemradios, so the roving

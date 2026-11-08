@@ -446,6 +446,14 @@ export function createUploadState(opts: {
 		armStatusTimer();
 	}
 
+	/** Drop every hold WITHOUT re-arming: the row that recorded them has
+	 * unmounted, so no `pointerleave`/`focusout` is coming and there is nothing
+	 * left to fade. `ImageStatusRow` calls this on teardown — a hold left behind
+	 * there makes the NEXT row immortal. */
+	function releaseStatusPauses() {
+		statusPauses.clear();
+	}
+
 	/** Put the status row into the RETRYABLE state: the fade is disarmed for
 	 * good, and the focus re-arm budget is back to zero.
 	 *
@@ -1004,6 +1012,7 @@ export function createUploadState(opts: {
 		clearImageStatus,
 		pauseStatusExpiry,
 		resumeStatusExpiry,
+		releaseStatusPauses,
 		retryUpload,
 		destroy
 	};

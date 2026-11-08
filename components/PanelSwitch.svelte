@@ -10,7 +10,13 @@
 	import type { EditorLabels, ToolbarActionLabelId } from '../types';
 	import { isPaletteMenu } from '../state/panel.svelte';
 	import { callHostValue } from '../state/defer';
-	import { ALIGN_LABEL, BLOCK_TYPE_LABEL, LINK_PANEL_LABEL, paletteGroupLabel } from '../constants';
+	import {
+		ALIGN_LABEL,
+		BLOCK_TYPE_LABEL,
+		LINK_PANEL_LABEL,
+		paletteGroupLabel,
+		TOOLBAR_ACTION_LABELS
+	} from '../constants';
 	import MenuPanel from './MenuPanel.svelte';
 	import PalettePanel from './PalettePanel.svelte';
 	import TableGrid from './TableGrid.svelte';
@@ -233,11 +239,13 @@
 	};
 
 	/** The palette's DIALOG name: the host's name for the control that opened it,
-	 * falling back to the shipped palette name (the two defaults are one string
-	 * today — `TOOLBAR_ACTION_LABELS.textColor` IS `PALETTE_LABELS.color`). */
+	 * falling back to the SAME shipped table `Toolbar` reads — never to
+	 * `palette.label`, which was a second default table that had to stay
+	 * byte-identical to this one. */
 	const paletteLabel = $derived(
 		paletteId && palette
-			? (labels?.toolbarActions?.[PALETTE_ACTION[paletteId]] ?? palette.label)
+			? (labels?.toolbarActions?.[PALETTE_ACTION[paletteId]] ??
+					TOOLBAR_ACTION_LABELS[PALETTE_ACTION[paletteId]])
 			: ''
 	);
 

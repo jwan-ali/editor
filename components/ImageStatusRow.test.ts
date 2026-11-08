@@ -7,8 +7,8 @@ import ImageStatusRow from './ImageStatusRow.svelte';
 import type { UploadState } from '../state/upload.svelte';
 
 // The row is a view over `UploadState`: it reads a handful of fields and calls
-// three of its methods. A stub is enough to pin the one behaviour the view owns
-// — when the expiry timer is paused and resumed.
+// four of its methods. A stub is enough to pin the one behaviour the view owns —
+// when the expiry timer is paused, resumed and released.
 
 /** The fields this component reads, with a failed upload that offers Retry. */
 function makeUpload() {
@@ -21,7 +21,8 @@ function makeUpload() {
 		canCancelUpload: false,
 		canRetryUpload: true,
 		pauseStatusExpiry: vi.fn(),
-		resumeStatusExpiry: vi.fn()
+		resumeStatusExpiry: vi.fn(),
+		releaseStatusPauses: vi.fn()
 	};
 }
 
@@ -166,5 +167,17 @@ describe('ImageStatusRow.svelte', () => {
 		expect(el).not.toBeNull();
 		expect(el?.getAttribute('aria-valuetext')).toBe('2 of 5 images');
 		await unmount(bar);
+	});
+});
+
+describe('ImageStatusRow teardown', () => {
+	it('releases the status holds on unmount', async () => {
+		// The row's listeners TAKE the holds; a removed row fires no
+		// `pointerleave`/`focusout`, so teardown has to give them back or the next
+		// status row never fades.
+		const upload = makeUpload();
+		const instance = await mountRow(upload);
+		unmount(instance);
+		expect(upload.releaseStatusPauses).toHaveBeenCalledOnce();
 	});
 });

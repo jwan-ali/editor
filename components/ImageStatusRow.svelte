@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { CircleAlert, CircleCheck, Info } from '@lucide/svelte';
+	import { onDestroy } from 'svelte';
 	import { asNode, composedActiveElement } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import type { UploadState } from '../state/upload.svelte';
@@ -65,9 +66,19 @@
 	// id cannot be a literal — and the buttons here reference it by IDREF.
 	const rowIds = createFormIds('ed-imgstatus');
 	const messageId = $derived(rowIds.id('msg'));
+	// Dismiss's explanation, exposed as a DESCRIPTION rather than living in
+	// `data-tip` alone: the "why" a row can vanish is not sighted-only.
+	const dismissTipId = $derived(rowIds.id('dismiss-tip'));
+	const dismissTip = $derived(
+		statusName(isSuccess ? 'dismissSuccessTip' : isError ? 'dismissErrorTip' : 'dismissNoticeTip')
+	);
 
 	// The row itself, for the containment test in `onStatusFocusOut`.
 	let rowEl: HTMLDivElement | null = $state(null);
+
+	// A removed row fires no `pointerleave`/`focusout`, so the holds its
+	// listeners took would outlive it and stop the NEXT row from ever fading.
+	onDestroy(() => upload.releaseStatusPauses());
 
 	/** Focus moving BETWEEN the row's own buttons is not the row losing focus.
 	 *
@@ -221,9 +232,9 @@
 		{@render statusButton({
 			label: statusName('dismiss'),
 			onclick: onDismiss,
-			tip: statusName(
-				isSuccess ? 'dismissSuccessTip' : isError ? 'dismissErrorTip' : 'dismissNoticeTip'
-			)
+			tip: dismissTip,
+			describedBy: dismissTipId
 		})}
+		<span class="ed-sr-only" id={dismissTipId}>{dismissTip}</span>
 	</div>
 {/if}

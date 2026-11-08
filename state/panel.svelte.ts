@@ -120,9 +120,26 @@ const PANEL_ROVE_SELECTOR = `.ed-item, .ed-sw, .ed-clear, ${ROVE_BUTTON_SELECTOR
  * row?" two ways — a class in `MenuPanel`, an attribute in `PalettePanel` — so a
  * change to either's styling silently moved one panel's focus target. The
  * attribute is the one both write, and it is the value the roving tab stop
- * already follows. Each panel keeps its OWN fallbacks (first row, empty state,
- * roving stop) beside its markup, because those are per-surface facts. */
-export const PANEL_CHECKED_SELECTOR = '[aria-checked="true"]';
+ * already follows. The fallbacks live below, one per panel KIND: they are
+ * per-surface facts, but facts about a kind rather than about one component. */
+const PANEL_CHECKED_SELECTOR = '[aria-checked="true"]';
+
+/** A LIST panel's focus-on-open target: the checked row when one exists, else the
+ * first row, else the empty state. ONE home — the two list panels each derived
+ * this triad in their own shape for one policy. An unknown active key gets the
+ * FIRST row rather than nothing: the panel's keydown lives on the panel element,
+ * so focusing nothing leaves the trigger outside it and every key lost. */
+const PANEL_FIRST_ITEM_SELECTOR = '.ed-item';
+const PANEL_EMPTY_ITEM_SELECTOR = '.ed-item--empty';
+export function listPanelFocusSelector(hasActive: boolean, itemCount: number): string {
+	if (hasActive) return PANEL_CHECKED_SELECTOR;
+	return itemCount > 0 ? PANEL_FIRST_ITEM_SELECTOR : PANEL_EMPTY_ITEM_SELECTOR;
+}
+
+/** The palette panel's target: the checked swatch, else the roving tab stop
+ * `Swatches` guarantees (`.ed-sw` / `.ed-clear`), which is what a retired colour
+ * falls back to. */
+export const PALETTE_PANEL_FOCUS_SELECTOR = `${PANEL_CHECKED_SELECTOR}, .ed-sw[tabindex="0"], .ed-clear[tabindex="0"]`;
 
 /** The panel's focus-on-open IDENTITY: slot + label, joined with a NUL so a host
  * label containing the delimiter cannot forge another panel's key. One format,

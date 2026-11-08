@@ -4,7 +4,7 @@
 	import type { Editor } from '@tiptap/core';
 	import { runSettled, type WithEditor } from '../actions';
 	import {
-		PANEL_CHECKED_SELECTOR,
+		listPanelFocusSelector,
 		menuPanelRole,
 		panelFocusKey,
 		type MenuId,
@@ -74,30 +74,16 @@
 	// `tabindex={active ? 0 : -1}` are derived from that same flag, so a button
 	// that has one has the other.
 	//
-	// What an UNKNOWN `activeKey` gets is the FIRST row, and it used to get no
-	// focus at all — which read as "better than a wrong row" and was worse. The
-	// panel's keydown lives on the panel element, so a keyboard open that focused
-	// nothing left focus on the trigger, outside it: the menu was open and none of
-	// its keys reached it, and the only way in was to Tab, which the menu treats
-	// as a dismissal. This is reachable without a malformed host config — a
-	// toolbar trigger whose own active state is momentarily unknown (a `menus`
-	// prop swapped mid-open) passes an empty `activeKey` against a populated list.
-	// A first row is not a claim about which one is current: `aria-checked` and
-	// the roving tab stop still say nothing is, and the row is only where focus
-	// starts (`handleMenuKeys` roves from there).
-	// The empty-state sentence is `MENU_EMPTY_MESSAGE` (constants.ts): the live
-	// region's message and the visible text below are one value, so a re-word
-	// cannot reach only one of them.
-	const FOCUS_SELECTOR_FIRST = '.ed-item';
-	/** The empty state, which is the only thing rendered for an empty catalog —
-	 * without it a keyboard open matched nothing, so focus stayed on the trigger
-	 * (outside the element whose keydown handles the arrows, Escape and Tab) and
-	 * the panel was unreachable from the keyboard. */
-	const FOCUS_SELECTOR_EMPTY = '.ed-item--empty';
-	const focusSelector = $derived.by(() => {
-		if (items.some((item) => item.key === activeKey)) return PANEL_CHECKED_SELECTOR;
-		return items.length > 0 ? FOCUS_SELECTOR_FIRST : FOCUS_SELECTOR_EMPTY;
-	});
+	// Focus-on-open: the checked row, else the first, else the empty state. The
+	// policy and both fallbacks are `state/panel.svelte.ts`'s —
+	// `listPanelFocusSelector` — because this and `PalettePanel` are two panels of
+	// one kind. See docs/details/editor-focus.md.
+	const focusSelector = $derived(
+		listPanelFocusSelector(
+			items.some((item) => item.key === activeKey),
+			items.length
+		)
+	);
 
 	/** One row's dispatch, through the shared ladder: the menu closes on SUCCESS
 	 * only, and a failure is announced rather than swallowed — `withEditor` folds a

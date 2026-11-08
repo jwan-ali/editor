@@ -1148,11 +1148,20 @@
 		// A decline is the documented NORMAL answer for a stale band (a row
 		// deleted under an open bubble), so `decline()` announces it as well as
 		// reporting it in DEV.
+		// THREE states, not two: a non-band id dispatches through the shared
+		// registry; a band id WITH its table dispatches band-scoped; a band id whose
+		// table is gone is the stale-band DECLINE. Folding the third into the
+		// registry arm ran the band action against the caret instead of the band.
 		const bandCommand = bandCommandOf(id);
-		const outcome =
-			ed && tableEl && bandCommand
-				? runSettled(id, () => bandCommand(ed, handle?.index, tableEl))
-				: runSettled(id, () => runAction(id));
+		let outcome: boolean | Promise<boolean>;
+		if (!bandCommand) {
+			outcome = runSettled(id, () => runAction(id));
+		} else if (ed && tableEl) {
+			outcome = runSettled(id, () => bandCommand(ed, handle?.index, tableEl));
+		} else {
+			decline();
+			return;
+		}
 		// A SYNCHRONOUS outcome takes the synchronous path, deliberately: `act` is
 		// `async` only because the MOVE commands are, and awaiting a plain boolean
 		// would push the teardown into a microtask — so insert/delete/header would
