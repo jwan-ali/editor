@@ -189,8 +189,10 @@ export const FIND_STEP_NO_TERM_REASON = 'Stepping unavailable without a search t
 export const FIND_PANEL_LABEL = 'Find and replace';
 
 /** The find bar's CONTROL names and placeholders, overridable per key through
- * `EditorLabels.findControls`. One entry serves both the visible text and the
- * accessible name, so a rename keeps the name containing the label (WCAG 2.5.3). */
+ * `EditorLabels.findControls`. Where the visible word IS the name, one key
+ * serves both, so a rename keeps the name containing the label (WCAG 2.5.3);
+ * the replace and undo verbs keep a short visible word (`replaceVisible`,
+ * `undoVisible`) beside their longer name (`replaceOne`, `undoReplaceAll`). */
 export const FIND_CONTROL_LABELS = Object.freeze({
 	find: 'Find',
 	findPlaceholder: 'Find…',
@@ -696,6 +698,7 @@ export const IMAGE_STATUS_LABELS = Object.freeze({
 	dismissErrorTip: 'Dismiss upload error',
 	dismissNoticeTip: 'Dismiss upload message'
 });
+
 export function rowHandleLabel(index: number): string {
 	return `Row ${index} actions`;
 }
