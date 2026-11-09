@@ -302,6 +302,14 @@ export function createPanelState(opts: {
 	}
 
 	function closeMenu() {
+		// Latched like every other entry point. Post-teardown this is already a
+		// no-op in practice (the slot is null and the hook registries are empty),
+		// but the latch is the stated invariant, not the observations that happen
+		// to hold — `destroy()` itself calls this BEFORE closing the latch, which
+		// is why the guard does not strand its own final close. Deliberately not
+		// guarded like `setSlot`: a close is safe to repeat, and a host's
+		// teardown sequence must not depend on which close it called first.
+		if (!latch.guard()) return;
 		if (!openMenu) return;
 		const closing = openMenu;
 		openMenu = null;
@@ -369,6 +377,11 @@ export function createPanelState(opts: {
 		triggerEls.set(currentId, el);
 		return {
 			update: (next: MenuId) => {
+				// Latched like the setup above: an action's `update` runs when its
+				// id prop changes, and a host on the `internals` seam can change it
+				// after `destroy()` — which emptied this map and would otherwise get
+				// a fresh entry, the exact repopulation the setup guard prevents.
+				if (!latch.guard()) return;
 				if (triggerEls.get(currentId) === el) triggerEls.delete(currentId);
 				currentId = next;
 				triggerEls.set(currentId, el);

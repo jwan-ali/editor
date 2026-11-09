@@ -2124,21 +2124,34 @@ describe('every teardown-owning store in state/ refuses work after destroy()', (
 			...body.matchAll(/\n\t\tset\s+(\w+)\s*\([^)]*\)\s*\{([\s\S]*?)\n\t\t\},/g)
 		].map(([, name, fnBody]) => ({ name: name as string, fnBody: fnBody as string }));
 		expect(setters.length, 'the setter accessors this fence reads').toBeGreaterThan(4);
-		// The link form's state lives in its own store, so the bubble's setters
-		// for it DELEGATE. The fence follows the delegation rather than
+		// The subordinate forms' state lives in its own stores, so the bubble's
+		// setters for it DELEGATE. The fence follows the delegation rather than
 		// accepting it: the delegate's setter is the one that consults a latch,
 		// and a delegation with no guard behind it would be exactly the defect
-		// this fence exists for.
-		const linkFile = walkModule(['.ts'], { includeServer: false }).find(
-			(f) => f.rel === 'state/link-form.svelte.ts'
+		// this fence exists for. Both form stores are walked for the same reason
+		// `link-form.svelte.ts` was: a second delegate is the same situation, not
+		// an exemption.
+		const formBodies = new Map(
+			[
+				['link', 'state/link-form.svelte.ts'],
+				['imageAlt', 'state/image-alt-form.svelte.ts']
+			].map(([target, rel]) => {
+				const file = walkModule(['.ts'], { includeServer: false }).find((f) => f.rel === rel);
+				expect(file, `the ${target} form store is walked`).toBeTruthy();
+				return [target, blankSourceComments(file!.source)] as const;
+			})
 		);
-		expect(linkFile, 'the link form store is walked').toBeTruthy();
-		const linkBody = blankSourceComments(linkFile!.source);
+		const linkBody = formBodies.get('link')!;
 		for (const { name, fnBody } of setters) {
-			if (/^\s*link\.\w+\s*=\s*v;\s*$/.test(fnBody)) {
+			const delegation = /^\s*(link|imageAlt)\.(\w+)\s*=\s*v;\s*$/.exec(fnBody);
+			if (delegation) {
+				// Match the DELEGATED setter's name, not the accessor's: the image
+				// form's store names its fields `open` / `alt` / `input`, while the
+				// bubble exposes them as `contextImageAlt…`.
+				const [, target, field] = delegation;
 				const delegated = new RegExp(
-					`set\\s+${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n\\t\\t\\},`
-				).exec(linkBody)?.[1];
+					`set\\s+${field}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n\\t\\t\\},`
+				).exec(formBodies.get(target!)!)?.[1];
 				expect(delegated, `the delegated set ${name} exists`).toBeTruthy();
 				expect(delegated!, `the delegated set ${name} consults the latch`).toMatch(
 					/latch\.guard\(\)/

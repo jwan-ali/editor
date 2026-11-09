@@ -25,15 +25,11 @@ import {
 	rectMidX,
 	REPOSITION_EPSILON_PX
 } from '../placement';
-import {
-	composedElementFromEvent,
-	focusedChain,
-	isDetached,
-	selectImageElement
-} from '../menu-dom';
+import { composedElementFromEvent, focusedChain, isDetached } from '../menu-dom';
 import { BUBBLE_ROVE_SELECTOR, focusEdge } from '../roving';
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from '../panel-focus';
 import { createHoverTracker } from './hover';
+import { createImageAltFormState } from './image-alt-form.svelte';
 import { createLinkFormState } from './link-form.svelte';
 import { createCaretTick, type CaretTickStore } from './caret-tick.svelte';
 import { createRafCoalescer } from './raf-coalesce';
@@ -249,9 +245,6 @@ export function createContextMenuState(opts: {
 	//
 	// See docs/details/editor-bubbles.md §"No selection menu right now".
 	let selectionBlock = $state<'pointer' | 'outside' | null>(null);
-	let contextImageAltOpen = $state(false);
-	let contextImageAlt = $state('');
-	let contextImageAltInput = $state<HTMLInputElement | null>(null);
 	let contextMenuEl = $state<HTMLDivElement | null>(null);
 
 	let activeContextEl: HTMLElement | null = null;
@@ -306,6 +299,17 @@ export function createContextMenuState(opts: {
 		}
 	});
 
+	/**
+	 * The IMAGE bubble's alt-text form, in its own store — the sibling of `link`
+	 * above, and the same division of labour: the bubble drives the form's
+	 * lifecycle (the funnel closes it whenever the bubble dies, `runEditImageHook`
+	 * opens it), and the form's state has one home.
+	 *
+	 * No `getContextTarget`: unlike the link form it has no draft-target question,
+	 * because its opener has already parked the selection on the image it edits.
+	 */
+	const imageAlt = createImageAltFormState({ getReadonly: () => opts.getReadonly() });
+
 	// Teardown latch, declared with the rest of the module state rather than
 	// next to the refresh coalescer below: `announce` reads it, and a
 	// TDZ-looking reference far above its declaration reads as one.
@@ -324,7 +328,7 @@ export function createContextMenuState(opts: {
 	const hover = createHoverTracker({
 		getMenus: () => opts.getMenus?.() ?? editorMenus,
 		getContainerEl: opts.getContainerEl,
-		isFormOpen: () => link.contextLinkOpen || contextImageAltOpen,
+		isFormOpen: () => link.contextLinkOpen || imageAlt.open,
 		getMenu: () => contextMenu,
 		getMenuEl: () => contextMenuEl,
 		openMenu: (type, el) => openContextMenu(type, el),
@@ -355,7 +359,7 @@ export function createContextMenuState(opts: {
 		const noPriorBubble = contextMenu === null;
 		return {
 			replacesTarget: next !== null && !noPriorBubble && !sameContextTarget(next, contextMenu!),
-			formTakesOver: next !== null && noPriorBubble && (link.contextLinkOpen || contextImageAltOpen)
+			formTakesOver: next !== null && noPriorBubble && (link.contextLinkOpen || imageAlt.open)
 		};
 	}
 
@@ -384,8 +388,7 @@ export function createContextMenuState(opts: {
 			const pendingHover = hover.pendingTarget();
 			if (pendingHover && pendingHover !== menu.el) hover.cancelPendingOpen();
 		}
-		if (menu === null && contextMenu === null && !link.contextLinkOpen && !contextImageAltOpen)
-			return;
+		if (menu === null && contextMenu === null && !link.contextLinkOpen && !imageAlt.open) return;
 		// Both predicates are read BEFORE the write below, or they are
 		// unreachable: `contextMenu = menu` a few lines on makes
 		// `contextMenu === null` false for every non-null `menu`.
@@ -476,9 +479,9 @@ export function createContextMenuState(opts: {
 	 * the pair, and the link arm deliberately keeps `linkHref` for the preview
 	 * card the close returns to.
 	 *
-	 * The LINK half belongs to the link store (its flags and its mirror are one
-	 * verb there, and that store's docstring says why); the IMAGE-ALT half is the
-	 * bubble's, because that form renders inside the image bubble and nowhere else.
+	 * BOTH halves belong to their own stores (`state/link-form.svelte.ts`,
+	 * `state/image-alt-form.svelte.ts`): the bubble owns the funnel's decision of
+	 * WHEN to close a form, and each store owns what closing means for its state.
 	 *
 	 * **The `linkHref` half is a side effect here, and the funnel does not rely on
 	 * it.** `setMenu` clears the mirror itself, through `setMirrorHref('')`, for
@@ -489,7 +492,7 @@ export function createContextMenuState(opts: {
 	 */
 	function closeSubordinateForms(): void {
 		link.closeSubordinateForms();
-		contextImageAltOpen = false;
+		imageAlt.close();
 	}
 
 	/** Close the menu (releasing its anchor and subordinates). */
@@ -689,7 +692,7 @@ export function createContextMenuState(opts: {
 			if (contextMenu) setMenu(null);
 			return;
 		}
-		if (link.contextLinkOpen || contextImageAltOpen || opts.getOpenMenu() === 'find') return;
+		if (link.contextLinkOpen || imageAlt.open || opts.getOpenMenu() === 'find') return;
 		// One branch, because the two latches it replaces are mutually exclusive in
 		// practice (an in-container press cannot also be an outside one) and both
 		// answered the same question. `pointer` is named rather than folded into
@@ -971,34 +974,12 @@ export function createContextMenuState(opts: {
 
 	/** `hook: 'editImage'` — open the image bubble's alt-text form.
 	 *
-	 * Its own function because it owns a selection move, a state seed and its own
-	 * focus continuation, none of which the registry dispatch beside it knows
-	 * about.
+	 * A thin adapter now that the form's state has its own store: the hook owns
+	 * the dispatch decision, and `openForm` owns the selection move, the draft
+	 * seed and the focus continuation.
 	 */
 	function runEditImageHook(editor: Editor, menu: ContextMenuTarget): boolean {
-		if (opts.getReadonly() || menu.type !== 'image' || !selectImageElement(editor, menu.el))
-			return false;
-		let alt: string;
-		try {
-			const attrs = editor.getAttributes('image');
-			alt = typeof attrs.alt === 'string' ? attrs.alt : '';
-		} catch {
-			// Editor torn down between the liveness check and the read: there
-			// is no image to retitle, so the action declines rather than
-			// opening an alt form seeded from nothing.
-			return false;
-		}
-		contextImageAlt = alt;
-		contextImageAltOpen = true;
-		// `tick()` rejects when any $effect throws, so the trailing catch
-		// keeps a torn-down tick off the unhandled-rejection path — every
-		// sibling async continuation in this file does the same.
-		fireAndForget(
-			tick().then(() => {
-				if (contextImageAltOpen) contextImageAltInput?.focus();
-			})
-		);
-		return true;
+		return imageAlt.openForm(editor, menu);
 	}
 
 	/**
@@ -1299,27 +1280,28 @@ export function createContextMenuState(opts: {
 		set contextLinkTextInput(v: HTMLInputElement | null) {
 			link.contextLinkTextInput = v;
 		},
+		/**
+		 * The image-alt form's surface, DELEGATED — the link form's accessors
+		 * above are the same seam for the same reason: the components bind one
+		 * object and the state (with its teardown guards) has one home.
+		 */
 		get contextImageAltOpen() {
-			return contextImageAltOpen;
+			return imageAlt.open;
 		},
 		set contextImageAltOpen(v: boolean) {
-			if (!latch.guard()) return;
-			contextImageAltOpen = v;
+			imageAlt.open = v;
 		},
 		get contextImageAlt() {
-			return contextImageAlt;
+			return imageAlt.alt;
 		},
 		set contextImageAlt(v: string) {
-			if (!latch.guard()) return;
-			contextImageAlt = v;
+			imageAlt.alt = v;
 		},
 		get contextImageAltInput() {
-			return contextImageAltInput;
+			return imageAlt.input;
 		},
 		set contextImageAltInput(v: HTMLInputElement | null) {
-			// Guarded for the reason `contextLinkInput` above states.
-			if (!latch.guard()) return;
-			contextImageAltInput = v;
+			imageAlt.input = v;
 		},
 		get linkHref() {
 			return link.linkHref;
@@ -1428,6 +1410,7 @@ export function createContextMenuState(opts: {
 			// a re-open, so a close must keep it. That is a correct answer for a
 			// close and the wrong one for a TEARDOWN.
 			link.beginTeardown();
+			imageAlt.beginTeardown();
 			refreshCoalescer.destroy();
 			// The channel's own teardown drops a queued repaint and blanks the region,
 			// so nothing it queued can outlive the store whose region reads it.
@@ -1456,22 +1439,15 @@ export function createContextMenuState(opts: {
 			// rewiring host driving this store without a component cannot strand a
 			// detached node on a store whose handlers stay reachable. The list has
 			// to be read off the `bind:` sites, not off the components — and the
-			// LINK form's two are the link store's, released by its own teardown
+			// forms' bound nodes are their stores', released by their own teardowns
 			// above.
 			contextMenuEl = null;
-			contextImageAltInput = null;
-			// …and the alt-text draft, which no close clears on purpose and which
-			// therefore survived teardown. It is the same argument the link form's
-			// drafts get: a close keeps what the user typed, and a TEARDOWN has
-			// nothing left to re-open into — while the returned handlers stay
-			// reachable on an `internals` seam, so the alt text would outlive the
-			// component that held it.
-			contextImageAlt = '';
 			setMenu(null);
-			// The link store's latch, closed AFTER the funnel: the funnel clears
-			// the form's flags through the same verb the live path uses, and a
-			// closed latch would refuse it.
+			// The forms' latches, closed AFTER the funnel: the funnel clears their
+			// flags through the same verbs the live paths use, and a closed latch
+			// would refuse it.
 			link.destroy();
+			imageAlt.destroy();
 			// The teardown latch goes LAST, after the funnel's own final write:
 			// it is what makes the funnel refuse, so closing it any earlier
 			// strands `contextMenu` and the anchor node this call exists to
