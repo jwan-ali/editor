@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { CircleAlert, CircleCheck, Info } from '@lucide/svelte';
 	import { onDestroy } from 'svelte';
-	import { asNode, composedActiveElement } from '../menu-dom';
+	import { asNode } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import type { UploadState } from '../state/upload.svelte';
 	import {
@@ -98,14 +98,12 @@
 	}
 
 	/**
-	 * A pointer parked on the row holds it too: the expiry is a READING timer, and a
-	 * mouse user studying a failure had it vanish at `IMAGE_STATUS_MS` (WCAG 2.2.1).
-	 * It reuses `resumeStatusExpiry`, so the re-arm budget stays one mechanism; the
-	 * `contains` guard stops a pointer leave restarting what focus stopped.
+	 * A pointer parked on the row holds it too (the expiry is a READING timer, and a
+	 * mouse user studying a failure had it vanish at `IMAGE_STATUS_MS`, WCAG 2.2.1).
+	 * Released UNCONDITIONALLY: the reason set is the containment test, so the
+	 * `'focus'` reason still holds it — an early return here orphaned `'pointer'`.
 	 */
 	function onStatusPointerLeave() {
-		const active = asNode(composedActiveElement());
-		if (active && rowEl?.contains(active)) return;
 		upload.resumeStatusExpiry('pointer');
 	}
 </script>

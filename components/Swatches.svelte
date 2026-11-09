@@ -1,11 +1,11 @@
 <script module lang="ts">
 	import { COLOR_NAMES } from '../constants';
 
-	// COLOR_NAMES is exhaustive over the palette hexes (a missing name is a
-	// compile error there); documents can still reference retired hexes, so the
-	// lookup runs through a widened string-keyed view and falls back to a NAME.
-	// Invariant — module scope: one instance per app, not per component.
-	const NAMED: Readonly<Record<string, string>> = COLOR_NAMES;
+	// COLOR_NAMES is exhaustive over the palette hexes; documents can still hold
+	// retired ones, so the lookup is a widened string-keyed view and falls back to
+	// a NAME. A Map, not the record: `constructor` must not answer from
+	// `Object.prototype`. Module scope — one instance per app, not per component.
+	const NAMED: ReadonlyMap<string, string> = new Map(Object.entries(COLOR_NAMES));
 </script>
 
 <script lang="ts">
@@ -34,7 +34,7 @@
 	/** Human-readable name for aria-label/tooltips — hex codes read terribly. */
 	function colorName(hex: string): string {
 		// A sentence containing the hex, not the bare hex: this is announced.
-		return NAMED[hex.toLowerCase()] ?? customColorLabel(hex);
+		return NAMED.get(hex.toLowerCase()) ?? customColorLabel(hex);
 	}
 
 	// Stored colors can arrive in any case (pasted HTML, older documents) and

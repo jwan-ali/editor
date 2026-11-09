@@ -134,6 +134,23 @@ describe('ImageStatusRow.svelte', () => {
 		await unmount(instance);
 	});
 
+	it('releases the pointer hold even while focus stays inside the row', async () => {
+		// The reason set is the containment test: a `pointerleave` that skipped
+		// `resumeStatusExpiry` left `'pointer'` recorded after the focus reason
+		// resumed, so the row never faded again. Focus staying inside is the
+		// `'focus'` reason's job, not a reason to keep the pointer one.
+		const upload = makeUpload();
+		const instance = await mountRow(upload);
+		const [retry] = rowButtons();
+		retry!.focus();
+		expect(document.activeElement).toBe(retry);
+
+		document.body.querySelector('.ed-imgstatus')!.dispatchEvent(new Event('pointerleave'));
+		expect(upload.resumeStatusExpiry).toHaveBeenCalledWith('pointer');
+
+		await unmount(instance);
+	});
+
 	it('draws the bar only while a transfer runs, and names the unit it counts', async () => {
 		// The attempt's counters survive the attempt ENDING (`resetAttemptState`
 		// runs on cancel, on the stale clear and on the next acquire), so a
