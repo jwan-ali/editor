@@ -23,7 +23,7 @@ async function mountPanelWithStore(readonly: boolean) {
 		props: { panel, find, readonly, closeFindBar: vi.fn() }
 	});
 	await tick();
-	return { instance, find };
+	return { instance, find, panel };
 }
 
 async function mountPanel(readonly: boolean) {
@@ -51,6 +51,32 @@ describe('FindPanel mode split', () => {
 		try {
 			expect(document.body.querySelector('button[aria-label="Next match"]')).not.toBe(null);
 			expect(document.body.querySelector('button[aria-label="Toggle replace"]')).not.toBe(null);
+		} finally {
+			await unmount(instance);
+			document.body.replaceChildren();
+		}
+	});
+});
+
+describe('FindPanel keyboard reachability', () => {
+	it('keeps the bar open when Tab moves focus through its controls', async () => {
+		// The panel's shared keydown dismisses on Tab, which made every control
+		// after the search field pointer-only. `PANEL_TRAITS.find.tab` is the
+		// exception; the input handler owns only Enter and Escape.
+		const { instance, panel } = await mountPanelWithStore(false);
+		try {
+			panel.toggleMenu('find', document.createElement('button'));
+			await tick();
+			const input = document.body.querySelector<HTMLInputElement>('input');
+			expect(input).not.toBe(null);
+			const tab = new KeyboardEvent('keydown', {
+				key: 'Tab',
+				bubbles: true,
+				cancelable: true
+			});
+			input!.dispatchEvent(tab);
+			expect(panel.openMenu).toBe('find');
+			expect(tab.defaultPrevented).toBe(false);
 		} finally {
 			await unmount(instance);
 			document.body.replaceChildren();
@@ -108,6 +134,24 @@ describe('FindPanel replace availability', () => {
 				false
 			);
 			expect(replaceAll().disabled).toBe(false);
+		} finally {
+			await unmount(instance);
+			document.body.replaceChildren();
+		}
+	});
+});
+
+describe('FindPanel option group', () => {
+	it('names the three option toggles as one group', async () => {
+		// Unnamed, the three `aria-pressed` toggles are unrelated siblings inside
+		// the dialog: nothing says they are one set of search options.
+		const instance = await mountPanel(true);
+		try {
+			const group = document.body.querySelector('[role="group"]');
+			expect(group, 'the option toggles are grouped').toBeTruthy();
+			expect(group!.classList.contains('ed-findopts')).toBe(true);
+			expect(group!.getAttribute('aria-label')).toBe('Search options');
+			expect(group!.querySelectorAll('button').length, 'all three toggles').toBe(3);
 		} finally {
 			await unmount(instance);
 			document.body.replaceChildren();

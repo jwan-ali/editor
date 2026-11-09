@@ -867,7 +867,7 @@
 		// is always null there and every move falls through to the caret
 		// fallback.
 		const hovered = asElement(target)?.closest('table') as HTMLTableElement | null;
-		// The POINTER's claim, written on EVERY move — including the moves that
+		// The POINTER's TABLE, written on EVERY move — including the moves that
 		// find no table, which is what RELEASES it. It is what tells the caret
 		// path that the band is not its to move (see `hoveredTableEl`), so it
 		// has to be current rather than "the last table the pointer was over":
@@ -894,13 +894,22 @@
 			releasePointerClaim();
 			return;
 		}
-		bandLiveForPointer = true;
 		// One table-rect read per move, threaded into BOTH consumers —
 		// `pointerToCell` and `targetBandRect` each need it, and letting either
 		// re-read its own is a forced layout per reader on every pointermove.
 		const rect = tableEl.getBoundingClientRect();
 		const info = pointerToCell(tableEl, e.clientX, e.clientY, rect);
 		if (!info) return;
+		// LIVENESS follows a HIT, not a table under the pointer. Written above
+		// `pointerToCell` it also covered moves landing in a table's border, cell
+		// padding or caption, so a geometry miss left it `true` with no fresh set
+		// — and `onHandleFocusOut` refuses to drop the band while it is set,
+		// stranding a caret-derived band behind a keyboard user who tabbed off
+		// it. `hoveredTableEl` above answers the DIFFERENT question (whose table
+		// owns the band) and is written on every move on purpose. Still written
+		// before `replaceHandles`: a REFUSED write (a handle holds focus) is a
+		// pointer that IS over the band.
+		bandLiveForPointer = true;
 		// Hysteresis is per table: crossing into another table recomputes
 		// even when the row/column indices coincide with the previous set
 		// (computeHandles alone would return the stale positions).

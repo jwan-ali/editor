@@ -31,20 +31,13 @@
 		onkeydown?: (e: KeyboardEvent) => void;
 		/**
 		 * The arrow axis the shared panel keys consume. `'vertical'` (default) for
-		 * a list-shaped panel; `'both'` for a surface that is genuinely
-		 * two-dimensional.
+		 * a list-shaped panel; `'both'` for a two-dimensional one.
 		 *
-		 * It is a prop rather than a constant in `panel.svelte.ts` because the
-		 * axis is a property of THIS surface's content and sits beside its `role`
-		 * for that reason. The swatch palettes are the case that needs it: they
-		 * are a `flex-wrap` row carrying `role="menu"`, so under the
-		 * vertical default ArrowLeft/ArrowRight were neither consumed nor acted
-		 * on while Up/Down stepped sideways along the strip — the inverse of the
-		 * spatial mapping ARIA expects, and a composite widget that a keyboard user
-		 * cannot traverse in its own orientation.
-		 *
-		 * Only read when `onkeydown` is omitted; a caller supplying its own
-		 * handler owns its own axis.
+		 * A prop, not a constant, because the axis is a property of THIS surface's
+		 * content: the swatch palettes are a `flex-wrap` row with `role="menu"`, so
+		 * the vertical default left Left/Right unconsumed while Up/Down stepped
+		 * sideways — the inverse of ARIA's spatial mapping. Only read when
+		 * `onkeydown` is omitted.
 		 */
 		arrows?: 'vertical' | 'both' | 'horizontal';
 		/**
@@ -55,6 +48,9 @@
 		 * the two by testing `:focus-visible` on the trigger. Naming the selector
 		 * is therefore how a panel declares that it is keyboard-reachable at all,
 		 * so the decision belongs to the panel and not to the shell.
+		 *
+		 * The find bar is the exception: it takes its field on EVERY open (mouse
+		 * included) after its seed → apply → tick pipeline, from its own store.
 		 */
 		focusSelector?: string;
 		/**

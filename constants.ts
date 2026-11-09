@@ -241,6 +241,8 @@ export const FIND_CONTROL_LABELS = Object.freeze({
 	wholeWord: 'Whole word',
 	wholeWordUnavailable: 'Whole word (unavailable with regex)',
 	regex: 'Use regular expression',
+	/** The three option toggles' GROUP name (`FindPanel`'s `.ed-findopts`). */
+	findOptions: 'Search options',
 	previous: 'Previous match',
 	next: 'Next match',
 	close: 'Close',

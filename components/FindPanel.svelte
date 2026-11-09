@@ -175,7 +175,9 @@
 				}}
 				onkeydown={(e) => findInputKeys(e, 'find')}
 			/>
-			<span class="ed-row ed-findopts">
+			<!-- A NAMED group: three `aria-pressed` toggles read as unrelated
+			     siblings inside the dialog without one. -->
+			<span class="ed-row ed-findopts" role="group" aria-label={controlName('findOptions')}>
 				{@render findToggle({
 					Icon: CaseSensitive,
 					label: controlName('matchCase'),

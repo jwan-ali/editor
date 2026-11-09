@@ -195,6 +195,39 @@ describe('panel state', () => {
 		expect(document.activeElement).not.toBe(trg);
 	});
 
+	it('panelKeys: Tab inside a DIALOG panel stays open so its controls stay reachable', () => {
+		// `find` and `link` declare `tab: 'native'`. Dismissing on Tab made every
+		// control after the first field pointer-only — the find bar's option
+		// toggles, steppers and replace row, the link form's second field.
+		for (const id of ['find', 'link'] as const) {
+			const p = makePanel();
+			p.toggleMenu(id, document.createElement('button'));
+			const input = document.createElement('input');
+			const e = new KeyboardEvent('keydown', {
+				key: 'Tab',
+				cancelable: true
+			}) as unknown as KeyboardEvent;
+			Object.defineProperty(e, 'target', { value: input });
+			p.panelKeys(e);
+			expect(p.openMenu, id).toBe(id);
+			expect(e.defaultPrevented, id).toBe(false);
+		}
+	});
+
+	it('panelKeys: Tab during an IME composition does not dismiss a menu', () => {
+		// The shared policy exempts composition (Tab cycles IME candidates); the
+		// panel's own arm used to re-spell the policy without that guard.
+		const p = makePanel();
+		p.toggleMenu('color', document.createElement('button'));
+		const e = new KeyboardEvent('keydown', {
+			key: 'Tab',
+			isComposing: true,
+			cancelable: true
+		}) as unknown as KeyboardEvent;
+		p.panelKeys(e);
+		expect(p.openMenu).toBe('color');
+	});
+
 	it('panelKeys: Tab closes only the panel that HELD the slot', () => {
 		// A keydown can arrive a frame after the slot changed hands (Svelte unmounts
 		// the displaced panel asynchronously), so the close is scoped to the owner

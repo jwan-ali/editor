@@ -6,7 +6,7 @@
 
 import type { Action } from 'svelte/action';
 import { isDetached, observeSize } from '../menu-dom';
-import { handleMenuKeys, isTypingTarget, ROVE_BUTTON_SELECTOR } from '../roving';
+import { handleDismissKeys, handleMenuKeys, isTypingTarget, ROVE_BUTTON_SELECTOR } from '../roving';
 import {
 	attachBelowOrFlipAbove,
 	chromeHeightPx,
@@ -156,26 +156,32 @@ type PanelTrait = {
 	/** The panel reclaims focus in its OWN close hook, so Escape must not pull
 	 * focus back to the trigger. */
 	readonly selfRefocus: boolean;
+	/** `'dismiss'` closes on Tab (the menu contract); `'native'` leaves the key to
+	 * the browser, so a dialog's other controls stay tabbable. */
+	readonly tab: 'dismiss' | 'native';
 };
 
 /** The trait a panel gets unless its entry below says otherwise. FROZEN, and
  * shared by seven entries: see `PanelTrait`. */
-const DEFAULT_PANEL_TRAIT: PanelTrait = Object.freeze({ align: 'start', selfRefocus: false });
+const DEFAULT_PANEL_TRAIT: PanelTrait = Object.freeze({
+	align: 'start',
+	selfRefocus: false,
+	tab: 'dismiss'
+});
 
 /**
- * Every panel's trait, EXHAUSTIVE over `MenuId` — the property the two exception
- * sets this replaces had given up: a sixth panel or fifth palette fails to
- * compile until it is declared here, which is the rule `PALETTE_IDS` states for
- * every `Record<MenuId, …>` in the module. Seven entries name the shared frozen
- * default rather than restating it; the two that differ are the whole list of
- * exceptions, so `align`/`selfRefocus` are read from here and nowhere else.
+ * Every panel's trait, EXHAUSTIVE over `MenuId`: a sixth panel or fifth palette
+ * fails to compile until it is declared here, which is the rule `PALETTE_IDS`
+ * states for every `Record<MenuId, …>` in the module. Seven entries name the
+ * shared frozen default; `find` is the only end-anchored panel, and `find`/`link`
+ * are the two that reclaim focus in their own close hooks (the find bar returns
+ * the caret to the document, the link form hands it to its first field).
  *
  * The four palettes are LISTED rather than spread from that tuple on purpose: a
  * spread would cover a new id automatically, and covering it silently is the
- * defect. Two ids differ from the default — `find` is the only end-anchored
- * panel, and `find`/`link` are the two that reclaim focus in their own close
- * hooks (the find bar returns the caret to the document, the link form hands it
- * to its first field).
+ * defect. `find` and `link` also declare `tab: 'native'` — they are DIALOGS with
+ * more than one tab stop, and the menu dismissal would take every control after
+ * the first field out of the keyboard's reach.
  */
 const PANEL_TRAITS: Record<MenuId, PanelTrait> = {
 	blockType: DEFAULT_PANEL_TRAIT,
@@ -185,8 +191,8 @@ const PANEL_TRAITS: Record<MenuId, PanelTrait> = {
 	highlight: DEFAULT_PANEL_TRAIT,
 	ctxColor: DEFAULT_PANEL_TRAIT,
 	ctxHighlight: DEFAULT_PANEL_TRAIT,
-	link: { align: 'start', selfRefocus: true },
-	find: { align: 'end', selfRefocus: true }
+	link: { align: 'start', selfRefocus: true, tab: 'native' },
+	find: { align: 'end', selfRefocus: true, tab: 'native' }
 };
 
 export function createPanelState(opts: {
@@ -505,17 +511,17 @@ export function createPanelState(opts: {
 
 	function panelKeys(e: KeyboardEvent, arrows: 'vertical' | 'both' | 'horizontal' = 'vertical') {
 		// Tab, above the typing guard for the same reason Escape is handled
-		// separately below: the guard is about ARROWS. Dismissing is the shared
-		// contract (`roving.ts#handleDismissKeys`), so this is that policy, not a
-		// second spelling of it.
-		//
-		// NO trigger refocus, unlike the Escape arm: the browser is already moving
-		// focus forward, and pulling it back to the toolbar button would undo the
-		// Tab. NO preventDefault for the same reason. The scoped close is kept —
-		// a keydown can arrive a frame after the slot changed hands.
+		// separately: the guard is about ARROWS, not dismissal. The dismissal is
+		// `handleDismissKeys` (so Tab also gets its IME exemption); no refocus and
+		// no preventDefault, because the browser is already moving focus forward,
+		// and the close stays scoped because a keydown can arrive a frame after
+		// the slot changed hands.
 		if (e.key === 'Tab') {
 			const owner = openMenu;
-			if (owner) closeIfMenu(owner);
+			if (!owner) return;
+			// A dialog keeps the key: see `PANEL_TRAITS.link` / `.find`.
+			if (PANEL_TRAITS[owner].tab === 'native') return;
+			handleDismissKeys(e, () => closeIfMenu(owner));
 			return;
 		}
 		// Escape always closes (even from inputs — the find bar's own inputs
