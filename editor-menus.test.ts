@@ -13,6 +13,7 @@ import {
 	isHrefGatedAction,
 	registerContextAction,
 	resetWarnOnceLedger,
+	resolveCodeBlockSelectionActions,
 	resolveMenuActions,
 	resolveMenuActionsMemo,
 	resolveSelectionTableActions,
@@ -107,6 +108,26 @@ describe('editorMenus config', () => {
 	it('table has no readonly actions; the readonly text menu is copy-only', () => {
 		expect(resolveMenuActions('table', true)).toEqual([]);
 		expect(resolveMenuActions('text', true).map((a) => a.id)).toEqual(['copyText']);
+	});
+
+	it('a code-block selection resolves to the copy actions only', () => {
+		// A code block holds no marks and no link, so the formatting rows are
+		// dropped rather than rendered as dead controls. Both modes are asserted
+		// because the resolver caches them apart.
+		expect(resolveCodeBlockSelectionActions().map((a) => a.id)).toEqual(['copyText']);
+		expect(resolveCodeBlockSelectionActions(editorMenus, true).map((a) => a.id)).toEqual([
+			'copyText'
+		]);
+
+		// A host list keeps only its copy ids — `copy` included, since it is one of
+		// the two ids `isCopyAction` defines, and the filter is that predicate.
+		const mine = {
+			...editorMenus,
+			text: { ...editorMenus.text, edit: ['bold', 'copy', 'copyText'] }
+		};
+		expect(resolveCodeBlockSelectionActions(mine).map((a) => a.id)).toEqual(['copy', 'copyText']);
+		// …and the filtered answer is cached per config.
+		expect(resolveCodeBlockSelectionActions(mine)).toBe(resolveCodeBlockSelectionActions(mine));
 	});
 
 	it('edit menus resolve to registry entries in config order', () => {

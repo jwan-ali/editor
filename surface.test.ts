@@ -345,6 +345,9 @@ const ALSO_PINNED = [
 	// The memo's SELECTION-scoped sibling: the filter and its identity cache in one
 	// place, shared with the bubble so the two cannot diverge.
 	'resolveSelectionTableActions',
+	// The code-block half of that rule: a host rebuilding the selection bubble
+	// would otherwise re-spell "only the copy actions apply inside a code block".
+	'resolveCodeBlockSelectionActions',
 	// One rect comparison for the four surfaces that ask it — a host re-anchoring
 	// its own overlay needs the same tolerance, not a fifth hand-written walk.
 	'sameRectWithin',

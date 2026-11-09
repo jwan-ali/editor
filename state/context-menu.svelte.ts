@@ -10,6 +10,7 @@ import {
 	editorMenus,
 	isCopyAction,
 	lookupContextAction,
+	resolveCodeBlockSelectionActions,
 	resolveMenuActionsMemo,
 	resolveSelectionTableActions,
 	sectionActionIds,
@@ -135,6 +136,20 @@ export function isTableActive(editor: Editor | null | undefined): boolean {
 }
 
 /**
+ * Is the caret inside a `codeBlock`? The table probe's guard, for the same
+ * reason: `isActive` throws once the instance is destroyed, which a
+ * rAF-coalesced refresh or a `selectionUpdate` can land in.
+ */
+export function isCodeBlockActive(editor: Editor | null | undefined): boolean {
+	if (!editor || typeof editor.isActive !== 'function') return false;
+	try {
+		return editor.isActive('codeBlock');
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Would a target of `type` render any row in the bubble's action row?
  *
  * THE one rule, shared by the store's open guard and `ContextBubble`'s render
@@ -142,17 +157,24 @@ export function isTableActive(editor: Editor | null | undefined): boolean {
  * `surface.visible` in the component — so a host config that emptied a section
  * could be refused by one and accepted by the other.
  *
- * `inTable` is the CALLER's read rather than an `editor` parameter because the
- * two reach the answer differently: the store asks imperatively, while the
- * component needs its `$derived` subscribed to `caretTick`, which only the
- * component can do.
+ * `inTable` / `inCodeBlock` are the CALLER's reads rather than an `editor`
+ * parameter because the two reach the answer differently: the store asks
+ * imperatively, while the component needs its `$derived` subscribed to
+ * `caretTick`, which only the component can do.
  */
 export function bubbleActionRowVisible(
 	type: 'text' | 'link' | 'image',
 	menus: EditorMenusConfig,
 	readonly: boolean,
-	inTable: boolean
+	inTable: boolean,
+	inCodeBlock: boolean
 ): boolean {
+	// A code-block selection renders copy actions only (see
+	// `resolveCodeBlockSelectionActions`), so the row question is asked of THAT
+	// list — otherwise the store would open a target the component then hides.
+	if (type === 'text' && inCodeBlock) {
+		return resolveCodeBlockSelectionActions(menus, readonly).length > 0;
+	}
 	if (resolveMenuActionsMemo(type, readonly, menus).length > 0) return true;
 	if (type !== 'text' || readonly || !inTable) return false;
 	return resolveSelectionTableActions(menus).length > 0;
@@ -690,7 +712,15 @@ export function createContextMenuState(opts: {
 				//
 				// The close is scoped and matches the arm below: a text bubble that
 				// is already up must go when its last row does.
-				if (!bubbleActionRowVisible('text', menus, opts.getReadonly(), isTableActive(editor))) {
+				if (
+					!bubbleActionRowVisible(
+						'text',
+						menus,
+						opts.getReadonly(),
+						isTableActive(editor),
+						isCodeBlockActive(editor)
+					)
+				) {
 					if (contextMenu?.type === 'text') setMenu(null);
 					return;
 				}

@@ -589,5 +589,8 @@ export {
 	// which of the table actions belong to the SELECTION bubble, and which are
 	// band actions the handles own.
 	SELECTION_TABLE_ACTION_IDS,
-	resolveSelectionTableActions
+	resolveSelectionTableActions,
+	// The same rule for a code-block selection: the formatting rows cannot
+	// apply there, so the bubble carries only the copy actions.
+	resolveCodeBlockSelectionActions
 } from './editor-menus';

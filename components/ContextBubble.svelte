@@ -37,6 +37,7 @@
 	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import {
 		bubbleActionRowVisible,
+		isCodeBlockActive,
 		isTableActive,
 		sameContextTarget
 	} from '../state/context-menu.svelte';
@@ -60,6 +61,7 @@
 		editorMenus,
 		isCopyAction,
 		isHrefGatedAction,
+		resolveCodeBlockSelectionActions,
 		resolveMenuActionsMemo,
 		resolveSelectionTableActions,
 		type ContextMenuAction,
@@ -159,6 +161,18 @@
 	 * close effect below and by `copiedFor`, so neither subscribes to the raw
 	 * object the caret replaces per transaction. */
 	const hasMenu = $derived(bubble.contextMenu !== null);
+	/**
+	 * Whether the caret is inside a code block — the code-block half of the
+	 * selection bubble's row rule, and the reactive read of that imperative
+	 * probe (see `inTable` below for why the read is `caretTick`). Declared
+	 * ABOVE `actions` because that derived consumes it: `$derived` is lazy, but
+	 * a declaration order that only works by accident turns the next eager
+	 * reader into a throw at mount.
+	 */
+	const inCodeBlock = $derived.by(() => {
+		track(bubble.caretTick);
+		return isCodeBlockActive(activeEditor());
+	});
 
 	// Derived at component scope (not {@const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
@@ -177,7 +191,14 @@
 		// `menuType`, not `bubble.contextMenu.type`: reading the raw target object
 		// subscribed this to every caret transaction for a value that only moves
 		// when the target TYPE changes.
-		return menuType ? resolveMenuActionsMemo(menuType, readonly, menus) : EMPTY;
+		if (!menuType) return EMPTY;
+		// A code block holds neither marks nor a link, so its selection bubble
+		// narrows to the copy actions. The SAME resolver is what
+		// `bubbleActionRowVisible` counts below, so the rows and the open gate
+		// cannot disagree.
+		if (menuType === 'text' && inCodeBlock)
+			return resolveCodeBlockSelectionActions(menus, readonly);
+		return resolveMenuActionsMemo(menuType, readonly, menus);
 	});
 	// `bubble.caretTick` is read through `inTable` and discarded, and that is the
 	// point: it is the reactive edge for an IMPERATIVE ProseMirror read
@@ -326,7 +347,9 @@
 				kind: 'actions',
 				label: actionsLabel,
 				groupLabel: null,
-				visible: menuType ? bubbleActionRowVisible(menuType, menus, readonly, inTable) : false
+				visible: menuType
+					? bubbleActionRowVisible(menuType, menus, readonly, inTable, inCodeBlock)
+					: false
 			};
 		}
 	);

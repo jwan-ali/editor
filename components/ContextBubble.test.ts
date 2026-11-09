@@ -23,9 +23,14 @@ import type { PaletteConfig } from '../state/shell.svelte';
 // one. These tests pin the filter with a stub editor. See
 // docs/details/editor-bubbles.md §The action row is one list.
 
-function makeEditor(inTable: boolean, chain: Record<string, ReturnType<typeof vi.fn>>) {
+function makeEditor(
+	inTable: boolean,
+	inCodeBlock: boolean,
+	chain: Record<string, ReturnType<typeof vi.fn>>
+) {
 	const editor = {
-		isActive: (name: string) => inTable && name === 'table',
+		isActive: (name: string) =>
+			(inTable && name === 'table') || (inCodeBlock && name === 'codeBlock'),
 		chain: () => chain,
 		// A multi-cell `CellSelection`: `mergeOrSplitArm` reads these two offsets
 		// to decide between merge and split, and `mergeOrSplitEnabled` gates the
@@ -82,6 +87,7 @@ function makeChain() {
 
 async function mountBubble(opts: {
 	inTable: boolean;
+	inCodeBlock?: boolean;
 	readonly: boolean;
 	/**
 	 * A `menus` override, so a case can list a registered action the default
@@ -99,7 +105,7 @@ async function mountBubble(opts: {
 	};
 }) {
 	const chain = makeChain();
-	const editor = makeEditor(opts.inTable, chain);
+	const editor = makeEditor(opts.inTable, opts.inCodeBlock ?? false, chain);
 	const panel = createPanelState({ getReadonly: () => opts.readonly });
 	const bubble = createContextMenuState({
 		getEditor: () => editor,
@@ -315,6 +321,25 @@ describe('ContextBubble table section', () => {
 			expect(document.body.querySelector('button[aria-label="Merge or split cells"]')).toBe(null);
 			// The text actions themselves still render.
 			expect(document.body.querySelector('.ed-bubble')).not.toBe(null);
+		} finally {
+			await unmount(instance);
+		}
+	});
+
+	it('narrows to Copy for a text selection inside a code block', async () => {
+		// A code block holds no marks and no link, so every formatting row there
+		// is a dead control. The row rule is asserted as an exact list: a fix
+		// that merely disables them would still leave the row on screen.
+		const { instance } = await mountBubble({
+			inTable: false,
+			inCodeBlock: true,
+			readonly: false
+		});
+		try {
+			const labels = [...document.body.querySelectorAll('.ed-row button')].map((b) =>
+				b.getAttribute('aria-label')
+			);
+			expect(labels).toEqual(['Copy']);
 		} finally {
 			await unmount(instance);
 		}
@@ -551,7 +576,7 @@ describe('ContextBubble link card: per-action disabled state', () => {
 
 	async function mountLinkCard(href: string) {
 		const chain = makeChain();
-		const editor = makeEditor(false, chain);
+		const editor = makeEditor(false, false, chain);
 		const panel = createPanelState({ getReadonly: () => false });
 		const bubble = createContextMenuState({
 			getEditor: () => editor,
@@ -597,7 +622,7 @@ describe('ContextBubble link card: per-action disabled state', () => {
 	 */
 	async function mountImageRow(src: string) {
 		const chain = makeChain();
-		const editor = makeEditor(false, chain);
+		const editor = makeEditor(false, false, chain);
 		const panel = createPanelState({ getReadonly: () => false });
 		const bubble = createContextMenuState({
 			getEditor: () => editor,
@@ -726,7 +751,7 @@ describe('ContextBubble link card: per-action disabled state', () => {
 		})();
 		try {
 			const chain = makeChain();
-			const editor = makeEditor(false, chain);
+			const editor = makeEditor(false, false, chain);
 			const panel = createPanelState({ getReadonly: () => false });
 			const bubble = createContextMenuState({
 				getEditor: () => editor,

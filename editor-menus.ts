@@ -332,6 +332,10 @@ export const editorMenus = {
 		// `selection`: the bubble menu over a non-empty text selection. The
 		// readonly view has no toolbar, so its bubble carries just Copy — the
 		// only action that makes sense over a read-only selection.
+		//
+		// INSIDE A CODE BLOCK the edit list narrows to the copy actions too
+		// (`resolveCodeBlockSelectionActions`): a code block holds no marks and
+		// no link, so the formatting rows would be dead controls there.
 		event: 'selection',
 		// The four toggles are `TOGGLE_ACTION_IDS` SPREAD, not re-spelled, so
 		// adding one to the set adds it here.
@@ -957,6 +961,50 @@ export function resolveSelectionTableActions(
 		)
 	);
 	selectionTableMemo.set(menus, {
+		version: registryVersion,
+		sourceIds: sourceIds ? [...sourceIds] : null,
+		actions
+	});
+	return actions;
+}
+
+/**
+ * The text selection bubble's rows INSIDE A CODE BLOCK, memoized beside the
+ * resolver it filters.
+ *
+ * A code block's text can carry neither marks nor a link, so Bold/Italic/…
+ * would be dead controls there and `bubbleLink` would write a mark the node
+ * cannot hold. Only the copy actions are meaningful over that selection, and
+ * this is the one rule both the render (`ContextBubble.actions`) and the open
+ * gate (`bubbleActionRowVisible`) read.
+ *
+ * Keyed like `resolveSelectionTableActions`: `menus` by identity, the id list
+ * by CONTENTS, and the registry by version. The inner map is keyed by mode
+ * because one config can back an edit and a readonly editor on the same page.
+ * Frozen, because the array is shared by every caller for that pair.
+ */
+const codeBlockSelectionMemo = new WeakMap<EditorMenusConfig, Map<boolean, RegistryMemoEntry>>();
+
+export function resolveCodeBlockSelectionActions(
+	menus: EditorMenusConfig = editorMenus,
+	isReadonly = false
+): readonly ContextMenuAction[] {
+	const sourceIds = configuredIdList(
+		menus.text as MenuSectionConfig | undefined,
+		isReadonly ? 'readonly' : 'edit'
+	);
+	let byMode = codeBlockSelectionMemo.get(menus);
+	if (!byMode) {
+		byMode = new Map();
+		codeBlockSelectionMemo.set(menus, byMode);
+	}
+	const hit = byMode.get(isReadonly);
+	if (hit && hit.version === registryVersion && sameIdList(hit.sourceIds, sourceIds))
+		return hit.actions;
+	const actions = Object.freeze(
+		resolveMenuActionsMemo('text', isReadonly, menus).filter((action) => isCopyAction(action.id))
+	);
+	byMode.set(isReadonly, {
 		version: registryVersion,
 		sourceIds: sourceIds ? [...sourceIds] : null,
 		actions
