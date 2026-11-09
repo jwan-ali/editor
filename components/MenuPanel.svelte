@@ -10,9 +10,9 @@
 		type MenuId,
 		type PanelState
 	} from '../state/panel.svelte';
-	import { MENU_EMPTY_MESSAGE } from '../constants';
+	import { ACTION_FAILED_MESSAGE, MENU_EMPTY_MESSAGE } from '../constants';
 	import { contextActionFailedMessage } from '../editor-menus';
-	import { fireAndForget } from '../state/defer';
+	import { fireAndForget, reportDegradation } from '../state/defer';
 	import PanelShell from './PanelShell.svelte';
 
 	type MenuItem = {
@@ -86,9 +86,9 @@
 	);
 
 	/** One row's dispatch, through the shared ladder: the menu closes on SUCCESS
-	 * only, and a failure is announced rather than swallowed — `withEditor` folds a
-	 * throw and a readonly refusal into `false`, which is indistinguishable from
-	 * success once the menu is already gone. `runSettled` is the seam (never a
+	 * only, and a failure is announced with the user sentence plus reported as a
+	 * DEV breadcrumb — `withEditor` folds a throw and a readonly refusal into
+	 * `false`, which is indistinguishable from success once the menu is gone. `runSettled` is the seam (never a
 	 * direct `settleActionResult`, which a source fence forbids outside `actions.ts`)
 	 * and `await` is what narrows its `boolean | Promise<boolean>`: the narrowing
 	 * helper is deliberately not reachable from a dispatch site. See
@@ -102,7 +102,10 @@
 		const epoch = panel.openEpoch;
 		const ok = await runSettled(item.key, () => withEditor(item.action, { mutating: true }));
 		if (ok) panel.closeIfOpen(epoch, menuId);
-		else panel.announceIfOpen(epoch, contextActionFailedMessage(item.key));
+		else {
+			panel.announceIfOpen(epoch, ACTION_FAILED_MESSAGE);
+			reportDegradation(contextActionFailedMessage(item.key));
+		}
 	}
 
 	/** The empty catalog, announced through the SHELL's always-mounted region (a

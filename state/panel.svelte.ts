@@ -143,45 +143,29 @@ export function panelFocusKey(id: MenuId | null | undefined, label: string): str
 	return `${id ?? ''}\u0000${label}`;
 }
 
-/** A panel's two layout/handoff facts, decided together because they are read
- * together: where it anchors, and who reclaims focus when it closes.
- *
- * Both fields are `readonly` because ONE trait object is shared by seven
- * entries: a mutable one would let any reader of `PANEL_TRAITS` move every
- * default panel's anchor at once, from a statement that looks like a read. */
+/** A panel's two layout/focus facts. `readonly` because ONE trait object is
+ * shared by seven entries: a mutable one would move every default panel at once. */
 type PanelTrait = {
 	/** `'end'` hangs the panel leftward from the trigger's right edge (the find
 	 * bar); `'start'` left-aligns it and clamps on-screen. */
 	readonly align: 'start' | 'end';
-	/** The panel reclaims focus in its OWN close hook, so Escape must not pull
-	 * focus back to the trigger. */
-	readonly selfRefocus: boolean;
-	/** `'dismiss'` closes on Tab (the menu contract); `'native'` leaves the key to
-	 * the browser, so a dialog's other controls stay tabbable. */
-	readonly tab: 'dismiss' | 'native';
+	/** A DIALOG: Tab walks its own controls, focus LEAVING closes it (the shell
+	 * owns that half), and it returns focus in its own close hook so Escape must
+	 * not pull it back to the trigger. One flag because the three must agree. */
+	readonly dialog: boolean;
 };
 
 /** The trait a panel gets unless its entry below says otherwise. FROZEN, and
  * shared by seven entries: see `PanelTrait`. */
-const DEFAULT_PANEL_TRAIT: PanelTrait = Object.freeze({
-	align: 'start',
-	selfRefocus: false,
-	tab: 'dismiss'
-});
+const DEFAULT_PANEL_TRAIT: PanelTrait = Object.freeze({ align: 'start', dialog: false });
 
 /**
  * Every panel's trait, EXHAUSTIVE over `MenuId`: a sixth panel or fifth palette
  * fails to compile until it is declared here, which is the rule `PALETTE_IDS`
- * states for every `Record<MenuId, …>` in the module. Seven entries name the
- * shared frozen default; `find` is the only end-anchored panel, and `find`/`link`
- * are the two that reclaim focus in their own close hooks (the find bar returns
- * the caret to the document, the link form hands it to its first field).
- *
- * The four palettes are LISTED rather than spread from that tuple on purpose: a
- * spread would cover a new id automatically, and covering it silently is the
- * defect. `find` and `link` also declare `tab: 'native'` — they are DIALOGS with
- * more than one tab stop, and the menu dismissal would take every control after
- * the first field out of the keyboard's reach.
+ * states for every `Record<MenuId, …>` in the module. `find` is the only
+ * end-anchored panel; `find` and `link` are its two dialogs. The four palettes
+ * are LISTED rather than spread on purpose: covering a new id silently is the
+ * defect. See docs/details/editor-keyboard.md.
  */
 const PANEL_TRAITS: Record<MenuId, PanelTrait> = {
 	blockType: DEFAULT_PANEL_TRAIT,
@@ -191,9 +175,15 @@ const PANEL_TRAITS: Record<MenuId, PanelTrait> = {
 	highlight: DEFAULT_PANEL_TRAIT,
 	ctxColor: DEFAULT_PANEL_TRAIT,
 	ctxHighlight: DEFAULT_PANEL_TRAIT,
-	link: { align: 'start', selfRefocus: true, tab: 'native' },
-	find: { align: 'end', selfRefocus: true, tab: 'native' }
+	link: { align: 'start', dialog: true },
+	find: { align: 'end', dialog: true }
 };
+
+/** Does this panel keep Tab for its own controls? `PanelShell`'s focus-out
+ * dismissal reads the same flag, so "Tab leaves" and "leaving closes" agree. */
+export function panelIsDialog(id: MenuId | null | undefined): boolean {
+	return !!id && PANEL_TRAITS[id].dialog;
+}
 
 export function createPanelState(opts: {
 	getReadonly: () => boolean;
@@ -205,11 +195,12 @@ export function createPanelState(opts: {
 	// a call twice per reposition frame to read one number. Resolving at
 	// construction keeps each call site one call and still honours a GETTER —
 	// `headerHeight` is a host prop, and a number captured here would freeze it.
-	const headerHeight = typeof opts.headerHeight === 'function' ? opts.headerHeight : null;
+	const headerHeightArg = opts.headerHeight;
+	const headerHeight =
+		typeof headerHeightArg === 'function' ? headerHeightArg : () => headerHeightArg ?? 0;
 	// `chromeHeightPx` owns the normalization, so this and the find scroller's
 	// window fallback cannot clamp a host's NaN/negative height differently.
-	const headerH = () =>
-		chromeHeightPx(headerHeight ? headerHeight() : (opts.headerHeight as number | undefined));
+	const headerH = () => chromeHeightPx(headerHeight());
 	let openMenu = $state<MenuId | null>(null);
 	let openTriggerEl = $state<HTMLElement | null>(null);
 	let openPanelEl = $state<HTMLDivElement | null>(null);
@@ -520,7 +511,7 @@ export function createPanelState(opts: {
 			const owner = openMenu;
 			if (!owner) return;
 			// A dialog keeps the key: see `PANEL_TRAITS.link` / `.find`.
-			if (PANEL_TRAITS[owner].tab === 'native') return;
+			if (PANEL_TRAITS[owner].dialog) return;
 			handleDismissKeys(e, () => closeIfMenu(owner));
 			return;
 		}
@@ -532,10 +523,8 @@ export function createPanelState(opts: {
 			// wrapper/document handler in mount-editor skips its own
 			// bubble.close + closeMenu instead of double-closing.
 			e.preventDefault();
-			// The find bar and the toolbar link form refocus the document
-			// themselves in their close hooks — `PANEL_TRAITS` records which.
-			// Every other panel follows the shared contract (close + refocus
-			// trigger).
+			// Dialogs refocus in their own close hooks; every other panel
+			// follows the shared contract (close + refocus trigger).
 			const trigger = openTriggerEl;
 			const closing = openMenu;
 			// Scoped, not a bare `closeMenu()`: a keydown can arrive in the
@@ -543,9 +532,7 @@ export function createPanelState(opts: {
 			// panel asynchronously), and an unscoped close would shut whatever
 			// panel owns the slot.
 			if (closing) closeIfMenu(closing);
-			// A panel that reclaims focus in its own close hook keeps it — see
-			// `PANEL_TRAITS`, which is where that fact is declared.
-			if (closing && !PANEL_TRAITS[closing].selfRefocus) trigger?.focus();
+			if (closing && !PANEL_TRAITS[closing].dialog) trigger?.focus();
 			return;
 		}
 		// Skip while typing in editable fields — shared predicate with the

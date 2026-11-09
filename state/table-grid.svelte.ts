@@ -158,45 +158,30 @@ export function createTableGridState(
 
 	/**
 	 * Insert the table for `cursor`, or for the pointer preview when the caller
-	 * names no cell.
-	 *
-	 * The parameter settles a question the two-cursor rule already answers
-	 * everywhere ELSE. `TableGrid.svelte`'s `onclick` sits inside the cell's own
-	 * loop, so it knows exactly which cell the user activated — and for a
-	 * keyboard user that is the FOCUSED cell, because Enter/Space is delegated
-	 * to native button activation and the click therefore lands on the focused
-	 * button rather than on whatever the resting pointer happens to be over.
-	 * Reading the shared `tableHover` instead meant a keyboard user on cell
-	 * (1,1) with the pointer wandering over (7,1) inserted a 7×1 table: the tab
-	 * stop and the focus ring were on (1,1) and the insertion ignored them.
-	 * Preferring the component's `roving` instead would break the mirror case — a
-	 * mouse click after the pointer roamed — so the cell the event actually came
-	 * from is the only input that is right in both.
-	 *
-	 * The keydown arm in `tableGridKeys` below passes nothing, and correctly so:
-	 * it only runs when focus is on no button at all, so there is no focused cell
-	 * and the preview IS the cursor.
+	 * names no cell. Returns whether the DOCUMENT changed, which is how a failed
+	 * attempt reaches the user: `TableGrid` announces `ACTION_FAILED_MESSAGE` on
+	 * `false`. `cursor` is the ACTIVATED cell, so a keyboard user's click
+	 * inserts their cell rather than whatever the pointer rests on; the keydown
+	 * arm passes nothing, because focus is on no cell and the preview IS the
+	 * cursor. See docs/details/editor-tables.md.
 	 */
-	function insertTableFromGrid(cursor: { rows: number; cols: number } | null = null) {
+	function insertTableFromGrid(cursor: { rows: number; cols: number } | null = null): boolean {
 		// Before the preview is read, and the one place the latch is load-bearing:
-		// this is the only editor-MUTATING call in the state layer, so a
-		// post-teardown keydown would insert a table rather than merely write a
-		// stale highlight.
-		if (!latch.guard()) return;
+		// this is the only editor-MUTATING call in the state layer.
+		if (!latch.guard()) return false;
 		const hover = cursor ?? tableHover;
 		// Always clear the preview — even when there is no editor — so a
 		// failed/early attempt never leaves a stale highlight.
 		clearHover();
 		const editor = liveEditor(getEditor());
-		// A press that reaches here has already had its preview cleared, and this
-		// panel has no status row — so a missing editor was a silently dead click
-		// on a panel that stayed open. `hover` alone stays silent: no cursor is a
-		// legitimate no-op (a keydown on the panel's own chrome).
+		// `hover` alone stays silent: no cursor is a legitimate no-op (a keydown
+		// on the panel's own chrome). A failed attempt answers `false` so the
+		// caller can announce it.
 		if (!editor) {
 			reportDegradation('table insert failed — no live editor.');
-			return;
+			return false;
 		}
-		if (!hover) return;
+		if (!hover) return false;
 		// Clamped, like both arms in `tableGridKeys`, and this is the no-cursor
 		// arm — reachable from the keydown handler below, where the event target is
 		// not a cell. Passing `NaN` straight through is what `clampCell` is for,
@@ -213,8 +198,9 @@ export function createTableGridState(
 			(live) => focusedChain(live).insertTable({ rows, cols, withHeaderRow: true }).run(),
 			{ mutating: true }
 		);
-		if (!inserted) return;
+		if (!inserted) return false;
 		closeMenu();
+		return true;
 	}
 
 	/**

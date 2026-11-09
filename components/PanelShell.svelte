@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
-	import type { PanelState } from '../state/panel.svelte';
+	import { panelIsDialog, type PanelState } from '../state/panel.svelte';
 	import { createFormIds } from '../state/form-ids.svelte';
-	import { setAriaControls } from '../menu-dom';
+	import { asNode, setAriaControls } from '../menu-dom';
 	import { focusPanelOnOpen } from '../panel-focus';
 	import { track } from '../state/track';
 
@@ -141,6 +141,22 @@
 	function panelKeys(e: KeyboardEvent) {
 		panel.panelKeys(e, arrows);
 	}
+
+	/**
+	 * A DIALOG closes when focus moves OUT of it. Its Tab is native (see
+	 * `PANEL_TRAITS`), so leaving is the moment the panel stops being reachable;
+	 * without this, Tab walked into the page behind an open dialog.
+	 *
+	 * `relatedTarget` null is focus going nowhere (a window blur, a click on the
+	 * panel's own padding), not a Tab out, so only a move to another NODE closes.
+	 */
+	function onFocusOut(e: FocusEvent) {
+		const owner = panel.openMenu;
+		if (!owner || !element || !panelIsDialog(owner)) return;
+		const next = asNode(e.relatedTarget);
+		if (!next || element.contains(next)) return;
+		panel.closeIfMenu(owner);
+	}
 </script>
 
 <div
@@ -152,6 +168,7 @@
 	tabindex="-1"
 	use:panel.panelAction
 	onkeydown={onkeydown ?? panelKeys}
+	onfocusout={onFocusOut}
 >
 	{@render children()}
 </div>

@@ -61,7 +61,7 @@ describe('FindPanel mode split', () => {
 describe('FindPanel keyboard reachability', () => {
 	it('keeps the bar open when Tab moves focus through its controls', async () => {
 		// The panel's shared keydown dismisses on Tab, which made every control
-		// after the search field pointer-only. `PANEL_TRAITS.find.tab` is the
+		// after the search field pointer-only. `PANEL_TRAITS.find.dialog` is the
 		// exception; the input handler owns only Enter and Escape.
 		const { instance, panel } = await mountPanelWithStore(false);
 		try {

@@ -28,6 +28,7 @@
 <script lang="ts">
 	import { asNode } from '../menu-dom';
 	import {
+		ACTION_FAILED_MESSAGE,
 		BUTTON_CLASS,
 		TABLE_COLUMNS_LABEL,
 		TABLE_GRID_GROUP_LABEL,
@@ -269,10 +270,16 @@
 		clearHoverMessage();
 	}
 
+	/** The store answers whether the document changed; `false` is announced here
+	 * because this panel is the only surface that knows the press happened. */
+	function announceInsert(inserted: boolean) {
+		if (!inserted) panel.announce(ACTION_FAILED_MESSAGE);
+	}
+
 	function onCellClick(e: Event) {
 		const coords = cellCoords(e);
 		if (!coords) return;
-		grid.insertTableFromGrid(coords);
+		announceInsert(grid.insertTableFromGrid(coords));
 	}
 
 	/**
@@ -334,7 +341,7 @@
 	function insertTyped() {
 		clampTyped('rows');
 		clampTyped('cols');
-		grid.insertTableFromGrid(typedSize);
+		announceInsert(grid.insertTableFromGrid(typedSize));
 	}
 
 	// Autofocus 1×1 on a KEYBOARD open so keyboard users can arrow immediately
