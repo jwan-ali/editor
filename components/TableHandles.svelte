@@ -573,7 +573,9 @@
 			if (openHandle) closeBubble();
 			dragging = true;
 		}
-		const target = dropTargetIndex(state.side, tableEl, e.clientX, e.clientY);
+		// One rect for the drag's target AND its preview band (see `dropTargetIndex`).
+		const tableRect = tableEl.getBoundingClientRect();
+		const target = dropTargetIndex(state.side, tableEl, e.clientX, e.clientY, tableRect);
 		if (target === null) return;
 		// ANNOUNCED on every change of destination, not on every move: the whole
 		// point of the gesture is where the band will land, and the drop preview
@@ -586,9 +588,7 @@
 			dragTarget = target;
 			announce(bandDropTargetMessage(state.side, target));
 		}
-		setPreview(
-			targetBandRect({ side: state.side, index: target }, tableEl, tableEl.getBoundingClientRect())
-		);
+		setPreview(targetBandRect({ side: state.side, index: target }, tableEl, tableRect));
 	}
 
 	/** Release: a live drag COMMITS its target, an unarmed press leaves the click
@@ -777,12 +777,21 @@
 	}
 
 	function onPointerCancel(e: PointerEvent) {
-		// Another pointer's cancellation says nothing about this gesture.
-		if (drag && e.pointerId !== drag.pointerId) return;
+		// THIS gesture's pointer only. The listener is on the WINDOW, so it sees
+		// every cancelled pointer on the page — a touch scroll, a host widget
+		// losing capture — and nothing armed means the cancel is not this
+		// surface's. The guard used to read `if (drag && …)`, which let that case
+		// through and tore a caret-derived band (and its OPEN bubble) down on an
+		// unrelated cancel.
+		if (!drag || e.pointerId !== drag.pointerId) return;
 		// No commit: the browser took the pointer (a scroll gesture, a lost
-		// capture). The next move rebuilds the band from real geometry.
+		// capture). The next move rebuilds the band from real geometry — but the
+		// hover CLAIM goes with the pointer that was cancelled: on touch a
+		// cancelled gesture sends no further `pointermove`, so a claim left set
+		// (`hoveredTableEl` suppresses the caret path) outlives every event that
+		// could have cleared it.
 		endDrag();
-		clearHandles();
+		releasePointerClaim();
 	}
 
 	function onPointerMove(e: PointerEvent) {
@@ -932,13 +941,12 @@
 		setPreview(rowBand ? targetBandRect(rowBand, tableEl, rect) : null);
 	}
 
-	/** A touch TAP reaches the hover path through `pointerdown`; a MOUSE press does
-	 * not need to, because the moves that follow it recompute the same answer — so
-	 * only touch pays the geometry walk twice per press. */
-	function onPointerDown(e: PointerEvent) {
-		if (e.pointerType !== 'touch') return;
-		onPointerMove(e);
-	}
+	// No `pointerdown` arm, and that is the fix rather than an omission: a touch
+	// TAP is the CARET path's (the guard below and `syncHandlesFromCaret`), while
+	// a mouse press is followed by moves that recompute the same answer. The arm
+	// that used to live here forwarded a touch press into `onPointerMove`, which
+	// returns for `pointerType === 'touch'` BEFORE any geometry — dead by
+	// construction, and `TableHandles.test.ts` pins that guard.
 
 	// (No pointerleave reset: handles persist while the caret is still inside
 	// a table — the null-table branch in onPointerMove owns the reset.)
@@ -1165,8 +1173,12 @@
 		let outcome: boolean | Promise<boolean>;
 		if (!bandCommand) {
 			outcome = runSettled(id, () => runAction(id));
-		} else if (ed && tableEl) {
-			outcome = runSettled(id, () => bandCommand(ed, handle?.index, tableEl));
+		} else if (ed && tableEl && handle) {
+			// `handle`, not `handle?.index`: a band command acts on the band it was
+			// dispatched FOR, so an arm that cannot name one is the stale-band
+			// decline rather than a call with `undefined` where every index-based
+			// command has to interpret the absence on its own.
+			outcome = runSettled(id, () => bandCommand(ed, handle.index, tableEl));
 		} else {
 			decline();
 			return;
@@ -1516,19 +1528,19 @@
      is no manual add/remove pair to keep in sync. -->
 <svelte:document
 	onpointerdowncapture={onDocPointerDown}
-/><!-- `onpointerdown` reaches the hover path for a TOUCH tap only: a tap fires
-	 pointerdown → pointerup → click with NO pointermove in between, so without
-	 it the handles would never appear on a coarse pointer (there is no hover).
-	 A mouse press is followed by moves that recompute the same answer, so
-	 `onPointerDown` early-returns for them rather than paying that walk twice.
+/><!-- No `onpointerdown` arm: a touch tap fires pointerdown → pointerup → click
+	 with NO pointermove in between, and the CARET path is what builds the band
+	 from it (`selectionUpdate` → `syncHandlesFromCaret`) — the same arm that
+	 serves a keyboard user. `onPointerMove` returns for touch before any
+	 geometry, so a window `pointerdown` forwarding the press into it could never
+	 have served the tap (see docs/details/editor-tables.md §touch).
 
      `pointerup`/`pointercancel` are the DRAG's transport, and WINDOW-level on
      purpose: the press that arms a drag is on a 24px handle button, and the
      pointer leaves it on the first move. A `setPointerCapture` on the button
-     would be lost with it the moment a drop re-renders the handle set. -->
+     would be lost	 with it the moment a drop re-renders the handle set. -->
 <svelte:window
 	onpointermove={onPointerMove}
-	onpointerdown={onPointerDown}
 	onpointerup={onPointerUp}
 	onpointercancel={onPointerCancel}
 	onscrollcapture={onWindowScrollOrResize}

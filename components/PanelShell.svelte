@@ -149,10 +149,19 @@
 	 *
 	 * `relatedTarget` null is focus going nowhere (a window blur, a click on the
 	 * panel's own padding), not a Tab out, so only a move to another NODE closes.
+	 *
+	 * Scoped by the ELEMENT as well as the slot. `closeIfMenu(panel.openMenu)`
+	 * alone asks "is a dialog open" rather than "is THIS the dialog that is
+	 * open", so a displaced panel's late `focusout` could shut its REPLACEMENT —
+	 * the unscoped continuation every other close in the module avoids
+	 * (`closeIfOpen(epoch, id)`, `announceIfOpen`, the band's `closeBubble`).
+	 * `untrack` because `openPanelEl` is written by the adoption effect above and
+	 * a read here is not a reason to re-run this handler.
 	 */
 	function onFocusOut(e: FocusEvent) {
 		const owner = panel.openMenu;
 		if (!owner || !element || !panelIsDialog(owner)) return;
+		if (untrack(() => panel.openPanelEl) !== element) return;
 		const next = asNode(e.relatedTarget);
 		if (!next || element.contains(next)) return;
 		panel.closeIfMenu(owner);

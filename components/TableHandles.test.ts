@@ -262,6 +262,26 @@ describe('TableHandles.svelte', () => {
 		await m.unmount();
 	});
 
+	it('ignores a window `pointercancel` with no gesture armed', async () => {
+		// The listener is on the WINDOW, so it sees every cancelled pointer on the
+		// page — a touch scroll, a host widget losing capture. The guard used to
+		// read `if (drag && …)`, so the no-drag case fell through to
+		// `clearHandles()` and dropped a caret-derived band on a cancel that had
+		// nothing to do with this surface (and left the hover claim set, which
+		// suppresses the caret path afterward).
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		expect(handleButtons()).toHaveLength(2);
+
+		window.dispatchEvent(new Event('pointercancel'));
+		await Promise.resolve();
+
+		expect(handleButtons(), 'the band belongs to no cancelled gesture').toHaveLength(2);
+		expect(document.body.querySelector('.tbl-preview')).not.toBeNull();
+		await m.unmount();
+	});
+
 	it('pointermove over a cell renders two handles (row + column) and a preview band', async () => {
 		const m = await mountHandles();
 		pointerMove(60, 30); // inside row 2, col 2

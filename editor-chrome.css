@@ -302,8 +302,14 @@ button.ed-btn--xs.ed-btn--outline {
 	color: var(--ed-fg);
 	background: var(--ed-accent-bg);
 }
-button.ed-btn--xs.ed-btn--outline:hover {
-	background: var(--ed-accent-bg);
+/* The hover's FALLBACK is the ring, not a second copy of the base wash: this
+   rule used to repeat `background: var(--ed-accent-bg)` byte for byte, so on an
+   engine without `color-mix()` — the case the `@supports` block below exists
+   for — hovering an outline button changed nothing at all. `:not(:disabled)`
+   because the disabled arm below only resets the background, and a ring on a
+   disabled control is feedback for a press that will not happen. */
+button.ed-btn--xs.ed-btn--outline:hover:not(:disabled) {
+	border-color: var(--ed-ring);
 }
 @supports (color: color-mix(in srgb, red 50%, blue)) {
 	button.ed-btn--xs.ed-btn--outline:hover {

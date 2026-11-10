@@ -7,6 +7,7 @@
 	} from './constants';
 	import { isImageUploadingRow } from './slash-command.svelte';
 	import { scrollItemIntoContainer } from './placement';
+	import { createTimeout } from './state/defer';
 	import { createFormIds } from './state/form-ids.svelte';
 	import LiveRegion from './components/LiveRegion.svelte';
 	import type { SlashCommandPopupState } from './slash-command.svelte';
@@ -79,6 +80,23 @@
 		if (active) scrollItemIntoContainer(el, active);
 	});
 
+	/** Whether the region may say the empty sentence YET: a region that MOUNTS
+	 * with its text announces nothing, and `.sc-empty` is `aria-hidden`, so a popup
+	 * whose first settled result is empty used to say nothing at all. One non-empty
+	 * list opens it at once, so a later transition still announces. The argument
+	 * lives in docs/details/editor-accessibility.md. */
+	let emptyReady = $state(false);
+	const emptyDelay = createTimeout();
+	$effect(() => {
+		if (popup.items.length > 0) {
+			emptyDelay.clear();
+			emptyReady = true;
+			return;
+		}
+		emptyDelay.set(() => (emptyReady = true), 0);
+		return () => emptyDelay.clear();
+	});
+
 	/**
 	 * What the popup's live region says, as ONE derived string: `LiveRegion`
 	 * renders `{message}`, so the node stays mounted across every change
@@ -88,7 +106,8 @@
 	 * below for why it must not reach this string.
 	 */
 	const liveMessage = $derived.by(() => {
-		if (popup.items.length === 0) return SLASH_EMPTY_MESSAGE;
+		// `emptyReady`, not the sentence directly: see its declaration.
+		if (popup.items.length === 0) return emptyReady ? SLASH_EMPTY_MESSAGE : '';
 		// Clamped AT THE READ, and not by `onUpdate`'s clamp: that one tests
 		// `selectedIndex`, which a row's own hover writes, so a catalog that shrinks
 		// under a resting pointer can leave `announcedIndex` past the end.
@@ -130,6 +149,12 @@
 	<LiveRegion srOnly={false} class="sc-live" message={liveMessage} />
 	{#if popup.items.length === 0}
 		<div class="sc-pop">
+			<!-- `aria-hidden` removes the DUPLICATE, not the message: `.sc-live`
+			     above is in this same wrapper and already holds this exact sentence,
+			     so exposing the visible copy too would put it in the tree twice.
+			     That makes the region the ONLY accessible copy — see `emptyReady`.
+			     `MenuPanel`'s empty state is the mirror case — its region lives in
+			     the shell, outside the panel, so the dialog keeps its own copy. -->
 			<div class="sc-empty" aria-hidden="true">{SLASH_EMPTY_MESSAGE}</div>
 		</div>
 	{:else}

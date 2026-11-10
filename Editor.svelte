@@ -269,6 +269,8 @@
 	// The edges that say "re-measure": `caretTick` (the per-keystroke replacement
 	// for the `characterData` observer — typing is already a transaction), the
 	// container's scroll, `childList`, its own box resize, and a descendant `load`.
+	// The tick fires for SELECTION changes too, so the effect below compares the
+	// doc NODE and skips the measure when only the caret moved — see `measuredDoc`.
 	let hasMoreBelow = $state(false);
 	const moreBelow = createRafCoalescer();
 	/** Sub-pixel scroll/zoom rounding must not read as "there is more below". */
@@ -279,6 +281,18 @@
 			!!el && ready && el.scrollHeight - el.clientHeight - el.scrollTop > SCROLL_EDGE_EPSILON_PX;
 	}
 	const markLayoutStale = () => moreBelow.schedule(measureMoreBelow);
+	/**
+	 * The doc NODE the last measure was taken for.
+	 *
+	 * A content change always replaces `editor.state.doc`; a selection-only
+	 * transaction keeps the same node. `caretTick` cannot tell the two apart —
+	 * `mount-editor.ts` bumps it from the `selectionUpdate` listener as well as
+	 * from `transaction` — and the hint only depends on the first, so this memo
+	 * is what keeps a held arrow key from forcing a layout read every frame.
+	 * Plain `let`, not `$state`: it is the effect's own memory, nothing renders
+	 * from it.
+	 */
+	let measuredDoc: unknown = null;
 	/**
 	 * The ONE clear of the hint: drop a frame the caret tick already queued, then
 	 * write.
@@ -471,6 +485,23 @@
 		if (!ready) {
 			clearMoreBelow();
 			return;
+		}
+		// SELECTION-ONLY ticks land here too, and a selection-only transaction
+		// keeps `state.doc` identical, so the hint cannot have moved. Comparing
+		// the node is what turns "a measure per frame while an arrow key is held"
+		// into "a measure when the document changed". Contained, like
+		// `checkUpdateCost`'s read: this runs from an effect against an instance
+		// that can be mid-teardown, and an unreadable doc measures (the safe
+		// direction) rather than skipping.
+		let doc: unknown;
+		try {
+			doc = instance?.editor.state.doc ?? null;
+		} catch {
+			doc = null;
+		}
+		if (doc !== null) {
+			if (doc === measuredDoc) return;
+			measuredDoc = doc;
 		}
 		markLayoutStale();
 	});

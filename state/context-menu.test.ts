@@ -665,6 +665,35 @@ describe('context-menu state', () => {
 			expect(s.contextMenu).toBe(first);
 		});
 
+		it('skips both layout reads when the selection range is unchanged', () => {
+			// The range pre-check exists to keep the LAYOUT out of the refresh, not
+			// only the state write: `coordsAtPos` forces layout, and the second
+			// half of one keystroke's double fire carries the same range as the
+			// first. A moved range still pays both reads — the sibling test above
+			// pins that half.
+			const container = document.createElement('div');
+			let reads = 0;
+			const editor = {
+				isDestroyed: false,
+				state: { selection: { from: 0, to: 4, empty: false }, doc: { nodesBetween: () => {} } },
+				view: {
+					coordsAtPos: () => {
+						reads++;
+						return { top: 10, bottom: 26, left: 0, right: 40 };
+					}
+				},
+				isActive: () => false
+			} as never;
+			const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
+			s.refreshContextMenu();
+			const first = s.contextMenu;
+			expect(reads, 'the first placement reads both edges').toBe(2);
+
+			s.refreshContextMenu();
+			expect(reads, 'no second pair of coordsAtPos').toBe(2);
+			expect(s.contextMenu).toBe(first);
+		});
+
 		it('replaces the target when the selection range moves', () => {
 			const container = document.createElement('div');
 			let from = 0;

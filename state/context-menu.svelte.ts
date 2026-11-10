@@ -744,21 +744,43 @@ export function createContextMenuState(opts: {
 				// never closes on a detached anchor. A write that has to be paired with
 				// a fallible call belongs after it — which is the half of this note that
 				// `openTableMenu` below cites as its authority for the same ordering.
+				// The RANGE pre-check, before the placement. A text target's position
+				// is a function of `from`/`to` (plus layout) and every other field of
+				// the target is constant for this branch, so a refresh whose selection
+				// is IDENTICAL cannot produce a different answer — and an integer
+				// compare is what lets both `coordsAtPos` reads be skipped rather than
+				// paid and then discarded by the compare below. The calls that used to
+				// pay them for nothing: the second half of one keystroke's double fire
+				// (`transaction` + `selectionUpdate` land in one coalesced frame, so
+				// the second call sees the same range), and every command that leaves
+				// the selection alone.
+				//
+				// NOT `movedTo`'s epsilon suppression: this comparison is exact, on
+				// the field the position is derived from, and a selection that
+				// genuinely moved takes the placement below — so the bubble's mark
+				// toggles are never stale.
+				if (
+					contextMenu?.type === 'text' &&
+					contextMenu.selFrom === editor.state.selection.from &&
+					contextMenu.selTo === editor.state.selection.to
+				) {
+					// No fallible call between here and the write, so the invariant the
+					// note below protects (a text bubble retains no anchor) is safe to
+					// keep explicit rather than deferred.
+					activeContextEl = null;
+					return;
+				}
 				const menu = placeAtSelection(editor, {
 					type: 'text',
 					el: containerEl
 				});
 				if (!menu) return;
 				activeContextEl = null;
-				// The layout read ABOVE is paid on EVERY one of these calls, not
-				// only on a replacement: `placeAtSelection` does two
-				// `coordsAtPos`, and this runs per keystroke while a text bubble
-				// is open — so the `sameContextMenu` skip below is a STATE-write
-				// saving, not a layout one. It cannot be hoisted above the
-				// placement: a cheaper pre-check must decide "is the selection
-				// unchanged" before computing the thing the comparison is made on,
-				// and a sub-epsilon suppression leaves the bubble's mark toggles
-				// stale — staleness in a toggle is worse than a redundant render.
+				// The STATE-write saving, on top of the layout one the range
+				// pre-check already took: an identical target must not go through
+				// `setMenu`, because a fresh `$state.raw` identity invalidates the
+				// bubble's deriveds (`actions`, `tableActions`, `contentKey`). This
+				// arm also catches a moved range that lands on the same position.
 				//
 				// `movedTo`'s epsilon guard is deliberately NOT applied here: that
 				// path moves a bubble whose ANCHOR moved; here the content is the

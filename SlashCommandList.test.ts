@@ -102,6 +102,10 @@ describe('SlashCommandList', () => {
 			const live = document.body.querySelector('.sc-live');
 			expect(live?.getAttribute('aria-live')).toBe('polite');
 			expect(live?.getAttribute('aria-atomic')).toBe('true');
+			// Blank at mount, written one task later: a region inserted WITH its text
+			// is not announced, and the visible copy is `aria-hidden`.
+			expect(live?.textContent).toBe('');
+			await new Promise((resolve) => setTimeout(resolve, 0));
 			expect(live?.textContent).toContain('No matching commands');
 			// The empty status also lives outside the menu element.
 			expect(document.body.querySelector('.sc-pop [role="menuitem"]')).toBeNull();
