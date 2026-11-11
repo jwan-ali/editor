@@ -41,6 +41,17 @@
 		 * needs them to differ passes `accessibleLabel` instead. */
 		accessibleLabel,
 		/**
+		 * Override the tooltip text, or `null` to render no `data-tip` at all.
+		 *
+		 * `null` is for the ONE caller that wraps this trigger in a `TipWrap`
+		 * (`ContextBubble`'s palette rows): the delegated tooltip resolves the
+		 * nearest `[data-tip]` by hit-test, so two of them in one tree means the
+		 * hoverable inner button wins and the wrapper's tip — the one carrying the
+		 * disabled REASON — is dead text. Same contract as `BubbleButton`'s
+		 * `dataTip`; every other trigger keeps the default and needs no wrapper.
+		 */
+		dataTip = undefined,
+		/**
 		 * Unavailable. A real `disabled` attribute, so the trigger leaves the tab
 		 * order and stops opening its panel — the same contract `IconToggle` and
 		 * `BubbleButton` give their rows, and the same half of it a disabled row
@@ -74,6 +85,7 @@
 		keyshortcuts?: string | null;
 		dataKbd?: string | null;
 		accessibleLabel?: string;
+		dataTip?: string | null;
 		disabled?: boolean;
 		children: Snippet;
 	} = $props();
@@ -87,6 +99,9 @@
 	 * expression to change instead of a boolean to reinterpret.
 	 */
 	const lit = $derived(active || expanded);
+	/** `undefined` keeps the attribute off; `null` explicitly hands the tooltip
+	 * to a wrapper that owns it. */
+	const tip = $derived(dataTip === null ? null : (dataTip ?? label));
 </script>
 
 <button
@@ -99,7 +114,7 @@
 	aria-expanded={expanded}
 	aria-haspopup={haspopup}
 	aria-keyshortcuts={keyshortcuts}
-	data-tip={label}
+	data-tip={tip}
 	data-kbd={dataKbd}
 	onclick={(e) => panel.toggleMenu(menuId, e.currentTarget)}
 >

@@ -777,18 +777,26 @@ export function createUploadState(opts: {
 		// attempt's state starts from.
 		batchTotal = files.length;
 		batchDone = 0;
+		// Declared OUTSIDE the `try`, because the catch arm reports the same
+		// batch and cannot see anything scoped to it. `inserted` is what keeps a
+		// throw on file N from putting files 1..N-1 back in the retry set: they
+		// already ran and are either in the document or in `failed`, so a retry
+		// set built from `files` re-inserts the successes a second time.
+		let inserted = 0;
+		const failed: File[] = [];
+		// Index of the file the loop is working on, and the catch's retry-set
+		// start: everything BEFORE it was attempted and is accounted for above.
+		let inFlight = 0;
+		// Collect the first failure message without flashing each file's
+		// error in turn — the batch reports once at the end. `undefined` as
+		// the sentinel (not `null`) so the writer and the `??` below agree
+		// visibly: `firstError ?? IMAGE_INSERT_FAILED_MESSAGE` is the LIVE
+		// path, since `collectError` is the only thing that ever sets it.
+		let firstError: string | undefined;
+		const collectError = (message: string) => {
+			firstError ??= message;
+		};
 		try {
-			let inserted = 0;
-			const failed: File[] = [];
-			// Collect the first failure message without flashing each file's
-			// error in turn — the batch reports once at the end. `undefined` as
-			// the sentinel (not `null`) so the writer and the `??` below agree
-			// visibly: `firstError ?? IMAGE_INSERT_FAILED_MESSAGE` is the LIVE
-			// path, since `collectError` is the only thing that ever sets it.
-			let firstError: string | undefined;
-			const collectError = (message: string) => {
-				firstError ??= message;
-			};
 			// One channel for the whole BATCH, bound to the batch's signal, so the bar
 			// tracks "this batch" — which is what the row's cancel actually aborts.
 			//
@@ -799,7 +807,8 @@ export function createUploadState(opts: {
 			// the user watched a full bar snap back to empty. A file count cannot
 			// go backwards, and it is the unit the user perceives: "3 of 5".
 			const report = progressChannel(signal);
-			for (const file of files) {
+			for (inFlight = 0; inFlight < files.length; inFlight++) {
+				const file = files[inFlight];
 				if (!latch.guard() || signal.aborted) break;
 				// The CURRENT file's progress, from zero. The previous file's
 				// bytes are still on the field until its first event arrives, and
@@ -856,6 +865,27 @@ export function createUploadState(opts: {
 				// files — every abort/destroy exit returns above.
 				showImageStatus(imagesInsertedMessage(inserted), 'success');
 			}
+		} catch (error) {
+			// The body above is a sequential `await` chain over host code, so a
+			// throw here is a BUG rather than a refused file — but the user must
+			// still get the row Retry lives on, and `fireAndForget` alone would
+			// only warn in DEV.
+			//
+			// The retry set is `failed` plus the file that threw and everything
+			// after it — NOT `files`: the files before `inFlight` already ran, so
+			// retrying the whole batch re-inserts the images that succeeded. The
+			// row reports the same partial count the ordinary failure arm does,
+			// because the user's question after a mid-batch throw is the same one.
+			reportDegradation('The upload batch failed.', error);
+			if (latch.guard() && !signal.aborted) {
+				failedFiles = [...failed, ...files.slice(inFlight)];
+				showImageStatus(
+					inserted > 0
+						? partialImagesInsertedMessage(inserted, files.length, IMAGE_INSERT_FAILED_MESSAGE)
+						: IMAGE_INSERT_FAILED_MESSAGE
+				);
+				markStatusRetryable();
+			}
 		} finally {
 			releaseUpload(controller, editor);
 		}
@@ -872,13 +902,10 @@ export function createUploadState(opts: {
 		// button already gone.
 		//
 		// `fireAndForget`, which carries the handler for the same reason
-		// `Editor.svelte` does: `uploadAndInsertFiles` is `try { … } finally { … }`
-		// with no `catch`, so it cannot reject today — but that is an incidental
-		// property of `uploadAndInsertImage` swallowing its own failures, one file
-		// over, and not something a future edit to the body should be able to rely
-		// on. Without the handler, a `throw` added inside that `try` turns Retry
-		// into a silent unhandled rejection with no status row — and the user has
-		// just clicked Retry, so "nothing happened" is the worst possible symptom.
+		// `Editor.svelte` does. The batch contains its own throw and reports it as
+		// a retryable row, so this is the belt for anything thrown OUTSIDE that
+		// `try` (the lease, the editor lookup) — Retry being the one control where
+		// "nothing happened" is the worst possible symptom.
 		//
 		// NOTHING is done with the outcome, and that is the whole point of this
 		// arm: `uploadAndInsertFiles` owns the row from here. `acquireUpload`

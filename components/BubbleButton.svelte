@@ -98,7 +98,11 @@
 >
 	{#if Icon}
 		<Icon class="ed-ic {iconClass}" aria-hidden="true" />
-	{:else if action.icon}
+	{:else if typeof action.icon === 'function'}
+		<!-- Guarded, because this prop is host data: a JS host that passes a
+		     string id (or any non-component) would otherwise throw inside the
+		     render and take the whole floating surface with it. A dropped glyph
+		     is the failure the module can afford. -->
 		<action.icon class="ed-ic {iconClass}" aria-hidden="true"></action.icon>
 	{:else if FallbackIcon}
 		<FallbackIcon class="ed-ic {iconClass}" aria-hidden="true" />

@@ -69,10 +69,12 @@
 	$effect(() => {
 		const el = listEl;
 		if (!el) return;
-		// The ARRAY, not its length, is what `scrollIndex` reads: a filter change
+		// The ARRAY is read here, not only through `scrollIndex`: a filter change
 		// can keep the count and reorder the rows, which moves the active row
-		// without moving the number.
-		const index = scrollIndex;
+		// without moving the number — and a `$derived` whose value is unchanged
+		// re-runs no dependents, so the number alone leaves the effect asleep.
+		const items = popup.items;
+		const index = scrollIndex < 0 ? -1 : Math.min(scrollIndex, items.length - 1);
 		if (index < 0) return;
 		// Indexed lookup (not `.is-on`): the class lags the state by a frame
 		// during filtering, while the index is always current.

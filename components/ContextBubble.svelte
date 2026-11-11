@@ -834,7 +834,10 @@
 	     The reason rides in the tip, never in the name (WCAG 2.5.3). -->
 	{@const tip = reason ?? label}
 	<TipWrap {tip} {disabled} {label} description={reason ?? undefined}>
-		<PanelTrigger {panel} {menuId} {label} class="ed-cmb" {disabled}>
+		<!-- `dataTip={null}`: this wrapper owns the tip. The trigger's own
+		     `data-tip` would otherwise be the nearest one to the pointer and the
+		     reason above would never show — see `PanelTrigger`'s `dataTip`. -->
+		<PanelTrigger {panel} {menuId} {label} class="ed-cmb" {disabled} dataTip={null}>
 			<Icon class="ed-ic" aria-hidden="true"></Icon>
 		</PanelTrigger>
 	</TipWrap>

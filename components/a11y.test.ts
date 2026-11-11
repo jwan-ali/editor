@@ -1271,6 +1271,15 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// color'), which is the whole reason the split is safe rather than
 		// merely tolerated.
 		'PanelTrigger.svelte: accessibleLabel ?? label / label',
+		// The same tag, once `dataTip` exists: the tip is now a prop that can be
+		// OVERRIDDEN and, in one caller, SUPPRESSED, so the tag cannot spell "one
+		// value" even in principle — the `BubbleButton` prop-boundary blindness
+		// again. `ContextBubble`'s palette row passes `dataTip={null}` because its
+		// `TipWrap` wrapper owns the tip; leaving the default `label` there put two
+		// `[data-tip]` nodes in one tree, and the delegated tooltip anchors on the
+		// NEAREST one, so the wrapper's tip — the one carrying the disabled reason
+		// — was dead text. Every other caller keeps the default.
+		'PanelTrigger.svelte: accessibleLabel ?? label / tip',
 		// `BubbleButton`, the chrome both floating surfaces share. `aria-label`
 		// and `data-tip` are two PROPS rather than the same expression, so the
 		// text-level rule cannot see that they are one value — and they are: the

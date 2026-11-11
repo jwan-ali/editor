@@ -35,6 +35,18 @@
 	gap: 0.75rem;
 	background: var(--ed-muted-bg);
 }
+/* Chunk-load failure: replaces the skeleton when the tiptap bundle cannot
+   load (the promise's .catch in Editor.svelte flips the state). One rule, not
+   a second block further down: the shared card chrome above and this row's
+   own layout are the same control, and a reader editing it should not have to
+   find both halves. */
+.ed-loadfail {
+	display: flex;
+	align-items: center;
+	gap: var(--ed-gap-lg);
+	font-size: var(--ed-fs-sm);
+	color: var(--ed-destructive);
+}
 /* The `color-mix()` half is an ENHANCEMENT behind a feature query, not a
    second declaration in the same rule — a two-declaration pair is INERT when
    the plain half contains a `var()`. See docs/details/editor-styling.md. */
@@ -73,16 +85,6 @@
 .tiptap-wrap .ed-w-80 {
 	width: 80%;
 }
-/* Chunk-load failure: replaces the skeleton when the tiptap bundle cannot
-   load (the promise's .catch in Editor.svelte flips the state). */
-.ed-loadfail {
-	display: flex;
-	align-items: center;
-	gap: var(--ed-gap-lg);
-	font-size: var(--ed-fs-sm);
-	color: var(--ed-destructive);
-}
-
 @keyframes ed-pulse {
 	50% {
 		opacity: 0.5;
