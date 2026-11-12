@@ -8,12 +8,14 @@ import {
 	applyLink,
 	isFetchableImageUrl,
 	isHttpOrRootRelativeUrl,
+	isRenderableHref,
 	isSafeHref,
 	markdownAlt,
 	markdownLinkText,
 	normalizeUrl,
 	openInNewTab,
-	safeHrefOrNull
+	safeHrefOrNull,
+	safeRenderableHrefOrNull
 } from './link-url';
 import { isAllowedUri } from '@tiptap/extension-link';
 
@@ -418,6 +420,44 @@ describe('isHttpOrRootRelativeUrl', () => {
 		]) {
 			expect(isHttpOrRootRelativeUrl(bad)).toBe(false);
 		}
+	});
+});
+
+describe('isRenderableHref', () => {
+	it('refuses file:, which stays storable so it can round-trip', () => {
+		// The store gate keeps `file:` for markdown export → import. The render and
+		// open gates must not: a local path or a UNC share (`file://server/share`)
+		// is a navigation the reader never asked for, and a live one in the
+		// desktop build.
+		expect(isSafeHref('file:///etc/passwd')).toBe(true);
+		expect(isRenderableHref('file:///etc/passwd')).toBe(false);
+		expect(isRenderableHref('file://server/share/x')).toBe(false);
+		expect(isRenderableHref('FILE:///C:/x.pdf')).toBe(false);
+		// The obfuscated spellings the store gate already sees through.
+		expect(isRenderableHref('file\t:///etc/passwd')).toBe(false);
+		expect(safeRenderableHrefOrNull('file:///C:/x.pdf')).toBeNull();
+	});
+
+	it('accepts every navigable shape the store gate accepts', () => {
+		for (const ok of [
+			'https://example.com',
+			'mailto:a@b.com',
+			'/kb/x',
+			'#frag',
+			'localhost:4000'
+		]) {
+			expect(isRenderableHref(ok), ok).toBe(true);
+		}
+		expect(safeRenderableHrefOrNull('example.com')).toBe('https://example.com');
+	});
+
+	it('is the gate openInNewTab consults', () => {
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+		openInNewTab('file:///etc/passwd');
+		expect(click).not.toHaveBeenCalled();
+		openInNewTab('https://example.com');
+		expect(click).toHaveBeenCalledOnce();
+		click.mockRestore();
 	});
 });
 

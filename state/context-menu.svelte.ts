@@ -35,7 +35,7 @@ import { createCaretTick, type CaretTickStore } from './caret-tick.svelte';
 import { createRafCoalescer } from './raf-coalesce';
 import { createLatch, fireAndForget, reportDegradation } from './defer';
 import { createLiveMessage } from './live-message.svelte';
-import { FIND_SEED_MAX_CHARS } from './find.svelte';
+import { FIND_SEED_MAX_CHARS } from '../constants';
 
 /** The identity half of a {@link ContextMenuTarget} — the fields that decide
  * whether two targets are the SAME bubble. Exported because the selection
@@ -111,20 +111,18 @@ function sameContextMenu(current: ContextMenuTarget | null, next: ContextMenuTar
 }
 
 /**
- * Is the caret inside a table? The ONE guarded `isActive` probe of the table
- * question.
+ * The ONE guarded `isActive` probe behind every "is the caret inside <node>?"
+ * question here.
  *
  * `isActive` reads ProseMirror state and throws once the instance is destroyed,
  * which a rAF-coalesced refresh or a `selectionUpdate` can land in — the reason
- * `bubble-actions.ts` already wraps its identical call. Every site that asks
- * "table?" for the bubble goes through here, so the store and the component
- * cannot answer it differently. (`TableHandles` and the press handler ask for
- * their own purposes and never feed this gate.)
+ * `bubble-actions.ts` wraps its identical call. Written once because the guard
+ * (not the node name) is the thing worth keeping identical.
  */
-export function isTableActive(editor: Editor | null | undefined): boolean {
+function isNodeActive(editor: Editor | null | undefined, type: string): boolean {
 	if (!editor || typeof editor.isActive !== 'function') return false;
 	try {
-		return editor.isActive('table');
+		return editor.isActive(type);
 	} catch {
 		// Torn-down instance: `isActive` read ProseMirror state that no longer exists.
 		return false;
@@ -132,17 +130,18 @@ export function isTableActive(editor: Editor | null | undefined): boolean {
 }
 
 /**
- * Is the caret inside a `codeBlock`? The table probe's guard, for the same
- * reason: `isActive` throws once the instance is destroyed, which a
- * rAF-coalesced refresh or a `selectionUpdate` can land in.
+ * Is the caret inside a table? Every site that asks "table?" for the bubble goes
+ * through here, so the store and the component cannot answer it differently.
+ * (`TableHandles` and the press handler ask for their own purposes and never feed
+ * this gate.)
  */
+export function isTableActive(editor: Editor | null | undefined): boolean {
+	return isNodeActive(editor, 'table');
+}
+
+/** Is the caret inside a `codeBlock`? The table probe's guard, for the same reason. */
 export function isCodeBlockActive(editor: Editor | null | undefined): boolean {
-	if (!editor || typeof editor.isActive !== 'function') return false;
-	try {
-		return editor.isActive('codeBlock');
-	} catch {
-		return false;
-	}
+	return isNodeActive(editor, 'codeBlock');
 }
 
 /**
@@ -249,6 +248,12 @@ export function createContextMenuState(opts: {
 
 	let activeContextEl: HTMLElement | null = null;
 	let keepOpenForKeyboardFocus = false;
+	// The ticket for `focusContextMenu`'s continuation. It and the flag above are
+	// SHARED, and two opens can be in flight at once (`tick()` resolves for both
+	// in one flush), so without it the first open's `finally` cleared the latch
+	// the second had just set. A plain counter, not `$state`: nothing renders
+	// from it, and it is a ticket like `panel.svelte.ts`'s `openEpoch`.
+	let focusMenuEpoch = 0;
 	// Whether the bubble currently holds DOM focus. Driven by the component's
 	// `focusin`/`focusout` pair (focus EVENTS, never an `activeElement` read —
 	// inside a shadow root that is the shadow HOST, and every `contains` test
@@ -502,12 +507,16 @@ export function createContextMenuState(opts: {
 
 	async function focusContextMenu() {
 		if (!contextMenu || !latch.guard()) return;
+		// This open's ticket. The check below and the one in `finally` both need
+		// it: a newer open owns the latch now, and this continuation must neither
+		// rove the older surface nor retire the newer open's suppression.
+		const epoch = ++focusMenuEpoch;
 		keepOpenForKeyboardFocus = true;
 		try {
 			await tick();
 			// The state may have closed (or been torn down) across the tick;
 			// roving a detached node would strand the keyboard.
-			if (!latch.guard() || !contextMenu) return;
+			if (epoch !== focusMenuEpoch || !latch.guard() || !contextMenu) return;
 			// `focusEdge`, the shared seam — see the note on the other bubble's
 			// focus-on-open. Both bubbles are the pair the module most wants
 			// identical.
@@ -516,7 +525,11 @@ export function createContextMenuState(opts: {
 			queueMicrotask(() => {
 				// Latch-guarded like every other write in this store: this runs a
 				// microtask later, so a teardown can land between the open and it.
-				if (!latch.guard()) return;
+				// Ticket-guarded for the sibling case: a newer open's continuation
+				// may have armed the same flag after this one took its ticket, and
+				// clearing it here would let a `focusout` from that open's own
+				// `focusEdge` close the bubble the keyboard had just entered.
+				if (epoch !== focusMenuEpoch || !latch.guard()) return;
 				keepOpenForKeyboardFocus = false;
 			});
 		}

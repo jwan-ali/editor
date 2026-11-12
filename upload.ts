@@ -158,19 +158,18 @@ function acceptedUploadUrl(body: unknown): string | null {
 /** Max alt-text length for inserted images (file names can be 255 chars). */
 export const MAX_ALT_LENGTH = 100;
 
-/**
- * Sanitize a file name into image alt text: strip the extension, trim, and
- * truncate to MAX_ALT_LENGTH. Falls back to 'Image' when nothing readable
- * remains. Self-contained (no host deps) so paste/drop/slash share it.
- */
-export function sanitizeImageAlt(name: string): string {
-	const base = name.replace(/\.[^.]*$/, '').trim();
-	if (!base) return 'Image';
-	// Array.from (not slice): slicing UTF-16 can split a surrogate pair and
-	// leave a lone surrogate in the alt (see filename.ts).
-	const chars = Array.from(base);
-	if (chars.length <= MAX_ALT_LENGTH) return base;
+/** Trim + truncate to `MAX_ALT_LENGTH` code points — the ONE rule for both write
+ * paths (`ImageForm` and `sanitizeImageAlt`). `Array.from`, never `slice`: a split
+ * surrogate pair leaves a lone surrogate in the document. */
+export function clampImageAlt(value: string): string {
+	const chars = Array.from(value.trim());
+	if (chars.length <= MAX_ALT_LENGTH) return chars.join('');
 	return chars.slice(0, MAX_ALT_LENGTH).join('').trimEnd();
+}
+
+/** A file name as alt text: no extension, clamped, 'Image' when nothing is left. */
+export function sanitizeImageAlt(name: string): string {
+	return clampImageAlt(name.replace(/\.[^.]*$/, '')) || 'Image';
 }
 
 /** Grace period after a refocus (or after the picker opens) for browsers that
@@ -193,13 +192,6 @@ export const FOCUS_GRACE_MS = 300;
  * IMAGE_STATUS_MS lives in constants.ts with the other upload values. */
 export const PICKER_CEILING_MS = 5 * 60 * 1000;
 export const UPLOAD_FETCH_TIMEOUT_MS = 30 * 1000;
-
-/** Status-row focus-guard re-arm cap: deferring the fade past a focused
- * Retry/Dismiss is correct, but an unbounded re-arm churns a timer every
- * IMAGE_STATUS_MS forever while a keyboard user sits on the row. Canonical
- * home (consumed by `state/upload.svelte.ts`); 12 rearms ≈ 60s, then the
- * row clears anyway so stale UI never outlives its relevance. */
-export const MAX_STATUS_REARMS = 12;
 
 /**
  * Open a native file picker and resolve with the chosen image file, or null

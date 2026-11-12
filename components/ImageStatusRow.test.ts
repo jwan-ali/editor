@@ -109,9 +109,8 @@ describe('ImageStatusRow.svelte', () => {
 
 	it('stays paused while focus moves between the row’s own buttons', async () => {
 		// `focusout` fires on the button being LEFT, so resuming on every one of
-		// them re-armed the expiry timer between each pair of tabs — burning the
-		// `MAX_STATUS_REARMS` budget and letting the row fade while a keyboard
-		// user was still tabbing through its controls.
+		// them re-armed the expiry timer between each pair of tabs and let the row
+		// fade while a keyboard user was still tabbing through its controls.
 		const upload = makeUpload();
 		const instance = await mountRow(upload);
 		const [retry, dismiss] = rowButtons();
@@ -191,7 +190,12 @@ describe('ImageStatusRow teardown', () => {
 	it('releases the status holds on unmount', async () => {
 		// The row's listeners TAKE the holds; a removed row fires no
 		// `pointerleave`/`focusout`, so teardown has to give them back or the next
-		// status row never fades.
+		// status row never fades. The release is an `$effect` keyed on the row's
+		// presence — the `{#if}` the component renders around it — so removing the
+		// row and destroying the component both land here. (A re-render test would
+		// need a reactive stub; `Editor.svelte` mounts this component for the
+		// editor's life, so unmount is the case a test can drive with a plain
+		// object.)
 		const upload = makeUpload();
 		const instance = await mountRow(upload);
 		unmount(instance);

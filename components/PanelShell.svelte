@@ -2,7 +2,7 @@
 	import { untrack, type Snippet } from 'svelte';
 	import { panelIsDialog, type PanelState } from '../state/panel.svelte';
 	import { createFormIds } from '../state/form-ids.svelte';
-	import { asNode, setAriaControls } from '../menu-dom';
+	import { asNode, isContainingShadowHost, setAriaControls } from '../menu-dom';
 	import { focusPanelOnOpen } from '../panel-focus';
 	import { track } from '../state/track';
 
@@ -163,7 +163,7 @@
 		if (!owner || !element || !panelIsDialog(owner)) return;
 		if (untrack(() => panel.openPanelEl) !== element) return;
 		const next = asNode(e.relatedTarget);
-		if (!next || element.contains(next)) return;
+		if (!next || element.contains(next) || isContainingShadowHost(next, element)) return;
 		panel.closeIfMenu(owner);
 	}
 </script>

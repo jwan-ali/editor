@@ -6,7 +6,13 @@ import type {
 	MarkdownToken
 } from '@tiptap/core';
 import { FILE_PROTOCOL } from './constants';
-import { markdownDestination, markdownLinkText, markdownTitle, safeHrefOrNull } from './link-url';
+import {
+	isRenderableHref,
+	markdownDestination,
+	markdownLinkText,
+	markdownTitle,
+	safeHrefOrNull
+} from './link-url';
 import {
 	effectiveLinkTarget,
 	safeLinkClass,
@@ -49,9 +55,8 @@ import {
  * Hosts must not `register()` extra protocols directly — keep `SAFE_PROTOCOLS`
  * and `link-url.ts` aligned instead.
  *
- * `file:` is allowed here (not executable) so a typed `file:` link round-trips
- * through markdown export → import instead of silently losing its mark; see
- * `link-url.ts`.
+ * `file:` is STORABLE here (markdown round-trip) and NOT renderable: the href
+ * gate below also runs `isRenderableHref`. See `link-url.ts`.
  *
  * See docs/details/editor-safe-content.md.
  */
@@ -87,7 +92,8 @@ export const SafeLink = Link.configure({
 	 *
 	 * See docs/details/editor-safe-content.md.
 	 */
-	isAllowedUri: (url, ctx) => typeof url === 'string' && !!isAllowedUri(url, ctx.protocols)
+	isAllowedUri: (url, ctx) =>
+		typeof url === 'string' && !!isAllowedUri(url, ctx.protocols) && isRenderableHref(url)
 }).extend({
 	/**
 	 * The RENDER-side re-gate for the link mark's other four attributes — the

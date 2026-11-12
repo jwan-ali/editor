@@ -64,28 +64,21 @@
 	 * The swatches to RENDER, one row per colour: the palette, plus the applied
 	 * colour when the palette does not offer it.
 	 *
-	 * The `{ value, hex, name, checked }` row is built HERE rather than in the
-	 * template because the palette is static and the row used to lowercase and
-	 * look up its name on every render. `value` keeps the caller's spelling for
-	 * `pick`, so a palette supplied in upper case round-trips unchanged.
+	 * The `{ value, hex, name }` row is built HERE rather than in the template
+	 * because the palette is static and the row used to lowercase and look up its
+	 * name on every render. `value` keeps the caller's spelling for `pick`, so a
+	 * palette supplied in upper case round-trips unchanged, and every entry goes
+	 * through `normalizeColor` because it reaches an inline `style="--sw: …"`.
 	 *
-	 * Every entry goes through `normalizeColor` (the gate and the trim), because
-	 * each one reaches an inline `style="--sw: …"` and the palette is host config.
-	 *
-	 * A RETIRED hex — one the palette no longer carries, or one a document
-	 * brought with it — used to leave the menu with NO checked row at all:
-	 * every swatch reported `aria-checked="false"` while a colour really was
-	 * applied. So the applied colour is rendered as a swatch of its own: it is the
-	 * checked radio, the tab stop, and the one the group announces, and its name
-	 * falls back to `customColorLabel` (a sentence, not the bare hex).
+	 * `checked` stays OUT of the row: it is the only field that depends on `cur`.
 	 */
-	const swatches = $derived.by(() => {
+	const paletteSwatches = $derived.by(() => {
 		// Function-local scratch built and discarded inside one evaluation, read by
 		// no template, `$derived` or effect — a `SvelteSet` would build a source per
 		// key for nothing (same call as `ContextBubble`'s merged-row dedupe).
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity
 		const seen = new Set<string>();
-		const rows: { value: string; hex: string; name: string; checked: boolean }[] = [];
+		const rows: { value: string; hex: string; name: string }[] = [];
 		for (const value of colors) {
 			// The same normalization `current` gets: case/padding cannot produce a
 			// second swatch or a duplicate `{#each}` key, and every entry is gated.
@@ -93,20 +86,25 @@
 			if (hex === null) continue;
 			if (seen.has(hex)) continue;
 			seen.add(hex);
-			rows.push({ value, hex, name: colorName(hex), checked: hex === cur });
-		}
-		if (cur !== null && !seen.has(cur)) {
-			rows.push({ value: cur, hex: cur, name: colorName(cur), checked: true });
+			rows.push({ value, hex, name: colorName(hex) });
 		}
 		return rows;
 	});
 
-	// One value for the clear button's name and its tip. A `{@const}` cannot
-	// reach here (it must be an immediate child of a block, and the root is a
-	// plain element), and the two attributes are identical: the same string
-	// written twice is the shape that lets a rename leave one describing a
-	// control that is not there. The swatch row above has the same pairing
-	// and does it with `{@const}` inside its `{#each}`.
+	/** The applied colour when the palette does not carry it, else `null` — the
+	 * retired hex that would otherwise leave NO checked row, rendered after the
+	 * palette as the checked radio and tab stop. */
+	const retired = $derived(
+		cur !== null && !paletteSwatches.some((row) => row.hex === cur)
+			? { value: cur, hex: cur, name: colorName(cur) }
+			: null
+	);
+
+	// One value for the clear button's name and its tip: a `{@const}` cannot
+	// reach here (the root is a plain element), and the two attributes are
+	// identical — the same string written twice is the shape that lets a rename
+	// leave one describing a control that is not there. The swatch row above
+	// does the same, inside its snippet.
 	// The STRING lives in `constants.ts` with the module's other user-facing
 	// text (imported under this local name so the markup keeps one identifier).
 </script>
@@ -138,20 +136,26 @@
 	     docs/details/editor-accessibility.md §"`role="none"` exists for the
 	     wrapper between a group and its members". -->
 	<div class="ed-pal-grid" role="none">
-		{#each swatches as s (s.hex)}
+		{#snippet swatch(row: { value: string; hex: string; name: string }, checked: boolean)}
 			<button
 				type="button"
 				class="ed-sw"
-				class:is-on={s.checked}
-				style="--sw: {s.hex};"
+				class:is-on={checked}
+				style="--sw: {row.hex};"
 				role="menuitemradio"
-				aria-checked={s.checked}
-				tabindex={s.checked ? 0 : -1}
-				aria-label={s.name}
-				data-tip={s.name}
-				onclick={() => pick(s.value)}
+				aria-checked={checked}
+				tabindex={checked ? 0 : -1}
+				aria-label={row.name}
+				data-tip={row.name}
+				onclick={() => pick(row.value)}
 			></button>
+		{/snippet}
+		{#each paletteSwatches as row (row.hex)}
+			{@render swatch(row, row.hex === cur)}
 		{/each}
+		{#if retired}
+			{@render swatch(retired, true)}
+		{/if}
 	</div>
 	<span class="ed-sep ed-sep--lg" aria-hidden="true"></span>
 	<button

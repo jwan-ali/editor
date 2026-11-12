@@ -16,7 +16,6 @@ import {
 	progressIsMeasurable,
 	progressPercent,
 	uploadAndInsertImage,
-	MAX_STATUS_REARMS,
 	type UploadProgress,
 	type UploadResult
 } from '../upload';
@@ -92,19 +91,14 @@ export function createUploadState(opts: {
 	// it is only ever replaced wholesale (never mutated in place), so
 	// `$state.raw` is the right fit.
 	let failedFiles = $state.raw<File[]>([]);
-	// `createTimeout` — see `state/defer.ts`. This one re-arms ITSELF from
-	// inside its own callback (the focus guard below), which is the case a bare
-	// id cannot express without a clear-then-reassign dance at every level.
+	// `createTimeout` — see `state/defer.ts`. SINGLE-SHOT: the fired callback
+	// either clears the row or leaves the timer disarmed, and the resume path
+	// (`focusout`/`pointerleave`) is what arms it again.
 	const statusTimer = createTimeout();
 	// The re-announcement blank behind `showImageStatus`: a live region announces
 	// a CHANGE, so a repeated identical row has to leave the tree for one task
 	// first. Same shape and same reason as `context-menu.svelte.ts#announce`.
 	const statusRepaint = createTimeout();
-	// Re-arm cap for the focus guard below: deferring past a focused
-	// Retry/Dismiss is correct, but an unbounded re-arm churns a timer every
-	// IMAGE_STATUS_MS forever while a keyboard user sits on the row.
-	// Canonical value lives in `../upload.ts` (MAX_STATUS_REARMS ≈ 60s).
-	let statusRearms = 0;
 	const latch = createLatch();
 	// ONE collection, not a Set + a parallel Map. A Set and a Map written and
 	// cleared in lockstep leave the invariant "a controller in the Set is also in
@@ -343,16 +337,17 @@ export function createUploadState(opts: {
 	function armStatusTimer() {
 		// `createTimeout`'s `set` replaces, so this needs no clear first.
 		statusTimer.set(() => {
-			// Focus guard: the row holds Retry/Dismiss buttons — clearing
-			// under focus drops it to <body>. Defer while focused instead,
-			// up to a cap (then clear anyway: a stale row must not outlive
-			// its relevance for a focus that never leaves).
-			if (isStatusFocused() && statusRearms < MAX_STATUS_REARMS) {
-				statusRearms++;
-				armStatusTimer();
-				return;
-			}
-			statusRearms = 0;
+			// A HELD row does not fade. It carries Retry/Dismiss, so clearing it
+			// under focus drops focus to <body> (WCAG 2.2.1) — and it is
+			// dismissible, which is what makes "hold it for as long as the user
+			// stays" the right answer rather than a stale-UI compromise.
+			// Leaving the timer DISARMED is what makes that affordable: nothing
+			// polls while the user reads, and `focusout`/`pointerleave` resume.
+			//
+			// The set is checked before the DOM read: `pauseStatusExpiry` clears
+			// this timer, so arriving here with a reason held means a focus or a
+			// pointer appeared with no event of its own to record it.
+			if (statusPauses.size > 0 || isStatusFocused()) return;
 			// The owner of "the row is gone", rather than another hand-written
 			// copy of the same three statements. Safe inside the fired callback:
 			// `statusTimer` is already undefined by the time this runs, so
@@ -404,7 +399,6 @@ export function createUploadState(opts: {
 			statusRepaint.clear();
 			imageStatusRow = { message, kind };
 		}
-		statusRearms = 0;
 		// A new message does not retire a pending retry: the Retry set outlives
 		// the row that introduced it, and `clearStaleStatus` (the start of an
 		// upload) is the thing that owns clearing both.
@@ -454,43 +448,20 @@ export function createUploadState(opts: {
 		statusPauses.clear();
 	}
 
-	/** Put the status row into the RETRYABLE state: the fade is disarmed for
-	 * good, and the focus re-arm budget is back to zero.
+	/** Put the status row into the RETRYABLE state: the fade is disarmed for good,
+	 * because a pending Retry outranks the reading timer.
 	 *
-	 * The two statements are a unit, not a pair that happens to sit together.
-	 * `armStatusTimer`'s focus guard re-arms the fade up to `MAX_STATUS_REARMS`
-	 * times while a keyboard user sits on the row, which is what stops a
-	 * focused row from churning a timer forever; disarming the fade while
-	 * LEAVING that budget spent would let the next `resumeStatusExpiry` (on
-	 * blur) clear a row the user is still working on. Resetting the budget
-	 * without disarming would be the same bug in the other order — a retryable
-	 * row has to survive its own focus cycle.
-	 *
-	 * The reset also exists in `showImageStatus`, where it is REDUNDANT but not
-	 * wrong: that function returns EARLY when `failedFiles.length > 0` — the
-	 * retryable case — so its `armStatusTimer()` is skipped and the
-	 * `statusRearms = 0` beside it does the work anyway, while
-	 * `uploadAndInsert` / `uploadAndInsertFiles` then call `markStatusRetryable()`
-	 * on top. A reader cannot tell which of the two is load-bearing, which is
-	 * why the rule is stated here rather than left to the call site.
-	 *
-	 * `showImageStatus` keeps its own reset rather than calling this verb: it is
-	 * reached for a NON-retryable row too, where no verb should be needed, and
-	 * routing it through `markStatusRetryable` would pause a timer the function is
-	 * about to arm anyway. That is a real difference, and it is why the shape is
-	 * stated rather than unified.
-	 * See docs/details/editor-upload.md §`state/upload.svelte.ts`. */
+	 * One statement, and deliberately not paired with anything: a row under focus
+	 * is already held (the fired callback never clears one), so this verb exists
+	 * only for the case where focus is elsewhere and the row must still survive.
+	 * See docs/details/editor-upload.md §The status row. */
 	function markStatusRetryable() {
 		statusTimer.clear();
-		statusRearms = 0;
 	}
 
 	/** Clear a stale status when a new upload starts, without touching the
 	 * failure slot separately — the caller resets `failedFiles` explicitly. */
 	function clearStaleStatus() {
-		// A new upload starts a fresh re-arm budget; the previous row's backstop
-		// count must not carry over (it exists to stop a focused row from
-		// churning its timer forever).
 		// The row these reasons describe is gone with the pause it held.
 		statusPauses.clear();
 		markStatusRetryable();
@@ -956,7 +927,6 @@ export function createUploadState(opts: {
 		// a `pauseStatusExpiry()` above it was a redundant second clear.
 		statusTimer.destroy();
 		statusRepaint.destroy();
-		statusRearms = 0;
 		// The same owner as the other two sites: `clearImageStatus` is
 		// `clearStaleStatus` + the retry slot, so the row, the held reasons, the
 		// re-arm budget and `failedFiles` all go with ONE call. Idempotent, and

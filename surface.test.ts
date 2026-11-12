@@ -77,6 +77,9 @@ const PUBLIC_SURFACE = [
 	'normalizeUrl',
 	'openInNewTab',
 	'isSafeHref',
+	// The render/open gate that refuses `file:` — the narrower half of the pair
+	// above, on the barrel because a host rendering its own anchor needs it.
+	'isRenderableHref',
 	'applyLink',
 	'SAFE_PROTOCOLS',
 	'FILE_PROTOCOL',
@@ -384,6 +387,7 @@ const ALSO_PINNED = [
 	'isDetached',
 	'canHitTestFromPoint',
 	'eventInsideContainer',
+	'isContainingShadowHost',
 	'listenOnVisualViewport',
 	'clickTransientAnchor',
 	'observeSize',
@@ -461,7 +465,6 @@ const ALSO_PINNED = [
 	'PICKER_CEILING_MS',
 	'UPLOAD_FETCH_TIMEOUT_MS',
 	'MAX_ALT_LENGTH',
-	'MAX_STATUS_REARMS',
 	'MAX_CONTENT_WALK_DEPTH',
 	'TABLE_GRID_SIZE',
 	'TABLE_GRID_CELLS',

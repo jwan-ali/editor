@@ -593,10 +593,9 @@
 	// anchor identity, which is this surface's concern) and the comparison that
 	// decides whether the live flash still belongs to what the reader is looking at.
 	//
-	/** The copy flash's anchor identity as PRIMITIVES (element + the anchor's
-	 * "extra"), so `copiedFor` — called for every copy row inside `rowStates` —
-	 * does not subscribe that whole map to the raw `bubble.contextMenu` object.
-	 * Declared ABOVE `rowStates` because `$derived` is otherwise only lazily safe. */
+	/** The anchor ELEMENT as a primitive: `copiedFor` (every copy row) must not
+	 * subscribe to the raw `bubble.contextMenu`. `menuExtra` below DOES subscribe
+	 * (`anchorExtra` reads the target's fields). Declared ABOVE `rowStates`. */
 	const menuAnchorEl = $derived(bubble.contextMenu?.el ?? null);
 	const menuExtra = $derived(anchorExtra());
 

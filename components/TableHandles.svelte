@@ -7,6 +7,7 @@
 		asElement,
 		composedElementFromEvent,
 		eventInsideContainer,
+		isContainingShadowHost,
 		isDetached,
 		observeSize,
 		setAriaControls
@@ -1051,7 +1052,11 @@
 	 * the engine Tauri renders in.
 	 */
 	function focusStaysInOverlay(e: FocusEvent): boolean {
-		return isOverlayChrome(asElement(e.relatedTarget));
+		const next = asElement(e.relatedTarget);
+		if (isOverlayChrome(next)) return true;
+		// A retargeted `relatedTarget` is the HOST, so the chrome test missed it;
+		// the event's own target is inside the overlay by construction.
+		return isContainingShadowHost(next, asElement(e.target));
 	}
 
 	function onHandleFocusOut(e: FocusEvent) {

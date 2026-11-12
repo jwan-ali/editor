@@ -12,5 +12,5 @@ export { downloadMarkdownFile, markdownFilename, REVOKE_OBJECT_URL_MS } from './
 // Clipboard helper (async API + shadow-root-safe execCommand fallback); browser-only.
 export { copyText, COPY_FLASH_MS } from './clipboard';
 // Same helpers as the barrel, without its `Editor.svelte` side effects.
-export { normalizeUrl, isSafeHref, openInNewTab } from './link-url';
+export { normalizeUrl, isSafeHref, isRenderableHref, openInNewTab } from './link-url';
 export { SAFE_PROTOCOLS, FILE_PROTOCOL } from './constants';

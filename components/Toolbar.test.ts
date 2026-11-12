@@ -38,7 +38,7 @@ function mountToolbar(deps: Deps) {
 	return instance;
 }
 
-type Row = { tip: string; kbd: string | null; aria: string | null };
+type Row = { tip: string; label: string; kbd: string | null; aria: string | null };
 
 /** Every control in the bar, with its tip label, its `data-kbd` chip and the
  * `aria-keyshortcuts` the control announces. The two halves come from
@@ -49,8 +49,12 @@ function readRows(): Row[] {
 		// The control is the wrapper's child button, or the wrapper itself when
 		// it proxies a disabled control.
 		const control = wrapper.querySelector('button') ?? wrapper;
+		const tip = wrapper.dataset.tip ?? '';
 		return {
-			tip: wrapper.dataset.tip ?? '',
+			tip,
+			// The control's NAME. The proxy carries it as `aria-label` when it stands
+			// in for a disabled button; enabled controls fall back to the tip.
+			label: wrapper.getAttribute('aria-label') ?? tip,
 			kbd: wrapper.dataset.kbd ?? null,
 			aria: control.getAttribute('aria-keyshortcuts')
 		};
@@ -138,8 +142,15 @@ describe('Toolbar shortcut pairing', () => {
 		const instance = mountToolbar(makeDeps());
 		// Display labels are platform-formatted, so pin the *aria* spelling —
 		// which is platform-independent for the modifiers and lowercase for keys.
-		const byTip = new Map(readRows().map((r) => [r.tip, r.aria]));
-		const expect_ = (tip: string, aria: string | null) => expect(byTip.get(tip), tip).toBe(aria);
+		// Keyed by NAME rather than by `data-tip`: a disabled control's tip is its
+		// REASON now ("Nothing to undo."), which is the point of the tip and makes it
+		// useless as an identity. A trigger's `data-tip` is the bare label while its
+		// proxy name composes the value, so both maps are consulted.
+		const rows = readRows();
+		const byLabel = new Map(rows.map((r) => [r.label, r.aria]));
+		const byTip = new Map(rows.map((r) => [r.tip, r.aria]));
+		const expect_ = (name: string, aria: string | null) =>
+			expect(byLabel.get(name) ?? byTip.get(name), name).toBe(aria);
 
 		expect_('Undo', 'Control+z');
 		expect_('Redo', 'Control+Shift+z');

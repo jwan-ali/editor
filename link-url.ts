@@ -285,11 +285,13 @@ export function normalizeUrl(raw: string | null | undefined): string {
 }
 
 /**
- * Whether `url` is safe to open or navigate to: an allowlisted absolute
+ * Whether `url` is safe to STORE as a link destination: an allowlisted absolute
  * protocol (`SAFE_PROTOCOLS` + explicit `file:`), a same-page anchor, a
  * site-relative path, or a protocol-less value the browser resolves without a
  * scheme. Anything else (`javascript:`, `data:`, `vbscript:`, `blob:`, …) is
  * rejected.
+ *
+ * The STORE answer: {@link isRenderableHref} is the narrower render/open gate.
  *
  * C0 controls, DEL and whitespace are stripped everywhere before the scheme
  * test, so `java\tscript:` cannot pass as "relative", and the relative-prefix
@@ -320,6 +322,16 @@ export function isSafeHref(raw: string | null | undefined): boolean {
 	// No scheme at all → browser-resolved relative, never executable.
 	if (!/^[a-z][a-z0-9+.-]*:/i.test(view)) return true;
 	return false;
+}
+
+/** RENDER/OPEN answer to `isSafeHref`'s STORAGE question: identical except that
+ * `file:` is refused (a local path or a UNC share is a navigation the reader never
+ * asked for). See `docs/details/editor-urls-and-content.md`. */
+export function isRenderableHref(raw: string | null | undefined): boolean {
+	if (typeof raw !== 'string' || !isSafeHref(raw)) return false;
+	// `parserView` so the obfuscated spellings the store gate sees through cannot
+	// slip past this one instead.
+	return !/^file:/i.test(parserView(raw.trim()));
 }
 
 /**
@@ -393,6 +405,14 @@ function relativeUrlView(raw: string | null | undefined): string | null {
 export function safeHrefOrNull(raw: unknown): string | null {
 	if (typeof raw !== 'string') return null;
 	if (!isSafeHref(raw)) return null;
+	return normalizeUrl(raw) || null;
+}
+
+/** `safeHrefOrNull` at the render end: the store path keeps a `file:` that this
+ * path refuses, so the two cannot share one helper. */
+export function safeRenderableHrefOrNull(raw: unknown): string | null {
+	if (typeof raw !== 'string') return null;
+	if (!isRenderableHref(raw)) return null;
 	return normalizeUrl(raw) || null;
 }
 
@@ -490,7 +510,7 @@ export function openInNewTab(
 	url: string | null | undefined,
 	container?: HTMLElement | DocumentFragment | null
 ): void {
-	if (!url || !isSafeHref(url)) return;
+	if (!url || !isRenderableHref(url)) return;
 	if (typeof document === 'undefined') return;
 	const a = document.createElement('a');
 	a.href = url;

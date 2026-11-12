@@ -312,50 +312,51 @@
    sits inside `.tiptap-wrap`, one of the four token roots, so the token
    branches with the theme by itself, and a second copy of the values could only
    disagree with the first — it would also leave a host's `--ed-code-*`
-   override applying in light mode only. The fallbacks quote tokens.css, which
-   placement.test.ts fences. See docs/details/editor-styling.md §"The
-   syntax-highlighting palette". */
+   override applying in light mode only. NO `var()` fallbacks either: the tokens
+   resolve inside every token root, and a quoted light value would be a second,
+   dark-wrong answer to a question the token already answers per theme.
+   See docs/details/editor-styling.md §"The syntax-highlighting palette". */
 .tiptap-wrap .tiptap pre code .hljs-comment,
 .tiptap-wrap .tiptap pre code .hljs-quote {
-	color: var(--ed-code-comment, #57606a);
+	color: var(--ed-code-comment);
 	font-style: italic;
 }
 .tiptap-wrap .tiptap pre code .hljs-keyword,
 .tiptap-wrap .tiptap pre code .hljs-selector-tag,
 .tiptap-wrap .tiptap pre code .hljs-doctag,
 .tiptap-wrap .tiptap pre code .hljs-name {
-	color: var(--ed-code-keyword, #cf222e);
+	color: var(--ed-code-keyword);
 }
 .tiptap-wrap .tiptap pre code .hljs-string,
 .tiptap-wrap .tiptap pre code .hljs-regexp,
 .tiptap-wrap .tiptap pre code .hljs-addition {
-	color: var(--ed-code-string, #0a3069);
+	color: var(--ed-code-string);
 }
 .tiptap-wrap .tiptap pre code .hljs-number,
 .tiptap-wrap .tiptap pre code .hljs-symbol,
 .tiptap-wrap .tiptap pre code .hljs-bullet,
 .tiptap-wrap .tiptap pre code .hljs-literal {
-	color: var(--ed-code-number, #0550ae);
+	color: var(--ed-code-number);
 }
 .tiptap-wrap .tiptap pre code .hljs-title,
 .tiptap-wrap .tiptap pre code .hljs-section,
 .tiptap-wrap .tiptap pre code .hljs-function {
-	color: var(--ed-code-title, #8250df);
+	color: var(--ed-code-title);
 }
 .tiptap-wrap .tiptap pre code .hljs-attr,
 .tiptap-wrap .tiptap pre code .hljs-variable,
 .tiptap-wrap .tiptap pre code .hljs-template-variable,
 .tiptap-wrap .tiptap pre code .hljs-params,
 .tiptap-wrap .tiptap pre code .hljs-attribute {
-	color: var(--ed-code-attr, #953800);
+	color: var(--ed-code-attr);
 }
 .tiptap-wrap .tiptap pre code .hljs-built_in,
 .tiptap-wrap .tiptap pre code .hljs-type,
 .tiptap-wrap .tiptap pre code .hljs-meta {
-	color: var(--ed-code-builtin, #116329);
+	color: var(--ed-code-builtin);
 }
 .tiptap-wrap .tiptap pre code .hljs-deletion {
-	color: var(--ed-code-deletion, #82071e);
+	color: var(--ed-code-deletion);
 }
 .tiptap-wrap .tiptap pre code .hljs-emphasis {
 	font-style: italic;

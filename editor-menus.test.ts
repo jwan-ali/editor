@@ -373,7 +373,7 @@ describe('editorMenus config', () => {
 });
 
 /**
- * The set of ids whose `run` consults `isSafeHref`, and the set the bubble
+ * The set of ids whose `run` consults `isRenderableHref`, and the set the bubble
  * renders DISABLED for, are one fact with two homes — and the failure is silent
  * in the worst direction: an id in the first and not the second renders a live
  * button that refuses the click, which is precisely the state the disabled
@@ -381,7 +381,7 @@ describe('editorMenus config', () => {
  *
  * It is a fence rather than a value pin because the ids are not a constant
  * anyone maintains by hand: they are whichever built-ins happen to call
- * `isSafeHref`. So the test derives one from the other.
+ * `isRenderableHref`. So the test derives one from the other.
  */
 describe('hoverShowDelayMs', () => {
 	it('passes a usable delay through unchanged', () => {
@@ -400,24 +400,24 @@ describe('hoverShowDelayMs', () => {
 	});
 });
 
-describe('HREF_GATED_ACTION_IDS agrees with the registry that gates on isSafeHref', () => {
-	it('every built-in that consults isSafeHref is in the set', () => {
+describe('HREF_GATED_ACTION_IDS agrees with the registry that gates on isRenderableHref', () => {
+	it('every built-in that consults isRenderableHref is in the set', () => {
 		for (const [id, action] of Object.entries(contextMenuRegistry)) {
 			// `String(action.run)` rather than calling it: the question is which
 			// ids CONTAIN the gate, and invoking a registry action to find out
 			// would open tabs and write to the clipboard.
-			if (!String(action.run).includes('isSafeHref')) continue;
-			expect(HREF_GATED_ACTION_IDS, `${id} gates on isSafeHref`).toContain(id);
+			if (!String(action.run).includes('isRenderableHref')) continue;
+			expect(HREF_GATED_ACTION_IDS, `${id} gates on isRenderableHref`).toContain(id);
 		}
 	});
 
-	it('every id in the set really does consult isSafeHref', () => {
+	it('every id in the set really does consult isRenderableHref', () => {
 		// The converse, so the set cannot rot into a list of ids that merely
 		// LOOK like they need gating — which would disable a working action.
 		for (const id of HREF_GATED_ACTION_IDS) {
 			const action = contextMenuRegistry[id];
 			expect(action, `${id} is a registry entry`).toBeDefined();
-			expect(String(action.run), `${id} consults isSafeHref`).toContain('isSafeHref');
+			expect(String(action.run), `${id} consults isRenderableHref`).toContain('isRenderableHref');
 		}
 	});
 

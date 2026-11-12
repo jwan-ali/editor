@@ -10,7 +10,7 @@
 		PROSE_INPUT_ATTRS
 	} from '../constants';
 	import type { EditorLabels, ImageFormLabelId } from '../types';
-	import { MAX_ALT_LENGTH } from '../upload';
+	import { clampImageAlt, MAX_ALT_LENGTH } from '../upload';
 	import FormShell from './FormShell.svelte';
 	import TextField from './TextField.svelte';
 
@@ -70,22 +70,11 @@
 		[error ? errorId : null, altIsEmpty ? hintId : null].filter(Boolean).join(' ') || undefined
 	);
 
-	/**
-	 * Trim to `MAX_ALT_LENGTH`, surrogate-safe.
-	 *
-	 * Every INSERT path clamps through `sanitizeImageAlt` (`upload.ts`) — picker,
-	 * paste, drop, slash — and this is the one write path that does not, so a user
-	 * pasting a long string into the alt field wrote it verbatim into the image
-	 * node and from there into the stored document JSON, the rendered HTML and the
-	 * KB save validator. `Array.from` rather than `slice` because `slice` can split
-	 * a surrogate pair and leave a lone surrogate in the document — the exact hazard
-	 * `sanitizeImageAlt`'s own docstring is about.
-	 */
+	/** The SAME clamp every insert path uses (`upload.ts#clampImageAlt`); the
+	 * `maxlength` beside it is only the typing-side pre-emption (UTF-16 units,
+	 * always stricter than the code-point ceiling). */
 	function clampedAlt(): string {
-		const chars = Array.from(alt.trim());
-		return chars.length <= MAX_ALT_LENGTH
-			? chars.join('')
-			: chars.slice(0, MAX_ALT_LENGTH).join('').trimEnd();
+		return clampImageAlt(alt);
 	}
 
 	function apply() {

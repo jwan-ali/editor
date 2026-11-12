@@ -263,6 +263,20 @@ describe('anchorExtra — the copy-flash identity of an anchor', () => {
 		expect(first.anchorExtra(anchor)).not.toBe(second.anchorExtra(anchor));
 	});
 
+	it('keys a text target on the selection the target was PLACED for', () => {
+		// A click lands in the coalesced window between a caret move and the
+		// refresh that replaces `contextMenu`. The target's own `selFrom`/`selTo`
+		// are the identity `sameContextMenu` compares, so they must be the identity
+		// the flash uses: reading the live selection there gave ONE target two
+		// keys — the click stored one and `copiedFor` compared the other, so a
+		// successful copy rendered no confirmation.
+		const anchor = { ...textAnchor(), selFrom: 1, selTo: 4 } as ContextMenuTarget;
+		const predicates = makePredicates({
+			editor: stubEditor({ selection: { from: 9, to: 12 } })
+		});
+		expect(predicates.anchorExtra(anchor)).toBe('1:4');
+	});
+
 	it("uses an image's src, which needs no editor read", () => {
 		const anchor = {
 			type: 'image',

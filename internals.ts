@@ -226,6 +226,7 @@ export {
 	// The shadow-safe pointer gate for a listener bound to `window`, where
 	// `e.target` is retargeted to the shadow host.
 	eventInsideContainer,
+	isContainingShadowHost,
 	// The viewport listener pair, which owns the capture so add and remove cannot
 	// drift onto two different `VisualViewport`s. `captureVisualViewport` is
 	// deliberately NOT here: it exists to be called by this helper, and a host
@@ -308,7 +309,6 @@ export {
 	PICKER_CEILING_MS,
 	UPLOAD_FETCH_TIMEOUT_MS,
 	MAX_ALT_LENGTH,
-	MAX_STATUS_REARMS,
 	sanitizeImageAlt
 } from './upload';
 

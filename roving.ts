@@ -2,7 +2,7 @@
 // the Escape-to-close contract, and the floating-panel keydown shape used
 // by panel state and the code-block language menu.
 
-import { asElement, asNode, composedActiveElement } from './menu-dom';
+import { asElement, asNode, composedActiveElement, isContainingShadowHost } from './menu-dom';
 
 /** Wrap-around index: ((i + delta) % len + len) % len, handles negatives.
  * Returns -1 when there is nothing to rove to (empty / non-finite length)
@@ -673,7 +673,8 @@ export function bubbleFocusLatch(
 		// moved to a node inside this bubble" as "focus left the bubble" and
 		// cleared it every time.
 		const node = asNode(next);
-		if (node && getContainer()?.contains(node)) return;
+		const container = getContainer();
+		if (node && (container?.contains(node) || isContainingShadowHost(node, container))) return;
 		setFocused(false);
 	};
 }

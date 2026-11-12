@@ -4,12 +4,9 @@
 	 * `ContextBubble` (the selection / link / image bubble) and `TableHandles` (the
 	 * table action bubble). One element, one keyboard contract, one focus latch.
 	 *
-	 * The two surfaces had already diverged on the first frame: the table bubble is
-	 * `aria-hidden` + `inert` + `visibility: hidden` until it has been measured,
-	 * while `ContextBubble` paints an unclamped first frame — one shared class, two
-	 * first-frame behaviours, and nothing that stops the next attribute joining
-	 * only one of them. This is the same argument `BubbleButton.svelte` makes for
-	 * the button half.
+	 * The two surfaces diverge on the first frame — the table bubble is hidden
+	 * until measured, `ContextBubble` paints unclamped — and that decision belongs
+	 * HERE, next to the class both share (the same argument `BubbleButton` makes).
 	 *
 	 * What stays with the caller: the POSITION MATH and the BODY. `ContextBubble`
 	 * clamps against the viewport and swaps between four bodies (image form, link
@@ -28,6 +25,7 @@
 		TEXT_FIELD_SELECTOR,
 		type BubbleKeysOptions
 	} from '../roving';
+	import { composedElementFromEvent } from '../menu-dom';
 
 	let {
 		/** The element, for the callers that read geometry off it. */
@@ -192,7 +190,9 @@
 			e.stopPropagation();
 			return;
 		}
-		const t = e.target as HTMLElement | null;
+		// COMPOSED: a delegated handler sees the retargeted shadow HOST, so every
+		// press in the bubble was `preventDefault`ed — including the form fields'.
+		const t = composedElementFromEvent(e);
 		if (t?.closest?.(`a, ${TEXT_FIELD_SELECTOR}, ${CONTENTEDITABLE_SELECTOR}`)) return;
 		e.preventDefault();
 	}}

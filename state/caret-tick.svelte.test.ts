@@ -86,18 +86,24 @@ describe('the per-transaction refresh bumps it', () => {
 	});
 
 	it('every editor-reading derived in ContextBubble reads it', () => {
-		// Two deriveds, one edge: `tableActions` (is the caret in a table) and
-		// `rowStates` (each row's pressed/disabled answers, which read the marks).
-		// The header-toggle `aria-pressed` derived is gone — those are band
-		// actions, so this bubble can no longer render one (see
-		// `SELECTION_TABLE_ACTION_IDS`). The visible consequence of forgetting an
-		// edge is a control that lies about its state until the next unrelated
-		// render.
+		// The RULE, not a count: a `$derived` body that reads the editor without
+		// reading the tick is a control that lies about its state until the next
+		// unrelated render. The set of such deriveds grows with what the bubble
+		// renders, so a pinned total would check the list this file once knew.
 		const src = readFileSync(
 			resolve(import.meta.dirname, '../components/ContextBubble.svelte'),
 			'utf8'
 		);
-		expect(src.match(/track\(bubble\.caretTick\);/g) ?? []).toHaveLength(2);
+		const bodies = [...src.matchAll(/\$derived\.by\(\(\) => \{([\s\S]*?)\n\t\}\);/g)].map(
+			(m) => m[1]
+		);
+		const readers = bodies.filter((body) =>
+			/(isCodeBlockActive|isTableActive|activeEditor\(|getAttributes\(|isEditorReadingAction|\.isActive\()/.test(
+				body
+			)
+		);
+		expect(readers.length, 'the scan found the editor-reading deriveds').toBeGreaterThanOrEqual(3);
+		for (const body of readers) expect(body).toMatch(/track\(bubble\.caretTick\);/);
 		// …and inside the derivation bodies, not at component scope: an eager read
 		// registers no dependency, which is the mistake this shape invites.
 		expect(src).not.toMatch(/^\ttrack\(bubble\.caretTick\);$/m);

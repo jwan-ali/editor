@@ -29,7 +29,7 @@ export type { EditorFns, HostProps, EditorLabels } from './types';
 // Client utilities (directly tied to a mounted editor). Light path:
 // `link-url` itself stays light — its protocol lists live in `./constants` and
 // every `@tiptap` import in it is `import type`.
-export { normalizeUrl, openInNewTab, isSafeHref, applyLink } from './link-url';
+export { normalizeUrl, openInNewTab, isSafeHref, isRenderableHref, applyLink } from './link-url';
 // Import `SAFE_PROTOCOLS` and `FILE_PROTOCOL` from here (or `./constants` for
 // new code), not via `safe-link`, which is tiptap-backed and lives on
 // `internals` along with `SafeLink` itself.

@@ -250,6 +250,15 @@ const containedHostReads = new WeakMap<object, Set<string>>();
  * through two different functions are two faults, and a label-keyed latch
  * reported only the first until it healed. */
 const unanchoredHostReads = new Set<string>();
+
+/** Would this value work as a `WeakMap` key? `anchor` comes from a host callback
+ * through plain JS, so a primitive is reachable despite the `object` type — and
+ * `WeakMap#set` throws a TypeError on one, out of the very function that exists
+ * to contain host faults, during RENDER. A non-key falls back to the unanchored
+ * latch, which is the same latch a caller that passes no anchor gets. */
+function isWeakKey(value: unknown): value is object {
+	return (typeof value === 'object' && value !== null) || typeof value === 'function';
+}
 export function callHostValue<T>(
 	label: string,
 	read: () => T,
@@ -260,10 +269,11 @@ export function callHostValue<T>(
 ): T {
 	// Allocated ONCE per source: the set is stored on creation, so the common
 	// (successful) read does not build a throwaway one per call.
-	let faults = anchor ? containedHostReads.get(anchor) : unanchoredHostReads;
+	const key = isWeakKey(anchor) ? anchor : null;
+	let faults = key ? containedHostReads.get(key) : unanchoredHostReads;
 	if (!faults) {
 		faults = new Set<string>();
-		containedHostReads.set(anchor!, faults);
+		if (key) containedHostReads.set(key, faults);
 	}
 	try {
 		const value = read();

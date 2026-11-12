@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ExternalLink, Unlink } from '@lucide/svelte';
 	import type { WithEditor } from '../actions';
-	import { applyLink, openInNewTab, safeHrefOrNull } from '../link-url';
+	import { applyLink, openInNewTab, safeRenderableHrefOrNull } from '../link-url';
 	import { focusedChain, lastResortMount, mountFromElement } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import {
@@ -94,15 +94,17 @@
 	const actionErrId = $derived(formIds.id('actionerr'));
 	// Two answers, not two spellings of one: `typed` asks whether ANYTHING was
 	// typed (empty and blocked get different copy and opposite behaviour, so it
-	// must not normalize), `openHref` is `safeHrefOrNull`, the module's one
-	// scheme-then-normalize gate. See docs/details/editor-urls-and-content.md.
+	// must not normalize), `openHref` is `safeRenderableHrefOrNull`, the module's
+	// scheme-then-normalize gate at the RENDER end of the pipe. Apply keeps the
+	// STORE gate (`applyLink` → `safeHrefOrNull`), so a `file:` destination can
+	// still be saved while the open action refuses it. See
+	// docs/details/editor-urls-and-content.md.
 	const typed = $derived(linkUrl.trim() !== '');
-	const openHref = $derived(safeHrefOrNull(linkUrl));
+	const openHref = $derived(safeRenderableHrefOrNull(linkUrl));
 	const canOpen = $derived(openHref !== null);
-	// The SAME two-step gate Apply uses (reject the scheme, then normalize), so the
-	// "test the current link" anchor and the field cannot show two spellings of one
-	// link.
-	const currentHref = $derived(safeHrefOrNull(href));
+	// The SAME two-step gate, for the "test the current link" anchor: the open
+	// action and the field cannot show two spellings of one link.
+	const currentHref = $derived(safeRenderableHrefOrNull(href));
 
 	/** One control's name, or its module default — the keyed override every other
 	 * surface in the module offers (`FindPanel`'s `controlName` is the sibling).

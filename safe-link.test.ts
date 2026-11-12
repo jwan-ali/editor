@@ -163,7 +163,13 @@ describe('SafeLink.parseMarkdown', () => {
 		expect(parse('\x00\x01 ')).toMatchObject({ inlined: [] });
 	});
 
-	it('renders allowlisted file links with their href', async () => {
+	it('keeps file: STORABLE but renders it INERT', async () => {
+		// The two ends of the pipe differ by exactly one protocol, deliberately.
+		// The store gate keeps `file:` so a typed local path round-trips through
+		// markdown export → import; the RENDER gate (`isRenderableHref`) refuses it,
+		// because a local path — or `file://server/share`, which makes the reader
+		// authenticate to a remote host — must not be a live navigation. This test
+		// used to assert the href survived into the HTML, which was the defect.
 		const html = generateHTML(
 			{
 				type: 'doc',
@@ -182,7 +188,26 @@ describe('SafeLink.parseMarkdown', () => {
 			},
 			await createImportExtensions()
 		);
-		expect(html).toContain('href="file:///tmp/x"');
+		expect(html).not.toContain('href="file:');
+		expect(html).not.toContain('file:///tmp/x');
+		// The document itself is still storable, which is what the round-trip needs.
+		expect(
+			hasSafeContentAttributes({
+				type: 'doc',
+				content: [
+					{
+						type: 'paragraph',
+						content: [
+							{
+								type: 'text',
+								text: 'file',
+								marks: [{ type: 'link', attrs: { href: 'file:///tmp/x' } }]
+							}
+						]
+					}
+				]
+			})
+		).toBe(true);
 	});
 
 	it('renders a NON-STRING href inertly instead of throwing', async () => {

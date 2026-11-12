@@ -8,9 +8,11 @@ import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import {
 	FIND_REPLACE_UNAVAILABLE_REASON,
+	FIND_SEED_MAX_CHARS,
 	FIND_STEP_INVALID_PATTERN_REASON,
 	FIND_STEP_NO_TERM_REASON,
 	MAX_SHAPE_TEST_LENGTH,
+	SEED_POSITIONS_PER_CHAR,
 	replaceAllMessage
 } from '../constants';
 import { liveEditor, refocusIfSlotFree } from '../panel-focus';
@@ -39,24 +41,12 @@ type FindStorage = Editor['storage']['findAndReplace'];
  * the contract instead of re-deriving it. */
 export const FIND_DEBOUNCE_MS = 150;
 
-/** Selection-seed cap for the find input: a multi-paragraph selection is a
- * navigation accident, not a query — longer selections leave the term alone.
- * Named (like FIND_DEBOUNCE_MS) so hosts and tests pin it, not the literal. */
-export const FIND_SEED_MAX_CHARS = 100;
-
-/** ProseMirror positions per seeded character, for the range pre-bound.
- *
- * A seed is capped in CHARACTERS; the range check runs in POSITIONS, and the two
- * are not the same unit — a position counts node boundaries, block separators
- * and marks, so a 100-character selection can easily span 400 positions. Four is
- * generous enough that no real selection of {@link FIND_SEED_MAX_CHARS} is ever
- * rejected, while still refusing `Ctrl+A` on a large document before
- * `textBetween` walks it.
- *
- * Exported because the same ceiling governs `openLinkForm`'s selection seed in
- * `context-menu.svelte.ts`, which imports it rather than carrying a second copy.
- */
-export const SEED_POSITIONS_PER_CHAR = 4;
+// The selection-seed caps are DECLARED in `constants.ts`, because the link form
+// and the bubble store apply the same ceiling and neither should import this
+// store to read a number. `FIND_SEED_MAX_CHARS` is re-exported here for the
+// `internals.ts` barrel, the docs and the tests that pin it; the positions
+// factor is not part of that surface.
+export { FIND_SEED_MAX_CHARS };
 
 export function createFindState(opts: {
 	getEditor: () => Editor | null;

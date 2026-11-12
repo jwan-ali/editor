@@ -41,7 +41,8 @@ import { sectionOpensOnPress, warnUnreachableMenus } from './editor-menus';
 
 /** The ONE sentence for the two sites that diagnose a schema-rejected document
  * (the `onContentError` option and the constructor-time retry). The host's
- * sentence is `schemaValidationMessage()`; this is the console's. */
+ * sentence is `schemaValidationMessage()`; this one goes through
+ * `reportDegradation`, so a host's `onError` sees it. */
 const SCHEMA_VALIDATION_LOG = 'Editor: initial content failed schema validation.';
 
 /**
@@ -639,7 +640,7 @@ function buildEditorOptions(
 		 * one: hosts render it verbatim.
 		 */
 		onContentError: ({ error }: { error: Error }) => {
-			console.error(SCHEMA_VALIDATION_LOG, error);
+			reportDegradation(SCHEMA_VALIDATION_LOG, error);
 			reportContentError(schemaValidationMessage(), currentContentErrorHandler(deps));
 		}
 	};
@@ -1040,9 +1041,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			throw error;
 		}
 		// Same reasoning as the constructor-time `setContent` failure below:
-		// the diagnostic goes to the console, the host gets the stable
-		// user-facing sentence.
-		console.error(SCHEMA_VALIDATION_LOG, error);
+		// the diagnostic goes to the deviation sink (DEV console + host `onError`),
+		// and the host's content handler gets the stable user-facing sentence.
+		reportDegradation(SCHEMA_VALIDATION_LOG, error);
 		reportContentError(schemaValidationMessage(), currentContentErrorHandler(deps));
 		// The retry is guarded because a second failure is a DIFFERENT fault from
 		// the first, and the caller's single report for this function ("failed to

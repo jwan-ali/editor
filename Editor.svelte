@@ -18,10 +18,15 @@
 	} from './state/defer';
 	import { track } from './state/track';
 	import { createEditorShellState } from './state/shell.svelte';
-	import { assertPropsCovered, createMountOnlyGuard } from './state/mount-props';
+	import {
+		assertPropsCovered,
+		createMountOnlyGuard,
+		createUpdateCostGuard
+	} from './state/mount-props';
 	import {
 		MOUNT_WAIT_FRAMES,
 		MOUNT_WAIT_SLICE_MS,
+		SCROLL_EDGE_EPSILON_PX,
 		chromeHeightPx,
 		resolveContentCap
 	} from './placement';
@@ -273,8 +278,6 @@
 	// doc NODE and skips the measure when only the caret moved — see `measuredDoc`.
 	let hasMoreBelow = $state(false);
 	const moreBelow = createRafCoalescer();
-	/** Sub-pixel scroll/zoom rounding must not read as "there is more below". */
-	const SCROLL_EDGE_EPSILON_PX = 1;
 	function measureMoreBelow() {
 		const el = containerEl;
 		hasMoreBelow =
@@ -297,88 +300,28 @@
 	 * The ONE clear of the hint: drop a frame the caret tick already queued, then
 	 * write.
 	 *
-	 * Two edges clear it — `ready` going false again on a retry, and the readonly
-	 * mode, whose clamp cannot produce a hint — and `measureMoreBelow` is the
-	 * other writer. The `cancel()` is the load-bearing half: a frame queued
+	 * Three edges call it — `ready` going false again on a retry, the readonly
+	 * mode, and a null content cap (neither of the last two can produce a hint)
+	 * — and `measureMoreBelow` is the other writer. The `cancel()` is the load-bearing half: a frame queued
 	 * before the mode/readiness changed would otherwise run after this write and
 	 * put the hint back for a frame.
 	 */
 	function clearMoreBelow() {
 		moreBelow.cancel();
 		hasMoreBelow = false;
+		measuredDoc = null;
 	}
 
-	/**
-	 * DEV guardrail for the default `onUpdate` cost.
-	 *
-	 * Presence of the handler makes every document-change transaction serialize
-	 * the whole document to markdown, so a large document plus a synchronous
-	 * handler is a full pass per keystroke with nothing in the console.
-	 *
-	 * Checked on the SIZE CROSSING, not once per mount: the cost is a function of
-	 * the document at transaction time, so a document that starts small and grows
-	 * past the threshold (a paste, an import, a host `setJSON`) otherwise pays it
-	 * silently. Fires once per crossing — the latch below is what makes that true —
-	 * and RE-ARMS when the document shrinks back under the threshold, so a
-	 * fixed-then-rebroken document reports again. See
-	 * `docs/details/editor-audit-lessons.md` §15. `onUpdateDebounceMs` is the
-	 * documented fix.
-	 *
-	 * The unit is ProseMirror's `nodeSize`, which counts a text node as its
-	 * characters + 2 — so this is a SIZE proxy, not a node count: a paragraph of
-	 * prose is one node and about one unit per character. That is what the cost
-	 * actually tracks (the markdown pass walks the text), and it is a stored field
-	 * on the node rather than a walk, which is what makes the read cheap on the
-	 * caret path this runs from.
-	 */
-	const UPDATE_COST_SIZE = 2000;
-	/**
-	 * Whether the line has already been reported; cleared when the document drops
-	 * back under it.
-	 *
-	 * A LATCH and not "the last size warned at": this runs once per transaction,
-	 * and a document over the line passes it again on EVERY keystroke (typing one
-	 * character grows `nodeSize` by one), so remembering the size warned the
-	 * reader once per character instead of once per crossing.
-	 */
-	let warnedUpdateCost = false;
-	function checkUpdateCost(inst: EditorInstance | null) {
-		if (!import.meta.env.DEV || !inst || !onUpdate) {
-			warnedUpdateCost = false;
-			return;
-		}
-		// Contained: this runs from an `$effect`, so a throw here would take the
-		// component down over a DEV warning — and the read is against a host-shaped
-		// object (a stub on the `internals` seam, or an instance mid-teardown).
-		// An unreadable size is "nothing to measure", not "over the line".
-		let size: number;
-		try {
-			size = inst.editor.state.doc.nodeSize;
-		} catch {
-			return;
-		}
-		if (typeof size !== 'number') return;
-		if (size <= UPDATE_COST_SIZE) {
-			warnedUpdateCost = false;
-			return;
-		}
-		if (warnedUpdateCost) return;
-		warnedUpdateCost = true;
-		// The module's one logging seam, never a bare console call (see `defer.ts`).
-		reportDegradation(
-			`onUpdate is set on a large document (size ${size}), which serializes to markdown on every transaction. Pass onUpdateDebounceMs (e.g. 300), or omit onUpdate and read getJSON() at submit time.`
-		);
-	}
-	// The GROWTH edge. `caretTick` is the module's "the document moved" signal
-	// (one bump per coalesced transaction) and `instance` is tracked so a retry
-	// re-arms the guard. The DEV guard sits ABOVE `track`, not only inside
-	// `checkUpdateCost`: a body folded out of production still left this effect
-	// SUBSCRIBED, so every transaction invalidated it to call a function whose
-	// first branch returns.
+	/** DEV guardrail for the default `onUpdate` cost — see
+	 * docs/details/editor-audit-lessons.md §15. */
+	const updateCostGuard = createUpdateCostGuard({ hasOnUpdate: () => !!onUpdate });
+	// The GROWTH edge: `caretTick` is the module's "the document moved" signal (one
+	// bump per coalesced transaction) and `instance` is tracked so a retry re-arms
+	// the guard.
 	$effect(() => {
 		if (!import.meta.env.DEV) return;
 		track(caretTick.tick);
-		checkUpdateCost(instance);
+		updateCostGuard.check(instance);
 	});
 
 	// The ONE liveness fact for the async mount, at COMPONENT scope so the mount

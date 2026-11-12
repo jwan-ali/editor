@@ -1,7 +1,7 @@
 import type { Component } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import { mergeOrSplit, TABLE_BAND, tableHandleCommands } from './table-handles';
-import { isSafeHref, openInNewTab } from './link-url';
+import { isRenderableHref, openInNewTab } from './link-url';
 import { reportDegradation } from './state/defer';
 import { copyText } from './clipboard';
 import { PALETTE_IDS, PALETTE_LABELS, type PaletteId } from './constants';
@@ -261,7 +261,7 @@ export function isToggleAction(id: string): boolean {
 
 /**
  * The action ids whose `run` REFUSES an unsafe target URL, and which therefore
- * render disabled while the target's href/src is not `isSafeHref`.
+ * render disabled while the target's href/src is not `isRenderableHref`.
  *
  * A set of ids that THREE places must agree about (the bubble's `disabled`
  * attribute, its tip, and the click guard), where disagreement is silent — a
@@ -481,7 +481,7 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 			// Unsafe hrefs render disabled in the bubble — but a programmatic
 			// dispatch (or a stale anchor) must not silently no-op either.
 			// Return false so callers can tell reject from success.
-			if (!isSafeHref(url)) return false;
+			if (!isRenderableHref(url)) return false;
 			openInNewTab(url, editorMount(editor));
 			return true;
 		}
@@ -496,7 +496,7 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 			// Same gate as `open` above: without it a `javascript:` or
 			// `data:text/html` href reaches the clipboard. Nothing executes
 			// in-app, but the user only has to paste it somewhere that does.
-			if (!isSafeHref(url)) return false;
+			if (!isRenderableHref(url)) return false;
 			return copyText(url, editorMount(editor));
 		}
 	},

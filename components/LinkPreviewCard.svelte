@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Check } from '@lucide/svelte';
 	import type { ContextMenuAction } from '../editor-menus';
-	import { isSafeHref } from '../link-url';
+	import { isRenderableHref } from '../link-url';
 	import TipWrap from './TipWrap.svelte';
 
 	/**
@@ -62,13 +62,13 @@
 	 * that computed `safe` from a frame earlier than the `href` it rendered beside
 	 * it renders the unsafe anchor with nothing to notice.
 	 *
-	 * `isSafeHref` is imported rather than passed because the module already owns
+	 * `isRenderableHref` is imported rather than passed because the module already owns
 	 * exactly one answer to "may this URL be opened" — `editor-menus.ts`'s `run`
 	 * and `bubble-actions.ts`'s `disabled` read the same function, so a card that
 	 * asked its parent instead could be told something the dispatch does not agree
 	 * with. Making the unsafe combination UNREPRESENTABLE beats agreeing harder.
 	 */
-	const safe = $derived(isSafeHref(href));
+	const safe = $derived(isRenderableHref(href));
 </script>
 
 <!-- Preview card: the URL first (the information you hover for), then labeled

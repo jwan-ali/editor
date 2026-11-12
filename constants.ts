@@ -101,7 +101,9 @@ export function hostLabel<K extends string>(
 	defaults: Record<K, string>,
 	id: K
 ): string {
-	return group?.[id] ?? defaults[id];
+	// `||`, not `??`: an empty host string names nothing (the defect an empty
+	// `aria-label` is), so it falls back to the module default.
+	return group?.[id] || defaults[id];
 }
 
 /** The link form's control names and placeholders, overridable through
@@ -354,6 +356,25 @@ export const MAX_IMPORT_CONTENT_BYTES = 10 * 1024 * 1024;
  */
 export const MAX_SHAPE_TEST_LENGTH = 2048;
 
+/** Selection-seed cap for the find input AND the link form: a multi-paragraph
+ * selection is a navigation accident, not a query — longer selections leave the
+ * field alone. Declared here rather than in `state/find.svelte.ts` because the
+ * link form and the bubble store apply the same ceiling, and neither should
+ * import the find store to read a number.
+ *
+ * Exported (like placement.ts's timing constants) so hosts and tests pin it. */
+export const FIND_SEED_MAX_CHARS = 100;
+
+/** ProseMirror positions per seeded character, for the range pre-bound.
+ *
+ * A seed is capped in CHARACTERS; the range check runs in POSITIONS, and the two
+ * are not the same unit — a position counts node boundaries, block separators
+ * and marks, so a 100-character selection can easily span 400 positions. Four is
+ * generous enough that no real selection of {@link FIND_SEED_MAX_CHARS} is ever
+ * rejected, while still refusing `Ctrl+A` on a large document before
+ * `textBetween` walks it. */
+export const SEED_POSITIONS_PER_CHAR = 4;
+
 /** Non-2xx from the upload endpoint. `status` only — the response body is
  * server-controlled and unbounded, and this string lands in a polite live
  * region, so an arbitrary server message must not be concatenated into an
@@ -365,6 +386,12 @@ export function imageUploadHttpMessage(status: number): string {
 export const IMAGE_UPLOAD_TIMEOUT_MESSAGE = 'Image upload timed out.';
 export const IMAGE_UPLOAD_FAILED_MESSAGE = 'Image upload failed.';
 export const IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE = 'Image upload failed: unexpected server response.';
+
+/** The toolbar's disabled reasons: the tip, never the name (WCAG 2.5.3). The find
+ * bar's `FIND_STEP_*_REASON` pair is the same channel. */
+export const TOOLBAR_UNDO_UNAVAILABLE_REASON = 'Nothing to undo.';
+export const TOOLBAR_REDO_UNAVAILABLE_REASON = 'Nothing to redo.';
+export const TOOLBAR_REMOVE_IMAGE_UNAVAILABLE_REASON = 'No image selected.';
 
 /** Summary notice after a multi-image paste/drop batch that fully succeeds. */
 export function imagesInsertedMessage(count: number): string {
@@ -425,8 +452,10 @@ export const SAFE_PROTOCOLS = Object.freeze([
  * Extra non-executable protocol allowed alongside `SAFE_PROTOCOLS`.
  * Kept out of the upstream-mirrored list on purpose (it is not a tiptap
  * default): `file:` links round-trip through markdown export → import
- * instead of silently losing their mark. `link-url.ts` builds its
+ * instead of silently losing their mark. `link-url.ts` builds its STORE
  * allowlist from both, so a URL accepted there is never stripped here.
+ *
+ * **Stored only:** the render/open gate (`isRenderableHref`) refuses it.
  */
 export const FILE_PROTOCOL = 'file';
 

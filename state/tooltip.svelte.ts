@@ -1,6 +1,6 @@
 // Tooltip singleton — delegated `data-tip` / `data-kbd` overlay.
 import { untrack } from 'svelte';
-import { asNode, composedElementFromEvent, isDetached } from '../menu-dom';
+import { asNode, composedElementFromEvent, isContainingShadowHost, isDetached } from '../menu-dom';
 import {
 	clampCenter,
 	getViewport,
@@ -461,7 +461,7 @@ export function createTooltipState(
 		let inside = false;
 		if (next) {
 			try {
-				inside = tipTarget.contains(next);
+				inside = tipTarget.contains(next) || isContainingShadowHost(next, tipTarget);
 			} catch {
 				// Unreadable containment: treat it as a departure, which is the
 				// recoverable answer — the tip hides and the next hover re-shows it.

@@ -589,6 +589,12 @@ export const TABLE_BUBBLE_OFFSET_PX = 4;
  * a constant a host on the `internals` seam cannot see or tune. */
 export const DRAG_THRESHOLD_PX = 4;
 
+/** Sub-pixel scroll/zoom rounding must not read as "there is more below" on the
+ * editor's own scroller (`Editor.svelte`'s layout hint). Here for the reason
+ * `DRAG_THRESHOLD_PX` gives: a px tolerance declared in a component is a constant
+ * a host on the `internals` seam cannot see. */
+export const SCROLL_EDGE_EPSILON_PX = 1;
+
 /** Gap between a code block's language menu and its trigger. */
 export const CODE_LANG_MENU_GAP_PX = 4;
 /** Gap between the tooltip pill and its target. */

@@ -26,7 +26,7 @@
 </script>
 
 <script lang="ts">
-	import { asNode } from '../menu-dom';
+	import { asNode, isContainingShadowHost } from '../menu-dom';
 	import {
 		ACTION_FAILED_MESSAGE,
 		BUTTON_CLASS,
@@ -407,7 +407,9 @@
 			// node from another realm, which is the read every other focus site in
 			// the module makes. See `menu-dom.ts`.
 			const next = asNode(e.relatedTarget);
-			if (next && e.currentTarget.contains(next)) return;
+			const grid = asNode(e.currentTarget);
+			// The shadow-root half: a delegated focusout retargets `relatedTarget`.
+			if (next && (grid?.contains(next) || isContainingShadowHost(next, grid))) return;
 			roving = null;
 			// The announcement goes with the keyboard cursor: it describes a cell
 			// the keyboard has left, and a pointer re-entry to that same cell would

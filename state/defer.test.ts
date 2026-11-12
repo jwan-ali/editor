@@ -11,6 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	callHostCallback,
+	callHostValue,
 	createLatch,
 	createTimeout,
 	fireAndForget,
@@ -529,5 +530,41 @@ describe('logging policy: DEV-only, and one seam', () => {
 		expect(deferSource!.source, 'and it is gated on DEV').toMatch(
 			/if \(!import\.meta\.env\.DEV\) return;/
 		);
+	});
+});
+
+describe('callHostValue — a host read during render', () => {
+	it('answers the fallback and reports, rather than taking the frame down', () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			expect(
+				callHostValue(
+					'labels.probe',
+					() => {
+						throw new Error('boom');
+					},
+					'fallback'
+				)
+			).toBe('fallback');
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('accepts a non-object anchor instead of throwing from the latch write', () => {
+		// `anchor` is typed `object`, but it is a HOST callback reached through
+		// plain JS. A primitive used to make `WeakMap#set` throw a TypeError out of
+		// the function whose whole job is containing host faults — during render.
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const anchor = 'not-an-object' as unknown as object;
+		const read = () => {
+			throw new Error('boom');
+		};
+		try {
+			expect(() => callHostValue('labels.otherProbe', read, 'cell', anchor)).not.toThrow();
+			expect(callHostValue('labels.otherProbe', read, 'cell', anchor)).toBe('cell');
+		} finally {
+			error.mockRestore();
+		}
 	});
 });

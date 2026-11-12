@@ -136,5 +136,3 @@ export function createImageAltFormState(opts: {
 		}
 	};
 }
-
-export type ImageAltFormState = ReturnType<typeof createImageAltFormState>;

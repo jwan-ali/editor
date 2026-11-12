@@ -5,7 +5,7 @@
 // their trigger. See Editor.svelte for lifecycle wiring.
 
 import type { Action } from 'svelte/action';
-import { isDetached, observeSize } from '../menu-dom';
+import { composedElementFromEvent, isDetached, observeSize } from '../menu-dom';
 import { handleDismissKeys, handleMenuKeys, isTypingTarget, ROVE_BUTTON_SELECTOR } from '../roving';
 import {
 	attachBelowOrFlipAbove,
@@ -538,7 +538,10 @@ export function createPanelState(opts: {
 		// Skip while typing in editable fields — shared predicate with the
 		// mount keydown (see `isTypingTarget` in roving.ts), so new
 		// contenteditable flavors cannot drift between the two sites.
-		const t = e.target;
+		//
+		// COMPOSED: a delegated keydown sees the shadow HOST, so `isTypingTarget`
+		// missed the panel's own field and the roving path ate its arrow keys.
+		const t = composedElementFromEvent(e);
 		if (isTypingTarget(t)) return;
 		// Same scoping for the roving path: capture the owner now and only
 		// close if it still holds the slot when the key resolves.

@@ -44,13 +44,16 @@
 		EDITOR_TOOLBAR_LABEL,
 		hostLabel,
 		TOOLBAR_ACTION_LABELS,
+		TOOLBAR_REDO_UNAVAILABLE_REASON,
+		TOOLBAR_REMOVE_IMAGE_UNAVAILABLE_REASON,
+		TOOLBAR_UNDO_UNAVAILABLE_REASON,
 		UPLOADING_IMAGE_MESSAGE
 	} from '../constants';
 	import { track } from '../state/track';
 	import IconToggle from './IconToggle.svelte';
 	import PanelTrigger from './PanelTrigger.svelte';
 
-	import { focusedChain } from '../menu-dom';
+	import { composedElementFromEvent, focusedChain } from '../menu-dom';
 
 	// The bar's axis, named once so `toolbarKeys` and the container's
 	// `aria-orientation` below are visibly the same decision rather than two that
@@ -132,16 +135,10 @@
 	 * `cmd` closes over `withEditor` and `focusedChain`, both stable for the
 	 * instance's life, so building them here costs nothing.
 	 *
-	 * This block used to claim a second reason — that a handler written in the
-	 * TEMPLATE cost "twenty-six allocations per keystroke". It does not: Svelte
-	 * compiles an event prop to a listener attached ONCE at element creation
-	 * whose body calls the current handler at dispatch, so a template arrow is
-	 * never rebuilt on a caret tick. The per-render allocation that does exist is
-	 * the `{@render}` argument object, a getter re-read once per field — so
-	 * tabulating the twenty-two call sites would save a few dozen nursery
-	 * objects per keystroke while costing the bar the shape where every control
-	 * is one readable line. Refused on that basis, per `docs/editor.md`'s rule
-	 * that a refused finding's accounting belongs in the docstring.
+	 * A template handler would not cost an allocation per keystroke (Svelte
+	 * attaches one listener and calls the current function at dispatch), so
+	 * tabulating the call sites is refused: the per-render cost is the `{@render}`
+	 * argument object, and one readable line per control is worth more.
 	 */
 	const undoAction = cmd((c) => c.undo());
 	const redoAction = cmd((c) => c.redo());
@@ -160,14 +157,9 @@
 
 	// The Image button's NAME is `'Image'` and stays that way while it uploads.
 	//
-	// It used to swap to `UPLOADING_IMAGE_MESSAGE` (`'Uploading image…'`), which
-	// made a transient STATE the control's identity: the name changed twice per
-	// upload, voice control's "click Image" stopped matching, and the state was
-	// already carried twice over (`aria-busy` on the disabled proxy, and the
-	// tip). The rule the rest of the module states for a disabled or busy
-	// control — "the reason rides in the TIP, never in the name" — applies to a
-	// status sentence for the same reason; the slash palette's sibling constant
-	// already keeps the noun (`'Image (uploading…)'`).
+	// A transient STATE is not the control's identity (voice control's "click
+	// Image" would stop matching), the state is already carried by `aria-busy` and
+	// the tip, and "the reason rides in the TIP, never in the name" is the rule.
 	const imageTip = $derived(imageUploading ? UPLOADING_IMAGE_MESSAGE : undefined);
 
 	// The two SURFACE names, from the host's `labels` — the SAME defaults
@@ -242,6 +234,8 @@
 		active?: boolean;
 		/** The eight always-live commands spelled `disabled: false`. */
 		disabled?: boolean;
+		/** WHY it is disabled — the tip + the proxy's description. */
+		reason?: string | null;
 		action: () => void;
 		shortcut?: ShortcutId;
 		toggle?: boolean;
@@ -334,15 +328,14 @@
 		// (`span.ed-tbc[tabindex="0"]`), not just buttons: disabled
 		// Undo/Redo/Remove-image are exactly the controls that overflow, and they
 		// are the ones Tab lands on.
-		const target = (e.target as HTMLElement | null)?.closest?.(ROVE_BUTTON_SELECTOR);
+		// COMPOSED: a delegated `focusin` sees the shadow HOST, so the trigger Tab
+		// had just reached was never found.
+		const target = composedElementFromEvent(e)?.closest?.(ROVE_BUTTON_SELECTOR);
 		if (!target || !element) return;
-		// Container scroll MATH, not `scrollIntoView`. The docstring above claimed
-		// "without scrolling the page", and `scrollIntoView` scrolls every
-		// scrollable ancestor — on a host page it can nudge the viewport, which is
-		// the one thing `placement.ts#scrollItemIntoContainer` names as forbidden
-		// for every floating surface. That helper is the same three rect
-		// comparisons on `scrollTop`; the bar scrolls HORIZONTALLY, so this is the
-		// horizontal form rather than a second copy of a different rule.
+		// Container scroll MATH, not `scrollIntoView`: that scrolls every scrollable
+		// ancestor, including the host page's viewport — forbidden for every
+		// floating surface (`placement.ts#scrollItemIntoContainer`). This is the
+		// horizontal form of the same three comparisons.
 		const box = element.getBoundingClientRect();
 		const rect = target.getBoundingClientRect();
 		if (rect.left < box.left) element.scrollLeft -= box.left - rect.left;
@@ -378,6 +371,7 @@
 	// `disabled: false`, which is the default they wanted anyway.
 	active = false,
 	disabled = false,
+	reason = null,
 	action,
 	shortcut,
 	toggle,
@@ -404,6 +398,7 @@
 		kbd={shortcutLabel(shortcut)}
 		pressed={toggle ? active : undefined}
 		{disabled}
+		{reason}
 		{busy}
 		{iconContent}
 		icon={Icon}
@@ -524,6 +519,7 @@
 		Icon: Undo2,
 		label: act('undo'),
 		disabled: !toolbar.tb.undo,
+		reason: toolbar.tb.undo ? null : TOOLBAR_UNDO_UNAVAILABLE_REASON,
 		action: undoAction,
 		shortcut: 'UNDO'
 	})}
@@ -531,6 +527,7 @@
 		Icon: Redo2,
 		label: act('redo'),
 		disabled: !toolbar.tb.redo,
+		reason: toolbar.tb.redo ? null : TOOLBAR_REDO_UNAVAILABLE_REASON,
 		action: redoAction,
 		shortcut: 'REDO'
 	})}
@@ -689,6 +686,7 @@
 		Icon: ImageOff,
 		label: act('removeImage'),
 		disabled: !toolbar.tb.image,
+		reason: toolbar.tb.image ? null : TOOLBAR_REMOVE_IMAGE_UNAVAILABLE_REASON,
 		action: deleteAction
 	})}
 	<span aria-hidden="true" class="ed-sep"></span>

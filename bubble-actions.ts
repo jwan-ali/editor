@@ -17,7 +17,7 @@
 
 import type { Editor } from '@tiptap/core';
 import { isHrefGatedAction, isToggleAction } from './editor-menus';
-import { isSafeHref } from './link-url';
+import { isRenderableHref } from './link-url';
 import { makeEditorSeam } from './panel-focus';
 import { headerAxisFor, mergeOrSplitEnabled } from './table-handles';
 import type { ContextMenuTarget } from './state/context-menu.svelte';
@@ -27,7 +27,7 @@ type HeaderAxis = 'row' | 'column';
 
 /**
  * Why an href-gated action is unavailable: the target's URL failed the
- * `isSafeHref` gate, so opening or copying it would carry a scheme the module
+ * `isRenderableHref` gate, so opening or copying it would carry a scheme the module
  * refuses.
  *
  * ONE sentence, in one place: the link preview card and the bubble's action row
@@ -109,6 +109,15 @@ export function createBubbleActionPredicates(opts: {
 	// note for why the check lives here rather than being the caller's job.
 	const { activeEditor } = makeEditorSeam(opts.getEditor);
 
+	/** The href gate, once per DISTINCT url: `isRenderableHref` is pure, and {@link state}
+	 * asks it per gated id on a bubble that re-derives per caret tick. Keyed on the
+	 * url, so it cannot describe a different target. */
+	let hrefGate: { url: string; safe: boolean } | null = null;
+	function hrefSafe(url: string): boolean {
+		if (hrefGate?.url !== url) hrefGate = { url, safe: url === '' || isRenderableHref(url) };
+		return hrefGate.safe;
+	}
+
 	/**
 	 * `aria-pressed` for an action, or `undefined` for "not a toggle" (which
 	 * renders no attribute at all).
@@ -138,7 +147,7 @@ export function createBubbleActionPredicates(opts: {
 	 * — the `disabled` attribute, the tip that explains WHY, and the click guard —
 	 * and disagreement is silent: the guard refuses and the button sits there
 	 * looking live. `HREF_GATED_ACTION_IDS` rather than an `id === 'open'` test,
-	 * because `copy` gates on `isSafeHref` in the registry too (an unsafe href on
+	 * because `copy` gates on `isRenderableHref` in the registry too (an unsafe href on
 	 * the clipboard executes elsewhere) and is exactly the id a one-off equality
 	 * would miss.
 	 *
@@ -149,7 +158,7 @@ export function createBubbleActionPredicates(opts: {
 	 */
 	function disabled(id: string): boolean {
 		const url = opts.getTargetUrl();
-		if (isHrefGatedAction(id)) return url !== '' && !isSafeHref(url);
+		if (isHrefGatedAction(id)) return !hrefSafe(url);
 		if (id !== 'mergeOrSplit') return false;
 		try {
 			const editor = activeEditor();
@@ -208,10 +217,13 @@ export function createBubbleActionPredicates(opts: {
 	 * one and the SELECTION RANGE for a text target, which is the only thing that
 	 * distinguishes two selections over the same element.
 	 *
-	 * Falls back to the target's `type` when the editor cannot be read: a torn
-	 * -down editor has no range, and a stable per-type string is better than an
-	 * empty one (which would make every same-type anchor look like the same
-	 * flash).
+	 * The range is the one the TARGET records, not a live read of the caret: a
+	 * click can land before the coalesced refresh replaces the target, and a live
+	 * read there would give one target two identities. A target that carries no
+	 * range (a host-built one) falls back to the editor's selection, then to its
+	 * `type` when the editor cannot be read: a torn-down editor has no range, and
+	 * a stable per-type string is better than an empty one (which would make
+	 * every same-type anchor look like the same flash).
 	 *
 	 * The pair is read ONCE, at the top, and only the `menu` half is overridable:
 	 * a caller that passes an anchor is still saying "use this element"; it is
@@ -223,6 +235,15 @@ export function createBubbleActionPredicates(opts: {
 		if (!target) return '';
 		if (target.type === 'link') return linkHref || target.href || '';
 		if (target.src) return target.src;
+		// The selection the target was PLACED for, when it records one. This is
+		// the identity `sameContextMenu` compares (`selFrom`/`selTo`), so it must
+		// be the identity the flash uses too: a click can land in the coalesced
+		// window between a caret move and the refresh that replaces `contextMenu`,
+		// and reading the live selection there gave ONE target two keys — the
+		// click stored one, `copiedFor` compared the other, and a successful copy
+		// flashed nothing. Falls through for a target with no recorded range.
+		if (target.selFrom !== undefined && target.selTo !== undefined)
+			return `${target.selFrom}:${target.selTo}`;
 		try {
 			const sel = activeEditor()?.state.selection;
 			return sel ? `${sel.from}:${sel.to}` : target.type;
@@ -242,7 +263,7 @@ export function createBubbleActionPredicates(opts: {
 	 *
 	 * A row needs `pressed`, `disabled` and the reason for the tip, and the tip
 	 * predicate used to re-ask `disabled` — so a six-row bubble parsed the
-	 * target's href (`isSafeHref`) up to eighteen times per caret tick, while
+	 * target's href (`isRenderableHref`) up to eighteen times per caret tick, while
 	 * open, because the row, the shared button snippet and the reason each
 	 * spelled the question separately. The row builds this map once per render
 	 * instead; the individual predicates stay for the card and the click guard,

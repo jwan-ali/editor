@@ -237,6 +237,28 @@ export function eventInsideContainer(container: Element, event: Event): boolean 
 	return container.contains(composedElementFromEvent(event));
 }
 
+/**
+ * Is `node` the shadow HOST of the tree that contains `container`? The
+ * `relatedTarget` half of {@link eventInsideContainer}'s rule: a delegated focus
+ * handler sees the retargeted host, so `contains` reads "focus left" for a move
+ * between a surface's own controls. `container` may be the event's own target.
+ *
+ * It cannot say WHICH node in the root focus went to — the recoverable direction.
+ */
+export function isContainingShadowHost(
+	node: Node | null | undefined,
+	container: Node | null | undefined
+): boolean {
+	if (!node || !container) return false;
+	try {
+		const root = container.getRootNode() as { host?: Node | null } | null;
+		return !!root?.host && root.host === node;
+	} catch {
+		// A partial DOM polyfill: an unreadable root is not a containment answer.
+		return false;
+	}
+}
+
 /** A resolved link/image press target, with the section that owns it. The
  * shape `ContextMenuState#openContextMenu` takes, so no call site rebuilds it. */
 export type BubbleTarget = { type: 'link' | 'image'; el: HTMLElement };

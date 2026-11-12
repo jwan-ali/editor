@@ -25,7 +25,7 @@ import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import { isSameLiveEditor, liveEditor } from '../panel-focus';
 import { createLatch, fireAndForget, reportDegradation } from './defer';
-import { FIND_SEED_MAX_CHARS, SEED_POSITIONS_PER_CHAR } from './find.svelte';
+import { FIND_SEED_MAX_CHARS, SEED_POSITIONS_PER_CHAR } from '../constants';
 
 /** The minimum the form needs to know about the bubble it belongs to.
  *

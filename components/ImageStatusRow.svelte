@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { CircleAlert, CircleCheck, Info } from '@lucide/svelte';
-	import { onDestroy } from 'svelte';
-	import { asNode } from '../menu-dom';
+	import { asNode, isContainingShadowHost } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import type { UploadState } from '../state/upload.svelte';
 	import {
@@ -76,16 +75,23 @@
 	// The row itself, for the containment test in `onStatusFocusOut`.
 	let rowEl: HTMLDivElement | null = $state(null);
 
-	// A removed row fires no `pointerleave`/`focusout`, so the holds its
-	// listeners took would outlive it and stop the NEXT row from ever fading.
-	onDestroy(() => upload.releaseStatusPauses());
+	// A removed row fires no `pointerleave`/`focusout`, so its holds would outlive it
+	// and the NEXT row would never fade. Keyed on the row's PRESENCE, not on
+	// `onDestroy` (`Editor.svelte` mounts this component for the editor's whole life),
+	// and on presence rather than the message so a REPLACED message keeps them.
+	// See docs/details/editor-upload.md §Status holds.
+	const rowShown = $derived(Boolean(upload.imageStatus));
+	$effect(() => {
+		if (!rowShown) return;
+		return () => upload.releaseStatusPauses();
+	});
 
 	/** Focus moving BETWEEN the row's own buttons is not the row losing focus.
 	 *
 	 * `focusout` fires on the button being LEFT, so resuming on every one of
-	 * them re-armed the expiry timer between each pair of tabs (burning the
-	 * `MAX_STATUS_REARMS` budget) and could let the row fade while a keyboard
-	 * user was still tabbing through its controls. `relatedTarget` is where
+	 * them re-armed the expiry timer between each pair of tabs and could let the
+	 * row fade while a keyboard user was still tabbing through its controls.
+	 * `relatedTarget` is where
 	 * focus moved TO — the one thing that tells the two apart, and the same
 	 * read `bubbleFocusLatch` makes. `asNode`, not `instanceof Node`: a
 	 * `relatedTarget` from another document fails the instanceof test and would
@@ -93,7 +99,7 @@
 	 */
 	function onStatusFocusOut(e: FocusEvent) {
 		const next = asNode(e.relatedTarget);
-		if (next && rowEl?.contains(next)) return;
+		if (next && (rowEl?.contains(next) || isContainingShadowHost(next, rowEl))) return;
 		upload.resumeStatusExpiry('focus');
 	}
 

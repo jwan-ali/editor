@@ -86,13 +86,14 @@
 		onkeydown?: (e: KeyboardEvent) => void;
 	} = $props();
 
-	// The pre-mount fallback. `undefined` during SSR (see the docstring), so the
-	// attribute is omitted and the `<label>` carries the name instead — which is
-	// why the conditional is on the ID rather than on the label.
+	// The pre-mount fallback. `undefined` during SSR, so the attribute names the
+	// field in the frame where the `<label>` has no `for` to point at.
 	const preMountLabel = $derived(id ? undefined : label);
 </script>
 
-<label class="ed-sr-only" for={id}>{label}</label>
+{#if id}
+	<label class="ed-sr-only" for={id}>{label}</label>
+{/if}
 <input
 	bind:this={input}
 	{...attrs}
