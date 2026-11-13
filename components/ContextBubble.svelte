@@ -38,8 +38,6 @@
 	import {
 		bubbleActionRowVisible,
 		isCodeBlockActive,
-		isMergeSplitAtEmptyCell,
-		isTableActive,
 		sameContextTarget
 	} from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
@@ -120,17 +118,17 @@
 
 	// ONE accessor in, because this surface has one shape of the instance (see the
 	// `editor` prop). The prop tracks the INSTANCE resolving, not the caret moving —
-	// `caretTick` is that edge, read in `tableActions` / `rowStates` below.
+	// `caretTick` is that edge, read in `rowStates` below.
 	const { activeEditor, focusDocument } = makeEditorSeam(() => editor);
 
 	// One shared empty answer for both deriveds below. A fresh `[]` per evaluation
-	// would give the `actions`/`tableActions` derivations a new identity on every
+	// would give the `actions` derivation a new identity on every
 	// keystroke for a value that never changes, which is the churn the memo below
 	// exists to stop.
 	const EMPTY: readonly ContextMenuAction[] = [];
 
 	/** The same shared answer for the MERGED row list — one constant per shape. */
-	const EMPTY_ROWS: readonly { action: ContextMenuAction; actionType: 'table' | undefined }[] = [];
+	const EMPTY_ROWS: readonly { action: ContextMenuAction }[] = [];
 
 	// The inline copy confirmation's timer, retirement and destroy latch.
 	//
@@ -162,10 +160,13 @@
 	 * close effect below and by `copiedFor`, so neither subscribes to the raw
 	 * object the caret replaces per transaction. */
 	const hasMenu = $derived(bubble.contextMenu !== null);
+	/** The on-request table bubble (`Alt+Shift+T`): the table group ALONE. A
+	 * primitive derived for the reason `menuType` is one. */
+	const tableMenu = $derived(bubble.contextMenu?.tableMenu === true);
 	/**
 	 * Whether the caret is inside a code block — the code-block half of the
 	 * selection bubble's row rule, and the reactive read of that imperative
-	 * probe (see `inTable` below for why the read is `caretTick`). Declared
+	 * probe (`caretTick` is the reactive edge for the imperative read). Declared
 	 * ABOVE `actions` because that derived consumes it: `$derived` is lazy, but
 	 * a declaration order that only works by accident turns the next eager
 	 * reader into a throw at mount.
@@ -174,17 +175,6 @@
 		track(bubble.caretTick);
 		return isCodeBlockActive(activeEditor());
 	});
-	/**
-	 * The bubble's ONE collapsed-caret target: an empty spanning cell, where a
-	 * split is the only action and there is nothing to select. Declared above
-	 * `actions` because that derived consumes it; read off `caretTick` because
-	 * the probe is an imperative read.
-	 */
-	const caretSplitOnly = $derived.by(() => {
-		track(bubble.caretTick);
-		return isMergeSplitAtEmptyCell(activeEditor());
-	});
-
 	// Derived at component scope (not {@const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
 	//
@@ -207,89 +197,36 @@
 		// narrows to the copy actions. The SAME resolver is what
 		// `bubbleActionRowVisible` counts below, so the rows and the open gate
 		// cannot disagree.
+		if (menuType === 'text' && tableMenu) return EMPTY;
 		if (menuType === 'text' && inCodeBlock)
 			return resolveCodeBlockSelectionActions(menus, readonly);
-		// The caret-with-nothing-to-select target carries the table group ALONE.
-		if (menuType === 'text' && caretSplitOnly) return EMPTY;
 		return resolveMenuActionsMemo(menuType, readonly, menus);
 	});
-	// `bubble.caretTick` is read through `inTable` and discarded, and that is the
-	// point: it is the reactive edge for an IMPERATIVE ProseMirror read
-	// (`isActive`), which no `$state` participates in. The instance goes through
-	// the liveness seam, and `isTableActive` guards the call, so a destroyed
-	// editor reads as "no editor". See `state/caret-tick.svelte.ts` and
-	// docs/details/editor-bubbles.md §The caret tick.
 	/**
-	 * Whether the caret is in a table — this component's half of the SHARED bubble
-	 * gate (`bubbleActionRowVisible`), and the one reactive read of the imperative
-	 * probe. Both `tableActions` and `surface.visible` consume it, so the rows and
-	 * the gate cannot disagree.
+	 * The action row as ONE list, one entry per resolved action. The resolver
+	 * dedupes by id (the `{#each}` key — Svelte throws on a duplicate).
+	 *
+	 * The AUTOMATIC selection bubble has no table group: merge/split is on demand
+	 * through `TableCellHandle`, and through this bubble only when the user opened
+	 * it for the table (`tableMenu`, which renders the table group alone). See
+	 * docs/details/editor-tables.md §Merge and split.
 	 */
-	const inTable = $derived.by(() => {
-		track(bubble.caretTick);
-		return isTableActive(activeEditor());
-	});
 	const tableActions = $derived.by(() => {
-		// …a host registration can add or remove a table action
-		// (`menus.table.edit` is resolved through the registry on demand).
+		// …a host registration can add or remove a table action.
 		track(registry.version);
-		if (readonly || menuType !== 'text' || !inTable) return EMPTY;
-		// ONLY the selection actions: `mergeOrSplit`. The rest of `menus.table.edit`
-		// is the BAND's menu — insert/delete a row or column, toggle a header —
-		// addressed by a handle, and `TableHandles` renders it there. Listing the
-		// whole section here made the selection popover a second, larger copy of
-		// that menu beside a table that already has one. See
-		// `SELECTION_TABLE_ACTION_IDS` for the rule and for the host escape hatch.
+		if (readonly || menuType !== 'text' || !tableMenu) return EMPTY;
+		// ONLY the selection actions (`mergeOrSplit`); the band actions belong to
+		// the handles' own menu. See `SELECTION_TABLE_ACTION_IDS`.
 		return resolveSelectionTableActions(menus);
 	});
-
-	// The selection-scoped table list is MEMOIZED in `editor-menus.ts`
-	// (`resolveSelectionTableActions`), beside the resolver it filters: keeping
-	// the identity stable across caret ticks is what stops `rowActions` — and the
-	// `rowActionKey` built from it — re-allocating per keystroke.
-
-	/**
-	 * The action row as ONE list: selection actions, then caret-scoped table
-	 * actions, deduped by id (the `{#each}` key — Svelte throws on a duplicate).
-	 * See docs/details/editor-bubbles.md §The action row is one list.
-	 */
 	const rowActions = $derived.by(() => {
-		// The same empty fast path as its two inputs, by LENGTH rather than by
-		// identity against a shared constant: this merge allocated a `Set` plus an
-		// array per caret tick with the bubble CLOSED, because the top-level
-		// `$effect` reading `contentKey` evaluates it on every transaction.
-		if (actions.length === 0 && tableActions.length === 0) return EMPTY_ROWS;
-		const rows: { action: ContextMenuAction; actionType: 'table' | undefined }[] = [];
-		// A PLAIN `Set`, not a `SvelteSet`: this is function-local scratch built
-		// and discarded inside one evaluation, read by no template, no `$derived`
-		// and no effect — the same reasoning as `panel.svelte.ts`'s `triggerEls` and
-		// `toolbar.svelte.ts`'s `activeAligns`.
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity
-		const seen = new Set<string>();
-		for (const action of actions) {
-			seen.add(action.id);
-			rows.push({ action, actionType: undefined });
-		}
-		for (const action of tableActions) {
-			if (seen.has(action.id)) continue;
-			seen.add(action.id);
-			rows.push({ action, actionType: 'table' });
-		}
-		return rows;
+		if (tableActions.length > 0) return tableActions.map((action) => ({ action }));
+		// By LENGTH rather than by identity against a shared constant: the top-level
+		// `$effect` reading `contentKey` evaluates this on every transaction, and an
+		// empty answer must not allocate per caret tick with the bubble CLOSED.
+		if (actions.length === 0) return EMPTY_ROWS;
+		return actions.map((action) => ({ action }));
 	});
-	/**
-	 * The row index the group separator is rendered BEFORE, or `-1` when there is
-	 * no boundary to draw.
-	 *
-	 * Both groups must be non-empty: with `actions` empty and `tableActions` not,
-	 * `actions.length` is `0` and a separator would become the row's FIRST child
-	 * (a host config with `text.edit: []`, or a section whose list is missing,
-	 * since `resolveMenuActions` returns `[]` for both). A leading divider reads
-	 * as a rendering fault.
-	 */
-	const groupSeparatorAt = $derived(
-		actions.length > 0 && tableActions.length > 0 ? actions.length : -1
-	);
 	/**
 	 * The merged rows as ONE string — ids AND labels, because a `menus` swap can
 	 * keep the ids and change the wording, which changes the measured width.
@@ -357,17 +294,12 @@
 			// config that empties a section cannot be honoured by one side and
 			// hidden by the other.
 			//
-			// The caret-only target asks the TABLE GROUP instead: its text rows are
-			// suppressed above, so the shared predicate would answer `true` for rows
-			// that are not rendered — a pill with nothing in it.
 			return {
 				kind: 'actions',
 				label: actionsLabel,
 				groupLabel: null,
 				visible: menuType
-					? caretSplitOnly
-						? tableActions.length > 0
-						: bubbleActionRowVisible(menuType, menus, readonly, inTable, inCodeBlock)
+					? bubbleActionRowVisible(menuType, menus, readonly, inCodeBlock, tableMenu)
 					: false
 			};
 		}
@@ -556,7 +488,7 @@
 	// The per-action PREDICATES, from `bubble-actions.ts` — testable without a mount.
 	// `liveTargetUrl` goes in as a GETTER because it is a `$derived` over state this
 	// component owns; `getHeaderState` answers `null` because the header toggles are
-	// BAND actions and never appear on `tableActions`.
+	// BAND actions and never appear in this bubble.
 	const {
 		disabled: isActionDisabled,
 		disabledReason: actionDisabledReason,
@@ -641,8 +573,6 @@
 		// no selection, so a transaction cannot move any row's answer") left that
 		// row's `aria-pressed` stale for the whole time the bubble was up.
 		//
-		// `tableActions` keeps its `type === 'text'` gate because the table BAND is
-		// addressed by a caret inside a table, which an anchor bubble cannot be.
 		// `isEditorReadingAction` is the one definition of which rows read the
 		// editor (see `bubble-actions.ts`).
 		if (rowActions.some((entry) => isEditorReadingAction(entry.action.id))) track(bubble.caretTick);
@@ -890,25 +820,14 @@
 {/snippet}
 
 {#snippet actionRow()}
-	<!-- The table group: ONE action, `mergeOrSplit`, when the selection sits in a
-	     table. It is the only table action that acts on the SELECTION; the band
-	     actions (insert/delete a row or column, toggle a header) belong to the
-	     handles' own menu, which is where the anchor for them lives — see
-	     `SELECTION_TABLE_ACTION_IDS`. Edit mode only. -->
 	<!-- `role="none"` is load-bearing: `BubbleShell` is a `role="toolbar"` and
 	     `.ed-row` is a real flex box, so without it a `generic` node sits between the
 	     composite widget and its widgets and the row stops being enumerated as
 	     toolbar members. -->
 	<div class="ed-row" role="none">
 		{#each rowActions as entry, i (entry.action.id)}
-			<!-- ONE divider rule, so a row that is BOTH the group boundary and the
-			     first danger action cannot paint two separators side by side. The
-			     boundary index is `-1` when there is no boundary (which keeps it off
-			     the first row), and the danger arm carries the same `i > 0`. The
-			     overlap is unreachable only while `SELECTION_TABLE_ACTION_IDS` holds
-			     one non-danger id — a guard in another file, and `menus` is
-			     host-swappable, so the rule is stated here instead. -->
-			{#if i === groupSeparatorAt || (entry.action.danger && i > 0)}
+			<!-- One divider rule: before the first DANGER action, never as the row's first child. -->
+			{#if entry.action.danger && i > 0}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
 			{@const pal = entry.action.palette ? palettes[entry.action.palette] : undefined}
@@ -935,7 +854,7 @@
 					st?.reason ?? null
 				)}
 			{:else}
-				{@render bubbleButton(entry.action, st, entry.actionType)}
+				{@render bubbleButton(entry.action, st)}
 			{/if}
 		{/each}
 	</div>

@@ -102,7 +102,7 @@ describe('the per-transaction refresh bumps it', () => {
 				body
 			)
 		);
-		expect(readers.length, 'the scan found the editor-reading deriveds').toBeGreaterThanOrEqual(3);
+		expect(readers.length, 'the scan found the editor-reading deriveds').toBeGreaterThanOrEqual(2);
 		for (const body of readers) expect(body).toMatch(/track\(bubble\.caretTick\);/);
 		// …and inside the derivation bodies, not at component scope: an eager read
 		// registers no dependency, which is the mistake this shape invites.

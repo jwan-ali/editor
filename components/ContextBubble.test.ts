@@ -32,6 +32,8 @@ function makeEditor(
 		isActive: (name: string) =>
 			(inTable && name === 'table') || (inCodeBlock && name === 'codeBlock'),
 		chain: () => chain,
+		// `openTableMenu` places the bubble from the selection's coordinates.
+		view: { coordsAtPos: () => ({ top: 200, bottom: 220, left: 100, right: 150 }) },
 		// A multi-cell `CellSelection`: `mergeOrSplitArm` reads these two offsets
 		// to decide between merge and split, and `mergeOrSplitEnabled` gates the
 		// button on the same answer. Without them the action is disabled (the
@@ -279,21 +281,40 @@ describe('ContextBubble table section', () => {
 		}
 	});
 
-	it('adds ONLY merge/split for a text selection inside a table', async () => {
-		// The band actions are reachable from the handles, which is where their
-		// anchor is. Listing them here too made the selection popover a second,
-		// larger copy of that menu — the defect this filter closes.
+	it('adds NO table group to the automatic bubble inside a table', async () => {
+		// Merge/split is ON DEMAND (`TableCellHandle`), and the band actions are the
+		// handles' menu. The automatic selection bubble carries neither, so a
+		// selection inside a table gets the same row as one outside it.
 		const { instance } = await mountBubble({ inTable: true, readonly: false });
 		try {
-			expect(document.body.querySelector('button[aria-label="Merge or split cells"]')).not.toBe(
-				null
-			);
-			for (const bandLabel of ['Insert row above', 'Delete table', 'Toggle header row']) {
+			for (const label of [
+				'Merge or split cells',
+				'Insert row above',
+				'Delete table',
+				'Toggle header row'
+			]) {
 				expect(
-					document.body.querySelector(`button[aria-label="${bandLabel}"]`),
-					`${bandLabel} belongs to the band menu`
+					document.body.querySelector(`button[aria-label="${label}"]`),
+					`${label} is not in the automatic bubble`
 				).toBe(null);
 			}
+			expect(document.body.querySelector('.ed-bubble')).not.toBe(null);
+		} finally {
+			await unmount(instance);
+		}
+	});
+
+	it('renders the table group ALONE for the bubble the user asked for', async () => {
+		// `Alt+Shift+T` / the ContextMenu key open it through `openTableMenu`, which
+		// marks the target. That is on demand, so it is the one place the group shows.
+		const { instance, bubble } = await mountBubble({ inTable: true, readonly: false });
+		try {
+			expect(bubble.openTableMenu()).toBe(true);
+			await tick();
+			const labels = [...document.body.querySelectorAll('.ed-row button')].map((b) =>
+				b.getAttribute('aria-label')
+			);
+			expect(labels).toEqual(['Merge or split cells']);
 		} finally {
 			await unmount(instance);
 		}
@@ -302,6 +323,8 @@ describe('ContextBubble table section', () => {
 	it('dispatches merge/split through the registry and closes the menu', async () => {
 		const { instance, bubble, chain } = await mountBubble({ inTable: true, readonly: false });
 		try {
+			bubble.openTableMenu();
+			await tick();
 			(
 				document.body.querySelector(
 					'button[aria-label="Merge or split cells"]'
@@ -383,21 +406,6 @@ describe('ContextBubble table section', () => {
 				labels.filter((l) => l === 'Merge or split cells'),
 				'the shared id appears once'
 			).toHaveLength(1);
-		} finally {
-			await unmount(instance);
-		}
-	});
-
-	it('draws the group separator between the text group and the table group', async () => {
-		const { instance } = await mountBubble({
-			inTable: true,
-			readonly: false,
-			// Both groups need a row: `menus` is all-or-nothing here, so a case that
-			// spells only `text` leaves the table section unconfigured (and empty).
-			menus: { text: { edit: ['bold'] }, table: { edit: ['mergeOrSplit'] } }
-		});
-		try {
-			expect(document.body.querySelector('.ed-sep--tight')).not.toBe(null);
 		} finally {
 			await unmount(instance);
 		}
@@ -893,11 +901,13 @@ describe('the bubble action row is directly owned by its toolbar role', () => {
 	});
 
 	it('…and the table group, which renders through the same row', async () => {
-		await mountBubble({
+		const { bubble } = await mountBubble({
 			inTable: true,
 			readonly: false,
 			menus: { table: { edit: ['mergeOrSplit'] } }
 		});
+		bubble.openTableMenu();
+		await tick();
 		expect(a11yNestingIsExercised(document.body)).toBe(true);
 		expect(a11yNestingOffenders(document.body)).toEqual([]);
 	});
@@ -983,14 +993,12 @@ describe('the bubble action row is one loop over one list', () => {
 		expect(row, 'no bare {#each tableActions}').not.toMatch(/\{#each\s+tableActions\b/);
 	});
 
-	it('still separates the two groups with one group separator', () => {
+	it('has ONE divider arm, and no group boundary any more', () => {
 		const row = actionRowSource();
-		expect(row, 'ONE divider arm, gated on the boundary index').toMatch(
-			/\{#if\s+i\s*===\s*groupSeparatorAt\s*\|\|/
+		expect(row, 'one arm: the danger divider').toMatch(
+			/\{#if\s+entry\.action\.danger\s*&&\s*i\s*>\s*0\s*\}/
 		);
-		// ONE arm, not two: a row that is both the group boundary and the first
-		// danger action used to paint two adjacent separators, which only the
-		// action catalog kept unreachable. The count is the fence for that.
+		expect(row, 'the table/text group boundary is gone').not.toMatch(/groupSeparatorAt/);
 		expect(row.match(/ed-sep ed-sep--tight/g) ?? []).toHaveLength(1);
 	});
 
@@ -1003,8 +1011,8 @@ describe('the bubble action row is one loop over one list', () => {
 		// paint a leading divider. ONE arm now carries both halves, and the index
 		// guard is still the rule inside it.
 		const row = actionRowSource();
-		expect(row, 'the danger half tests the index').toMatch(
-			/\|\|\s*\(entry\.action\.danger\s*&&\s*i\s*>\s*0\)/
+		expect(row, 'the danger arm tests the index').toMatch(
+			/\{#if\s+entry\.action\.danger\s*&&\s*i\s*>\s*0\s*\}/
 		);
 		// …and no separator arm is emitted WITHOUT a guard, so a future third
 		// divider cannot land without the check. (The group's own arm is

@@ -39,6 +39,7 @@
 	import Toolbar from './components/Toolbar.svelte';
 	import ImageStatusRow from './components/ImageStatusRow.svelte';
 	import TableHandles from './components/TableHandles.svelte';
+	import TableCellHandle from './components/TableCellHandle.svelte';
 	import ContextBubble from './components/ContextBubble.svelte';
 	import TooltipOverlay from './components/TooltipOverlay.svelte';
 	import PanelSwitch from './components/PanelSwitch.svelte';
@@ -930,6 +931,16 @@
 	     meets eight "Row N actions" buttons before the article. -->
 	{#if !mountReadonly && menusEnableTableHandles(menus)}
 		<TableHandles
+			editor={instance?.editor ?? null}
+			runAction={runContextAction}
+			{menus}
+			{labels}
+			{getContainerEl}
+			announce={shell.announceBand}
+		/>
+		<!-- The merge/split handle: a sibling surface, not a third band — see its
+		     header comment. Mounted under the same gate as the band handles. -->
+		<TableCellHandle
 			editor={instance?.editor ?? null}
 			runAction={runContextAction}
 			{menus}

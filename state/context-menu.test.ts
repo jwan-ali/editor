@@ -616,39 +616,25 @@ describe('context-menu state', () => {
 			expect(reads.get(19)).toBe(1);
 		});
 
-		/** A collapsed caret in an EMPTY spanning cell: the one target with
-		 * nothing to select, whose box is therefore the cell's. */
-		function emptyCellEditor(rect: { top: number; bottom: number; left: number; right: number }) {
-			const table = document.createElement('table');
-			const cell = table.insertRow().insertCell();
-			cell.colSpan = 2;
-			cell.getBoundingClientRect = () =>
-				({
-					...rect,
-					width: rect.right - rect.left,
-					height: rect.bottom - rect.top
-				}) as DOMRect;
-			document.body.append(table);
-			const coords = vi.fn(() => ({ ...rect, right: rect.left }));
+		/** A selection over the table, in either shape: a `CellSelection` (it carries
+		 * the `$anchorCell`/`$headCell` pair) or a plain text range. */
+		function tableEditor(cells: boolean) {
+			const coords = vi.fn(() => ({ top: 40, bottom: 60, left: 100, right: 300 }));
 			const editor = {
 				isDestroyed: false,
 				state: {
 					selection: {
 						from: 3,
-						to: 3,
-						empty: true,
-						$from: {
-							depth: 1,
-							node: (depth: number) => ({ type: { name: depth === 1 ? 'tableCell' : 'doc' } }),
-							before: () => 0
-						}
+						to: 9,
+						empty: false,
+						...(cells ? { $anchorCell: 1, $headCell: 2 } : {})
 					},
 					doc: { nodesBetween: () => {} }
 				},
-				view: { nodeDOM: () => cell, coordsAtPos: coords },
+				view: { coordsAtPos: coords },
 				isActive: (name: string) => name === 'table'
 			};
-			return { editor: editor as never, coords, cleanup: () => table.remove() };
+			return { editor: editor as never, coords };
 		}
 
 		function container() {
@@ -658,35 +644,36 @@ describe('context-menu state', () => {
 			return el;
 		}
 
-		it('centres a caret-split bubble on the empty spanning cell, not on the caret', () => {
-			// The reported defect: the caret pair is one zero-width point at the
-			// cell's left inner edge, so `translate(-50%)` put the pill half off
-			// the merged cell it acts on.
-			const { editor, coords, cleanup } = emptyCellEditor({
-				top: 40,
-				bottom: 90,
-				left: 100,
-				right: 300
-			});
+		it('does not open the automatic bubble over a CellSelection', () => {
+			// A drag across cells, or the merged cell that stays selected after a merge,
+			// used to pop a formatting pill unasked. The merge/split handle is the
+			// on-demand surface for it.
+			const { editor, coords } = tableEditor(true);
 			const s = makeState({ getEditor: () => editor, getContainerEl: container });
 			s.refreshContextMenu();
-			expect(s.contextMenu?.type).toBe('text');
-			expect(s.contextMenu?.x).toBe(200);
-			// The cell answers both edges, so the caret pair is never read.
+			expect(s.contextMenu).toBeNull();
+			// Refused BEFORE the two layout reads, not after.
 			expect(coords).not.toHaveBeenCalled();
-			cleanup();
 		});
 
-		it('keeps the caret-split bubble open across a scroll frame', () => {
-			// The cell-anchored target IS an empty selection, so the ordinary
-			// close-on-empty rule killed the bubble the keyboard had just opened
-			// on the first scroll or resize frame.
-			const { editor, cleanup } = emptyCellEditor({ top: 40, bottom: 90, left: 100, right: 300 });
+		it('still opens it over a text range inside a cell (the control)', () => {
+			const { editor } = tableEditor(false);
 			const s = makeState({ getEditor: () => editor, getContainerEl: container });
 			s.refreshContextMenu();
-			s.repositionContextMenu();
 			expect(s.contextMenu?.type).toBe('text');
-			cleanup();
+			expect(s.contextMenu?.tableMenu).toBeUndefined();
+		});
+
+		it('closes an open text bubble when the selection becomes a CellSelection', () => {
+			const text = tableEditor(false);
+			const cells = tableEditor(true);
+			let current = text.editor;
+			const s = makeState({ getEditor: () => current, getContainerEl: container });
+			s.refreshContextMenu();
+			expect(s.contextMenu?.type).toBe('text');
+			current = cells.editor;
+			s.refreshContextMenu();
+			expect(s.contextMenu).toBeNull();
 		});
 
 		it('a link bubble repositions without reading the selection at all', () => {

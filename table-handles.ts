@@ -55,6 +55,10 @@ export type CellGeometry = {
 	rect: DOMRect;
 	/** The named COLUMN's bounds when the cell spans; otherwise `rect` is them. */
 	colRect?: { left: number; right: number };
+	/** The named ROW's bounds when the cell spans rows; otherwise `rect` is them.
+	 * The row-axis twin of `colRect`: a `rowspan` cell must resolve to the row
+	 * under the pointer, not to the row it starts in. */
+	rowRect?: { top: number; bottom: number };
 };
 
 /** Viewport rect of a row/column band, as `targetBandRect` returns it.
@@ -562,7 +566,11 @@ export function computeHandles(
 		// module-wide fence for "what is this rect's midpoint" bans three
 		// spellings, and `rectMidY` takes the EDGE pair — a `CellGeometry.rect`
 		// is a full `DOMRect`, so `top`/`bottom` are both present.
-		y: rectMidY(cell.rect.top, cell.rect.bottom)
+		//
+		// The ROW's bounds when the cell spans rows (`rowRect`), for the reason the
+		// column handle uses `colRect`: a tall merged cell's midpoint is the border
+		// between two of the rows it covers, so the handle sat on neither.
+		y: rectMidY((cell.rowRect ?? cell.rect).top, (cell.rowRect ?? cell.rect).bottom)
 	};
 	const colHandle: HandlePosition = {
 		side: 'column',
@@ -641,17 +649,15 @@ export function pointerToCell(
 				hasSpans(tableEl)
 			);
 			if (indices) {
-				const rect = cell.getBoundingClientRect();
-				const span = cell.colSpan || 1;
-				if (span === 1) return { row: indices.rowIndex + 1, col: indices.colIndex, rect };
-				const occupiedByRow = occupiedColumnsByRow(tableEl);
-				const col = columnAtX(tableEl, clientX, indices.colIndex, span, occupiedByRow);
-				return {
-					row: indices.rowIndex + 1,
-					col,
-					rect,
-					colRect: columnBoundsWith(tableEl, col, occupiedByRow) ?? undefined
-				};
+				return cellHit(
+					tableEl,
+					cell,
+					indices.rowIndex,
+					indices.colIndex,
+					cell.getBoundingClientRect(),
+					clientX,
+					clientY
+				);
 			}
 		}
 	}
@@ -670,6 +676,68 @@ export function pointerToCell(
 	// does not prefer.
 	if (canHitTestFromPoint(tableEl)) return null;
 	return pointerToCellByScan(tableEl, clientX, clientY);
+}
+
+/** The geometry for a hit on `cell`: a spanning cell names the band under the pointer on BOTH axes. See docs/details/editor-tables.md §Hit testing. */
+function cellHit(
+	tableEl: HTMLTableElement,
+	cell: HTMLTableCellElement,
+	rowIndex: number,
+	firstColumn: number,
+	rect: DOMRect,
+	clientX: number,
+	clientY: number,
+	occupiedByRow?: readonly ReadonlySet<number>[]
+): CellGeometry {
+	let row = rowIndex;
+	let rowRect: { top: number; bottom: number } | undefined;
+	if ((cell.rowSpan || 1) > 1) {
+		const hit = rowAtY(tableEl, clientY, rowIndex, cell.rowSpan || 1);
+		row = hit.index;
+		rowRect = hit.bounds;
+	}
+	const colSpan = cell.colSpan || 1;
+	if (colSpan === 1) {
+		return rowRect
+			? { row: row + 1, col: firstColumn, rect, rowRect }
+			: { row: row + 1, col: firstColumn, rect };
+	}
+	const sets = occupiedByRow ?? occupiedColumnsByRow(tableEl);
+	const col = columnAtX(tableEl, clientX, firstColumn, colSpan, sets);
+	const geometry: CellGeometry = {
+		row: row + 1,
+		col,
+		rect,
+		colRect: columnBoundsWith(tableEl, col, sets) ?? undefined
+	};
+	if (rowRect) geometry.rowRect = rowRect;
+	return geometry;
+}
+
+/** The covered row under `clientY` inside a rowspan cell — `columnAtX`'s twin. */
+function rowAtY(
+	tableEl: HTMLTableElement,
+	clientY: number,
+	first: number,
+	span: number
+): { index: number; bounds: { top: number; bottom: number } } {
+	let nearest = first;
+	let bounds = { top: 0, bottom: 0 };
+	let distance = Number.POSITIVE_INFINITY;
+	const last = Math.min(first + span, tableEl.rows.length) - 1;
+	for (let index = first; index <= last; index++) {
+		const r = tableEl.rows[index].getBoundingClientRect();
+		if (clientY >= r.top && clientY <= r.bottom) {
+			return { index, bounds: { top: r.top, bottom: r.bottom } };
+		}
+		const mid = rectMidY(r.top, r.bottom);
+		if (Math.abs(clientY - mid) < distance) {
+			distance = Math.abs(clientY - mid);
+			nearest = index;
+			bounds = { top: r.top, bottom: r.bottom };
+		}
+	}
+	return { index: nearest, bounds };
 }
 
 /** Rect-scan hit test — the `pointerToCell` fallback for an environment with no
@@ -706,15 +774,16 @@ function pointerToCellByScan(
 			const logicalColumn = column + 1; // 1-BASED, as `logicalColumnIndex` is
 			const c = cell.getBoundingClientRect();
 			if (clientX >= c.left && clientX <= c.right) {
-				const span = cell.colSpan || 1;
-				if (span === 1) return { row: rowIdx + 1, col: logicalColumn, rect: c };
-				const col = columnAtX(tableEl, clientX, logicalColumn, span, occupiedByRow);
-				return {
-					row: rowIdx + 1,
-					col,
-					rect: c,
-					colRect: columnBoundsWith(tableEl, col, occupiedByRow) ?? undefined
-				};
+				return cellHit(
+					tableEl,
+					cell,
+					rowIdx,
+					logicalColumn,
+					c,
+					clientX,
+					clientY,
+					spanned ? occupiedByRow : undefined
+				);
 			}
 			column += cell.colSpan || 1;
 		}
@@ -838,17 +907,24 @@ export function dropTargetIndex(
  * So the focus now names the AXIS, and the resolver below finds a cell that
  * actually exists on it. See `focusTargetCell`.
  */
-type BandFocus = { kind: 'row'; row: number } | { kind: 'column'; col: number };
+type BandFocus =
+	{ kind: 'row'; row: number; exact?: boolean } | { kind: 'column'; col: number; exact?: boolean };
 
-/** The first cell that lives in the given LOGICAL column, scanning down — the
- * addressable-cell answer for band focus. See docs/details/editor-tables.md. */
-function columnCell(tableEl: HTMLTableElement, column: number): HTMLTableCellElement | null {
+/** The cell in a LOGICAL column to park the caret in, preferring one that does not span. See docs/details/editor-tables.md §Band focus. */
+function columnCell(
+	tableEl: HTMLTableElement,
+	column: number,
+	exact = false
+): HTMLTableCellElement | null {
 	const occupied = occupiedColumnsByRow(tableEl);
+	let spanning: HTMLTableCellElement | null = null;
 	for (let index = 0; index < tableEl.rows.length; index++) {
 		const cell = cellAtLogicalColumn(tableEl.rows[index], column, index, occupied[index]);
-		if (cell) return cell;
+		if (!cell) continue;
+		if ((cell.colSpan || 1) === 1) return cell;
+		spanning ??= cell;
 	}
-	return null;
+	return exact ? null : spanning;
 }
 
 /** One logical column's viewport bounds: a real cell's, or a slice of the
@@ -899,7 +975,7 @@ function columnAtX(
 		const band = columnBoundsWith(tableEl, column, occupiedByRow);
 		if (!band) continue;
 		if (clientX >= band.left && clientX <= band.right) return column;
-		const mid = (band.left + band.right) / 2;
+		const mid = rectMidX(band);
 		if (Math.abs(clientX - mid) < distance) {
 			distance = Math.abs(clientX - mid);
 			nearest = column;
@@ -909,24 +985,22 @@ function columnAtX(
 }
 
 /**
- * An addressable cell for `focus` — one the caret can actually be parked in.
- *
- * **ROW: the row's own first cell.** `row.cells` lists the cells that START in
- * that row, so `cells[0]` is always a real cell of it — including a row whose
- * first LOGICAL column is covered by a rowspan from above. (The covering cell
- * belongs to the row it starts in, so it is not in this row's list at all.)
- * A row whose cells are ALL covered by rowspans from above has no cell of its
- * own, and `null` is the honest answer: there is nothing in that row to put
- * the caret in, so a row command on it has no target.
- *
- * **COLUMN: the first row that HAS an addressable cell at that logical
- * column** — see {@link columnCell}.
+ * An addressable cell for `focus`: one of the row's OWN cells (or the column's),
+ * preferring one that does not span the axis, because `prosemirror-tables` acts
+ * on the selected cell's whole rectangle. `exact` refuses a spanning cell; a row
+ * with no cell of its own has none to give. See docs/details/editor-tables.md
+ * §Band focus.
  */
 function focusTargetCell(tableEl: HTMLTableElement, focus: BandFocus): HTMLTableCellElement | null {
 	if (focus.kind === 'row') {
-		return tableEl.rows[focus.row - 1]?.cells[0] ?? null;
+		const cells = tableEl.rows[focus.row - 1]?.cells;
+		if (!cells || cells.length === 0) return null;
+		for (let i = 0; i < cells.length; i++) {
+			if ((cells[i].rowSpan || 1) === 1) return cells[i];
+		}
+		return focus.exact ? null : cells[0];
 	}
-	return columnCell(tableEl, focus.col);
+	return columnCell(tableEl, focus.col, focus.exact);
 }
 
 function focusCellAt(editor: Editor, focus: BandFocus, tableEl: HTMLTableElement): boolean {
@@ -1088,9 +1162,13 @@ export const tableHandleCommands = {
 	addColumnAfter: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean =>
 		bandCommand(editor, col, tableEl, { kind: 'column', col: col ?? 1 }, (c) => c.addColumnAfter()),
 	deleteRow: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean =>
-		bandCommand(editor, row, tableEl, { kind: 'row', row: row ?? 1 }, (c) => c.deleteRow()),
+		bandCommand(editor, row, tableEl, { kind: 'row', row: row ?? 1, exact: true }, (c) =>
+			c.deleteRow()
+		),
 	deleteColumn: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean =>
-		bandCommand(editor, col, tableEl, { kind: 'column', col: col ?? 1 }, (c) => c.deleteColumn()),
+		bandCommand(editor, col, tableEl, { kind: 'column', col: col ?? 1, exact: true }, (c) =>
+			c.deleteColumn()
+		),
 	// The four MOVE commands do not go through `bandCommand`: their destination
 	// and the table position are the command's own inputs, not a chain method's,
 	// so they dispatch through `moveBandTo` (see its docstring for why that is
@@ -1243,26 +1321,64 @@ export function mergeOrSplitEnabled(editor: Editor): boolean {
 	return mergeOrSplitArm(editor) !== null;
 }
 
-/** A spanning cell with NO text: the one split target with nothing to select.
- * See docs/details/editor-tables.md §Merge and split. */
-function emptySpanningCell(editor: Editor): HTMLTableCellElement | null {
-	const info = caretCellInfo(editor);
-	if (!info) return null;
-	const { colSpan, rowSpan } = info.cell;
-	if (colSpan <= 1 && rowSpan <= 1) return null;
-	return (info.cell.textContent ?? '').trim() === '' ? info.cell : null;
+/** Whether the selection is a `CellSelection` (feature-checked, like `mergeOrSplitArm`). */
+export function isCellSelection(editor: Editor): boolean {
+	try {
+		const selection = editor.state?.selection as unknown as object | undefined;
+		return Boolean(selection) && '$anchorCell' in (selection as object);
+	} catch {
+		return false;
+	}
 }
 
-/** {@link emptySpanningCell}'s viewport box — the target a bubble acting on the
- * whole cell has to be placed against, where a caret is one zero-width point at
- * the cell's left edge. */
-export function emptySpanningCellRect(editor: Editor): DOMRect | null {
-	return emptySpanningCell(editor)?.getBoundingClientRect() ?? null;
+type CellBox = { left: number; top: number; right: number; bottom: number };
+
+/** What the cell handle acts on: the resolved arm and its box. */
+export type CellActionTarget = { arm: 'merge' | 'split'; box: CellBox };
+
+function boxOf(rect: { left: number; top: number; right: number; bottom: number }): CellBox {
+	return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
 }
 
-/** The bubble's open gate for that cell. */
-export function mergeOrSplitAtEmptyCell(editor: Editor): boolean {
-	return emptySpanningCell(editor) !== null;
+/** The merge/split target of the selection (arm + box), or `null`. See docs/details/editor-tables.md. */
+export function cellActionTarget(editor: Editor): CellActionTarget | null {
+	try {
+		const arm = mergeOrSplitArm(editor);
+		if (!arm) return null;
+		if (arm === 'split') {
+			const info = caretCellInfo(editor);
+			return info ? { arm, box: boxOf(info.cell.getBoundingClientRect()) } : null;
+		}
+		const selection = editor.state.selection as unknown as {
+			forEachCell?: (f: (node: unknown, pos: number) => void) => void;
+		};
+		if (typeof selection.forEachCell !== 'function') return null;
+		let box: CellBox | null = null;
+		selection.forEachCell((_node, pos) => {
+			const cell = asTableCell(editor.view.nodeDOM(pos));
+			if (!cell) return;
+			const rect = cell.getBoundingClientRect();
+			box = box
+				? {
+						left: Math.min(box.left, rect.left),
+						top: Math.min(box.top, rect.top),
+						right: Math.max(box.right, rect.right),
+						bottom: Math.max(box.bottom, rect.bottom)
+					}
+				: boxOf(rect);
+		});
+		return box ? { arm, box } : null;
+	} catch {
+		return null;
+	}
+}
+
+/** The split target of a HOVERED merged cell, or `null`. */
+export function spanningCellTarget(cell: Element | null | undefined): CellActionTarget | null {
+	const el = asTableCell(cell);
+	if (!el) return null;
+	if ((el.colSpan || 1) <= 1 && (el.rowSpan || 1) <= 1) return null;
+	return { arm: 'split', box: boxOf(el.getBoundingClientRect()) };
 }
 
 /** Merge if >1 cell selected, else split — the single smart action. */

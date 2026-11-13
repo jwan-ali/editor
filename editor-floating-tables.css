@@ -87,6 +87,25 @@
 .tiptap-wrap .tbl-handle--col {
 	transform: translate(-50%, -100%);
 }
+/* The cell handle (`TableCellHandle`): the box hangs inside the TOP-RIGHT corner
+   of the cell range it acts on, and the mark is a dot centred in it — a cell
+   range has no border to sit on, so the row/column marks' "straddle the edge"
+   geometry does not apply. Hover, focus and an open bubble grow it into the
+   shared accent square. */
+.tiptap-wrap .tbl-handle--cell {
+	transform: translate(-100%, 0);
+}
+.tiptap-wrap .tbl-handle--cell::before {
+	top: 50%;
+	left: 50%;
+	width: 0.5rem;
+	height: 0.5rem;
+	border-radius: 50%;
+}
+.tiptap-wrap .tbl-handle--cell:is(:hover, :focus-visible, .is-open)::before {
+	width: 1rem;
+	height: 1rem;
+}
 .tiptap-wrap .tbl-handle--row::before {
 	top: 50%;
 	left: 100%;

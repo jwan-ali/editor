@@ -115,6 +115,13 @@ export type EditorLabels = {
 	tableControls?: string;
 	/** The table band's action bubble label. */
 	tableActions?: string;
+	/** The cell handle's bubble label. Defaults to `Cell actions`. */
+	cellActions?: string;
+	/** The cell handle's accessible name per arm, and its one action's name.
+	 * Default to `Selected cells actions` / `Merged cell actions` and
+	 * `Merge cells` / `Split cell`. */
+	cellHandle?: Partial<Record<'merge' | 'split', string>>;
+	cellAction?: Partial<Record<'merge' | 'split', string>>;
 	/** A row handle's accessible name. Defaults to `Row N actions`. */
 	rowHandle?: (index: number) => string;
 	/** A column handle's accessible name. Defaults to `Column N actions`. */

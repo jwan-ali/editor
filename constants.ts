@@ -742,6 +742,16 @@ export const EDITOR_OWNER_ATTR = 'data-ed-editor-owner';
  * replace. */
 export const TABLE_CONTROLS_LABEL = 'Table controls';
 export const TABLE_ACTIONS_LABEL = 'Table actions';
+/** The cell handle (merge/split, on demand): the bubble's name, the handle's name
+ * per arm, and the one action's name per arm. The ACTION's label in the registry
+ * stays state-independent ("Merge or split cells"); the handle knows which arm
+ * the selection supports, so it names it. */
+export const CELL_ACTIONS_LABEL = 'Cell actions';
+export const CELL_HANDLE_LABELS = {
+	merge: 'Selected cells actions',
+	split: 'Merged cell actions'
+} as const;
+export const CELL_ACTION_LABELS = { merge: 'Merge cells', split: 'Split cell' } as const;
 /** The typed-size form's accessible name, beside the other table labels. */
 export const TABLE_SIZE_FORM_LABEL = 'Insert a table by size';
 /** The typed-size form's field labels and its size-agnostic hint. */

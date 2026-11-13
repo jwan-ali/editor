@@ -26,7 +26,7 @@ import {
 	REPOSITION_EPSILON_PX
 } from '../placement';
 import { composedElementFromEvent, focusedChain, isDetached } from '../menu-dom';
-import { emptySpanningCellRect, mergeOrSplitAtEmptyCell } from '../table-handles';
+import { isCellSelection } from '../table-handles';
 import { BUBBLE_ROVE_SELECTOR, focusEdge } from '../roving';
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from '../panel-focus';
 import { createHoverTracker } from './hover';
@@ -51,8 +51,6 @@ type SelectionGeometry = {
 	box: { top: number; bottom: number; left: number; right: number };
 	from: number;
 	to: number;
-	/** Whether `box` is the empty spanning cell's rect, not the caret pair. */
-	cellAnchored: boolean;
 };
 
 /**
@@ -108,7 +106,8 @@ function sameContextMenu(current: ContextMenuTarget | null, next: ContextMenuTar
 		current.href === next.href &&
 		current.src === next.src &&
 		current.selFrom === next.selFrom &&
-		current.selTo === next.selTo
+		current.selTo === next.selTo &&
+		current.tableMenu === next.tableMenu
 	);
 }
 
@@ -147,21 +146,6 @@ export function isCodeBlockActive(editor: Editor | null | undefined): boolean {
 }
 
 /**
- * Merge/split reachable with NOTHING selected: an empty spanning cell — the
- * bubble's one collapsed-caret exception. Guarded like `isNodeActive`, because
- * a rAF-coalesced refresh can land after teardown.
- */
-export function isMergeSplitAtEmptyCell(editor: Editor | null | undefined): boolean {
-	if (!editor) return false;
-	try {
-		return mergeOrSplitAtEmptyCell(editor);
-	} catch {
-		// Torn-down instance: the probe walks `state.selection` and `view.nodeDOM`.
-		return false;
-	}
-}
-
-/**
  * Would a target of `type` render any row in the bubble's action row?
  *
  * THE one rule, shared by the store's open guard and `ContextBubble`'s render
@@ -169,7 +153,7 @@ export function isMergeSplitAtEmptyCell(editor: Editor | null | undefined): bool
  * `surface.visible` in the component — so a host config that emptied a section
  * could be refused by one and accepted by the other.
  *
- * `inTable` / `inCodeBlock` are the CALLER's reads rather than an `editor`
+ * `inCodeBlock` / `tableMenu` are the CALLER's reads rather than an `editor`
  * parameter because the two reach the answer differently: the store asks
  * imperatively, while the component needs its `$derived` subscribed to
  * `caretTick`, which only the component can do.
@@ -178,18 +162,21 @@ export function bubbleActionRowVisible(
 	type: 'text' | 'link' | 'image',
 	menus: EditorMenusConfig,
 	readonly: boolean,
-	inTable: boolean,
-	inCodeBlock: boolean
+	inCodeBlock: boolean,
+	tableMenu = false
 ): boolean {
+	// The on-request table bubble renders the table group ALONE (its text rows are
+	// suppressed), so the row question is asked of THAT list.
+	if (type === 'text' && tableMenu) {
+		return !readonly && resolveSelectionTableActions(menus).length > 0;
+	}
 	// A code-block selection renders copy actions only (see
 	// `resolveCodeBlockSelectionActions`), so the row question is asked of THAT
 	// list — otherwise the store would open a target the component then hides.
 	if (type === 'text' && inCodeBlock) {
 		return resolveCodeBlockSelectionActions(menus, readonly).length > 0;
 	}
-	if (resolveMenuActionsMemo(type, readonly, menus).length > 0) return true;
-	if (type !== 'text' || readonly || !inTable) return false;
-	return resolveSelectionTableActions(menus).length > 0;
+	return resolveMenuActionsMemo(type, readonly, menus).length > 0;
 }
 
 export type ContextMenuTarget = {
@@ -216,6 +203,12 @@ export type ContextMenuTarget = {
 	 */
 	selFrom?: number;
 	selTo?: number;
+	/**
+	 * Opened ON REQUEST by `openTableMenu` (`Alt+Shift+T` / the ContextMenu key in a
+	 * table): the bubble carries the table group alone. The automatic selection
+	 * bubble never does — merge/split is on demand through `TableCellHandle`.
+	 */
+	tableMenu?: boolean;
 };
 
 export function createContextMenuState(opts: {
@@ -606,9 +599,6 @@ export function createContextMenuState(opts: {
 	function readSelectionGeometry(editor: Editor): SelectionGeometry | null {
 		try {
 			const { from, to } = editor.state.selection;
-			// A collapsed caret has no box: the cell is the target (editor-placement.md).
-			const cellRect = from === to ? emptySpanningCellRect(editor) : null;
-			if (cellRect) return { box: cellRect, from, to, cellAnchored: true };
 			const start = editor.view.coordsAtPos(from);
 			const end = editor.view.coordsAtPos(to);
 			return {
@@ -619,8 +609,7 @@ export function createContextMenuState(opts: {
 					right: Math.max(start.right, end.right)
 				},
 				from,
-				to,
-				cellAnchored: false
+				to
 			};
 		} catch {
 			// Destroyed/detached view — the caller drops the bubble.
@@ -683,8 +672,9 @@ export function createContextMenuState(opts: {
 		// After the fallible placement, for the reason the same ordering note
 		// gives in `refreshContextMenu`: clearing the anchor first stranded an
 		// open link/image bubble on a null one whenever `coordsAtPos` threw.
-		const menu = placeAtSelection(editor, { type: 'text', el: containerEl });
-		if (!menu) return false;
+		const placed = placeAtSelection(editor, { type: 'text', el: containerEl });
+		if (!placed) return false;
+		const menu: ContextMenuTarget = { ...placed, tableMenu: true };
 		activeContextEl = null;
 		// No mirror write: a text target carries no link URL, and `setMenu` clears
 		// the field for every target that is not a link — including this one, whose
@@ -738,14 +728,12 @@ export function createContextMenuState(opts: {
 			return;
 		}
 		if (menus.text?.event === 'selection') {
-			// An empty spanning cell has nothing to select, so the non-empty gate
-			// above would leave the split pointer-unreachable. Both halves are
-			// required: no rows means no bubble.
-			const caretSplit =
-				editor.state.selection.empty &&
-				isMergeSplitAtEmptyCell(editor) &&
-				resolveSelectionTableActions(menus).length > 0;
-			if (!editor.state.selection.empty || caretSplit) {
+			// A multi-cell (or merged-cell) `CellSelection` is not a text selection: its
+			// actions live on `TableCellHandle`, which the user asks for. Opening the
+			// text bubble over it popped a formatting pill the moment a drag across
+			// cells ended, and again right after every merge (the merged cell stays
+			// selected).
+			if (!editor.state.selection.empty && !isCellSelection(editor)) {
 				// Bail BEFORE the two `coordsAtPos` layout reads below. A section
 				// that resolves to no rows (an empty or typo'd list, a
 				// readonly-filtered one) has no surface to place, and this store
@@ -756,15 +744,7 @@ export function createContextMenuState(opts: {
 				//
 				// The close is scoped and matches the arm below: a text bubble that
 				// is already up must go when its last row does.
-				if (
-					!bubbleActionRowVisible(
-						'text',
-						menus,
-						opts.getReadonly(),
-						isTableActive(editor),
-						isCodeBlockActive(editor)
-					)
-				) {
+				if (!bubbleActionRowVisible('text', menus, opts.getReadonly(), isCodeBlockActive(editor))) {
 					if (contextMenu?.type === 'text') setMenu(null);
 					return;
 				}
@@ -978,8 +958,8 @@ export function createContextMenuState(opts: {
 		// `anchorIsVisible` returns false for a text bubble without a geometry,
 		// so the two are in lockstep past this point.
 		if (!editor || !geometry) return;
-		// An empty selection closes the bubble — except the cell-anchored target.
-		if (editor.state.selection.empty && !geometry.cellAnchored) {
+		// An empty selection closes the bubble.
+		if (editor.state.selection.empty) {
 			setMenu(null);
 			return;
 		}

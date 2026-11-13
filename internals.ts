@@ -150,10 +150,11 @@ export {
 	caretTableEl,
 	cellAtLogicalColumn,
 	mergeOrSplit,
-	// The empty-cell arm of the bubble's open gate (see editor-tables.md), and
-	// the cell's box, which is what a bubble on that target is placed against.
-	mergeOrSplitAtEmptyCell,
-	emptySpanningCellRect,
+	// The cell handle's targets (see editor-tables.md §Merge and split): where the
+	// selection's merge/split lives, and the box of a hovered merged cell.
+	cellActionTarget,
+	isCellSelection,
+	spanningCellTarget,
 	mergeOrSplitEnabled,
 	// The header-toggle `aria-pressed` walk, shared by the two bubbles (the
 	// band-scoped and caret-scoped forms). A host rendering its own table

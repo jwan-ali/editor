@@ -13,14 +13,15 @@ import {
 	computeHandles,
 	dropTargetIndex,
 	headerPressedState,
-	emptySpanningCellRect,
+	cellActionTarget,
+	isCellSelection,
 	mergeOrSplit,
-	mergeOrSplitAtEmptyCell,
 	mergeOrSplitEnabled,
 	moveBandTo,
 	occupiedColumnsByRow,
 	pointerToCell,
 	tableBubbleFlipsBelow,
+	spanningCellTarget,
 	tableHandleCommands,
 	targetBandRect
 } from './table-handles';
@@ -916,26 +917,27 @@ describe('mergeOrSplit', () => {
 	});
 });
 
-describe('mergeOrSplitAtEmptyCell', () => {
-	/** A real cell in a real row/table, so `caretContext`'s `closest` walk resolves.
-	 * Returned separately from the editor stub because the empty/text difference is
-	 * the CELL's, which is the whole point of the probe. */
-	function cellContext(text: string, colSpan = 2) {
+describe('cellActionTarget', () => {
+	/** A real cell in a real table, so `caretContext`'s `closest` walk resolves. */
+	function cellContext(opts: { text?: string; colSpan?: number; rowSpan?: number } = {}) {
+		const { text = '', colSpan = 2, rowSpan = 1 } = opts;
 		const table = document.createElement('table');
 		const cell = table.insertRow().insertCell();
 		cell.colSpan = colSpan;
+		cell.rowSpan = rowSpan;
 		cell.textContent = text;
+		cell.getBoundingClientRect = () =>
+			({ top: 40, bottom: 90, left: 100, right: 300, width: 200, height: 50 }) as DOMRect;
 		document.body.append(table);
 		const editor = {
+			isActive: () => true,
 			state: {
 				selection: {
 					from: 2,
 					to: 2,
 					$from: {
 						depth: 1,
-						node: (depth: number) => ({
-							type: { name: depth === 1 ? 'tableCell' : 'doc' }
-						}),
+						node: (depth: number) => ({ type: { name: depth === 1 ? 'tableCell' : 'doc' } }),
 						before: () => 0
 					}
 				}
@@ -945,52 +947,253 @@ describe('mergeOrSplitAtEmptyCell', () => {
 		return { editor, cell, cleanup: () => table.remove() };
 	}
 
-	it('is true for a spanning cell with no text', () => {
-		// The reported dead end: no text to select, so the bubble's
-		// non-empty-selection gate can never open over it.
-		const { editor, cleanup } = cellContext('');
-		expect(mergeOrSplitAtEmptyCell(editor)).toBe(true);
+	it('is the split arm, boxed on the cell, for a caret in a merged cell', () => {
+		const { editor, cleanup } = cellContext();
+		expect(cellActionTarget(editor)).toEqual({
+			arm: 'split',
+			box: { left: 100, top: 40, right: 300, bottom: 90 }
+		});
 		cleanup();
 	});
 
-	it('is false when the spanning cell has text', () => {
-		// Otherwise the bubble would follow the caret through every keystroke, and
-		// the text is exactly what the ordinary selection route uses.
-		const { editor, cleanup } = cellContext('x');
-		expect(mergeOrSplitAtEmptyCell(editor)).toBe(false);
+	it('does not care whether the merged cell has text — the handle is on demand', () => {
+		// The auto-opening pill had to refuse a cell with text (it would have followed
+		// the caret through every keystroke). A handle is one small button, so it can
+		// name the cell whatever it holds.
+		const { editor, cleanup } = cellContext({ text: 'x' });
+		expect(cellActionTarget(editor)?.arm).toBe('split');
 		cleanup();
 	});
 
-	it('is false in an empty cell that does not span', () => {
-		// Nothing to split, and opening on every empty table cell would make the
-		// bubble a click-only surface with a dead button.
-		const { editor, cleanup } = cellContext('', 1);
-		expect(mergeOrSplitAtEmptyCell(editor)).toBe(false);
+	it('is null in a cell that does not span', () => {
+		const { editor, cleanup } = cellContext({ colSpan: 1 });
+		expect(cellActionTarget(editor)).toBeNull();
 		cleanup();
 	});
 
-	it('is false outside a table', () => {
+	it('is null outside a table', () => {
 		expect(
-			mergeOrSplitAtEmptyCell({
-				state: { selection: { from: 0, to: 0 } }
-			} as never)
-		).toBe(false);
+			cellActionTarget({ isActive: () => false, state: { selection: { from: 0, to: 0 } } } as never)
+		).toBeNull();
 	});
 
-	it('reports the cell box, which is what a bubble on that target is placed against', () => {
-		// The caret in an empty cell is one zero-width point at the cell's left
-		// inner edge, so the cell's own rect is the only usable anchor.
-		const { editor, cell, cleanup } = cellContext('');
-		cell.getBoundingClientRect = () =>
-			({ top: 40, bottom: 90, left: 100, right: 300, width: 200, height: 50 }) as DOMRect;
-		expect(emptySpanningCellRect(editor)).toMatchObject({ left: 100, right: 300 });
-		cleanup();
+	it('is the merge arm, boxed on the UNION of the selected cells', () => {
+		const table = document.createElement('table');
+		const row = table.insertRow();
+		const a = row.insertCell();
+		const b = row.insertCell();
+		a.getBoundingClientRect = () =>
+			({ left: 0, top: 10, right: 50, bottom: 30, width: 50, height: 20 }) as DOMRect;
+		b.getBoundingClientRect = () =>
+			({ left: 50, top: 10, right: 120, bottom: 45, width: 70, height: 35 }) as DOMRect;
+		const dom = new Map([
+			[1, a],
+			[5, b]
+		]);
+		const editor = {
+			isActive: () => true,
+			state: {
+				selection: {
+					$anchorCell: { pos: 1 },
+					$headCell: { pos: 5 },
+					forEachCell: (f: (n: unknown, pos: number) => void) => {
+						f({}, 1);
+						f({}, 5);
+					}
+				}
+			},
+			view: { nodeDOM: (pos: number) => dom.get(pos) }
+		} as never;
+		expect(cellActionTarget(editor)).toEqual({
+			arm: 'merge',
+			box: { left: 0, top: 10, right: 120, bottom: 45 }
+		});
 	});
 
-	it('reports no box wherever the predicate is false', () => {
-		const { editor, cleanup } = cellContext('x');
-		expect(emptySpanningCellRect(editor)).toBeNull();
-		cleanup();
+	it('never throws on a torn-down editor', () => {
+		const editor = {
+			isActive: () => {
+				throw new Error('destroyed');
+			}
+		} as never;
+		expect(cellActionTarget(editor)).toBeNull();
+	});
+});
+
+describe('spanningCellTarget', () => {
+	it('answers the split arm for a merged cell and null for any other element', () => {
+		const table = document.createElement('table');
+		const row = table.insertRow();
+		const merged = row.insertCell();
+		merged.rowSpan = 2;
+		merged.getBoundingClientRect = () =>
+			({ left: 1, top: 2, right: 3, bottom: 4, width: 2, height: 2 }) as DOMRect;
+		const plain = row.insertCell();
+		expect(spanningCellTarget(merged)).toEqual({
+			arm: 'split',
+			box: { left: 1, top: 2, right: 3, bottom: 4 }
+		});
+		expect(spanningCellTarget(plain)).toBeNull();
+		expect(spanningCellTarget(null)).toBeNull();
+		expect(spanningCellTarget(document.createElement('div'))).toBeNull();
+	});
+});
+
+describe('isCellSelection', () => {
+	it('reads the CellSelection shape, and nothing else', () => {
+		const withSelection = (selection: object) => ({ state: { selection } }) as never;
+		expect(isCellSelection(withSelection({ $anchorCell: {}, $headCell: {} }))).toBe(true);
+		expect(isCellSelection(withSelection({ from: 1, to: 2 }))).toBe(false);
+		expect(isCellSelection({} as never)).toBe(false);
+	});
+});
+
+describe('band focus prefers a cell that does not span its axis', () => {
+	// `prosemirror-tables` acts on the selected cell's whole RECTANGLE, so the caret
+	// goes where the band is one band wide. Verified against the real commands:
+	// from the rowspan cell `deleteRow` removed two rows, from its neighbour one.
+	function chainEditor() {
+		const run = vi.fn(() => true);
+		const calls: Record<string, ReturnType<typeof vi.fn>> = {};
+		const chain: Record<string, unknown> = { run };
+		for (const name of [
+			'focus',
+			'setTextSelection',
+			'deleteRow',
+			'deleteColumn',
+			'addRowAfter',
+			'addColumnBefore'
+		]) {
+			calls[name] = vi.fn(() => chain);
+			chain[name] = calls[name];
+		}
+		const posAtDOM = vi.fn(() => 3);
+		return {
+			editor: { view: { posAtDOM }, chain: () => chain } as never,
+			calls,
+			posAtDOM
+		};
+	}
+
+	/** row 0: A(rowspan 2) | B ; row 1: C */
+	function rowspanTable() {
+		const table = document.createElement('table');
+		const r0 = table.insertRow();
+		const a = r0.insertCell();
+		a.rowSpan = 2;
+		const b = r0.insertCell();
+		const c = table.insertRow().insertCell();
+		document.body.append(table);
+		return { table, a, b, c };
+	}
+
+	it('deleteRow parks the caret in the non-spanning cell of the row', () => {
+		const { table, a, b } = rowspanTable();
+		const { editor, calls, posAtDOM } = chainEditor();
+		expect(tableHandleCommands.deleteRow(editor, 1, table)).toBe(true);
+		const focused = (posAtDOM.mock.calls as unknown as unknown[][])[0][0];
+		expect(focused).toBe(b);
+		expect(focused).not.toBe(a);
+		expect(calls.deleteRow).toHaveBeenCalledTimes(1);
+		table.remove();
+	});
+
+	it('deleteRow DECLINES when every cell in the row spans rows', () => {
+		const table = document.createElement('table');
+		const cell = table.insertRow().insertCell();
+		cell.rowSpan = 2;
+		table.insertRow();
+		document.body.append(table);
+		const { editor, calls } = chainEditor();
+		// Acting from the spanning cell would delete the whole span, not the row named.
+		expect(tableHandleCommands.deleteRow(editor, 1, table)).toBe(false);
+		expect(calls.deleteRow).not.toHaveBeenCalled();
+		table.remove();
+	});
+
+	it('a non-destructive row command still falls back to the spanning cell', () => {
+		const table = document.createElement('table');
+		const cell = table.insertRow().insertCell();
+		cell.rowSpan = 2;
+		table.insertRow();
+		document.body.append(table);
+		const { editor, calls, posAtDOM } = chainEditor();
+		expect(tableHandleCommands.addRowAfter(editor, 1, table)).toBe(true);
+		expect((posAtDOM.mock.calls as unknown as unknown[][])[0][0]).toBe(cell);
+		expect(calls.addRowAfter).toHaveBeenCalledTimes(1);
+		table.remove();
+	});
+
+	it('deleteColumn parks the caret in a cell that does not span columns', () => {
+		// row 0: A(colspan 2) | B ; row 1: C | D | E — column 1 is A in row 0, C in row 1.
+		const table = document.createElement('table');
+		const r0 = table.insertRow();
+		const a = r0.insertCell();
+		a.colSpan = 2;
+		r0.insertCell();
+		const r1 = table.insertRow();
+		const c = r1.insertCell();
+		r1.insertCell();
+		r1.insertCell();
+		document.body.append(table);
+		const { editor, calls, posAtDOM } = chainEditor();
+		expect(tableHandleCommands.deleteColumn(editor, 1, table)).toBe(true);
+		const focused = (posAtDOM.mock.calls as unknown as unknown[][])[0][0];
+		expect(focused).toBe(c);
+		expect(focused).not.toBe(a);
+		expect(calls.deleteColumn).toHaveBeenCalledTimes(1);
+		table.remove();
+	});
+
+	it('deleteColumn DECLINES when only a spanning cell is in the column', () => {
+		const table = document.createElement('table');
+		const only = table.insertRow().insertCell();
+		only.colSpan = 2;
+		document.body.append(table);
+		const { editor, calls } = chainEditor();
+		expect(tableHandleCommands.deleteColumn(editor, 1, table)).toBe(false);
+		expect(calls.deleteColumn).not.toHaveBeenCalled();
+		// …while a command that does not remove anything still reaches the cell.
+		expect(tableHandleCommands.addColumnBefore(editor, 1, table)).toBe(true);
+		table.remove();
+	});
+});
+
+describe('pointerToCell across a rowspan', () => {
+	it('names the ROW under the pointer, with the bounds of that row', () => {
+		// row 0: A(rowspan 2) | B ; row 1: C. The pointer is over A's LOWER half.
+		const table = document.createElement('table');
+		const r0 = table.insertRow();
+		const a = r0.insertCell();
+		a.rowSpan = 2;
+		r0.insertCell();
+		const r1 = table.insertRow();
+		r1.insertCell();
+		document.body.append(table);
+		const rect = (left: number, top: number, right: number, bottom: number) =>
+			({ left, top, right, bottom, width: right - left, height: bottom - top }) as DOMRect;
+		const restore = withRects(
+			[table, r0, r1, a],
+			[rect(0, 0, 100, 40), rect(0, 0, 100, 20), rect(0, 20, 100, 40), rect(0, 0, 50, 40)]
+		);
+		const originalElementFromPoint = document.elementFromPoint;
+		document.elementFromPoint = vi.fn(() => a);
+		try {
+			const hit = pointerToCell(table, 25, 30);
+			expect(hit?.row).toBe(2);
+			expect(hit?.rowRect).toEqual({ top: 20, bottom: 40 });
+			// …and the upper half is still row 1.
+			const upper = pointerToCell(table, 25, 10);
+			expect(upper?.row).toBe(1);
+			expect(upper?.rowRect).toEqual({ top: 0, bottom: 20 });
+			// The handle is centred on THAT row, not on the whole merged cell.
+			const handles = computeHandles([], hit!, rect(0, 0, 100, 40));
+			expect(handles.find((h) => h.side === 'row')).toMatchObject({ index: 2, y: 30 });
+		} finally {
+			document.elementFromPoint = originalElementFromPoint;
+			restore();
+			table.remove();
+		}
 	});
 });
 
