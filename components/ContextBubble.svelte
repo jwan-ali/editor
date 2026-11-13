@@ -38,6 +38,7 @@
 	import {
 		bubbleActionRowVisible,
 		isCodeBlockActive,
+		isMergeSplitAtEmptyCell,
 		isTableActive,
 		sameContextTarget
 	} from '../state/context-menu.svelte';
@@ -173,6 +174,16 @@
 		track(bubble.caretTick);
 		return isCodeBlockActive(activeEditor());
 	});
+	/**
+	 * The bubble's ONE collapsed-caret target: an empty spanning cell, where a
+	 * split is the only action and there is nothing to select. Declared above
+	 * `actions` because that derived consumes it; read off `caretTick` because
+	 * the probe is an imperative read.
+	 */
+	const caretSplitOnly = $derived.by(() => {
+		track(bubble.caretTick);
+		return isMergeSplitAtEmptyCell(activeEditor());
+	});
 
 	// Derived at component scope (not {@const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
@@ -198,6 +209,8 @@
 		// cannot disagree.
 		if (menuType === 'text' && inCodeBlock)
 			return resolveCodeBlockSelectionActions(menus, readonly);
+		// The caret-with-nothing-to-select target carries the table group ALONE.
+		if (menuType === 'text' && caretSplitOnly) return EMPTY;
 		return resolveMenuActionsMemo(menuType, readonly, menus);
 	});
 	// `bubble.caretTick` is read through `inTable` and discarded, and that is the
@@ -343,12 +356,18 @@
 			// refuses to OPEN a target this function answers `false` for, so a host
 			// config that empties a section cannot be honoured by one side and
 			// hidden by the other.
+			//
+			// The caret-only target asks the TABLE GROUP instead: its text rows are
+			// suppressed above, so the shared predicate would answer `true` for rows
+			// that are not rendered — a pill with nothing in it.
 			return {
 				kind: 'actions',
 				label: actionsLabel,
 				groupLabel: null,
 				visible: menuType
-					? bubbleActionRowVisible(menuType, menus, readonly, inTable, inCodeBlock)
+					? caretSplitOnly
+						? tableActions.length > 0
+						: bubbleActionRowVisible(menuType, menus, readonly, inTable, inCodeBlock)
 					: false
 			};
 		}

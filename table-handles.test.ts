@@ -13,7 +13,9 @@ import {
 	computeHandles,
 	dropTargetIndex,
 	headerPressedState,
+	emptySpanningCellRect,
 	mergeOrSplit,
+	mergeOrSplitAtEmptyCell,
 	mergeOrSplitEnabled,
 	moveBandTo,
 	occupiedColumnsByRow,
@@ -72,6 +74,20 @@ describe('computeHandles', () => {
 		expect(col.index).toBe(3);
 		expect(col.x).toBe(175); // cell horizontal center
 		expect(col.y).toBe(100); // table top edge
+	});
+
+	it('centres the column handle on the COLUMN when the cell spans', () => {
+		// `colRect` is the hit test's answer to which half of the merge the
+		// pointer is in; the cell's own midpoint is the span's boundary.
+		const cell = {
+			row: 1,
+			col: 2,
+			rect: { left: 0, right: 100, top: 0, bottom: 20, width: 100, height: 20 } as DOMRect,
+			colRect: { left: 50, right: 100 }
+		};
+		const [, col] = computeHandles([], cell, tableRect);
+		expect(col.index).toBe(2);
+		expect(col.x).toBe(75);
 	});
 
 	it('keeps the previous set while hovering the same band (hysteresis)', () => {
@@ -202,6 +218,40 @@ describe('pointerToCell', () => {
 		}
 	});
 
+	it('resolves a merged cell to the column under the pointer', () => {
+		// The reported dead end: a 2-column header merge answered "column 1"
+		// anywhere inside it, drew its handle on the span midpoint and left the
+		// other column unreachable from that row. The body row still owns each
+		// column alone, so it supplies the real bounds.
+		const table = document.createElement('table');
+		const header = table.insertRow();
+		const merged = header.insertCell();
+		merged.colSpan = 2;
+		const body = table.insertRow();
+		const left = body.insertCell();
+		body.insertCell();
+		const rect = (l: number, r: number, t: number, b: number): DOMRect =>
+			({ left: l, right: r, top: t, bottom: b, width: r - l, height: b - t }) as DOMRect;
+		const restore = withRects(
+			[header, body, merged, left, body.cells[1]],
+			[
+				rect(0, 100, 0, 20),
+				rect(0, 100, 20, 40),
+				rect(0, 100, 0, 20),
+				rect(0, 50, 20, 40),
+				rect(50, 100, 20, 40)
+			]
+		);
+		try {
+			expect(pointerToCell(table, 25, 10)?.col).toBe(1);
+			const second = pointerToCell(table, 75, 10);
+			expect(second?.col).toBe(2);
+			expect(second?.colRect).toEqual({ left: 50, right: 100 });
+		} finally {
+			restore();
+		}
+	});
+
 	it('keeps logical columns when a previous row spans cells', () => {
 		const table = document.createElement('table');
 		const firstRow = table.insertRow();
@@ -320,6 +370,29 @@ describe('targetBandRect', () => {
 	it('returns null for out-of-range column', () => {
 		const table = makeTable(1, 1);
 		expect(targetBandRect({ side: 'column', index: 99 }, table, CELL_RECT(0, 0))).toBeNull();
+	});
+
+	it('narrows a merged column to the column asked for', () => {
+		// A column band is a COLUMN's, so a merged header cell must not make the
+		// band for column 2 cover column 1 as well.
+		const table = document.createElement('table');
+		const merged = table.insertRow().insertCell();
+		merged.colSpan = 2;
+		const body = table.insertRow();
+		body.insertCell();
+		body.insertCell();
+		const rect = (l: number, r: number, t: number, b: number): DOMRect =>
+			({ left: l, right: r, top: t, bottom: b, width: r - l, height: b - t }) as DOMRect;
+		const restore = withRects(
+			[merged, body.cells[0], body.cells[1]],
+			[rect(0, 100, 0, 20), rect(0, 50, 20, 40), rect(50, 100, 20, 40)]
+		);
+		try {
+			const band = targetBandRect({ side: 'column', index: 2 }, table, rect(0, 100, 0, 40));
+			expect(band).toEqual({ x: 50, y: 0, w: 50, h: 40 });
+		} finally {
+			restore();
+		}
 	});
 });
 
@@ -840,6 +913,84 @@ describe('mergeOrSplit', () => {
 		const { editor, chain } = makeMergeEditor(true, 0, 5);
 		expect(mergeOrSplit(editor)).toBe(true);
 		expect((chain.mergeCells as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+	});
+});
+
+describe('mergeOrSplitAtEmptyCell', () => {
+	/** A real cell in a real row/table, so `caretContext`'s `closest` walk resolves.
+	 * Returned separately from the editor stub because the empty/text difference is
+	 * the CELL's, which is the whole point of the probe. */
+	function cellContext(text: string, colSpan = 2) {
+		const table = document.createElement('table');
+		const cell = table.insertRow().insertCell();
+		cell.colSpan = colSpan;
+		cell.textContent = text;
+		document.body.append(table);
+		const editor = {
+			state: {
+				selection: {
+					from: 2,
+					to: 2,
+					$from: {
+						depth: 1,
+						node: (depth: number) => ({
+							type: { name: depth === 1 ? 'tableCell' : 'doc' }
+						}),
+						before: () => 0
+					}
+				}
+			},
+			view: { nodeDOM: () => cell }
+		} as never;
+		return { editor, cell, cleanup: () => table.remove() };
+	}
+
+	it('is true for a spanning cell with no text', () => {
+		// The reported dead end: no text to select, so the bubble's
+		// non-empty-selection gate can never open over it.
+		const { editor, cleanup } = cellContext('');
+		expect(mergeOrSplitAtEmptyCell(editor)).toBe(true);
+		cleanup();
+	});
+
+	it('is false when the spanning cell has text', () => {
+		// Otherwise the bubble would follow the caret through every keystroke, and
+		// the text is exactly what the ordinary selection route uses.
+		const { editor, cleanup } = cellContext('x');
+		expect(mergeOrSplitAtEmptyCell(editor)).toBe(false);
+		cleanup();
+	});
+
+	it('is false in an empty cell that does not span', () => {
+		// Nothing to split, and opening on every empty table cell would make the
+		// bubble a click-only surface with a dead button.
+		const { editor, cleanup } = cellContext('', 1);
+		expect(mergeOrSplitAtEmptyCell(editor)).toBe(false);
+		cleanup();
+	});
+
+	it('is false outside a table', () => {
+		expect(
+			mergeOrSplitAtEmptyCell({
+				state: { selection: { from: 0, to: 0 } }
+			} as never)
+		).toBe(false);
+	});
+
+	it('reports the cell box, which is what a bubble on that target is placed against', () => {
+		// The caret in an empty cell is one zero-width point at the cell's left
+		// inner edge, so the cell's own rect is the only usable anchor.
+		const { editor, cell, cleanup } = cellContext('');
+		cell.getBoundingClientRect = () =>
+			({ top: 40, bottom: 90, left: 100, right: 300, width: 200, height: 50 }) as DOMRect;
+		expect(emptySpanningCellRect(editor)).toMatchObject({ left: 100, right: 300 });
+		cleanup();
+	});
+
+	it('reports no box wherever the predicate is false', () => {
+		const { editor, cleanup } = cellContext('x');
+		expect(emptySpanningCellRect(editor)).toBeNull();
+		cleanup();
 	});
 });
 

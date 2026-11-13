@@ -616,6 +616,79 @@ describe('context-menu state', () => {
 			expect(reads.get(19)).toBe(1);
 		});
 
+		/** A collapsed caret in an EMPTY spanning cell: the one target with
+		 * nothing to select, whose box is therefore the cell's. */
+		function emptyCellEditor(rect: { top: number; bottom: number; left: number; right: number }) {
+			const table = document.createElement('table');
+			const cell = table.insertRow().insertCell();
+			cell.colSpan = 2;
+			cell.getBoundingClientRect = () =>
+				({
+					...rect,
+					width: rect.right - rect.left,
+					height: rect.bottom - rect.top
+				}) as DOMRect;
+			document.body.append(table);
+			const coords = vi.fn(() => ({ ...rect, right: rect.left }));
+			const editor = {
+				isDestroyed: false,
+				state: {
+					selection: {
+						from: 3,
+						to: 3,
+						empty: true,
+						$from: {
+							depth: 1,
+							node: (depth: number) => ({ type: { name: depth === 1 ? 'tableCell' : 'doc' } }),
+							before: () => 0
+						}
+					},
+					doc: { nodesBetween: () => {} }
+				},
+				view: { nodeDOM: () => cell, coordsAtPos: coords },
+				isActive: (name: string) => name === 'table'
+			};
+			return { editor: editor as never, coords, cleanup: () => table.remove() };
+		}
+
+		function container() {
+			const el = document.createElement('div');
+			el.getBoundingClientRect = () =>
+				({ top: 0, left: 0, right: 500, bottom: 500, width: 500, height: 500 }) as DOMRect;
+			return el;
+		}
+
+		it('centres a caret-split bubble on the empty spanning cell, not on the caret', () => {
+			// The reported defect: the caret pair is one zero-width point at the
+			// cell's left inner edge, so `translate(-50%)` put the pill half off
+			// the merged cell it acts on.
+			const { editor, coords, cleanup } = emptyCellEditor({
+				top: 40,
+				bottom: 90,
+				left: 100,
+				right: 300
+			});
+			const s = makeState({ getEditor: () => editor, getContainerEl: container });
+			s.refreshContextMenu();
+			expect(s.contextMenu?.type).toBe('text');
+			expect(s.contextMenu?.x).toBe(200);
+			// The cell answers both edges, so the caret pair is never read.
+			expect(coords).not.toHaveBeenCalled();
+			cleanup();
+		});
+
+		it('keeps the caret-split bubble open across a scroll frame', () => {
+			// The cell-anchored target IS an empty selection, so the ordinary
+			// close-on-empty rule killed the bubble the keyboard had just opened
+			// on the first scroll or resize frame.
+			const { editor, cleanup } = emptyCellEditor({ top: 40, bottom: 90, left: 100, right: 300 });
+			const s = makeState({ getEditor: () => editor, getContainerEl: container });
+			s.refreshContextMenu();
+			s.repositionContextMenu();
+			expect(s.contextMenu?.type).toBe('text');
+			cleanup();
+		});
+
 		it('a link bubble repositions without reading the selection at all', () => {
 			// The other direction: the shared read must not become a cost the
 			// link/image path never had. Its anchor is an element, so zero

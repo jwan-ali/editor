@@ -26,6 +26,7 @@ import {
 	REPOSITION_EPSILON_PX
 } from '../placement';
 import { composedElementFromEvent, focusedChain, isDetached } from '../menu-dom';
+import { emptySpanningCellRect, mergeOrSplitAtEmptyCell } from '../table-handles';
 import { BUBBLE_ROVE_SELECTOR, focusEdge } from '../roving';
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from '../panel-focus';
 import { createHoverTracker } from './hover';
@@ -43,14 +44,15 @@ import { FIND_SEED_MAX_CHARS } from '../constants';
 export type ContextMenuIdentity = Pick<ContextMenuTarget, 'type' | 'el'>;
 
 /** One read of where the selection is, in both the shapes the two consumers
- * need: the box (for the visibility check and the vertical flip) and the range
- * (for the target's identity). Produced only by `readSelectionGeometry`, and
- * threaded by `repositionContextMenu` so a frame costs one `coordsAtPos` pair
- * rather than two. */
+ * need: the box (visibility + the vertical flip) and the range (the target's
+ * identity). Produced only by `readSelectionGeometry`, and threaded by
+ * `repositionContextMenu` so a frame costs one `coordsAtPos` pair, not two. */
 type SelectionGeometry = {
 	box: { top: number; bottom: number; left: number; right: number };
 	from: number;
 	to: number;
+	/** Whether `box` is the empty spanning cell's rect, not the caret pair. */
+	cellAnchored: boolean;
 };
 
 /**
@@ -142,6 +144,21 @@ export function isTableActive(editor: Editor | null | undefined): boolean {
 /** Is the caret inside a `codeBlock`? The table probe's guard, for the same reason. */
 export function isCodeBlockActive(editor: Editor | null | undefined): boolean {
 	return isNodeActive(editor, 'codeBlock');
+}
+
+/**
+ * Merge/split reachable with NOTHING selected: an empty spanning cell — the
+ * bubble's one collapsed-caret exception. Guarded like `isNodeActive`, because
+ * a rAF-coalesced refresh can land after teardown.
+ */
+export function isMergeSplitAtEmptyCell(editor: Editor | null | undefined): boolean {
+	if (!editor) return false;
+	try {
+		return mergeOrSplitAtEmptyCell(editor);
+	} catch {
+		// Torn-down instance: the probe walks `state.selection` and `view.nodeDOM`.
+		return false;
+	}
 }
 
 /**
@@ -589,6 +606,9 @@ export function createContextMenuState(opts: {
 	function readSelectionGeometry(editor: Editor): SelectionGeometry | null {
 		try {
 			const { from, to } = editor.state.selection;
+			// A collapsed caret has no box: the cell is the target (editor-placement.md).
+			const cellRect = from === to ? emptySpanningCellRect(editor) : null;
+			if (cellRect) return { box: cellRect, from, to, cellAnchored: true };
 			const start = editor.view.coordsAtPos(from);
 			const end = editor.view.coordsAtPos(to);
 			return {
@@ -599,7 +619,8 @@ export function createContextMenuState(opts: {
 					right: Math.max(start.right, end.right)
 				},
 				from,
-				to
+				to,
+				cellAnchored: false
 			};
 		} catch {
 			// Destroyed/detached view — the caller drops the bubble.
@@ -717,7 +738,14 @@ export function createContextMenuState(opts: {
 			return;
 		}
 		if (menus.text?.event === 'selection') {
-			if (!editor.state.selection.empty) {
+			// An empty spanning cell has nothing to select, so the non-empty gate
+			// above would leave the split pointer-unreachable. Both halves are
+			// required: no rows means no bubble.
+			const caretSplit =
+				editor.state.selection.empty &&
+				isMergeSplitAtEmptyCell(editor) &&
+				resolveSelectionTableActions(menus).length > 0;
+			if (!editor.state.selection.empty || caretSplit) {
 				// Bail BEFORE the two `coordsAtPos` layout reads below. A section
 				// that resolves to no rows (an empty or typo'd list, a
 				// readonly-filtered one) has no surface to place, and this store
@@ -950,7 +978,8 @@ export function createContextMenuState(opts: {
 		// `anchorIsVisible` returns false for a text bubble without a geometry,
 		// so the two are in lockstep past this point.
 		if (!editor || !geometry) return;
-		if (editor.state.selection.empty) {
+		// An empty selection closes the bubble — except the cell-anchored target.
+		if (editor.state.selection.empty && !geometry.cellAnchored) {
 			setMenu(null);
 			return;
 		}

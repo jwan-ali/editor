@@ -428,6 +428,48 @@ describe('wireEditorInstance', () => {
 		}
 	});
 
+	it('Mod+Shift+M merges or splits without a selection', async () => {
+		// The keyboard route to a table command the selection bubble cannot reach on
+		// its own: an empty merged cell has nothing to select. Driven through the
+		// same wrapper keydown as Ctrl+K / Alt+Shift+T, against the stub editor the
+		// command reads (`chain().focus().mergeCells().run()`).
+		const deps = makeDeps();
+		await trackedWireEditorInstance(deps);
+		const run = vi.fn(() => true);
+		const chain = { mergeCells: () => ({ run }), splitCell: () => ({ run }) };
+		editorStub.chain = () => ({ focus: () => chain as never });
+		const editable = editorStub as unknown as Record<string, unknown>;
+		editable.isActive = (name: string) => name === 'table';
+		editorStub.state = {
+			selection: { from: 2, to: 6, empty: false, $anchorCell: {}, $headCell: {} },
+			doc: { textBetween: () => 'hello world' }
+		};
+
+		const press = new KeyboardEvent('keydown', {
+			key: 'M',
+			ctrlKey: true,
+			shiftKey: true,
+			bubbles: true,
+			cancelable: true
+		});
+		deps.containerEl.dispatchEvent(press);
+		expect(run).toHaveBeenCalledTimes(1);
+		expect(press.defaultPrevented).toBe(true);
+
+		// Outside a table the same press belongs to the browser and to the host.
+		editable.isActive = () => false;
+		const declined = new KeyboardEvent('keydown', {
+			key: 'M',
+			ctrlKey: true,
+			shiftKey: true,
+			bubbles: true,
+			cancelable: true
+		});
+		deps.containerEl.dispatchEvent(declined);
+		expect(run).toHaveBeenCalledTimes(1);
+		expect(declined.defaultPrevented).toBe(false);
+	});
+
 	it('Alt+Shift+T does not open the table bubble from a text field', async () => {
 		// In edit mode this listener is bound to the wrapper, which CONTAINS the
 		// find bar and the link form — so the shortcut fired while the user was

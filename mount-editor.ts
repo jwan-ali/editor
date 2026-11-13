@@ -38,6 +38,7 @@ import {
 	type BubbleTarget
 } from './menu-dom';
 import { sectionOpensOnPress, warnUnreachableMenus } from './editor-menus';
+import { mergeOrSplit } from './table-handles';
 
 /** The ONE sentence for the two sites that diagnose a schema-rejected document
  * (the `onContentError` option and the constructor-time retry). The host's
@@ -859,6 +860,33 @@ function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) => void 
 			if (inTextField(composedElementFromEvent(e))) return;
 			e.preventDefault();
 			ctx.panel.openMenuForced('link', ctx.panel.getTrigger('link'));
+			return;
+		}
+		// `Mod+Shift+M` — merge the selected cells or split the caret's merged cell.
+		// A raw-DOM arm: `extensions.ts` cannot statically reach `table-handles`.
+		// See docs/details/editor-tables.md §Merge and split.
+		if (
+			!ctx.readonly &&
+			(e.metaKey || e.ctrlKey) &&
+			e.shiftKey &&
+			!e.altKey &&
+			typeof e.key === 'string' &&
+			e.key.toLowerCase() === 'm'
+		) {
+			// Same typing guard as Ctrl+K above: the wrapper contains the find bar
+			// and the link form.
+			if (inTextField(composedElementFromEvent(e))) return;
+			try {
+				// Only a dispatch that did something owns the key: outside a table, or
+				// in an unmerged cell, the press falls through to the browser (and to
+				// the host page's own binding).
+				if (mergeOrSplit(ctx.editor)) e.preventDefault();
+			} catch (error) {
+				// NAMED cause: a teardown between the keydown and this dispatch leaves
+				// `isActive` on a destroyed instance. RECOVERABLE: the shortcut is a
+				// no-op then, and there is no status row to report it through.
+				if (import.meta.env.DEV) console.warn('Editor: merge/split shortcut threw.', error);
+			}
 			return;
 		}
 		if (

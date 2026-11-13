@@ -254,6 +254,8 @@ const REWIRING_SEAMS = [
 	'cellAtLogicalColumn',
 	'mergeOrSplit',
 	'mergeOrSplitEnabled',
+	'mergeOrSplitAtEmptyCell',
+	'emptySpanningCellRect',
 	'headerPressedState',
 	'caretHeaderPressedState',
 	'safeHrefOrNull',

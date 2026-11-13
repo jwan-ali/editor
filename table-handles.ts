@@ -53,6 +53,8 @@ export type CellGeometry = {
 	col: number;
 	/** Viewport rect of the cell's DOM element. */
 	rect: DOMRect;
+	/** The named COLUMN's bounds when the cell spans; otherwise `rect` is them. */
+	colRect?: { left: number; right: number };
 };
 
 /** Viewport rect of a row/column band, as `targetBandRect` returns it.
@@ -565,7 +567,8 @@ export function computeHandles(
 	const colHandle: HandlePosition = {
 		side: 'column',
 		index: cell.col,
-		x: rectMidX(cell.rect),
+		// The COLUMN's centre, not a spanning cell's midpoint.
+		x: rectMidX(cell.colRect ?? cell.rect),
 		y: tableRect.top
 	};
 	const next: HandlePosition[] = [rowHandle, colHandle];
@@ -600,14 +603,11 @@ export function computeHandles(
 }
 
 /**
- * Row/column under the pointer — uses elementFromPoint so only the hit cell's
- * rect is read on every pointermove; a scan instead would touch every cell.
- * Falls back to a rect scan ONLY when no hit test exists at all (jsdom, which
- * has no `elementFromPoint`); a hit test that runs and misses reports no cell.
- *
- * `tableRect` is an optional pre-read rect: the caller usually just read it
- * (for the band preview) in the same event, and re-reading costs a forced
- * layout on a per-`pointermove` path.
+ * Row/column under the pointer — elementFromPoint reads the hit cell's rect;
+ * the rect scan runs ONLY when no hit test exists at all (jsdom). A spanning
+ * cell resolves to the column under the pointer and carries its bounds as
+ * `colRect`. `tableRect` is an optional pre-read rect, to avoid a second layout.
+ * See docs/details/editor-tables.md §Hit testing.
  */
 export function pointerToCell(
 	tableEl: HTMLTableElement,
@@ -640,12 +640,19 @@ export function pointerToCell(
 				Array.prototype.indexOf.call(tableEl.rows, rowEl),
 				hasSpans(tableEl)
 			);
-			if (indices)
+			if (indices) {
+				const rect = cell.getBoundingClientRect();
+				const span = cell.colSpan || 1;
+				if (span === 1) return { row: indices.rowIndex + 1, col: indices.colIndex, rect };
+				const occupiedByRow = occupiedColumnsByRow(tableEl);
+				const col = columnAtX(tableEl, clientX, indices.colIndex, span, occupiedByRow);
 				return {
 					row: indices.rowIndex + 1,
-					col: indices.colIndex,
-					rect: cell.getBoundingClientRect()
+					col,
+					rect,
+					colRect: columnBoundsWith(tableEl, col, occupiedByRow) ?? undefined
 				};
+			}
 		}
 	}
 	// Scan fallback — for jsdom, which has no `elementFromPoint` at all, and so
@@ -699,7 +706,15 @@ function pointerToCellByScan(
 			const logicalColumn = column + 1; // 1-BASED, as `logicalColumnIndex` is
 			const c = cell.getBoundingClientRect();
 			if (clientX >= c.left && clientX <= c.right) {
-				return { row: rowIdx + 1, col: logicalColumn, rect: c };
+				const span = cell.colSpan || 1;
+				if (span === 1) return { row: rowIdx + 1, col: logicalColumn, rect: c };
+				const col = columnAtX(tableEl, clientX, logicalColumn, span, occupiedByRow);
+				return {
+					row: rowIdx + 1,
+					col,
+					rect: c,
+					colRect: columnBoundsWith(tableEl, col, occupiedByRow) ?? undefined
+				};
 			}
 			column += cell.colSpan || 1;
 		}
@@ -713,10 +728,9 @@ function pointerToCellByScan(
  * column index past the grid, has no rect. Every caller must treat it as
  * "clear the preview" — see `TableHandles.svelte`'s `setPreview`.
  *
- * The COLUMN half measures the cell in the first row that HAS the column
- * (`columnCell`), not the first row's cell at that index: a ragged table —
- * a row narrower than the grid — has no cell there, and asking the first row
- * alone answered "no preview" for a column the handle was pointing at. */
+ * The COLUMN half measures the COLUMN (`columnBounds`), not a cell: a ragged
+ * table has no cell at that index in the first row, and a merged cell would
+ * report its whole span as one band. See §Hit testing. */
 export function targetBandRect(
 	// `Pick`, not the whole handle: this reads the axis and the index and nothing
 	// else, and the DRAG path has no anchor point to give — it paints a drop band
@@ -731,13 +745,12 @@ export function targetBandRect(
 		const r = rowEl.getBoundingClientRect();
 		return { x: r.left, y: r.top, w: r.width, h: r.height };
 	}
-	const cell = columnCell(tableEl, handle.index);
-	if (!cell) return null;
-	const c = cell.getBoundingClientRect();
+	const band = columnBounds(tableEl, handle.index);
+	if (!band) return null;
 	return {
-		x: c.left,
+		x: band.left,
 		y: tableRect.top,
-		w: c.width,
+		w: band.right - band.left,
 		h: tableRect.height
 	};
 }
@@ -827,16 +840,8 @@ export function dropTargetIndex(
  */
 type BandFocus = { kind: 'row'; row: number } | { kind: 'column'; col: number };
 
-/**
- * The first cell that lives in the given LOGICAL column, scanning down.
- *
- * The first row is the usual answer; a RAGGED table — a row narrower than the
- * grid — is the case where it is not, and asking the first row alone answered
- * "no such column" for a column the band handle is pointing at.
- *
- * One walk for the whole table: the occupied sets are a property of the table,
- * so asking per row would pay the walk again for each candidate.
- */
+/** The first cell that lives in the given LOGICAL column, scanning down — the
+ * addressable-cell answer for band focus. See docs/details/editor-tables.md. */
 function columnCell(tableEl: HTMLTableElement, column: number): HTMLTableCellElement | null {
 	const occupied = occupiedColumnsByRow(tableEl);
 	for (let index = 0; index < tableEl.rows.length; index++) {
@@ -844,6 +849,63 @@ function columnCell(tableEl: HTMLTableElement, column: number): HTMLTableCellEle
 		if (cell) return cell;
 	}
 	return null;
+}
+
+/** One logical column's viewport bounds: a real cell's, or a slice of the
+ * spanning cell that starts it. See docs/details/editor-tables.md §Hit testing. */
+function columnBoundsWith(
+	tableEl: HTMLTableElement,
+	column: number,
+	occupiedByRow: readonly ReadonlySet<number>[]
+): { left: number; right: number } | null {
+	let spanning: { cell: HTMLTableCellElement; start: number } | null = null;
+	for (let index = 0; index < tableEl.rows.length; index++) {
+		const row = tableEl.rows[index];
+		const cell = cellAtLogicalColumn(row, column, index, occupiedByRow[index]);
+		if (!cell) continue;
+		const span = cell.colSpan || 1;
+		if (span === 1) {
+			const rect = cell.getBoundingClientRect();
+			return { left: rect.left, right: rect.right };
+		}
+		spanning ??= {
+			cell,
+			start: logicalColumnIndex(tableEl, row, cell, index, occupiedByRow[index])
+		};
+	}
+	if (!spanning) return null;
+	const rect = spanning.cell.getBoundingClientRect();
+	const width = rect.width / (spanning.cell.colSpan || 1);
+	const offset = column - spanning.start;
+	return { left: rect.left + width * offset, right: rect.left + width * (offset + 1) };
+}
+
+/** {@link columnBoundsWith} with the table's occupied sets taken once. */
+function columnBounds(tableEl: HTMLTableElement, column: number) {
+	return columnBoundsWith(tableEl, column, occupiedColumnsByRow(tableEl));
+}
+
+/** The covered column under `clientX`, inside a cell that spans several. */
+function columnAtX(
+	tableEl: HTMLTableElement,
+	clientX: number,
+	first: number,
+	span: number,
+	occupiedByRow: readonly ReadonlySet<number>[]
+): number {
+	let nearest = first;
+	let distance = Number.POSITIVE_INFINITY;
+	for (let column = first; column < first + span; column++) {
+		const band = columnBoundsWith(tableEl, column, occupiedByRow);
+		if (!band) continue;
+		if (clientX >= band.left && clientX <= band.right) return column;
+		const mid = (band.left + band.right) / 2;
+		if (Math.abs(clientX - mid) < distance) {
+			distance = Math.abs(clientX - mid);
+			nearest = column;
+		}
+	}
+	return nearest;
 }
 
 /**
@@ -1060,29 +1122,15 @@ export type TableBandSide = 'row' | 'column';
 
 /**
  * Band membership: which configured action ids belong on the row vs column
- * bubble, and the command each one dispatches. ONE record for both, and
- * everything else in `menus.table.edit` (mergeOrSplit, etc.) stays reachable
- * through the selection-bubble path.
+ * bubble, and the command each one dispatches. ONE record for both, because the
+ * band question has one answer and a list per consumer is four chances to answer
+ * it three times. `mergeOrSplit` is band-less and reachable elsewhere — see
+ * docs/details/editor-tables.md §Merge and split.
  *
- * ONE record, because the band question has one answer and a list per consumer
- * is four chances to answer it three times.
- *
- * The `side` is what the band is, and `deleteTable` is the band-less one, which
- * is the shape the consumer wants: "give me the actions for this side, and
- * separately the delete-table action if the host configured it". `command` is
- * `null` for an id with no band-aware command, which then dispatches through
- * the shared registry instead.
- *
- * It lives HERE rather than in the component because `ContextBubble` — the other
- * surface that renders these actions and their `aria-pressed` — reads it too.
- * Answer the axis question per surface and a rename or a third header action
- * lands `aria-pressed` on the wrong axis, or drops it, in ONE surface: no
- * compile error, no test, and precisely the state `headerPressedState` exists to
- * prevent.
- *
- * The keys are the same ids `tableHandleCommands` exports (plus `mergeOrSplit`,
- * which is a plain function rather than a band command), so `satisfies` below is
- * what makes a command rename a COMPILE error rather than a missing band.
+ * It lives HERE rather than in a surface because `ContextBubble` reads it too,
+ * and two answers to the axis question land `aria-pressed` on the wrong axis in
+ * one surface with no compile error. The keys are `tableHandleCommands`' ids
+ * (plus `mergeOrSplit`), so `satisfies` below makes a rename a COMPILE error.
  */
 export const TABLE_BAND = {
 	addRowBefore: { side: 'row', command: tableHandleCommands.addRowBefore },
@@ -1097,9 +1145,7 @@ export const TABLE_BAND = {
 	moveColumnLeft: { side: 'column', command: tableHandleCommands.moveColumnLeft },
 	moveColumnRight: { side: 'column', command: tableHandleCommands.moveColumnRight },
 	deleteColumn: { side: 'column', command: tableHandleCommands.deleteColumn },
-	// Also band-less, and reachable only through the selection bubble: it acts on
-	// the CARET's table (merge two cells, or split one), so there is no row or
-	// column a handle could name.
+	// Band-less: it acts on the CARET's table, which no handle names.
 	//
 	// **KEY ORDER IS THE MENU ORDER.** `editorMenus.table.edit` is
 	// `Object.keys(TABLE_BAND)`, and the resolved list is what the bubble renders
@@ -1116,15 +1162,11 @@ export const TABLE_BAND = {
 } as const satisfies Record<string, { side: TableBandSide | null; command: BandCommand }>;
 
 /**
- * The ONE band-less action the band bubble gives its own button slot.
+ * The ONE band-less action the band bubble gives its own button slot. `TABLE_BAND`
+ * has two `side: null` entries, and `mergeOrSplit` acts on the caret's table —
+ * so "the first band-less id in key order" is not an answer.
  *
- * `TABLE_BAND` has two `side: null` entries — `deleteTable` and `mergeOrSplit`
- * — so "the first band-less id in key order" is not an answer: `mergeOrSplit`
- * acts on the caret's table, and the band bubble has no caret.
- *
- * Typed as `keyof typeof TABLE_BAND`, so deleting or renaming the key fails to
- * COMPILE here rather than silently resolving to `undefined` at runtime — the
- * same trade the `satisfies` on `TABLE_BAND` makes for the command side.
+ * Typed as `keyof typeof TABLE_BAND`, so a rename fails to COMPILE here.
  */
 export const DELETE_TABLE_BAND_ID: keyof typeof TABLE_BAND = 'deleteTable';
 
@@ -1159,26 +1201,13 @@ export function bandCommandOf(id: string): BandCommand | undefined {
 
 /**
  * Which of the two actions the current selection supports: `'merge'` for a
- * multi-cell `CellSelection`, `'split'` for a collapsed caret in a spanning
- * cell, `null` for neither.
+ * multi-cell `CellSelection`, `'split'` for any other selection inside a
+ * spanning cell, `null` for neither. ONE probe, shared by
+ * {@link mergeOrSplitEnabled} and {@link mergeOrSplit}, so the button's state
+ * cannot drift from its dispatch.
  *
- * ONE probe, shared by {@link mergeOrSplitEnabled} (which asks "is the button
- * live") and {@link mergeOrSplit} (which asks "what does it dispatch"): a
- * comment is not a coupling, and one answer cannot drift from the other.
- *
- * The ORDER of the checks is the decision: table first (a node probe would miss
- * a nested table where `isActive` walks the ancestor chain), then the
- * multi-cell selection — the only case that merges, and it returns before the
- * spanning-cell read — then the cell's spans. There is NO "selection must be
- * collapsed" gate between the two: `splitCell` splits the cell wrapping `$from`
- * for ANY non-multi-cell selection, so a text selection inside a merged cell is
- * a split, not a no-op. Gating on `from === to` greyed the button out over the
- * selection the user had just made — the one case where they had already
- * chosen the cell.
- * `mergeCells` is feature-checked rather than called: reading the `CellSelection`
- * shape is enough to CHOOSE the arm, and the dispatch goes through the chain.
- * (`@tiptap/pm/tables` is imported by this module now, but only for
- * `moveTableRow`/`moveTableColumn`.)
+ * The ORDER of the checks, and the absent "selection must be collapsed" gate,
+ * are both deliberate — see docs/details/editor-tables.md §Merge and split.
  */
 function mergeOrSplitArm(editor: Editor): 'merge' | 'split' | null {
 	if (!editor.isActive('table')) return null;
@@ -1205,16 +1234,35 @@ function mergeOrSplitArm(editor: Editor): 'merge' | 'split' | null {
 }
 
 /**
- * Whether the smart merge/split action can do anything right now: a
- * multi-cell CellSelection merges, any other selection inside a spanning cell
- * splits. Outside a table, and in an unmerged cell, it is a no-op for both —
- * the bubble disables the action there instead of swallowing the click.
- *
+ * Whether the smart merge/split action can do anything right now; the bubble
+ * disables it where it is a no-op instead of swallowing the click.
  * {@link mergeOrSplitArm} answers it, so the probe cannot drift from the
  * dispatch.
  */
 export function mergeOrSplitEnabled(editor: Editor): boolean {
 	return mergeOrSplitArm(editor) !== null;
+}
+
+/** A spanning cell with NO text: the one split target with nothing to select.
+ * See docs/details/editor-tables.md §Merge and split. */
+function emptySpanningCell(editor: Editor): HTMLTableCellElement | null {
+	const info = caretCellInfo(editor);
+	if (!info) return null;
+	const { colSpan, rowSpan } = info.cell;
+	if (colSpan <= 1 && rowSpan <= 1) return null;
+	return (info.cell.textContent ?? '').trim() === '' ? info.cell : null;
+}
+
+/** {@link emptySpanningCell}'s viewport box — the target a bubble acting on the
+ * whole cell has to be placed against, where a caret is one zero-width point at
+ * the cell's left edge. */
+export function emptySpanningCellRect(editor: Editor): DOMRect | null {
+	return emptySpanningCell(editor)?.getBoundingClientRect() ?? null;
+}
+
+/** The bubble's open gate for that cell. */
+export function mergeOrSplitAtEmptyCell(editor: Editor): boolean {
+	return emptySpanningCell(editor) !== null;
 }
 
 /** Merge if >1 cell selected, else split — the single smart action. */
