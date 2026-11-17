@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick, untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { CircleAlert } from '@lucide/svelte';
 	import { editorMenus, menusEnableTableHandles } from './editor-menus';
 	import { uploadImageFile, type UploadProgress } from './upload';
@@ -10,12 +10,7 @@
 		EDITOR_MORE_BELOW_LABEL,
 		EDITOR_RETRY_LABEL
 	} from './constants';
-	import {
-		createTimeout,
-		fireAndForget,
-		installDegradationSink,
-		reportDegradation
-	} from './state/defer';
+	import { fireAndForget, installDegradationSink, reportDegradation } from './state/defer';
 	import { track } from './state/track';
 	import { createEditorShellState } from './state/shell.svelte';
 	import {
@@ -23,17 +18,12 @@
 		createMountOnlyGuard,
 		createUpdateCostGuard
 	} from './state/mount-props';
-	import {
-		MOUNT_WAIT_FRAMES,
-		MOUNT_WAIT_SLICE_MS,
-		SCROLL_EDGE_EPSILON_PX,
-		chromeHeightPx,
-		resolveContentCap
-	} from './placement';
+	import { chromeHeightPx, resolveContentCap } from './placement';
 	import { observeSize } from './menu-dom';
-	import { focusEditor } from './panel-focus';
 	import { createUploadState } from './state/upload.svelte';
 	import { createRafCoalescer } from './state/raf-coalesce';
+	import { createMoreBelow } from './state/more-below.svelte';
+	import { createFocusReclaim } from './state/focus-reclaim';
 	import { attachDocListeners } from './doc-listeners';
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
 	import Toolbar from './components/Toolbar.svelte';
@@ -256,63 +246,6 @@
 		doUpload: (file, signal, onProgress) => doUpload(file, signal, onProgress),
 		getWrapEl
 	});
-	// Does the document still have content BELOW the fold? The editor caps its own
-	// scroller to the space under the sticky chrome, so "the article stops here"
-	// is a real reading; the `.ed-scrollmore` hint is the module's to own because
-	// the clamp is a prop it interprets. Read-only, so it cannot fight the find
-	// bar's scroll or a user dragging the scrollbar. jsdom reports every
-	// dimension as 0, which is why the guard is `> 1` rather than `> 0`. See
-	// docs/details/editor-placement.md.
-	//
-	// A `$state` boolean written from a rAF-coalesced measure, NOT a `$derived`.
-	// The difference is ORDERING: the three dimensions below force a layout
-	// flush, and a `$derived` is read DURING render — so the derived shape
-	// flushed layout mid-frame once per keystroke (`caretTick` bumps on every
-	// coalesced transaction). The measure runs after the frame's writes have
-	// settled and at most once per frame; the template then reads a plain
-	// boolean and touches no layout.
-	//
-	// The edges that say "re-measure": `caretTick` (the per-keystroke replacement
-	// for the `characterData` observer — typing is already a transaction), the
-	// container's scroll, `childList`, its own box resize, and a descendant `load`.
-	// The tick fires for SELECTION changes too, so the effect below compares the
-	// doc NODE and skips the measure when only the caret moved — see `measuredDoc`.
-	let hasMoreBelow = $state(false);
-	const moreBelow = createRafCoalescer();
-	function measureMoreBelow() {
-		const el = containerEl;
-		hasMoreBelow =
-			!!el && ready && el.scrollHeight - el.clientHeight - el.scrollTop > SCROLL_EDGE_EPSILON_PX;
-	}
-	const markLayoutStale = () => moreBelow.schedule(measureMoreBelow);
-	/**
-	 * The doc NODE the last measure was taken for.
-	 *
-	 * A content change always replaces `editor.state.doc`; a selection-only
-	 * transaction keeps the same node. `caretTick` cannot tell the two apart —
-	 * `mount-editor.ts` bumps it from the `selectionUpdate` listener as well as
-	 * from `transaction` — and the hint only depends on the first, so this memo
-	 * is what keeps a held arrow key from forcing a layout read every frame.
-	 * Plain `let`, not `$state`: it is the effect's own memory, nothing renders
-	 * from it.
-	 */
-	let measuredDoc: unknown = null;
-	/**
-	 * The ONE clear of the hint: drop a frame the caret tick already queued, then
-	 * write.
-	 *
-	 * Three edges call it — `ready` going false again on a retry, the readonly
-	 * mode, and a null content cap (neither of the last two can produce a hint)
-	 * — and `measureMoreBelow` is the other writer. The `cancel()` is the load-bearing half: a frame queued
-	 * before the mode/readiness changed would otherwise run after this write and
-	 * put the hint back for a frame.
-	 */
-	function clearMoreBelow() {
-		moreBelow.cancel();
-		hasMoreBelow = false;
-		measuredDoc = null;
-	}
-
 	/** DEV guardrail for the default `onUpdate` cost — see
 	 * docs/details/editor-audit-lessons.md §15. */
 	const updateCostGuard = createUpdateCostGuard({ hasOnUpdate: () => !!onUpdate });
@@ -326,18 +259,19 @@
 	});
 
 	// The ONE liveness fact for the async mount, at COMPONENT scope so the mount
-	// wiring and `focusEditorSurface` (which lives outside `onMount`) read the
+	// wiring and `focusReclaim` (which lives outside `onMount`) read the
 	// same value. Every teardown bumps it and every retry takes a new ticket, so a
 	// continuation from a superseded attempt — unmount OR retry — sees
 	// `epoch !== mountEpoch` and drops. A plain `let` on purpose: it is liveness,
 	// not state, and nothing renders from it.
 	let mountEpoch = 0;
-	// The focus-reclaim ticket. Every call to `focusEditorSurface` takes one, and
-	// an earlier call that is still spinning (or has just awaited `tick()`) drops
-	// out. Without it, N Retry presses left N concurrent spins of up to
-	// `MOUNT_WAIT_FRAMES` iterations, and every one of them focused when the
-	// mount landed.
-	let focusTicket = 0;
+	// Returns the caret to the document, optionally waiting out the async mount. It
+	// reads the epoch above to know whether the attempt it waits on is still the live one.
+	const focusReclaim = createFocusReclaim({
+		getMountState: () => mountState,
+		getEpoch: () => mountEpoch,
+		getEditor
+	});
 
 	// ONE normalization of the size cap, so the template and the DEV guard below
 	// read the same decision. `resolveContentCap` owns the interpretation: a
@@ -356,98 +290,19 @@
 	const contentCapResolution = $derived(resolveContentCap(contentMaxHeight));
 	const contentCap = $derived(contentCapResolution.cap);
 
-	$effect(() => {
-		const el = containerEl;
-		// View mode has no scroller: the clamp is `.tiptap-edit`'s, and the inline
-		// `max-height` above is deliberately unset for readonly. So every edge
-		// below would schedule a measure whose answer is structurally `false` —
-		// one rAF plus three layout reads per selection change, for a hint that
-		// cannot render. Neither observer is worth arming either.
-		if (!el || !ready || mountReadonly || contentCap === null) return;
-		// The signal, not a mirrored `removeEventListener` — the module's rule,
-		// fenced by `doc-listeners.test.ts`. Writing the options object once is
-		// the rest of it: `passive` and the signal cannot drift across an add and
-		// a remove.
-		const listeners = new AbortController();
-		// Every handler only SCHEDULES; the measure runs on the next frame, so
-		// none of them reads layout while the frame's writes are still open.
-		el.addEventListener('scroll', markLayoutStale, {
-			passive: true,
-			signal: listeners.signal
-		});
-		// Lazy media changes `scrollHeight` with no other edge; `load` does not bubble, so capture.
-		el.addEventListener('load', markLayoutStale, {
-			capture: true,
-			signal: listeners.signal
-		});
-		// The container's own box only changes while the document still FITS under
-		// the clamp. Once the scroller is pinned at its `max-height`, content that
-		// grows below the fold resizes nothing this effect observes — which is
-		// what the caret tick covers. `childList` without `subtree`/`characterData`
-		// is deliberate: a keystroke changes text, which is a transaction, and the
-		// tick already announces it; this observer stays for a node that appears in
-		// the container's OWN child list (a paste handler, a host appending a
-		// block) without a transaction behind it.
-		//
-		// Reading `containerEl` at the TOP is what makes this effect re-arm when
-		// the element changes, and that only works because the binding is
-		// `$state` — on a plain `let` this effect tracked `ready` alone and ran
-		// once.
-		const contentObserver =
-			typeof MutationObserver === 'function' ? new MutationObserver(markLayoutStale) : null;
-		contentObserver?.observe(el, { childList: true });
-		const releaseSize = observeSize(el, markLayoutStale);
-		return () => {
-			listeners.abort();
-			contentObserver?.disconnect();
-			releaseSize();
-			// `cancel`, not `destroy`: this effect re-runs when the element or the
-			// readiness changes, and a frame queued before that would measure the
-			// previous container. The permanent latch belongs to the mount teardown.
-			moreBelow.cancel();
-		};
-	});
-
-	// The content edge, kept out of the observer effect above: `caretTick` moves
-	// on every coalesced transaction, and re-arming three observers per keystroke
-	// would be a fresh `MutationObserver` each time.
-	//
-	// Read from the SHELL, not through `bubble`: the counter is the editor-wide
-	// "the document or caret moved" signal, and reaching for it through the
-	// context-menu store is what made it look like that store's property.
-	$effect(() => {
-		// Mode FIRST: `mountReadonly` never changes after mount, so in view mode this
-		// effect runs once instead of subscribing to the caret tick and clearing a
-		// hint that cannot exist — `caretTick` bumps on every transaction and
-		// selection in BOTH modes (`mount-editor.ts`), which made it the hottest
-		// edge in the component for no work at all.
-		if (mountReadonly || contentCap === null) {
-			clearMoreBelow();
-			return;
-		}
-		track(caretTick.tick);
-		if (!ready) {
-			clearMoreBelow();
-			return;
-		}
-		// SELECTION-ONLY ticks land here too, and a selection-only transaction
-		// keeps `state.doc` identical, so the hint cannot have moved. Comparing
-		// the node is what turns "a measure per frame while an arrow key is held"
-		// into "a measure when the document changed". Contained, like
-		// `checkUpdateCost`'s read: this runs from an effect against an instance
-		// that can be mid-teardown, and an unreadable doc measures (the safe
-		// direction) rather than skipping.
-		let doc: unknown;
-		try {
-			doc = instance?.editor.state.doc ?? null;
-		} catch {
-			doc = null;
-		}
-		if (doc !== null) {
-			if (doc === measuredDoc) return;
-			measuredDoc = doc;
-		}
-		markLayoutStale();
+	// The `.ed-scrollmore` hint. Created AFTER `contentCap` (above), the one value its
+	// effects read that is declared late: a derived read before its declaration is a TDZ
+	// error the moment an effect flushes synchronously during init.
+	const moreBelow = createMoreBelow({
+		// Read inside the store's effect, so it re-arms when the element changes — which
+		// only works because the binding is `$state`.
+		getContainer: () => containerEl,
+		isReady: () => ready,
+		isReadonly: () => mountReadonly,
+		getCap: () => contentCap,
+		// From the SHELL, not through `bubble`: the counter is the editor-wide signal.
+		getTick: () => caretTick.tick,
+		getDoc: () => instance?.editor.state.doc ?? null
 	});
 
 	// The STORE owns "a bubble is open", so the render gate below reads it alone.
@@ -490,96 +345,6 @@
 	const showImageStatus = uploadState.showImageStatus;
 
 	/**
-	 * One iteration of the mount-wait spin: the next frame, or
-	 * `MOUNT_WAIT_SLICE_MS`, whichever arrives first.
-	 *
-	 * See `MOUNT_WAIT_SLICE_MS` for why the slice exists (`requestAnimationFrame`
-	 * is paused in a hidden tab, so a frame-only wait parks this continuation).
-	 * `createTimeout` (`state/defer.ts`), NOT `deferOnce`: the loser of the race
-	 * has to be CANCELLED rather than left to fire into the `settled` guard. A
-	 * hidden tab parks `requestAnimationFrame`, so the slice is usually the wait
-	 * that completes — and a mount that resolves on the frame would otherwise
-	 * leave one slice timer armed per iteration, up to `MOUNT_WAIT_FRAMES`.
-	 *
-	 * BOTH halves are cancelled: a slice that wins leaves the frame callback
-	 * armed, which is one live closure per iteration of a spin that can run
-	 * `MOUNT_WAIT_FRAMES` times. It resolves nothing when it finally fires (the
-	 * promise is settled), so the cancel is about the handle, not the outcome.
-	 */
-	function waitForFrameOrSlice(): Promise<void> {
-		return new Promise((resolve) => {
-			let settled = false;
-			const timer = createTimeout();
-			let frame: number | undefined;
-			const done = () => {
-				if (settled) return;
-				settled = true;
-				timer.clear();
-				if (frame !== undefined && typeof cancelAnimationFrame === 'function')
-					cancelAnimationFrame(frame);
-				resolve();
-			};
-			if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(done);
-			timer.set(done, MOUNT_WAIT_SLICE_MS);
-		});
-	}
-
-	async function focusEditorSurface(waitForMount = false) {
-		// The LATEST call wins — see `focusTicket`.
-		const ticket = ++focusTicket;
-		// The liveness fact this spin owns, read once: a retry bumps the epoch and
-		// takes a new ticket, an unmount only bumps the epoch.
-		const epoch = mountEpoch;
-		if (waitForMount) {
-			// The mount is a deferred dynamic import, so the surface may not exist
-			// on the frame the caller asks. Spin for a bounded number of iterations
-			// (MOUNT_WAIT_FRAMES) and bail the instant `mountState` leaves `loading` —
-			// a failed chunk load then hands focus back immediately instead of
-			// burning the whole budget. Each iteration is a frame OR
-			// `MOUNT_WAIT_SLICE_MS`: a frame-only wait is paused with the tab, which
-			// parked this continuation until the tab was visible again, so the
-			// slice guarantees every iteration COMPLETES and the loop re-reads its
-			// exits (see the constant for why that is not a deadline).
-			//
-			// The epoch is the third exit: `mountState` only ever leaves `loading` on a
-			// path the unmount has already abandoned, so without it an unmount during
-			// the spin kept the loop running for its full 120-frame budget (≈2s) and
-			// then called `focusEditor(null)` against a destroyed component. The
-			// teardown bumps it, so the unmount half of the question has one answer
-			// rather than two flags that could disagree.
-			for (
-				let frame = 0;
-				frame < MOUNT_WAIT_FRAMES &&
-				mountState === 'loading' &&
-				epoch === mountEpoch &&
-				ticket === focusTicket;
-				frame++
-			) {
-				await waitForFrameOrSlice();
-			}
-			if (epoch !== mountEpoch || ticket !== focusTicket) return;
-		}
-		await tick();
-		// `tick()` is the second suspension point: a Retry or an unmount that
-		// landed while it resolved has already superseded this call.
-		if (epoch !== mountEpoch || ticket !== focusTicket) return;
-		// `focusEditor(instance?.editor)`, NOT a raw `surface.focus()`: a DOM
-		// `.focus()` takes the browser default, which scrolls the caret back into
-		// view, and `panel-focus.ts#focusEditor` states that `scrollIntoView: false`
-		// is a POLICY — the one place in the module that must not scroll. It also
-		// carries the liveness check and the try/catch. See
-		// docs/details/editor-focus.md.
-		focusEditor(instance?.editor ?? null);
-	}
-
-	// Fire-and-forget focus reclaim. The handler is not redundant:
-	// `focusEditorSurface` awaits `tick()`, which rejects when any `$effect`
-	// throws, and there is no status row to report a failed focus reclaim.
-	function reclaimFocus() {
-		fireAndForget(focusEditorSurface());
-	}
-
-	/**
 	 * A status-row verb plus the focus reclaim every one of them ends with — one
 	 * shape, so a fourth verb cannot arrive without it.
 	 *
@@ -589,7 +354,7 @@
 	 */
 	const statusAction = (verb: () => void) => () => {
 		verb();
-		reclaimFocus();
+		focusReclaim.reclaim();
 	};
 	const retryImageUpload = statusAction(() => uploadState.retryUpload());
 	const cancelImageUpload = statusAction(() => uploadState.cancelUpload());
@@ -597,15 +362,10 @@
 
 	function retryEditorLoad() {
 		retryMount();
-		// Floated with its handler, like every sibling below. This one is
-		// `async` rather than a `reclaimFocus()` wrapper and so was the only
-		// focus path that could reject: `focusEditorSurface` awaits `tick()`,
-		// which rejects when any `$effect` throws — the reason `reclaimFocus`
-		// documents itself above. Clicking Retry on the `role="alert"`
-		// load-failure row is precisely the situation where effects are
-		// churning, and the surface has no status row to report a failed focus
-		// reclaim.
-		fireAndForget(focusEditorSurface(true));
+		// Floated with its handler, like `reclaim`: `focus` awaits `tick()`, which rejects
+		// when any `$effect` throws, and Retry on the `role="alert"` row is exactly when
+		// effects churn. There is no status row to report a failed reclaim.
+		fireAndForget(focusReclaim.focus(true));
 	}
 
 	/**
@@ -1002,7 +762,7 @@
 	     did not ask about is noise. It is not focusable either — it is an
 	     indicator, not a control, and it renders only while the scroller HAS
 	     more below, which is what makes it informative rather than decorative. -->
-	{#if hasMoreBelow}
+	{#if moreBelow.visible}
 		<div class="ed-scrollmore" aria-hidden="true">
 			<span class="ed-scrollmore-label">{EDITOR_MORE_BELOW_LABEL}</span>
 		</div>

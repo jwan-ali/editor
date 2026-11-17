@@ -994,25 +994,45 @@ describe('roving origin across a shadow boundary', () => {
  */
 describe('the bubble focus latch is shared in both directions', () => {
 	it('neither bubble hand-writes the focus-in half', () => {
-		for (const rel of [
-			'src/lib/editor/components/ContextBubble.svelte',
-			'src/lib/editor/components/TableHandles.svelte'
-		]) {
-			const code = readFileSync(resolve(process.cwd(), rel), 'utf8')
+		const read = (rel: string) =>
+			readFileSync(resolve(process.cwd(), rel), 'utf8')
 				.replace(/\/\*[\s\S]*?\*\//g, '')
 				.replace(/<!--[\s\S]*?-->/g, '');
-			// One call, not two halves composed by hand. The composition was the
-			// duplicated part — `getContainer` was spelled two ways and nothing
-			// stopped a third surface writing the inline form this replaced.
+		const CONTEXT = 'src/lib/editor/components/ContextBubble.svelte';
+		const TABLE_BUBBLE = 'src/lib/editor/state/table-bubble.svelte.ts';
+		const TABLE_SURFACES = [
+			'src/lib/editor/components/TableHandles.svelte',
+			'src/lib/editor/components/TableCellHandle.svelte'
+		];
+
+		// Two COMPOSERS, one call each, not two halves composed by hand. The
+		// composition was the duplicated part — `getContainer` was spelled two ways
+		// and nothing stopped a third surface writing the inline form this
+		// replaced. The table surfaces take the pair from the shared controller, so
+		// the controller is their one composer.
+		for (const rel of [CONTEXT, TABLE_BUBBLE]) {
+			const code = read(rel);
 			expect(code, `${rel} composes the latch once`).toMatch(/bubbleFocusLatchPair\(/);
 			expect(code, `${rel} does not compose it by hand`).not.toMatch(
 				/bubbleFocusIn\([\s\S]{0,120}bubbleFocusLatch\(/
 			);
-			expect(code, `${rel} does not assign the latch by hand`).not.toMatch(
+		}
+		// …and every BINDER wires both halves, never assigning the flag itself.
+		for (const rel of [CONTEXT, ...TABLE_SURFACES, TABLE_BUBBLE]) {
+			expect(read(rel), `${rel} does not assign the latch by hand`).not.toMatch(
 				/bubbleFocused\s*=\s*true/
 			);
+		}
+		for (const rel of [CONTEXT, ...TABLE_SURFACES]) {
+			const code = read(rel);
 			expect(code, `${rel} binds both halves`).toMatch(/onfocus=\{onBubbleFocusIn\}/);
 			expect(code, `${rel} binds both halves`).toMatch(/onfocusout=\{onBubbleFocusOut\}/);
+		}
+		// A table surface composing its own pair would be a second composer.
+		for (const rel of TABLE_SURFACES) {
+			expect(read(rel), `${rel} takes the pair from the controller`).not.toMatch(
+				/bubbleFocusLatchPair\(/
+			);
 		}
 	});
 
@@ -1234,12 +1254,23 @@ describe('a focusout handler reads relatedTarget, never the event target', () =>
 			);
 			if (!definition) {
 				// No definition of its own: it must come from the shared pair, which
-				// is the one place the read is written for both bubbles.
+				// is the one place the read is written for every bubble. Two routes
+				// reach it — composing the pair in the file, or taking it from the
+				// table surfaces' shared controller, which composes it. The second
+				// route is a PAIR of facts (this file creates the controller AND the
+				// controller composes the pair), because either alone is satisfied by
+				// a surface that merely mentions the controller.
 				const binding = sources.find((m) => m.rel === rel);
+				const controller = sources.find((m) => m.rel === 'state/table-bubble.svelte.ts');
+				expect(controller, 'the table bubble controller is walked').toBeTruthy();
+				const composesItself = (binding?.code ?? '').includes('bubbleFocusLatchPair(');
+				const takesFromController =
+					/\bcreateTableBubble\(/.test(binding?.code ?? '') &&
+					controller!.code.includes('bubbleFocusLatchPair(');
 				expect(
-					binding?.code ?? '',
+					composesItself || takesFromController,
 					`${rel} binds ${name}, which has no definition and does not come from bubbleFocusLatchPair`
-				).toContain('bubbleFocusLatchPair(');
+				).toBe(true);
 				continue;
 			}
 			expect(

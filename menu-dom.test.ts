@@ -22,6 +22,7 @@ import {
 	mountFromElement,
 	observeSize,
 	resolveBubbleTarget,
+	scrollMovesContainer,
 	selectElement,
 	setAriaControls,
 	selectImageElement
@@ -367,6 +368,87 @@ describe('eventInsideContainer', () => {
 		Object.defineProperty(e, 'target', { value: null });
 		expect(eventInsideContainer(container, e)).toBe(false);
 		container.remove();
+	});
+});
+
+describe('scrollMovesContainer', () => {
+	/** Dispatch a non-bubbling `scroll` at `node` and answer for it as a CAPTURING
+	 * window listener would — the only listener shape that sees every scroller. */
+	function answerFor(node: EventTarget, container: Element | null | undefined): boolean {
+		let answer: boolean | null = null;
+		const capture = (e: Event) => {
+			answer = scrollMovesContainer(e, container);
+		};
+		window.addEventListener('scroll', capture, { capture: true, once: true });
+		node.dispatchEvent(new Event('scroll'));
+		window.removeEventListener('scroll', capture, { capture: true });
+		expect(answer, 'the listener ran').not.toBeNull();
+		return answer!;
+	}
+
+	function setup() {
+		const container = document.createElement('div');
+		const inner = document.createElement('div');
+		container.appendChild(inner);
+		const palette = document.createElement('div');
+		document.body.append(container, palette);
+		return {
+			container,
+			inner,
+			palette,
+			done: () => {
+				container.remove();
+				palette.remove();
+			}
+		};
+	}
+
+	it('counts the page: a document or viewport scroll moves everything', () => {
+		const { container, done } = setup();
+		expect(answerFor(document, container)).toBe(true);
+		expect(answerFor(document.documentElement, container)).toBe(true);
+		// …and with no container at all, the page still counts.
+		expect(answerFor(document, null)).toBe(true);
+		done();
+	});
+
+	it('counts `document.scrollingElement` when it is not the root element', () => {
+		// Quirks mode reports `<body>` as the scrolling element; the root-element
+		// test alone would call a page scroll "some unrelated scroller".
+		const { container, done } = setup();
+		Object.defineProperty(document, 'scrollingElement', {
+			configurable: true,
+			value: document.body
+		});
+		try {
+			expect(answerFor(document.body, container)).toBe(true);
+		} finally {
+			delete (document as { scrollingElement?: unknown }).scrollingElement;
+		}
+		done();
+	});
+
+	it('counts a scroller inside the container', () => {
+		const { container, inner, done } = setup();
+		expect(answerFor(inner, container)).toBe(true);
+		expect(answerFor(container, container)).toBe(true);
+		done();
+	});
+
+	it('ignores a scroller outside the container, which cannot move it', () => {
+		// The reason this is a predicate and not "any scroll": the palette's list and
+		// the toolbar's overflow scroll all the time, and closing a table band for
+		// each one unmounted it while the table had not moved a pixel.
+		const { container, palette, done } = setup();
+		expect(answerFor(palette, container)).toBe(false);
+		done();
+	});
+
+	it('ignores every element scroll when there is no container to hold it', () => {
+		const { inner, palette, done } = setup();
+		expect(answerFor(inner, undefined)).toBe(false);
+		expect(answerFor(palette, null)).toBe(false);
+		done();
 	});
 });
 

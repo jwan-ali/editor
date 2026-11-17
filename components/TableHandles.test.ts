@@ -9,6 +9,7 @@ import type { Editor } from '@tiptap/core';
 import { moveTableColumn, moveTableRow } from '@tiptap/pm/tables';
 import TableHandles from './TableHandles.svelte';
 import { computeHandles, pointerToCell } from '../table-handles';
+import { blankSourceComments } from '../testing/fence-blank';
 import { editorMenus, type EditorMenusConfig } from '../editor-menus';
 
 // The component is thin glue over table-handles.ts (whose math is pinned in
@@ -409,7 +410,7 @@ describe('TableHandles.svelte', () => {
 	});
 
 	it('a scroll mid-drag ends the gesture instead of reporting a failure', async () => {
-		// THE MUTATION THIS GUARDS: dropping `endDrag()` from
+		// THE MUTATION THIS GUARDS: dropping `bandDrag.end()` from
 		// `onWindowScrollOrResize`. A scroll (or a resize) tears the overlay down
 		// while the gesture was still armed, so `handlesTableEl` went null with
 		// `drag.activated` true — and the eventual release took the null-table
@@ -443,7 +444,7 @@ describe('TableHandles.svelte', () => {
 
 	it('a second pointer cannot steer or commit the drag the first is holding', async () => {
 		// THE MUTATION THIS GUARDS: dropping `pointerId` from the drag record (or
-		// the comparison in `updateDrag`/`onPointerUp`). The transport is
+		// the comparison in the drag's `move`/`release`). The transport is
 		// WINDOW-level, so without ownership EVERY pointer moves the drop band and
 		// every `pointerup` commits it — and on a touchscreen a two-finger scroll
 		// is two pointers, so scrolling a table could reorder a row.
@@ -1690,11 +1691,19 @@ describe('TableHandles.svelte', () => {
 			// that way would fence the stub rather than the component, which is the
 			// trap `audit-lessons §16` names. The construct here is readable from the
 			// source and is what the rule is actually about; the mutation that breaks
-			// it is deleting `void bubbleButtons;` or the `observeSize` wrapper.
-			const src = readFileSync(resolve(import.meta.dirname, 'TableHandles.svelte'), 'utf8');
-			expect(src).toMatch(/track\(bubbleButtons\);/);
-			expect(src).toMatch(/observeSize\(el, \(\) => \{/);
-			expect(src).toMatch(/measureBubble\(el, openRect\)/);
+			// it is deleting the `contentKey` read or the `observeSize` wrapper.
+			//
+			// The effect lives in the shared controller now, so the fence is a PAIR:
+			// the controller reads the key inside its effect, and this component is
+			// the one that hands it the button set. Either half alone is satisfied
+			// by a surface that never passes a key.
+			const readCode = (...segments: string[]) =>
+				blankSourceComments(readFileSync(resolve(import.meta.dirname, ...segments), 'utf8'));
+			const controller = readCode('..', 'state', 'table-bubble.svelte.ts');
+			expect(controller).toMatch(/track\(opts\.contentKey\?\.\(\)\);/);
+			expect(controller).toMatch(/observeSize\(node, \(\) => \{/);
+			expect(controller).toMatch(/if \(rect\) measure\(node, rect\)/);
+			expect(readCode('TableHandles.svelte')).toMatch(/contentKey:\s*\(\)\s*=>\s*bubbleButtons/);
 		});
 
 		it('places the bubble BELOW the handle when there is no room above', async () => {
@@ -1732,12 +1741,23 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 	// The mutation that must fail this: reintroducing a `dropHandles()` call on
 	// either teardown arm, or deleting the release from `dropHandles`. See
 	// docs/details/editor-tables.md § "Handle set vs preview band".
-	const source = readFileSync(resolve(import.meta.dirname, 'TableHandles.svelte'), 'utf8');
 	// Comments stripped first, so prose naming a call cannot satisfy the match.
-	const code = source
-		.replace(/\/\*[\s\S]*?\*\//g, '')
-		.replace(/^\s*\/\/.*$/gm, '')
-		.replace(/<!--[\s\S]*?-->/g, '');
+	const strip = (src: string) =>
+		src
+			.replace(/\/\*[\s\S]*?\*\//g, '')
+			.replace(/^\s*\/\/.*$/gm, '')
+			.replace(/<!--[\s\S]*?-->/g, '');
+	const componentCode = strip(
+		readFileSync(resolve(import.meta.dirname, 'TableHandles.svelte'), 'utf8')
+	);
+	// The reorder gesture lives in its own store and ends a move through callbacks
+	// the component hands it, so the teardown discipline spans BOTH files: the
+	// walked text is their concatenation. The function names are unique across the
+	// pair, which is what lets `bodyOf` stay a single lookup.
+	const dragCode = strip(
+		readFileSync(resolve(import.meta.dirname, '..', 'state', 'band-drag.svelte.ts'), 'utf8')
+	);
+	const code = `${componentCode}\n${dragCode}`;
 
 	function bodyOf(name: string): string {
 		const start = code.indexOf(`function ${name}(`);
@@ -1800,8 +1820,8 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 		// claim: the direct calls that remain must all be inside `clearHandles`
 		// itself, inside `onHandleFocusOut` (which has just been told focus left, so
 		// the guard would refuse anyway — and whose second arm exists for exactly
-		// that: it releases a band frozen under the latch), on `onPointerUp`'s
-		// abort (no editor, no table, no target: there is nothing to move), and on
+		// that: it releases a band frozen under the latch), on the drag's
+		// `release` abort (no editor, no table, no target: there is nothing to move), and on
 		// the move's two exits in `releaseAfterMove`/`resumeBand`. A completed move
 		// renames the buttons, so the stale set must go rather than be pinned by
 		// the latch — and each exit answers the focus question for its own input
@@ -1811,16 +1831,23 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 		// assertion about the discipline rather than about the spelling.
 		const direct = code.match(/(?<!function )\bdropHandles\(\)/g) ?? [];
 		expect(direct.length, 'only the intended call sites remain').toBe(6);
+		// The count only means something if the drag's exits ARE these verbs: a
+		// store handed `clearHandles` (or a lambda around something else) would
+		// escape the count while still tearing handles down. So the wiring is read
+		// too — the component passes the real `dropHandles` and `resumeBand`.
+		expect(componentCode, 'the drag is handed the real teardown').toMatch(
+			/createBandDrag\(\{[\s\S]*?\bdropHandles,[\s\S]*?\bresumeBand,/
+		);
 		// The keyboard MOVE delegates to `commitDrop` rather than repeating its
 		// body: the repeat had no catch, so a chunk failure on that path was
 		// swallowed with nothing announced. What it does NOT share is the exit —
 		// `keepBand` hands the band to `resumeBand`, because reclaiming the caret
 		// there unmounted the button the user had just pressed.
-		expect(bodyOf('moveBandFromKeyboard')).toContain('commitDrop(');
-		expect(bodyOf('moveBandFromKeyboard')).toContain('tableEl, true);');
+		expect(bodyOf('moveByKeyboard')).toContain('commitDrop(');
+		expect(bodyOf('moveByKeyboard')).toContain('tableEl, true);');
 		expect(bodyOf('onHandleFocusOut')).toContain('dropHandles();');
-		expect(bodyOf('onPointerUp')).toContain('dropHandles();');
-		expect(bodyOf('onPointerUp')).toContain('focusDocument();');
+		expect(bodyOf('release')).toContain('dropHandles();');
+		expect(bodyOf('release')).toContain('focusDocument();');
 		expect(bodyOf('releaseAfterMove')).toContain('if (keepBand)');
 		expect(bodyOf('releaseAfterMove')).toContain('dropHandles();');
 		expect(bodyOf('releaseAfterMove')).toContain('focusDocument();');

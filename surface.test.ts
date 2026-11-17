@@ -390,6 +390,7 @@ const ALSO_PINNED = [
 	'isDetached',
 	'canHitTestFromPoint',
 	'eventInsideContainer',
+	'scrollMovesContainer',
 	'isContainingShadowHost',
 	'listenOnVisualViewport',
 	'clickTransientAnchor',
@@ -1793,12 +1794,28 @@ describe('the focus reclaim uses the module seam, not a raw DOM focus', () => {
 		}
 	}
 
-	it('Editor.svelte has no raw .focus() call in its script', () => {
+	/** `state/focus-reclaim.ts`, where the reclaim itself now lives, comments stripped. */
+	function reclaimSource(): string {
+		const file = walkModule(['.ts'], { includeServer: false }).find(
+			(f) => f.rel === 'state/focus-reclaim.ts'
+		);
+		expect(file, 'state/focus-reclaim.ts is walked').toBeTruthy();
+		return blankSourceComments(file!.source);
+	}
+
+	it('neither Editor.svelte nor its reclaim has a raw .focus() call', () => {
 		const offenders: string[] = [];
-		for (const [i, raw] of editorScript().split('\n').entries()) {
-			// A bare DOM focus: `x.focus()`, `x?.focus()`, `(x ?? y).focus()`.
-			// `focusEditor(...)` and `focusPanelOnOpen(...)` are seams, not DOM.
-			if (/\.\s*focus\s*\(\s*\)/.test(raw)) offenders.push(`Editor.svelte:${i + 1}: ${raw.trim()}`);
+		for (const [rel, code] of [
+			['Editor.svelte', editorScript()],
+			['state/focus-reclaim.ts', reclaimSource()]
+		] as const) {
+			for (const [i, raw] of code.split('\n').entries()) {
+				// A bare DOM focus: `x.focus()`, `x?.focus()`, `(x ?? y).focus()`.
+				// `focusEditor(...)` and `focusPanelOnOpen(...)` are seams, not DOM. The
+				// store's own method is called `focus` but takes an argument or a
+				// definition, never `.focus()` on an element.
+				if (/\.\s*focus\s*\(\s*\)/.test(raw)) offenders.push(`${rel}:${i + 1}: ${raw.trim()}`);
+			}
 		}
 		expect(offenders).toEqual([]);
 	});
@@ -1849,10 +1866,16 @@ describe('the focus reclaim uses the module seam, not a raw DOM focus', () => {
 		expect(body).toMatch(/openHandle\s*&&\s*!\s*bubbleButtons/);
 	});
 
-	it('Editor.svelte reclaims through focusEditor', () => {
+	it('the reclaim goes through focusEditor, and Editor.svelte uses the reclaim', () => {
 		// The positive half, so the fence above cannot be satisfied by deleting
-		// the reclaim instead of routing it.
-		expect(editorScript()).toMatch(/focusEditor\(\s*instance\?\.editor/);
+		// the reclaim instead of routing it. Two facts now, because the call and its
+		// caller are in two files: the store focuses through the seam with the live
+		// editor, and the component takes its reclaim from that store.
+		expect(reclaimSource()).toMatch(/focusEditor\(\s*deps\.getEditor\(\)\s*\)/);
+		const code = editorScript();
+		expect(code).toMatch(/createFocusReclaim\(\{[\s\S]*?getEditor[\s\S]*?\}\)/);
+		expect(code, 'both reclaim callers go through it').toMatch(/focusReclaim\.reclaim\(\)/);
+		expect(code).toMatch(/focusReclaim\.focus\(true\)/);
 	});
 
 	it('every mount-read prop in Editor.svelte is dev-warned', () => {

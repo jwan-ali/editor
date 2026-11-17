@@ -8,16 +8,12 @@
 		composedElementFromEvent,
 		eventInsideContainer,
 		isContainingShadowHost,
-		isDetached,
 		observeSize,
-		setAriaControls
+		scrollMovesContainer
 	} from '../menu-dom';
 	import {
 		ACTION_FAILED_MESSAGE,
 		BAND_ACTION_DONE_MESSAGE,
-		bandDropTargetMessage,
-		bandEdgeMessage,
-		bandMovedMessage,
 		COLUMN_HANDLE_ROLE,
 		columnHandleLabel,
 		ROW_HANDLE_ROLE,
@@ -28,37 +24,27 @@
 		TABLE_CONTROLS_LABEL
 	} from '../constants';
 	import type { EditorLabels } from '../types';
-	import { createFormIds } from '../state/form-ids.svelte';
 	import { createRegistryVersion } from '../state/registry-version.svelte';
+	import { createBandDrag } from '../state/band-drag.svelte';
+	import { createTableBubble } from '../state/table-bubble.svelte';
 	import { track } from '../state/track';
-	import { makeEditorSeam, refocusIfSlotFree } from '../panel-focus';
+	import { makeEditorSeam } from '../panel-focus';
 	import { runSettled } from '../actions';
 	import { bandActionDeclinedMessage } from '../editor-menus';
-	import { BUBBLE_ROVE_SELECTOR, arrowAxis, bubbleFocusLatchPair, focusEdge } from '../roving';
-	import {
-		clampCenter,
-		DRAG_THRESHOLD_PX,
-		rectMidX,
-		sameRectWithin,
-		TABLE_BUBBLE_OFFSET_PX
-	} from '../placement';
-	import { createViewportWatch } from '../state/viewport-watch.svelte';
+	import { arrowAxis } from '../roving';
+	import { sameRectWithin } from '../placement';
 	import { callHostValue, createLatch, fireAndForget, reportDegradation } from '../state/defer';
 	import { createRafCoalescer } from '../state/raf-coalesce';
 	import {
 		bandCommandOf,
-		bandCount,
 		caretCellInfo,
 		caretTableEl,
 		computeHandles,
-		dropTargetIndex,
 		handleFor,
 		headerAxisFor,
 		headerPressedState as headerState,
-		moveBandTo,
 		pointerToCell,
 		sameBandRect,
-		tableBubbleFlipsBelow,
 		targetBandRect,
 		type BandRect,
 		type HandlePosition,
@@ -147,7 +133,8 @@
 	let handlesStale = false;
 
 	/**
-	 * Liveness for the surface's TWO async continuations (`commitDrop`, `act`).
+	 * Liveness for the surface's async continuations (`act`, `resumeBand`, and the band
+	 * drag's commit, which takes it as a dep).
 	 * Not a gesture guard: after unmount, or a remount on the load-failure retry
 	 * path, `focusDocument()` resolves the live `editor` prop and would pull the
 	 * caret into an instance this continuation was never talking to.
@@ -178,88 +165,14 @@
 		});
 	}
 
-	/** Whether this handle is carried in a live drag. `dragging` FIRST, so the
-	 * threshold flag decides before the pair is compared — both are reactive, and
-	 * the flag is the one that flips at the moment the visual appears. */
-	function isCarried(handle: Pick<HandlePosition, 'side' | 'index'>): boolean {
-		return dragging && drag?.side === handle.side && drag?.index === handle.index;
-	}
-
-	/**
-	 * An armed or live drag: the press arms it, the threshold below separates a
-	 * drag from the click that opens the band bubble.
-	 *
-	 * `$state.raw` because `isCarried` reads it from the TEMPLATE
-	 * (`class:is-dragging`): as a plain `let` it worked only because `dragging`
-	 * short-circuits the read first, which is an ordering the next edit to that
-	 * expression silently breaks. `raw` because it is replaced wholesale on press
-	 * and never mutated field-wise.
-	 */
-	let drag: {
-		side: HandleSide;
-		index: number;
-		startX: number;
-		startY: number;
-		/** WHICH pointer owns the gesture: without it a second finger's
-		 * `pointermove` steers the drop band and its `pointerup` commits it. */
-		pointerId: number;
-	} | null = $state.raw(null);
-	/** The band under the pointer while dragging — the destination `moveBandTo`
-	 * gets on release. `null` from `dropTargetIndex` means "no cell under the
-	 * pointer" (a column gap), which keeps the previous target. */
-	let dragTarget: number | null = null;
-	/** Whether the press crossed the threshold — the gesture's one reactive edge,
-	 * painting the drop band and the carried handle. */
-	let dragging = $state(false);
-	/** The click that follows a finished drag is its RELEASE, not an open — see
-	 * `onHandleClick`. Cleared by the next press on a handle, so a drag released
-	 * off the button (which fires no click there) cannot swallow a later click. */
-	let suppressClickKey: string | null = null;
-	// Instance-scoped id for the bubble, so the handle button that opened it can
-	// point `aria-controls` at it — the pair `aria-expanded` cannot express on
-	// its own. Same hydration-safe allocation as the panels' (see
-	// `createFormIds`): null until mount, so the attribute is omitted on the
-	// server and the first client render.
-	const ids = createFormIds('ed-tblbubble');
-	/** The band group's instruction node, from the same allocator as the bubble id.
-	 *
-	 * `$derived`, NOT a one-shot read: `createFormIds().id()` reads a `$state` uid
-	 * that is `null` until `onMount`, so a plain `const` captured `undefined` at
-	 * init and kept it forever — the group's `aria-describedby` then named
-	 * nothing and the hint span rendered without an id, which is exactly the
-	 * keyboard-reorder instruction this group exists to carry. `FindPanel` and
-	 * `ImageStatusRow` derive the same call for the same reason. */
-	const bandHintId = $derived(ids.id('hint'));
-	// The unwire for whichever handle currently owns the bubble.
-	let releaseBubbleTrigger: () => void = () => {};
-	// The button that opened the open bubble, so `reanchorOverlay` can re-read it.
-	let openTriggerEl: HTMLElement | null = null;
 	/** The table's rect when the band was computed — the "did it move?" cache. */
 	let handlesTableRect: DOMRect | null = null;
-	/** Point a handle button's `aria-controls` at the bubble id, releasing the
-	 * PREVIOUS one — releasing only the latest stranded the earlier token on an id
-	 * no longer in the DOM. The release is ownership-checked in `setAriaControls`. */
-	function setBubbleTrigger(el: HTMLElement | null) {
-		releaseBubbleTrigger();
-		openTriggerEl = el;
-		releaseBubbleTrigger = setAriaControls(el, ids.uid);
-	}
 	// Whether the BAND is live for the pointer — NOT "is the pointer over a
 	// table", since the caret's table is the fallback. Read only by
 	// `onHandleFocusOut`; plain, never rendered.
 	let bandLiveForPointer = false;
-	// Whether focus is parked inside the bubble, so `closeBubble` hands it back.
-	// Tracked with focusin/focusout (composed, unlike an `activeElement` read) and
-	// passed to `BubbleShell` as a CALLBACK so it stays plain, never rendered.
-	let bubbleFocused = false;
-	// `$state.raw`, not `$state`: replaced wholesale and never mutated field-wise,
-	// so `$state` would build a per-field source map and deep-compare on write
-	// for nothing. `raw` invalidates the whole signal in one shot, which is the
-	// granularity the reads below want (bubbleLeft, the template,
-	// tableBubbleFlipsBelow all want "the rect changed").
-	let openRect = $state.raw<DOMRect | null>(null);
-	// Same shape and same reasoning as `openRect` above: replaced wholesale on
-	// every `pointermove`, never mutated field-wise, and read four ways per frame
+	// `$state.raw`: replaced wholesale on every `pointermove`, never mutated
+	// field-wise, and read four ways per frame
 	// (the preview compare, `targetBandRect`, the template, the drop band).
 	// `raw` is what keeps the per-move replacement from building a proxy per
 	// object for reads that only ever ask "which band is this".
@@ -267,26 +180,11 @@
 	// ONE writer — `setPreview` below, which owns the value compare and the
 	// `null` polarity. A compare per call site is a compare per bug.
 	let preview = $state.raw<BandRect | null>(null);
-	let bubbleWidth = $state(0);
-	// The bubble element and its measured flip. Declared HERE, above the two
-	// closures that read them — the focus latch's getter and `onHandleClick`'s
-	// keyboard focus move — so neither is a forward reference that only works
-	// because the getter happens to be lazy.
-	let bubbleEl: HTMLDivElement | null = $state(null);
-	let measuredBelow: boolean | null = $state(null);
 	/** The rendered handle group — the search root `resumeBand` refocuses
-	 * through. A `bind:this` write behind `$state`, like `bubbleEl` above: the
+	 * through. A `bind:this` write behind `$state`, like the bubble's `el` binding: the
 	 * group mounts and unmounts with `handles`, so a node captured any other way
 	 * is a detached one the frame after the band is rebuilt. */
 	let overlayEl: HTMLDivElement | null = $state(null);
-	// The shared viewport watcher (`ContextBubble` uses it too). Unmeasured falls
-	// back to the raw centre, which is this surface's first-frame choice; the
-	// subscription is released in the component's own teardown.
-	const viewport = createViewportWatch();
-	const bubbleLeft = $derived.by(() => {
-		if (!openRect || bubbleWidth <= 0) return openRect ? rectMidX(openRect) : 0;
-		return clampCenter(rectMidX(openRect), bubbleWidth, viewport.width);
-	});
 	// The table the handles (and their preview) belong to: the pointer's wins, the
 	// caret's is the fallback for a move whose target carries no table.
 	// `$state.raw` — a DOM node replaced wholesale, never field-written.
@@ -329,6 +227,46 @@
 		track(registry.version);
 		return resolveBubbleButtons(menus, openHandle);
 	});
+
+	// The bubble's placement and focus lifecycle, shared with `TableCellHandle`
+	// (`state/table-bubble.svelte.ts`). `contentKey` is what re-measures it when a
+	// host swaps `menus` and the button SET changes.
+	const bubble = createTableBubble({
+		idPrefix: 'ed-tblbubble',
+		getEditor: activeEditor,
+		contentKey: () => bubbleButtons
+	});
+	onDestroy(bubble.destroy);
+
+	// The reorder gesture (`state/band-drag.svelte.ts`). It owns the gesture's own
+	// state; everything that touches the handle set or the focus latch it borrows
+	// back through these callbacks, so those rules stay in one file.
+	const bandDrag = createBandDrag({
+		getEditor: activeEditor,
+		getTableEl: () => handlesTableEl,
+		closeBubble: () => {
+			if (openHandle) closeBubble();
+		},
+		setPreview,
+		// A closure: `announce` is a prop, and passing it by value would freeze the
+		// one it had at creation.
+		announce: (message) => announce(message),
+		alive,
+		dropHandles,
+		focusDocument,
+		resumeBand,
+		markStale: () => {
+			handlesStale = true;
+		}
+	});
+	/** The band group's instruction node, from the bubble's id allocator.
+	 *
+	 * `$derived`, NOT a one-shot read: `createFormIds().id()` reads a `$state` uid
+	 * that is `null` until `onMount`, so a plain `const` captured `undefined` at
+	 * init and kept it forever — the group's `aria-describedby` then named
+	 * nothing and the hint span rendered without an id, which is exactly the
+	 * keyboard-reorder instruction this group exists to carry. */
+	const bandHintId = $derived(bubble.ids.id('hint'));
 
 	/** Unconditional teardown: valid only with the bubble CLOSED (it lives inside
 	 * `{#if handles.length > 0}`), so callers pair it with `closeBubble()`. */
@@ -511,187 +449,6 @@
 		return isOverlayChrome(composedElementFromEvent(e));
 	}
 
-	/** Arm a drag on press. A plain click still reaches `onHandleClick`, which is
-	 * why this records rather than prevents anything. */
-	function onHandlePointerDown(e: PointerEvent, handle: HandlePosition) {
-		// Primary button only: a middle/right press on the handle is not a drag,
-		// and the press that dismisses an open bubble is handled elsewhere.
-		if (e.button !== 0) return;
-		// ONE pointer owns the gesture. A press from a DIFFERENT pointer while one
-		// is armed is a second finger, and re-arming on it would re-point the drag
-		// at that finger's handle while the first still paints the carried state.
-		// The SAME pointer re-arming is allowed: it is how a press whose release
-		// was lost recovers, rather than wedging the surface.
-		if (drag && drag.pointerId !== e.pointerId) return;
-		suppressClickKey = null;
-		drag = {
-			side: handle.side,
-			index: handle.index,
-			startX: e.clientX,
-			startY: e.clientY,
-			pointerId: e.pointerId
-		};
-		// The pointer leaves the 24px hit box on the first move of a drag, so
-		// capture is what keeps every move and the release addressed to this
-		// button; the browser releases it on up/cancel.
-		try {
-			(e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId);
-		} catch {
-			// Named benign cause: an inactive `pointerId` (a synthetic event, or a
-			// button detached by a drop that re-rendered the band) cannot be
-			// captured. The gesture still runs on the window-level transport.
-		}
-	}
-
-	function endDrag() {
-		drag = null;
-		dragTarget = null;
-		dragging = false;
-	}
-
-	/**
-	 * One pointer move while a drag is armed or live: cross the threshold, then
-	 * paint the band under the pointer through `setPreview` (one overlay owner,
-	 * so the hover and drop bands cannot both be painted).
-	 */
-	function updateDrag(e: PointerEvent) {
-		const state = drag;
-		if (!state) return;
-		// Not this gesture's pointer (see `drag.pointerId`): another finger's move
-		// must not steer the band this one is holding.
-		if (e.pointerId !== state.pointerId) return;
-		const tableEl = handlesTableEl;
-		if (!tableEl) {
-			endDrag();
-			return;
-		}
-		// `dragging` IS the threshold fact — there is no second flag. It is the
-		// `$state` the template paints from, and `onPointerUp` reads it before
-		// `endDrag()` to tell a drop from a click.
-		if (!dragging) {
-			if (Math.hypot(e.clientX - state.startX, e.clientY - state.startY) < DRAG_THRESHOLD_PX)
-				return;
-			// A DRAG, not a click. The band bubble closes first: an open band FREEZES
-			// this surface's pointer path (`onPointerMove` returns early on
-			// `openHandle`), and its pill would sit over the band being dropped on.
-			if (openHandle) closeBubble();
-			dragging = true;
-		}
-		// One rect for the drag's target AND its preview band (see `dropTargetIndex`).
-		const tableRect = tableEl.getBoundingClientRect();
-		const target = dropTargetIndex(state.side, tableEl, e.clientX, e.clientY, tableRect);
-		if (target === null) return;
-		// ANNOUNCED on every change of destination, not on every move: the whole
-		// point of the gesture is where the band will land, and the drop preview
-		// that says so is a painted div. Without this the only way to perform the
-		// reorder was to see it, which is the one channel a screen-reader user does
-		// not have. Debounced by the compare rather than by a timer, so the region
-		// speaks once per band crossed and stays silent while the pointer moves
-		// inside one.
-		if (target !== dragTarget) {
-			dragTarget = target;
-			announce(bandDropTargetMessage(state.side, target));
-		}
-		setPreview(targetBandRect({ side: state.side, index: target }, tableEl, tableRect));
-	}
-
-	/** Release: a live drag COMMITS its target, an unarmed press leaves the click
-	 * to `onHandleClick`.
-	 *
-	 * Only the pointer that ARMED the drag can release it — a second finger's
-	 * `pointerup` used to commit a drop the first finger was still positioning.
-	 */
-	function onPointerUp(e: PointerEvent) {
-		const state = drag;
-		if (!state) return;
-		if (e.pointerId !== state.pointerId) return;
-		const tableEl = handlesTableEl;
-		const target = dragTarget;
-		const dropped = dragging;
-		endDrag();
-		if (!dropped) return;
-		suppressClickKey = handleKey(state);
-		const ed = activeEditor();
-		if (!ed || !tableEl || target === null) {
-			dropHandles();
-			focusDocument();
-			// A gap release is a cancel — nothing was attempted; a gone editor or
-			// table is the failure this announces.
-			if (!ed || !tableEl) announce(ACTION_FAILED_MESSAGE);
-			return;
-		}
-		fireAndForget(commitDrop(ed, state, target, tableEl));
-	}
-
-	/**
-	 * Commit a drop. Async because `moveBandTo` loads `@tiptap/pm/tables` on
-	 * demand (the module sits on the eager barrel), which is one `import()` on the
-	 * first move and a settled promise after that.
-	 */
-	async function commitDrop(
-		ed: Editor,
-		state: { side: HandleSide; index: number },
-		target: number,
-		tableEl: HTMLTableElement,
-		/** The KEYBOARD path's exit: the band stays and takes focus back, so a
-		 * second `Alt+Arrow` moves it another place. See `resumeBand`. */
-		keepBand = false
-	) {
-		let ok: boolean;
-		try {
-			ok = await moveBandTo(ed, state.side, state.index, target, tableEl);
-		} catch (error) {
-			// The ONE rejection `moveBandTo` produces: its `@tiptap/pm/tables` chunk
-			// failing to load (offline, a stale deploy). Geometry refusals arrive as
-			// `false` instead. `fireAndForget` would drop it with no report at all.
-			reportDegradation('table move failed.', error);
-			// NOT marked stale, unlike the drag supersession below: this rejection is
-			// the failed chunk load, so no transaction was applied and the mounted
-			// band still describes the document truthfully. The `drag` path sets it
-			// because there the move DID apply. A `moveBandTo` that can fail halfway
-			// would make this arm wrong — say so before adding one.
-			if (!alive.guard() || drag) return;
-			await releaseAfterMove(ed, state.side, keepBand);
-			announce(ACTION_FAILED_MESSAGE);
-			return;
-		}
-		// A new drag may have started while that promise settled: its band is not
-		// this call's to tear down (see `alive`), but the mounted band still
-		// describes the pre-move document, so it is marked stale for the blur path.
-		if (!alive.guard()) return;
-		if (drag) {
-			handlesStale = true;
-			return;
-		}
-		await releaseAfterMove(ed, state.side, keepBand);
-		// BOTH outcomes are announced. A successful drop used to be silent, and
-		// "the row stopped being where it was" is not an outcome a screen-reader
-		// user can perceive at all — the same reason the failure half has always
-		// had a sentence.
-		// A DECLINE is the documented `false`, and the catch above is the only
-		// reported half — so this is the one diagnostic for a refused move. Not
-		// DEV-gated: the seam gates its console and reaches the host in production.
-		if (!ok) {
-			reportDegradation(`table band move was declined (${state.side} ${state.index} → ${target}).`);
-		}
-		announce(ok ? bandMovedMessage(state.side) : ACTION_FAILED_MESSAGE);
-	}
-
-	/**
-	 * The move's exit. The moved DOM invalidates the mounted band (its buttons
-	 * name the old indices), so the POINTER path drops it and reclaims the caret,
-	 * while the KEYBOARD path must keep it — unmounting the pressed button sends
-	 * focus to `<body>`, which made `Alt+Arrow` move a band exactly once.
-	 */
-	async function releaseAfterMove(ed: Editor, side: HandleSide, keepBand: boolean) {
-		if (keepBand) {
-			await resumeBand(ed, side);
-			return;
-		}
-		dropHandles();
-		focusDocument();
-	}
-
 	/**
 	 * Hand the band back to the keyboard after a move: rebuild the set around the
 	 * band that landed (`syncHandlesFromCaret` owns that derivation) and focus its
@@ -726,28 +483,6 @@
 		button.focus();
 	}
 
-	/** The drag's keyboard equivalent: Alt+Arrow moves the band one step through
-	 * the same `moveBandTo` and announces the drag's own sentences. */
-	async function moveBandFromKeyboard(handle: HandlePosition, delta: number) {
-		const ed = activeEditor();
-		const tableEl = handlesTableEl;
-		if (!ed || !tableEl) return;
-		const target = handle.index + delta;
-		// The edge is a no-op — see `bandCount` — but not a silent one: the band
-		// preview is a painted div and there is no other feedback, so an ignored
-		// Alt+Arrow at the first/last band was indistinguishable from a key that
-		// never reached the button.
-		if (target < 1 || target > bandCount(tableEl, handle.side)) {
-			announce(bandEdgeMessage(handle.side, target < 1 ? 'start' : 'end'));
-			return;
-		}
-		// The drag's commit, not a copy: the copy this replaced had no catch, so a
-		// chunk failure here was swallowed with nothing announced. `keepBand` is
-		// the ONE difference — the band comes back and takes focus, so this key can
-		// be pressed again.
-		await commitDrop(ed, { side: handle.side, index: handle.index }, target, tableEl, true);
-	}
-
 	/** Alt+Arrow on a focused handle; `arrowAxis` is the module's ONE arrow→direction
 	 * mapping, so a row band moves vertically and a column band horizontally. */
 	function onHandleKeyDown(e: KeyboardEvent, handle: HandlePosition) {
@@ -756,18 +491,18 @@
 		if (!delta) return;
 		e.preventDefault();
 		e.stopPropagation();
-		fireAndForget(moveBandFromKeyboard(handle, delta));
+		fireAndForget(bandDrag.moveByKeyboard(handle, delta));
 	}
 
 	/**
 	 * A window BLUR ends the gesture — the exit the pointer transport cannot
 	 * provide: a release outside the page reaches no `pointerup` and no
-	 * `pointercancel`, so `drag` would outlive its input and freeze the hover
+	 * `pointercancel`, so the drag would outlive its input and freeze the hover
 	 * path (`onPointerMove`'s first branch). See
 	 * docs/details/editor-tables.md §The gesture's transport.
 	 */
 	function onWindowBlur() {
-		if (!drag) return;
+		if (!bandDrag.active) return;
 		// The latch goes FIRST. This is the one exit where the focused handle's
 		// own `focusout` may never arrive (the case the comment above names), and
 		// `clearHandles` refuses while the latch is set — so the teardown would
@@ -776,39 +511,31 @@
 		// window blur means the document has already lost focus; there is nothing
 		// left for the removed button to hand focus back to.
 		focusedHandleKey = null;
-		endDrag();
+		bandDrag.end();
 		clearHandles();
 	}
 
 	function onPointerCancel(e: PointerEvent) {
-		// THIS gesture's pointer only. The listener is on the WINDOW, so it sees
-		// every cancelled pointer on the page — a touch scroll, a host widget
-		// losing capture — and nothing armed means the cancel is not this
-		// surface's. The guard used to read `if (drag && …)`, which let that case
-		// through and tore a caret-derived band (and its OPEN bubble) down on an
-		// unrelated cancel.
-		if (!drag || e.pointerId !== drag.pointerId) return;
-		// No commit: the browser took the pointer (a scroll gesture, a lost
-		// capture). The next move rebuilds the band from real geometry — but the
-		// hover CLAIM goes with the pointer that was cancelled: on touch a
-		// cancelled gesture sends no further `pointermove`, so a claim left set
-		// (`hoveredTableEl` suppresses the caret path) outlives every event that
-		// could have cleared it.
-		endDrag();
-		releasePointerClaim();
+		// No commit: the browser took the pointer, and the next move rebuilds the band
+		// from real geometry. But the hover CLAIM goes with the pointer that was
+		// cancelled: on touch a cancelled gesture sends no further `pointermove`, so a
+		// claim left set (`hoveredTableEl` suppresses the caret path) outlives every
+		// event that could have cleared it. `cancel` answers only for THIS gesture's
+		// pointer; the listener is on the window and sees every cancel on the page.
+		if (bandDrag.cancel(e)) releasePointerClaim();
 	}
 
 	function onPointerMove(e: PointerEvent) {
 		// A live drag OWNS the pointer: it derives the drop band from the pointer's
 		// position, and the hover path must not recompute the handle set under the
 		// band being dragged (nor repaint the hover band over the drop band).
-		if (drag) {
+		if (bandDrag.active) {
 			if (!handlesEnabled()) {
-				endDrag();
+				bandDrag.end();
 				clearHandles();
 				return;
 			}
-			updateDrag(e);
+			bandDrag.move(e);
 			return;
 		}
 		// A FINGER on a table is a SCROLL, not a hover: the browser emits one
@@ -972,31 +699,19 @@
 	// last event in the frame is the whole truth.
 	const hoverPreview = createRafCoalescer();
 
-	/**
-	 * The ONE pending keyboard focus move for a freshly opened band bubble.
-	 *
-	 * The bubble's first row renders on the state flush, so the focus move is a
-	 * next-frame read — and a frame that is still queued when the bubble closes
-	 * or the component unmounts would pull focus into a surface the user has
-	 * already dismissed, or into the bubble a re-open just mounted. `reschedule`
-	 * (latest wins) rather than `schedule`: a second keyboard open in the SAME
-	 * frame has to move focus to the new bubble instead of being dropped.
-	 */
-	const focusFrame = createRafCoalescer();
-
 	// Preview the band a handle button represents while it is hovered or
 	// keyboard-focused: the move path above only ever previews the row band
 	// (the hovered cell's row), so without this the column band could never
 	// be previewed. Leaving the button restores the row preview; moving back
 	// over the cells recomputes it anyway.
 	function previewHandleBand(handle: HandlePosition) {
-		// A drag owns the band preview for its duration (see `updateDrag`).
-		if (drag) return;
+		// A drag owns the band preview for its duration (see `bandDrag.move`).
+		if (bandDrag.active) return;
 		hoverPreview.reschedule(() => {
 			// A drag that started in the SAME frame as this hover owns the preview:
 			// its drop band is the only one anyone can see, and a queued hover band
 			// would overwrite it for a paint.
-			if (drag) return;
+			if (bandDrag.active) return;
 			// Read at FRAME time, not when the event fired: the handles can have
 			// been dropped (or re-derived against another table) in between.
 			const tableEl = handlesTableEl;
@@ -1018,7 +733,7 @@
 		// `drag` too: the leave fires the moment the pointer leaves the button on
 		// its way to a drop, and restoring the row band there would erase the drop
 		// indicator under the cursor.
-		if (openHandle || drag) return;
+		if (openHandle || bandDrag.active) return;
 		const row = handleFor(handles, 'row');
 		if (row) previewHandleBand(row);
 	}
@@ -1028,24 +743,10 @@
 		previewHandleBand(handle);
 	}
 
-	// The focus latch, as ONE call: `bubbleFocusLatchPair` is the composition of
-	// the two halves, so this surface and `ContextBubble` cannot spell
-	// `getContainer` two ways or write the inline
-	// `onfocus={bubbleFocusIn((v) => (bubbleFocused = v))}` that both comment
-	// sets name as the thing to avoid.
-	//
-	// Destructure to NAMED locals rather than spreading the call into the props:
-	// the names say which half goes to `onfocus` and which to `onfocusout`, and
-	// swapping two `on…` props compiles. Not for handler identity — Svelte
-	// attaches each handler once per element and calls the current function at
-	// dispatch, so a fresh closure per render would not re-wrap anything.
-	//
-	// Both `closeBubble` paths gate their `deferDocumentRefocus` reclaim on the
-	// value this writes.
-	const { onFocusIn: onBubbleFocusIn, onFocusOut: onBubbleFocusOut } = bubbleFocusLatchPair(
-		() => bubbleEl,
-		(v: boolean) => (bubbleFocused = v)
-	);
+	// The bubble's focus latch, one pair for both table surfaces. Destructured to
+	// NAMED locals: the names say which half goes to `onfocus` and which to
+	// `onfocusout`, and swapping two `on…` props compiles.
+	const { onFocusIn: onBubbleFocusIn, onFocusOut: onBubbleFocusOut } = bubble;
 
 	/**
 	 * Where a handle's FOCUSOUT left focus, asked before anything is torn down:
@@ -1090,10 +791,7 @@
 		e.stopPropagation();
 		// The click that ENDS a drag is its release, not a request for the band
 		// bubble — but `detail === 0` is a keyboard/programmatic activation.
-		if (suppressClickKey === handleKey(handle)) {
-			suppressClickKey = null;
-			if (e.detail !== 0) return;
-		}
+		if (bandDrag.swallowsClick(handle) && e.detail !== 0) return;
 		// REFUSE the open when the band resolves to no buttons, BEFORE any state
 		// write: `bubbleButtons` still holds the previous handle's answer here (it is
 		// derived over the `openHandle` this line sets), which is why the resolver is
@@ -1103,17 +801,9 @@
 		if (!resolveBubbleButtons(menus, handle)) return;
 		openHandle = handle;
 		openTableEl = handlesTableEl;
-		openRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-		// `aria-expanded` says the button owns a popup; `aria-controls` names it.
-		// Same seam as the panels' (`PanelShell` wires theirs in an `$effect`).
-		setBubbleTrigger(e.currentTarget as HTMLElement);
-		if (e.detail === 0) {
-			// The bubble's first row does not exist yet — it renders on the
-			// state flush — so the focus move is a next-frame read, through the
-			// cancellable frame above so a bubble that went away in between cannot
-			// take focus back. See `closeBubble`.
-			focusFrame.reschedule(() => focusEdge(bubbleEl, BUBBLE_ROVE_SELECTOR, 'first'));
-		}
+		// Wires `aria-controls` too, and `detail === 0` (a keyboard activation) moves
+		// focus into the bubble next frame, cancellably.
+		bubble.open(e.currentTarget as HTMLElement, e.detail === 0);
 		// The band stays visible under the open bubble. Through `setPreview`, so
 		// this writer owns no compare of its own: a blind assignment re-renders
 		// the overlay for geometry that has not moved — cheap here (a click, not a
@@ -1272,7 +962,7 @@
 
 	// The keyboard contract is `BubbleShell`'s, which owns the `onkeydown`
 	// bridge for both floating surfaces. What stays is the `keys` object above it
-	// takes, whose `container` is this component's `bubbleEl` — so passing
+	// takes, whose `container` is the bubble's own element (`bubble.el`) — so passing
 	// `e.currentTarget` at the call site is the same element a second time.
 	//
 	// Both bubbles rove: Escape closes and refocuses, Tab dismisses, both arrow
@@ -1288,41 +978,15 @@
 	// rather than two lines at each site is recorded in
 	// `panel-focus.ts#makeEditorSeam`.
 
+	/** The band's own state goes first; the shared bubble then releases its rect,
+	 * trigger and focus latch, and reclaims the caret when the bubble held focus.
+	 * That reclaim is the half the keyboard paths never see — a wheel scroll, a
+	 * scrollbar drag, an outside press that landed on nothing focusable. */
 	function closeBubble() {
-		// A pending focus move belongs to the bubble being closed: without this a
-		// keyboard open followed by a close in the same frame still lands focus on
-		// the dismissed surface.
-		focusFrame.cancel();
-		// A close that walks away from live focus drops the caret on `<body>`
-		// with the bubble gone. The keyboard paths reclaim through
-		// `focusDocument` below; this is the half they never see — a wheel
-		// scroll, a scrollbar drag, a mobile-keyboard resize, an outside press
-		// that landed on nothing focusable. `deferDocumentRefocus` is the shared
-		// seam for exactly this, and it self-suppresses when the browser has
-		// already parked focus somewhere real (the outside-press case).
-		// Read, then RELEASE. The bubble subtree below unmounts (`openHandle` goes
-		// null) and a removed focused node fires no `focusout`, so this is the only
-		// release on this path — the same rule `dropHandles` follows for
-		// `focusedHandleKey`. Left set, the latch makes every LATER close take the
-		// refocus branch, including one whose focus was never in the bubble.
-		const refocus = bubbleFocused;
-		bubbleFocused = false;
 		openHandle = null;
 		openTableEl = null;
-		openRect = null;
-		bubbleWidth = 0;
 		setPreview(null);
-		measuredBelow = null;
-		setBubbleTrigger(null);
-		if (refocus) {
-			refocusIfSlotFree({
-				getEditor: activeEditor,
-				// A re-open between here and the microtask (a click on another
-				// handle) must keep its own focus — same guard the find bar and
-				// the shared link form pass.
-				getOccupied: () => (openHandle ? 'tbl' : null)
-			});
-		}
+		bubble.close();
 	}
 
 	function onDocPointerDown(e: PointerEvent) {
@@ -1336,84 +1000,13 @@
 		closeBubble();
 	}
 
-	// Measured flip correction: the constant assumes ~210px; custom menus
-	// make the bubble taller and mis-flip near the viewport bottom. After
-	// render, re-decide from the real height. Hidden until the measurement
-	// settles so the first frame does not flash in the wrong place and jump.
-	// `bubbleEl` and `measuredBelow` are declared with the rest of the state
-	// above, beside the readers that need them.
-	/**
-	 * Re-measure, hoisted so the `$effect` and the `ResizeObserver` share it.
-	 *
-	 * Called with the element by the effect and with the element by the observer,
-	 * which is why the element is a parameter and not read from the closure: a
-	 * single body cannot serve both without one of them re-reading `bubbleEl` and
-	 * re-registering its own dependency. `openRect` is a PARAMETER for the same
-	 * reason — the effect narrows it before calling, and the observer callback
-	 * cannot.
-	 */
-	function measureBubble(el: HTMLDivElement, anchorRect: DOMRect) {
-		const rect = el.getBoundingClientRect();
-		bubbleWidth = rect.width;
-		const h = rect.height;
-		// Zero height (jsdom/no layout): settle on the constant flip so the
-		// bubble still renders instead of staying hidden.
-		measuredBelow = tableBubbleFlipsBelow(anchorRect, h > 0 ? h : undefined);
-	}
-	$effect(() => {
-		const el = bubbleEl;
-		if (!openHandle || !openRect || !el) {
-			measuredBelow = null;
-			return;
-		}
-		// Read `bubbleButtons` so the effect re-runs when the button SET changes.
-		// Without it the deps are `{openHandle, openRect, bubbleEl}` and none of
-		// those move when a host swaps `menus.table.edit` — `menus` is a live
-		// swappable prop (`types.ts`) and `bubbleButtons` is a `$derived` over it —
-		// so `bubbleWidth` would keep the OLD width (`clampCenter(rectMidX(openRect),
-		// bubbleWidth, viewport.width)` clamps against a pill the bubble no longer
-		// has) and `measuredBelow` would keep a flip decision made for the old
-		// height. `ContextBubble` already solves exactly this with `observeSize`
-		// plus a `contentKey`; the observer below is the same seam.
-		track(bubbleButtons);
-		measureBubble(el, openRect);
-		// The observer, not just the dependency: a label or an icon swap can change
-		// the pill's size without changing its ids, which no dependency list can see.
-		// `openRect` is read at CALL time rather than captured, because the observer
-		// outlives the frame that armed it and the anchor can move under it.
-		return observeSize(el, () => {
-			if (!openRect) return;
-			measureBubble(el, openRect);
-		});
-	});
-
-	/** Does this scroll make the overlay's geometry stale? NOT every scroll:
-	 * capture means a window listener sees every scroller in the document, and
-	 * closing on the palette's list or the toolbar's overflow unmounted the band
-	 * while the table had not moved a pixel. Only the page and the editor's own
-	 * container can move the table's client rect. */
-	function scrollMovesTheTable(e: Event): boolean {
-		// A scroll event's target is the scrolling ELEMENT, or the document for a
-		// viewport scroll — nothing else fires one — so a non-element target is
-		// the page itself. That is the identity-free test on purpose: `window` is
-		// not reliably the same object in a test runner, and `scroll` is also
-		// dispatched at it synthetically.
-		if (!asElement(e.target)) return true;
-		if (typeof document !== 'undefined') {
-			const viewport = document.scrollingElement ?? document.documentElement;
-			if (e.target === viewport || e.target === document.documentElement) return true;
-		}
-		const owner = getContainerEl?.();
-		return Boolean(owner && eventInsideContainer(owner, e));
-	}
-
 	function onWindowScrollOrResize(e: Event) {
 		// `resize` invalidates the CLAMP and the flip (both depend on the
 		// viewport); a `scroll` only when it is one of the scrollers the table is
 		// placed against.
-		if (e.type === 'scroll' && !scrollMovesTheTable(e)) return;
+		if (e.type === 'scroll' && !scrollMovesContainer(e, getContainerEl?.())) return;
 		// …but a resize that did not move the table is not this GESTURE's.
-		if (e.type === 'resize' && drag && handlesTableEl && handlesTableRect) {
+		if (e.type === 'resize' && bandDrag.active && handlesTableEl && handlesTableRect) {
 			if (sameRectWithin(handlesTableRect, handlesTableEl.getBoundingClientRect())) return;
 		}
 		// A refused teardown is RECORDED: `clearHandles` honours the focus latch, so
@@ -1425,23 +1018,18 @@
 		// `!tableEl` branch below and announced a FAILURE for a gesture a scroll
 		// had already cancelled. Ending it first also means no arm below can
 		// observe an armed gesture against a table that is no longer mounted.
-		endDrag();
+		bandDrag.end();
 		closeBubble();
 		clearHandles();
 	}
 
-	// SCROLL **and** RESIZE are both here, and both are ALSO the shared
-	// watcher's — `createViewportWatch` registers its own `resize` and
-	// `visualViewport` pair, which this surface uses for the clamp. So a resize
-	// genuinely does arrive twice by design: once to close the stale bubble, once
-	// to update the viewport the next bubble clamps against.
-	//
-	// The overlap is deliberate and the handler reads no viewport of its own: two
-	// subscriptions each calling `getViewport()` would be two reads per event for
-	// one number. A scroll is NOT the watcher's concern — the bubble closes
-	// rather than re-anchoring — and only the scrollers that can move the table
-	// reach the close (`scrollMovesTheTable`); the capture listener is a separate
-	// reason this is one handler with two names.
+	// SCROLL **and** RESIZE are both here, and both are ALSO the bubble's viewport
+	// watcher's (`createTableBubble` owns it and registers its own `resize` and
+	// `visualViewport` pair for the clamp). So a resize genuinely does arrive twice
+	// by design: once to close the stale bubble, once to update the viewport the
+	// next bubble clamps against. A scroll is NOT the watcher's concern — the bubble
+	// closes rather than re-anchoring — and only the scrollers that can move the
+	// table reach the close (`scrollMovesContainer`).
 	/** Re-anchor after a LAYOUT shift no scroll/resize event reports (a host
 	 * section expanding above the editor, a lazy image, a font swap). The bubble
 	 * re-reads its trigger; with none open the band is dropped, through
@@ -1457,8 +1045,7 @@
 		handlesTableRect = rect;
 		const handle = openHandle;
 		if (handle) {
-			const trigger = openTriggerEl;
-			if (trigger && !isDetached(trigger)) openRect = trigger.getBoundingClientRect();
+			bubble.reanchor();
 			setPreview(targetBandRect(handle, tableEl, rect));
 			return;
 		}
@@ -1490,14 +1077,10 @@
 
 	// The registry subscription's own root scope — see `createRegistryVersion`.
 	onDestroy(registry.destroy);
-	onDestroy(viewport.destroy);
 	// A pending hover frame must not repaint a band on a surface that is gone.
+	// (The bubble's own frame, viewport watch and `aria-controls` release go with
+	// `bubble.destroy`, registered where it is created.)
 	onDestroy(() => hoverPreview.destroy());
-	// …and a pending focus frame must not address a bubble that went with it.
-	onDestroy(() => focusFrame.destroy());
-	// …and the trigger's `aria-controls` must not outlive the bubble: only
-	// `closeBubble` released it, so an unmount with the bubble open stranded it.
-	onDestroy(() => setBubbleTrigger(null));
 </script>
 
 <!-- One band-bubble button. The band loop and the delete-table button are the
@@ -1532,7 +1115,7 @@
 
 <!-- Capture-phase pointerdown (outside press closes the bubble) + scroll/resize
      (stale geometry → close; a scroll only counts when it moved the table —
-     `scrollMovesTheTable`). Svelte tears them down with the component, so there
+     `scrollMovesContainer`). Svelte tears them down with the component, so there
      is no manual add/remove pair to keep in sync. -->
 <svelte:document
 	onpointerdowncapture={onDocPointerDown}
@@ -1549,7 +1132,7 @@
      would be lost	 with it the moment a drop re-renders the handle set. -->
 <svelte:window
 	onpointermove={onPointerMove}
-	onpointerup={onPointerUp}
+	onpointerup={bandDrag.release}
 	onpointercancel={onPointerCancel}
 	onscrollcapture={onWindowScrollOrResize}
 	onresize={onWindowScrollOrResize}
@@ -1597,7 +1180,7 @@
 				class:tbl-handle--row={handle.side === 'row'}
 				class:tbl-handle--col={handle.side === 'column'}
 				class:is-open={isOpen}
-				class:is-dragging={isCarried(handle)}
+				class:is-dragging={bandDrag.isCarried(handle)}
 				data-handle={handleKey(handle)}
 				style:left={`${handle.x}px`}
 				style:top={`${handle.y}px`}
@@ -1615,7 +1198,7 @@
 					: TABLE_BAND_KEYSHORTCUTS.column}
 				onkeydown={(e) => onHandleKeyDown(e, handle)}
 				onclick={(e) => onHandleClick(e, handle)}
-				onpointerdown={(e) => onHandlePointerDown(e, handle)}
+				onpointerdown={(e) => bandDrag.arm(e, handle)}
 				onmouseenter={() => previewHandleBand(handle)}
 				onmouseleave={resetHandlePreview}
 				onfocus={() => onHandleFocus(handle)}
@@ -1625,7 +1208,7 @@
 		{#if preview}
 			<div
 				class="tbl-preview"
-				class:is-drop={dragging}
+				class:is-drop={bandDrag.dragging}
 				style:left={`${preview.x}px`}
 				style:top={`${preview.y}px`}
 				style:width={`${preview.w}px`}
@@ -1634,40 +1217,26 @@
 			></div>
 		{/if}
 	</div>
-	{#if openHandle && openRect && bubbleButtons}
-		{@const unmeasured = measuredBelow === null}
-		<!-- `??` is LAZY, and that is the whole point of the pairing: the
-		     constant flip is only computed for the frame(s) before the
-		     measurement settles, which is the only time it is used. Spelling it
-		     as its own `{@const}` computed it on every render and discarded it. -->
-		{@const placedBelow = measuredBelow ?? tableBubbleFlipsBelow(openRect)}
-		<!-- `below` and `top` are ONE placement decision and the stylesheet is
-		     what says which edge of the bubble `top` names: `.ed-bubble` is
-		     `translate(-50%, -100%)` (top = the bubble's BOTTOM edge, hanging up)
-		     and `.ed-bubble.is-below` is `translate(-50%, 0)` (top = its TOP edge,
-		     hanging down). So ABOVE takes `openRect.top` and BELOW takes
-		     `openRect.bottom` — the opposite pairing makes the flip achieve the
-		     reverse of its purpose, painting the bubble downward from 4px above
-		     the handle, over the very table band its row/column actions target.
-		     `ContextBubble` is the reference pairing; see the
+	{@const placement = bubble.placement}
+	{#if openHandle && placement && bubbleButtons}
+		<!-- `placement` carries the `below`/`top` pairing (see
+		     `state/table-bubble.svelte.ts`), checked behaviourally by the
 		     `below/top compose against the CSS transform` block in
 		     `TableHandles.test.ts`. -->
 		<BubbleShell
-			bind:element={bubbleEl}
+			bind:element={bubble.el}
 			extraClass="tbl-bubble"
-			id={ids.uid ?? undefined}
+			id={bubble.ids.uid ?? undefined}
 			tabindex={-1}
 			label={labels?.tableActions ?? TABLE_ACTIONS_LABEL}
-			below={placedBelow}
-			left={bubbleLeft}
-			top={placedBelow
-				? openRect.bottom + TABLE_BUBBLE_OFFSET_PX
-				: openRect.top - TABLE_BUBBLE_OFFSET_PX}
-			{unmeasured}
+			below={placement.below}
+			left={placement.left}
+			top={placement.top}
+			unmeasured={placement.unmeasured}
 			pointer="stop"
 			onfocus={onBubbleFocusIn}
 			onfocusout={onBubbleFocusOut}
-			keys={{ container: bubbleEl, close: () => closeBubble(), focusDocument }}
+			keys={{ container: bubble.el, close: () => closeBubble(), focusDocument }}
 		>
 			{#each bubbleButtons.band as a (a.id)}
 				{@render bubbleButton({ action: a, pressed: headerPressedFor(a.id) })}

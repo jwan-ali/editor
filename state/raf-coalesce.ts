@@ -41,7 +41,7 @@ export function createRafCoalescer(): RafCoalescer {
 	// `MutationObserver`). No store schedules during SSR, so this cannot fire on
 	// the server today — but the guard costs nothing and the inconsistency is
 	// the kind of thing a reader auditing the module has to stop and re-check.
-	// Same guard shape as `Editor.svelte`'s own `focusEditorSurface`.
+	// Same guard shape as `state/focus-reclaim.ts`'s `waitForFrameOrSlice`.
 	//
 	// Resolved at CALL time, not captured in a const at construction: a captured
 	// reference would bind before a test's stub (or a late polyfill) installs

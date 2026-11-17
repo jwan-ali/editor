@@ -229,7 +229,7 @@ describe('Editor.svelte mount lifecycle', () => {
 
 describe('Editor.svelte mount soundness after the focus reclaim was rewired', () => {
 	it('still renders the wrap and the document host', async () => {
-		// Deliberately NOT a test of the reclaim itself. `focusEditorSurface` is only
+		// Deliberately NOT a test of the reclaim itself. `createFocusReclaim`'s `focus` is only
 		// reachable from the upload row's three handlers, and reaching it would mean
 		// asserting on `focusEditor` directly — which passes whether or not the
 		// COMPONENT calls it.

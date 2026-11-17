@@ -238,6 +238,33 @@ export function eventInsideContainer(container: Element, event: Event): boolean 
 }
 
 /**
+ * Does this `scroll` event move `container`'s client rect — i.e. is a geometry
+ * measured against it now stale?
+ *
+ * NOT every scroll: a capturing `window` listener sees every scroller in the
+ * document, and closing on the palette's list or the toolbar's overflow
+ * unmounted a table band while the table had not moved a pixel. Only the page
+ * and the container's own subtree can move it.
+ *
+ * A scroll event's target is the scrolling ELEMENT, or the document for a
+ * viewport scroll — nothing else fires one — so a non-element target is the
+ * page itself. That is the identity-free test on purpose: `window` is not
+ * reliably the same object in a test runner, and `scroll` is also dispatched at
+ * it synthetically.
+ *
+ * `container` absent answers "only the page", which is the conservative half:
+ * an unknown container cannot be claimed to hold the scroller.
+ */
+export function scrollMovesContainer(event: Event, container: Element | null | undefined): boolean {
+	if (!asElement(event.target)) return true;
+	if (typeof document !== 'undefined') {
+		const viewport = document.scrollingElement ?? document.documentElement;
+		if (event.target === viewport || event.target === document.documentElement) return true;
+	}
+	return Boolean(container && eventInsideContainer(container, event));
+}
+
+/**
  * Is `node` the shadow HOST of the tree that contains `container`? The
  * `relatedTarget` half of {@link eventInsideContainer}'s rule: a delegated focus
  * handler sees the retargeted host, so `contains` reads "focus left" for a move

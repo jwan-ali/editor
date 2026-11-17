@@ -386,7 +386,7 @@ export const TOUCH_FOCUS_QUIET_MS = 500;
  * caret-anchored inside the document, while handles/panels anchor to chrome
  * the popup must never cover. */
 export const SLASH_POPUP_Z_INDEX = 'var(--ed-z-slash, 50)';
-/** Iterations Editor.svelte's `focusEditorSurface` will spin waiting for the
+/** Iterations `createFocusReclaim`'s `focus` (`state/focus-reclaim.ts`) will spin waiting for the
  * async tiptap mount to resolve before focusing the surface anyway. ~2s at
  * 60fps: long enough to cover a slow chunk load on a cold cache, short enough
  * that a mount that never lands (a failed import) still hands focus back

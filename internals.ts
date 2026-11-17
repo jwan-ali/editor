@@ -231,6 +231,8 @@ export {
 	// The shadow-safe pointer gate for a listener bound to `window`, where
 	// `e.target` is retargeted to the shadow host.
 	eventInsideContainer,
+	// Its scroll-side sibling: which scrolls move a container's client rect.
+	scrollMovesContainer,
 	isContainingShadowHost,
 	// The viewport listener pair, which owns the capture so add and remove cannot
 	// drift onto two different `VisualViewport`s. `captureVisualViewport` is

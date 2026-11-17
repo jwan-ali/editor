@@ -540,7 +540,7 @@
 	/* `.ed-scrollmore` is a VIEW affordance, not chrome, but it is the one that
 	   prints worst: an `absolute; bottom: 0` gradient over the card with the
 	   literal words "More below" across the last line of the document. It
-	   renders whenever `hasMoreBelow` (`Editor.svelte`), which is true for
+	   renders whenever `moreBelow.visible` (`Editor.svelte`, from `state/more-below.svelte.ts`), which is true for
 	   any document taller than the clamp — i.e. every document worth printing. */
 	.ed-scrollmore {
 		display: none !important;
