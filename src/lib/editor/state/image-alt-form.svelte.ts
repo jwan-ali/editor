@@ -60,8 +60,9 @@ export function createImageAltFormState(opts: {
    */
   function openForm(editor: Editor, menu: ImageAltTarget): boolean {
     if (!latch.guard()) return false;
-    if (opts.getReadonly() || menu.type !== "image" || !selectImageElement(editor, menu.el))
-      return false;
+    if (opts.getReadonly() || menu.type !== "image") return false;
+    // Unfocused: the form takes focus below.
+    if (!selectImageElement(editor, menu.el, true, false)) return false;
     let next: string;
     try {
       const attrs = editor.getAttributes("image");

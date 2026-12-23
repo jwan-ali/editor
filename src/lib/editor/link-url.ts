@@ -586,10 +586,13 @@ export function applyLink(
   // spaces while the dialog holds raw newlines, so an exact compare
   // mis-detected unchanged multi-line text as edited.
   if (text) {
+    // A caret in a link targets ALL of it. Compared as "", the label lost its formatting.
+    if (sel.empty && focusedChain(editor).extendMarkRange("link").run() === false) return "failed";
+    const target = editor.state.selection;
     let current = "";
-    if (!sel.empty) {
+    if (!target.empty) {
       try {
-        current = editor.state.doc.textBetween(sel.from, sel.to, " ");
+        current = editor.state.doc.textBetween(target.from, target.to, " ");
       } catch (error) {
         // Selection out of range after unmount/schema change — treat as
         // empty. Reported rather than swallowed: unlike the other
@@ -616,7 +619,9 @@ export function applyLink(
       return inserted === false ? "failed" : "applied";
     }
   }
-  return focusedChain(editor).extendMarkRange("link").setLink({ href: url }).run() === false
+  const chain = focusedChain(editor).extendMarkRange("link").setLink({ href: url });
+  // Extending selected the link; a caret goes back where it was.
+  return (sel.empty ? chain.setTextSelection(sel.from) : chain).run() === false
     ? "failed"
     : "applied";
 }

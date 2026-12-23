@@ -475,6 +475,12 @@ are anchor facts (open/copy/editLink) pays nothing per keystroke.
 the user asked for (`openTableMenu`, `Alt+Shift+T` / the ContextMenu key), which marks its target
 `tableMenu: true`; the AUTOMATIC selection bubble has no table group.
 
+**An image bubble stays over its own selected image.** A node selection is non-empty, and moving
+focus into the bubble blurs the editor, whose refresh then swapped in the text bubble. So
+`refreshContextMenu` leaves an `image` target alone while the selected node is its anchor. Arrowing
+onto an image still shows the text bubble: the image actions are asked for with the context-menu
+key, which `contextTargetAtSelection` answers from `nodeDOM` (`domAtPos` returns the parent).
+
 **The on-request menu has its own lifetime.** It is a `text` target that opens at a bare caret or
 over a `CellSelection`, both of which close an automatic text bubble. So `refreshContextMenu` keeps
 a `tableMenu` target while the selection is where it was opened and `mergeOrSplitEnabled` still

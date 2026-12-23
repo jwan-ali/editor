@@ -13,6 +13,7 @@ import { claimEscape } from "@ja/ui";
 import { DEV } from "esm-env";
 import { untrack } from "svelte";
 import type { Editor, EditorOptions } from "@tiptap/core";
+import type { Node as ProseNode } from "@tiptap/pm/model";
 import type { EditorMenusConfig } from "./editor-menus";
 import {
   setSlashErrorHandler,
@@ -104,6 +105,8 @@ type EditorInstanceDeps = {
    * XHR arm (real progress) and the `fetch` arm, so the palette ran a
    * different transport from every other upload surface. */
   uploadProgress?: (p: UploadProgress) => void;
+  /** Focus the row handle of the caret's table cell; `false` when there is none. */
+  focusTableHandle?: () => boolean;
   /** False once the component has unmounted; aborts the async-load race. */
   isAlive: () => boolean;
   /** Live read of the host's update handler (same getter idiom as the
@@ -527,7 +530,12 @@ function contextTargetAtSelection(
   containerEl: HTMLDivElement | undefined,
 ): BubbleTarget | null {
   try {
-    const node = ed.view.domAtPos(ed.state.selection.from).node;
+    // A selected image is a node selection, and `domAtPos` answers with its parent.
+    const { from, node: selected } = ed.state.selection as { from: number; node?: ProseNode };
+    const node =
+      selected?.type.name === "image"
+        ? (ed.view.nodeDOM(from) as Node)
+        : ed.view.domAtPos(from).node;
     // `asElement`, not `instanceof Element` — see `menu-dom.ts`'s note on
     // realms. In a cross-document editor the test was false for an
     // ordinary image node, so the fallback resolved the context target to
@@ -540,6 +548,14 @@ function contextTargetAtSelection(
     }
     return null;
   }
+}
+
+/** `Alt+Shift+T`. macOS Option types a symbol in `key`, so there `code` answers. */
+function isTableKey(e: KeyboardEvent): boolean {
+  if (typeof e.key !== "string") return false;
+  return (
+    e.key.toLowerCase() === "t" || (e.code === "KeyT" && !e.ctrlKey && !/^[a-z]$/i.test(e.key))
+  );
 }
 
 /**
@@ -755,8 +771,7 @@ function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) => void 
       ctx.editor.isEditable !== false &&
       e.altKey &&
       e.shiftKey &&
-      typeof e.key === "string" &&
-      e.key.toLowerCase() === "t"
+      isTableKey(e)
     ) {
       // Same guard as Ctrl+K above. In edit mode this listener is bound to
       // the wrapper, which CONTAINS the find bar and the link form, so
@@ -771,6 +786,11 @@ function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) => void 
         // above, and for the same reason: a focus failure has no status
         // row, and the bubble's guards already handle the torn-down case.
         fireAndForget(ctx.bubble.focusContextMenu());
+        return;
+      }
+      // Nothing to merge or split: go to the handle that opens the row actions.
+      if (ctx.deps.focusTableHandle?.()) {
+        e.preventDefault();
         return;
       }
     }

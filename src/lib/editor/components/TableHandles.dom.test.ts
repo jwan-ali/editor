@@ -112,6 +112,7 @@ type Mount = {
   announce: ReturnType<typeof vi.fn>;
   editor: Editor;
   chain: Record<string, ReturnType<typeof vi.fn>> & { run: ReturnType<typeof vi.fn> };
+  component: { focusCaretHandle: () => boolean };
   /** Set `.el = null` to simulate the caret leaving the table. */
   cellRef: { el: HTMLTableElement | null };
 };
@@ -161,6 +162,7 @@ async function mountHandles(
   };
   const instance = mount(TableHandles, { target: wrap ?? document.body, props });
   return {
+    component: instance,
     unmount: async () => {
       await unmount(instance);
       restore();
@@ -1397,6 +1399,22 @@ describe("TableHandles.svelte", () => {
     await m.unmount();
   });
 
+  it("Escape leads back to the text only from a handle the shortcut focused", async () => {
+    const m = await mountHandles();
+    expect(m.component.focusCaretHandle()).toBe(true);
+    await nextFrame();
+    const row = document.activeElement as HTMLElement;
+    expect(row.dataset.handle).toBe("row-1");
+    const back = pressEscape(row);
+    expect(back.defaultPrevented, "a dialog around the editor must not get it").toBe(true);
+    expect(m.chain.focus).toHaveBeenCalled();
+
+    // Outside a table there is no handle to go to, and the press is left alone.
+    m.cellRef.el = null;
+    expect(m.component.focusCaretHandle()).toBe(false);
+    await m.unmount();
+  });
+
   it("a keyboard move leaves the band mounted with its handle focused", async () => {
     // The regression: a move re-renders the handle set (the index is part of
     // the element key), so the button that was pressed is unmounted — and the
@@ -1412,9 +1430,15 @@ describe("TableHandles.svelte", () => {
     const handle = handleButtons()[0]!;
     handle.focus();
     handle.dispatchEvent(new Event("focus", { bubbles: false }));
+    // Chrome fires `focusout` on a focused node as it is removed; this DOM does not.
+    const remove = handle.remove.bind(handle);
+    handle.remove = () => {
+      handle.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      remove();
+    };
     handle.dispatchEvent(
       new KeyboardEvent("keydown", {
-        key: "ArrowDown",
+        key: "ArrowUp",
         altKey: true,
         bubbles: true,
         cancelable: true,
@@ -1425,6 +1449,8 @@ describe("TableHandles.svelte", () => {
     await Promise.resolve();
     await Promise.resolve();
     await nextFrame();
+    // Row 2 to row 1: a new key, so the pressed button was replaced.
+    expect(handle.isConnected).toBe(false);
     expect(handleButtons()).toHaveLength(2);
     expect(
       document.activeElement?.classList.contains("tbl-handle"),

@@ -451,6 +451,53 @@ describe("wireEditorInstance", () => {
     }
   });
 
+  // With nothing to merge or split the key goes to the row handle, and it is only
+  // consumed when there was one to go to.
+  it.each([
+    ["t", "KeyT", true],
+    // macOS Option types a symbol; the physical key still answers.
+    ["\u02C7", "KeyT", true],
+    // A layout where that key is another letter keeps its own meaning.
+    ["y", "KeyT", false],
+  ])("Alt+Shift+T with key %s reaches the table handle", async (key, code, matches) => {
+    for (const found of [true, false]) {
+      const focusTableHandle = vi.fn(() => found);
+      const deps = makeDeps({ focusTableHandle });
+      await trackedWireEditorInstance(deps);
+      const event = new KeyboardEvent("keydown", {
+        key,
+        code,
+        altKey: true,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      deps.containerEl.dispatchEvent(event);
+      expect(focusTableHandle).toHaveBeenCalledTimes(matches ? 1 : 0);
+      expect(event.defaultPrevented).toBe(matches && found);
+    }
+  });
+
+  it("the context-menu key over a selected image opens the image actions", async () => {
+    const deps = makeDeps({
+      getMenus: () =>
+        ({ enabled: true, image: { event: "hover", edit: [], readonly: [] } }) as never,
+    });
+    const image = document.createElement("img");
+    deps.containerEl.appendChild(image);
+    // `domAtPos` answers with the parent for a node selection, as ProseMirror does.
+    Object.assign(editorStub as object, {
+      state: { selection: { from: 3, to: 4, empty: false, node: { type: { name: "image" } } } },
+      view: { nodeDOM: () => image, domAtPos: () => ({ node: deps.containerEl }) },
+    });
+    await trackedWireEditorInstance(deps);
+    deps.containerEl.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }),
+    );
+    const bubble = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+    expect(bubble.openContextMenu).toHaveBeenCalledWith("image", image);
+  });
+
   it("Mod+Shift+M merges or splits without a selection", async () => {
     // The keyboard route to a table command the selection bubble cannot reach on
     // its own: an empty merged cell has nothing to select. Driven through the

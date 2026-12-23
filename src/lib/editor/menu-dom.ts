@@ -755,7 +755,12 @@ export const selectElement = (editor: Editor, el: HTMLElement, warn = true): boo
  * expression: same expression, same `undefined`-means-no-check semantics, two
  * functions, only the name differs. See docs/details/editor-focus.md.
  */
-export const selectImageElement = (editor: Editor, el: HTMLElement, warn = true): boolean => {
+export const selectImageElement = (
+  editor: Editor,
+  el: HTMLElement,
+  warn = true,
+  takeFocus = true,
+): boolean => {
   const pos0 = posOfElement(editor, el);
   if (pos0 === null) {
     if (warn) reportDegradation("context-menu image anchor detached — action skipped.");
@@ -770,7 +775,8 @@ export const selectImageElement = (editor: Editor, el: HTMLElement, warn = true)
     }
     if (!node || node.type.name !== "image") return false;
     if (!positionInDoc(docSize(editor), pos)) return false;
-    return focusedChain(editor).setNodeSelection(pos).run() !== false;
+    const chain = takeFocus ? focusedChain(editor) : editor.chain();
+    return chain.setNodeSelection(pos).run() !== false;
   } catch (error) {
     reportDegradation("image selection failed.", error);
     return false;

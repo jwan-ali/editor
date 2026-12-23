@@ -131,6 +131,7 @@
 	// silent re-measure bug.
 	let wrapEl = $state<HTMLDivElement | undefined>();
 	let containerEl = $state<HTMLDivElement | undefined>();
+	let tableHandles = $state<ReturnType<typeof TableHandles> | undefined>();
 
 	// Portable upload: no baked-in endpoint. A host supplies `uploadUrl` or
 	// `uploadImage`, and the third argument selects the XHR transport (fetch
@@ -497,6 +498,7 @@
 				getMenus: () => menus,
 				containerEl,
 				wrapEl,
+				focusTableHandle: () => tableHandles?.focusCaretHandle() ?? false,
 				panel,
 				bubble,
 				toolbar,
@@ -699,6 +701,7 @@
 	     meets eight "Row N actions" buttons before the article. -->
 	{#if !viewOnly && menusEnableTableHandles(menus)}
 		<TableHandles
+			bind:this={tableHandles}
 			editor={instance?.editor ?? null}
 			runAction={runContextAction}
 			{menus}

@@ -15,6 +15,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { readSource } from "./testing/read-source";
+import { TEXT_COLORS } from "./constants";
 
 const CSS = readSource(resolve(import.meta.dirname, "tokens.css"));
 // Most values are references to the kit's tokens, so both files are read.
@@ -250,5 +251,119 @@ describe.each(["light", "dark"] as const)("%s derived tokens", (theme) => {
       `${theme}: --ed-ctl-border luminance ${measured.toFixed(4)} is not between --ed-muted-fg (${low === inkL ? inkL : surfaceL}) and the surface`,
     ).toBeGreaterThan(low);
     expect(measured).toBeLessThan(high);
+  });
+});
+
+// A fill one step off the bar's colour is invisible as a state (1.00:1 in dark),
+// so the pressed buttons carry a ring in the control-boundary token measured above.
+describe("pressed state", () => {
+  it("rings every pressed toolbar and bubble button", () => {
+    const chrome = readSource(resolve(import.meta.dirname, "editor-chrome.css"));
+    expect(chrome).toMatch(
+      /\.ed-tbb\.is-on,\s*\.ed-trig\.is-on,\s*\.ed-cmb\.is-on\s*\{\s*box-shadow:\s*inset 0 0 0 1px var\(--ed-ctl-border\);/,
+    );
+  });
+});
+
+// A selected image has no caret, so without this a keyboard user cannot see it.
+describe("selected image", () => {
+  it("wears the module's focus ring", () => {
+    const prose = readSource(resolve(import.meta.dirname, "editor-prose.css"));
+    expect(prose).toMatch(
+      /img\.ProseMirror-selectednode\s*\{\s*outline:\s*var\(--ed-ring-outline\);/,
+    );
+  });
+});
+
+// The arrows move this selection and Enter runs it, so it has to be seen.
+describe("slash menu selection", () => {
+  it("rings the selected row", () => {
+    const list = readSource(resolve(import.meta.dirname, "SlashCommandList.svelte"));
+    expect(list).toMatch(
+      /\.sc-item\.is-on\s*\{[^}]*box-shadow:\s*inset 0 0 0 1px var\(--ed-ctl-border\);/,
+    );
+  });
+});
+
+/** CSS `oklch(from <color> clamp(min, l, max) c h)`, out-of-gamut channels clipped as Chromium does. */
+function clampLightness({ r, g, b }: Rgba, min: number, max: number): Rgba {
+  const linear = (v: number) =>
+    v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4;
+  const [lr, lg, lb] = [linear(r), linear(g), linear(b)];
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+  const L = Math.min(max, Math.max(min, 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s));
+  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  const l3 = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+  const m3 = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+  const s3 = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  const encode = (v: number) => {
+    const c = Math.min(1, Math.max(0, v));
+    return 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+  };
+  return {
+    r: encode(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3),
+    g: encode(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3),
+    b: encode(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3),
+    a: 1,
+  };
+}
+
+/** The lowest answer over an sRGB grid: what a pasted colour can be. */
+function worstOfAnyColour(ratio: (colour: Rgba) => number): number {
+  const steps = Array.from({ length: 18 }, (_, i) => i * 15);
+  let worst = Infinity;
+  for (const r of steps)
+    for (const g of steps) for (const b of steps) worst = Math.min(worst, ratio({ r, g, b, a: 1 }));
+  return worst;
+}
+
+describe("authored text colour on a light theme", () => {
+  const prose = readSource(resolve(import.meta.dirname, "editor-prose.css"));
+  const cap = Number(
+    /color:\s*oklch\(from var\(--ed-authored-color\) min\(l, ([\d.]+)\) c h\);/.exec(prose)?.[1],
+  );
+  // The darkest light surface text sits on (table headers, `--ed-muted-bg`).
+  const surface = toRgba(token("light", "--ed-muted-bg")!)!;
+  const ratio = (colour: Rgba) => contrast(clampLightness(colour, 0, cap), surface);
+
+  it("reads at 4.5:1 for every swatch", () => {
+    for (const hex of TEXT_COLORS) expect(ratio(toRgba(hex)!), hex).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("reads at 4.5:1 for any colour, pasted ones included", () => {
+    expect(worstOfAnyColour(ratio)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("authored text colour on a dark theme", () => {
+  const prose = readSource(resolve(import.meta.dirname, "editor-prose.css"));
+  const [, percent, floor] =
+    /oklch\(from color-mix\(in srgb, var\(--ed-authored-color\) (\d+)%, #fff\) max\(l, ([\d.]+)\) c h\)/.exec(
+      prose,
+    ) ?? [];
+  const share = Number(percent) / 100;
+  const mixed = ({ r, g, b }: Rgba): Rgba => {
+    const channel = (v: number) => v * share + 255 * (1 - share);
+    return { r: channel(r), g: channel(g), b: channel(b), a: 1 };
+  };
+  const painted = (colour: Rgba) => clampLightness(mixed(colour), Number(floor), 1);
+  // The lightest dark surface text sits on.
+  const surface = toRgba(token("dark", "--ed-muted-bg")!)!;
+
+  // Explicit black arrives with pasted text and was 2:1 under the mix alone.
+  it("reads at 4.5:1 for any colour, pasted ones included", () => {
+    expect(worstOfAnyColour((c) => contrast(painted(c), surface))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("leaves every swatch as the mix painted it", () => {
+    for (const hex of TEXT_COLORS) {
+      const colour = toRgba(hex)!;
+      const [after, before] = [painted(colour), mixed(colour)];
+      for (const key of ["r", "g", "b"] as const)
+        expect(after[key], hex).toBeCloseTo(before[key], 0);
+    }
   });
 });

@@ -76,7 +76,7 @@
 		value?: string;
 		input?: HTMLInputElement | null;
 		placeholder?: string;
-		attrs?: HTMLInputAttributes;
+		attrs?: Omit<HTMLInputAttributes, 'size'>;
 		type?: HTMLInputAttributes['type'];
 		inputmode?: HTMLInputAttributes['inputmode'];
 		class?: string;

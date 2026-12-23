@@ -4,11 +4,14 @@ import { existsSync, readdirSync } from "node:fs";
 import { blankSourceComments } from "../testing/fence-blank";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { Editor } from "@tiptap/core";
 import { createContextMenuState } from "./context-menu.svelte";
 import type { MenuId } from "./panel.svelte";
 import { editorMenus } from "../editor-menus";
 import { readSource } from "../testing/read-source";
+import { Editor } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
+import { applyLink } from "../link-url";
+import { SafeLink } from "../safe-link";
 
 /**
  * Runs `handle` on a pointermove the way production does: dispatched on a node
@@ -919,6 +922,67 @@ describe("context-menu state", () => {
     expect(s.contextImageAlt).toBe("Network diagram");
   });
 
+  // `focus()` lands a frame later, so a command that takes it here would pull
+  // focus out of the form a keyboard user just opened.
+  it.each([
+    ["link", "editLink"],
+    ["image", "editImage"],
+  ] as const)("opening the %s form does not focus the document", (type, hook) => {
+    const chain: Record<string, ReturnType<typeof vi.fn>> = {};
+    for (const name of ["focus", "setTextSelection", "setNodeSelection"])
+      chain[name] = vi.fn(() => chain);
+    chain.run = vi.fn(() => true);
+    const editor = {
+      isDestroyed: false,
+      state: {
+        doc: { nodeAt: () => ({ type: { name: "image" } }), textBetween: () => "" },
+        selection: { from: 0, to: 0, empty: true },
+      },
+      view: { posAtDOM: () => 1 },
+      chain: () => chain,
+      getAttributes: () => ({}),
+      isActive: () => false,
+    } as never;
+    const s = makeState({ getEditor: () => editor });
+    s.openContextMenu(type, document.createElement(type === "link" ? "a" : "img"));
+    expect(s.runMenuAction({ id: hook, label: "Edit", hook })).toBe(true);
+    expect(chain.run).toHaveBeenCalled();
+    expect(chain.focus).not.toHaveBeenCalled();
+  });
+
+  // Focusing the bubble blurs the editor, which refreshes: a selected image is a
+  // non-empty selection, and would swap in the text bubble.
+  it("an image bubble stays over its own selected image", () => {
+    const container = document.createElement("div");
+    const image = document.createElement("img");
+    container.appendChild(image);
+    document.body.appendChild(container);
+    const selection = { from: 3, to: 4, empty: false, node: {} };
+    const editor = {
+      isDestroyed: false,
+      state: { selection, doc: { textBetween: () => "" } },
+      view: {
+        nodeDOM: () => image,
+        coordsAtPos: () => ({ top: 10, bottom: 20, left: 10, right: 20 }),
+      },
+      isActive: () => false,
+      getAttributes: () => ({}),
+    } as never;
+    const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
+    try {
+      s.openContextMenu("image", image);
+      s.refreshContextMenu();
+      expect(s.contextMenu?.type).toBe("image");
+      // Another selection is the text bubble's again.
+      Object.assign(selection, { from: 0, to: 2, node: undefined });
+      s.refreshContextMenu();
+      expect(s.contextMenu?.type).toBe("text");
+    } finally {
+      s.destroy();
+      container.remove();
+    }
+  });
+
   it("a LIVE subordinate form is reset by any bubble opening behind it", () => {
     // The type-agnostic half of the rule. A geometry-only refresh rebuilds the
     // menu from the same anchor, so keying the reset on the incoming TYPE is
@@ -1023,13 +1087,12 @@ describe("context-menu state", () => {
     expect(s.contextLinkText).toBe("Draft label");
   });
 
-  it("seeds the anchor label without splitting a surrogate pair", async () => {
-    // `editLink` seeds the form's display text from `menu.el.textContent`,
-    // capped at `FIND_SEED_MAX_CHARS`. Capping with `String#slice` cuts UTF-16
-    // CODE UNITS, so an emoji straddling the boundary leaves a lone surrogate
-    // in the field — and then in the document on apply. The cap is
-    // `Array.from`-based for the same reason `ImageForm.clampedAlt` and
-    // `sanitizeImageAlt` are.
+  // Apply writes a changed label back, so a truncated seed would cut the link
+  // text. Over the ceiling the field stays empty, which means "keep".
+  it.each([
+    ["a long label", `${"a".repeat(150)}😀tail`, true],
+    ["an over-long label", "a".repeat(401), false],
+  ])("seeds %s whole or not at all", async (_name, label, seeded) => {
     const chain = { focus: () => chain, setTextSelection: () => chain, run: () => true };
     const editor = {
       isDestroyed: false,
@@ -1042,9 +1105,7 @@ describe("context-menu state", () => {
     const s = makeState({ getEditor: () => editor });
     const el = document.createElement("a");
     el.setAttribute("href", "https://example.com");
-    // 99 ASCII code units, then an emoji whose high surrogate is code unit
-    // 100 — exactly the boundary a UTF-16 slice cuts at.
-    el.textContent = `${"a".repeat(99)}😀tail`;
+    el.textContent = label;
     document.body.appendChild(el);
     try {
       s.openContextMenu("link", el);
@@ -1054,13 +1115,43 @@ describe("context-menu state", () => {
       ).toBe(true);
       // The reseed runs after `openLinkForm`'s `tick()`.
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(s.contextLinkText).toBe(`${"a".repeat(99)}😀`);
-      expect(s.contextLinkText, "a lone surrogate reached the field").not.toMatch(
-        /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
-      );
+      expect(s.contextLinkText).toBe(seeded ? label : "");
     } finally {
       s.destroy();
       el.remove();
+    }
+  });
+
+  // On a real document: the two halves (where the hook parks the caret, what
+  // `applyLink` compares against) are only wrong together, and a stub sees neither.
+  it.each([
+    ["after other text", "<p>Go to ", "</p>"],
+    ["opening its paragraph", "<p>", " now</p>"],
+  ])("editing a link %s keeps one link and its formatting", async (_name, before, after) => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const editor = new Editor({
+      element: host,
+      extensions: [StarterKit.configure({ link: false }), SafeLink],
+      content: `${before}<a href="https://old.example">very <strong>bold</strong> site</a>${after}`,
+    });
+    const s = makeState({ getEditor: () => editor });
+    try {
+      const text = editor.getText();
+      s.openContextMenu("link", host.querySelector("a")!);
+      s.runMenuAction({ id: "editLink", label: "Edit link", hook: "editLink" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const caret = editor.state.selection.from;
+      expect(applyLink(editor, "https://new.example", s.contextLinkText)).toBe("applied");
+      expect(editor.getText()).toBe(text);
+      expect(editor.getHTML()).not.toContain("old.example");
+      expect(editor.getHTML()).toContain("<strong>bold</strong>");
+      expect(editor.state.selection.empty).toBe(true);
+      expect(editor.state.selection.from).toBe(caret);
+    } finally {
+      s.destroy();
+      editor.destroy();
+      host.remove();
     }
   });
 

@@ -79,6 +79,11 @@ first two reports zero offenders while the site sits outside the seam. Naming
 the third policy is the only repair: exempting the site would leave the fence
 honest and the module not.
 
+**A command that opens a form takes NO focus.** tiptap's `focus` lands a frame later, after the
+form has focused its own field, so `editLink` and the image alt opener use a bare
+`editor.chain()` (`selectImageElement(…, takeFocus = false)`). A mouse press hides the fault: the
+editor still holds focus, so `focus` is a no-op. A keyboard press does not.
+
 `focusedChain` itself is the ONE spelling of the first two, and `menu-dom.dom.test.ts`
 fences the shorthand back out. The reclaim half — the one caller that passes
 `false` — is `focusEditor`, below.

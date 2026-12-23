@@ -429,6 +429,22 @@ reads as a focus state it is not — so it has its own token at the same
 **a token is not a name for a value, it is a name for a DECISION.** Two surfaces
 wanting the same colour is not a reason to share the token.
 
+## Authored text colour
+
+The document stores the colour the author picked (`--ed-authored-color`); the stylesheet decides
+how it is painted. On a light page it caps OKLCH lightness at 0.48 (`oklch(from … min(l, 0.48) c h)`),
+which keeps the hue, leaves dark colours alone and reads at 4.5:1 on the darkest light surface for
+any colour, pasted ones included. A percentage of black could not: enough to rescue yellow muddies
+every other swatch. `tokens-contrast.test.ts` reads the cap from the stylesheet and measures it.
+
+On a dark page the 72% white mix stays, and lightness is then floored at 0.66. The mix alone left
+dark authored colours unreadable (pasted black was 2:1). Every swatch already sits above the floor,
+so only those colours move.
+
+Each rule sits in its own `@supports`; an engine without relative colour syntax keeps the 90% mix.
+Highlighted text is unaffected (the constant ink). The swatches still show the picked colour, so a
+yellow swatch paints as a dark gold on a light page.
+
 ## The syntax-highlighting palette: `--ed-code-*`
 
 **The palette is eight tokens, declared in both theme branches of `tokens.css`**

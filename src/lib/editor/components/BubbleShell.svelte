@@ -22,10 +22,11 @@
 	import {
 		handleBubbleKeys,
 		CONTENTEDITABLE_SELECTOR,
+		isComposing,
 		TEXT_FIELD_SELECTOR,
 		type BubbleKeysOptions
 	} from '../roving';
-	import { composedElementFromEvent } from '../menu-dom';
+	import { asNode, composedElementFromEvent, isContainingShadowHost } from '../menu-dom';
 
 	let {
 		/** The element, for the callers that read geometry off it. */
@@ -142,10 +143,29 @@
 	);
 
 	/** One merged object per change, not a spread per keydown. */
-	const mergedKeys = $derived<BubbleKeysOptions>({ ...keys, arrows: keys.arrows ?? roveArrows });
+	const mergedKeys = $derived<BubbleKeysOptions>({
+		...keys,
+		arrows: keys.arrows ?? roveArrows,
+		nativeTab: role === 'dialog'
+	});
+
+	// A dialog closes when a TAB takes focus out of it. Cancel, Apply and Escape
+	// move focus out too, and must not. See docs/details/editor-keyboard.md.
+	let tabbing = false;
 
 	function onKeydown(e: KeyboardEvent) {
+		tabbing = role === 'dialog' && e.key === 'Tab' && !isComposing(e);
 		handleBubbleKeys(e, mergedKeys);
+	}
+
+	function onFocusOut(e: FocusEvent) {
+		// The caller first: it releases the focus latch, so the close below does
+		// not pull the caret back from wherever Tab went.
+		onfocusout?.(e);
+		const next = asNode(e.relatedTarget);
+		if (!tabbing || !next || !element) return;
+		if (element.contains(next) || isContainingShadowHost(next, element)) return;
+		keys.close();
 	}
 </script>
 
@@ -197,8 +217,9 @@
 		e.preventDefault();
 	}}
 	onkeydown={onKeydown}
+	onkeyup={() => (tabbing = false)}
 	onfocusin={onfocus}
-	{onfocusout}
+	onfocusout={onFocusOut}
 >
 	{@render children?.()}
 </div>

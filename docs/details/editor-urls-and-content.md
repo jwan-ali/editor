@@ -170,6 +170,12 @@ the module's stated contract in the one place that writes an `href` into the doc
 the shape that becomes a hole when either half changes. Both orders reject the same values
 today, so the difference is structural rather than live.
 
+**Apply compares the label against the whole link.** With a caret inside a link, `applyLink`
+extends to the mark range before asking whether the display text changed, and puts the caret back
+afterwards. Compared against the empty selection, every label read as changed and was rewritten as
+plain text, losing bold and colour. A changed text is written back, so the form seeds a label whole
+or leaves the field empty ("keep"); a truncated seed would cut the link.
+
 **It does not coerce.** The gate takes `unknown` and answers `null` for a non-string, so
 `safeHrefOrNull({a: 1})` is `null` rather than `'[object Object]'` — the value
 `extensions.ts`'s image renderer would have written into `markdownDestination(src)` as

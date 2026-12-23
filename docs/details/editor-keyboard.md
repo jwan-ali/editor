@@ -9,6 +9,8 @@ trigger, Tab/Shift+Tab dismisses without trapping so the browser moves focus out
 rove). A DIALOG with several controls opts out of the Tab half through
 `PANEL_TRAITS[id].dialog` (find and link): dismissing on Tab made every control after the
 first field pointer-only, so Tab stays native and the panel closes when focus LEAVES it.
+A `dialog` BUBBLE (link card, link form, alt-text form) does the same: see
+[A dialog bubble keeps Tab](#a-dialog-bubble-keeps-tab).
 
 Consumers: panel state (`panelKeys` — Escape closes even from inputs and `preventDefault`s
 so the mount handler skips its double-close; the find bar's own inputs stopPropagation
@@ -168,6 +170,19 @@ dialog. A focus lost to nowhere (`relatedTarget` null: a window blur, a click on
 own padding) does not close. Dialogs also close on Escape, on their own close button and on
 an outside pointerdown.
 
+## A dialog bubble keeps Tab
+
+`BubbleShell` derives this from its `role`, as it does the arrow axis. A `toolbar` bubble (the
+action rows) is dismissed by Tab. A `dialog` bubble passes `nativeTab`, so `handleBubbleKeys`
+leaves the key to the browser, and the shell closes the bubble once that Tab has put focus on a
+node outside it.
+
+It differs from `PanelShell` in one way: only a departure caused by TAB closes. A bubble form's
+Cancel, Apply and Escape hand focus back to the document while the shell is still a `dialog`, and
+closing on any `focusout` would take the preview card away with the form. The shell calls the
+caller's `onfocusout` before `close`, so the focus latch is released and the close does not pull
+the caret back from wherever Tab went.
+
 ## A surface that closes on Escape claims the press
 
 The kit's `Dialog` and `Drawer` listen for Escape on `document`, so a press that closes something
@@ -265,7 +280,8 @@ its own Tab arm (scoped close, no `preventDefault`, no trigger refocus) because 
 Escape arm carries policy — the `find`/`link` trigger-refocus exception — that a shared
 helper does not, and collapsing those two would have been the wrong repair.
 
-**A bubble's dismissal is ASYMMETRIC, and the asymmetry is the point.** Escape reclaims the
+**A bubble's dismissal is ASYMMETRIC, and the asymmetry is the point.** (Tab dismisses only a
+`toolbar` bubble; a `dialog` one [keeps it](#a-dialog-bubble-keeps-tab).) Escape reclaims the
 caret — a bubble has no trigger, so the document is the only thing to send focus back to — and
 Tab does not, because the browser is already moving focus somewhere else and yanking it back
 would trap the user. That is why the dismissal arm reads the key it saw rather than refocusing
@@ -485,8 +501,8 @@ stops matching the moment the list is edited.
 | `Escape`              | `document` (readonly) / `.tiptap-wrap` (edit) | The edit-mode binding is on the wrapper that CONTAINS the find bar, so toolbar/panel focus still reaches it.                                                                                                                                                                                                                                                        |
 | `Ctrl/Cmd+F`          | same                                          | Opens find, except from a modal the editor is not in (`enclosingModal`: `aria-modal`, or a native `showModal()` dialog), where native find keeps the key. Plus a document-capture bridge that re-opens find from the code-language menu, which mounts on the editor's `.tiptap-wrap` when one exists and only reaches the document for a host that renders no wrap. |
 | `Ctrl/Cmd+K`          | same                                          | Opens the shared link form.                                                                                                                                                                                                                                                                                                                                         |
-| `ContextMenu` / `F10` | same                                          | Focuses the editor action bubble. In a table with nothing to merge or split, a text selection gets the text bubble and a bare caret keeps the browser's menu.                                                                                                                                                                                                       |
-| `Alt+Shift+T`         | same                                          | Opens the table bubble. It did not run the typing guard, so it opened the table bubble mid-query. Only over a merged cell or a multi-cell selection; elsewhere the press is left alone.                                                                                                                                                                             |
+| `ContextMenu` / `F10` | same                                          | Focuses the editor action bubble. A selected image gets the image actions. In a table with nothing to merge or split, a text selection gets the text bubble and a bare caret keeps the browser's menu.                                                                                                                                                              |
+| `Alt+Shift+T`         | same                                          | Over a merged cell or a multi-cell selection, opens the merge/split bubble. Elsewhere in a table, focuses the current row's handle ([editor-tables.md](editor-tables.md#reaching-the-handles-from-the-keyboard)). Outside a table the press is left alone. Runs the typing guard, so it cannot fire mid-query in the find bar.                                      |
 | `Ctrl/Cmd+Shift+M`    | same                                          | Merges the selected cells, or splits the caret's merged cell. A raw-DOM arm because `extensions.ts` cannot statically reach `table-handles`; no toolbar row advertises it, so it is not in `SHORTCUTS`.                                                                                                                                                             |
 
 The floating tooltip has its own Escape arm outside this bundle: `doc-listeners.ts` hands
@@ -596,7 +612,7 @@ shortcut table. It asserts every control's visible `kbd` chip and its `aria-keys
 derived from the same `SHORTCUTS` row, pins the whole keymap, and adds a second case pinning
 the _other_ direction — a toolbar binding `mount-editor.ts` registers that no row advertises.
 Add the row when you add the keymap branch, not after. A binding no button performs has no row:
-`Alt+Shift+T` (the menu of a table the caret is in) and `Mod+Shift+M` (merge or split).
+`Alt+Shift+T` (the menu or row handle of a table the caret is in) and `Mod+Shift+M` (merge or split).
 
 Shortcut labels are platform-aware via `kbShortcut` (the platform is sniffed lazily once and
 memoized — `userAgentData.platform` with `navigator.platform` fallback, never baked in at

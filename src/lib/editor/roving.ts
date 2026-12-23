@@ -576,6 +576,8 @@ export type BubbleKeysOptions = {
    * states in its ARIA.
    */
   arrows?: "vertical" | "both" | "horizontal";
+  /** A dialog surface: Tab moves among its controls. Set by `BubbleShell`. */
+  nativeTab?: boolean;
 };
 
 /**
@@ -593,12 +595,8 @@ export type BubbleKeysOptions = {
  * reaching the roving dispatch means the key was neither Escape nor Tab.
  */
 export function handleBubbleKeys(e: KeyboardEvent, opts: BubbleKeysOptions): boolean {
-  // Dismissal FIRST, above the typing guard. The guard is about ARROWS — they
-  // must not be hijacked inside a text field — and it must stay BELOW the
-  // dismissal keys, or Tab out of the bubble's link form (URL, display text,
-  // alt) is consumed by nothing at all: focus leaves the `role="dialog"` with
-  // no dismiss and no reclaim, and the blur-close is exempted while the form is
-  // open, so the bubble stays up describing a selection the user has left.
+  // Dismissal sits above the typing guard, which is about arrows only.
+  if (opts.nativeTab && e.key === "Tab") return false;
   const wasEscape = e.key === "Escape";
   if (handleDismissKeys(e, opts.close, null)) {
     // Escape reclaims the caret; Tab does not, because the browser is already

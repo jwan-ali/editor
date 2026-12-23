@@ -314,6 +314,7 @@
 		   wrong. See the rule in `editor-chrome.css`. */
 		background: var(--ed-accent-bg);
 		color: var(--ed-accent-fg);
+		box-shadow: inset 0 0 0 1px var(--ed-ctl-border);
 	}
 	/* The uploading row sets `aria-disabled`, not `disabled` — a menu row that
 	   can still be dismissed must stay focusable, and `:disabled` would also

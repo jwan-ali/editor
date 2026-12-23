@@ -76,6 +76,29 @@ Fixed:
 
 ### Fixed
 
+- Editing a link from its preview card no longer inserts a second link beside it. It did so
+  whenever text came before the link in its paragraph, so check stored documents for a link
+  repeated back to back with the old and the new address.
+- Changing only a link's address keeps its display text and formatting. Bold and colour inside
+  the link were dropped, and a label over 100 characters could be cut to 100. A label over 400
+  characters now leaves "Display text" empty, which keeps it.
+- Tab moves between the controls of the link card, the link form and the alt-text form. It used
+  to close them and drop what was typed. The bubble closes when Tab takes focus out of it.
+- Opening the link form or the alt-text form by keyboard keeps focus in the form.
+- Pressed toolbar and bubble buttons have a ring. Their fill was invisible in dark mode.
+- Image actions work from the keyboard: arrow onto the image, then press the context-menu key or
+  Shift+F10. A selected image now has a focus ring, and its menu is no longer replaced by the
+  text bubble when focus moves into it.
+- Table row and column actions work from the keyboard: Alt+Shift+T focuses the current row's
+  handle, Tab reaches the column handle, and Escape returns to the text. Over a merged cell or a
+  multi-cell selection the key still opens "Merge or split cells".
+- Moving a row or column with Alt+Arrow keeps focus on its handle. Browsers dropped it after one
+  move and removed the handles.
+- Coloured text is readable on the light theme. Colours lighter than 4.5:1 allows are painted
+  darker (yellow reads as dark gold); stored documents keep the colour that was picked.
+- Black and other dark text is readable on the dark theme. Pasted text often carries such a
+  colour. The picker's colours look as before.
+- The slash menu's selected row has a ring. Its fill was barely visible.
 - The upload status row shows during every toolbar, paste and drop upload, with its progress bar
   and Cancel. It used to appear only once there was a message, so a normal upload could not be
   cancelled. Dismissing a message mid-upload keeps the upload's progress.

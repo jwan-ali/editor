@@ -563,6 +563,10 @@ describe("applyLink", () => {
           seen.insertAt = args;
           return api;
         };
+        api.setTextSelection = () => {
+          calls.push("caret");
+          return api;
+        };
         api.run = () => opts.runResult ?? true;
         return api;
       },

@@ -219,6 +219,12 @@ button.ed-trig--lbl {
   background: var(--ed-accent-bg);
   color: var(--ed-accent-fg);
 }
+/* The fill alone is near the bar's own colour, so a ring carries the state (1.4.11). */
+.ed-tbb.is-on,
+.ed-trig.is-on,
+.ed-cmb.is-on {
+  box-shadow: inset 0 0 0 1px var(--ed-ctl-border);
+}
 /* ONE disabled dimming rule for every control that can be disabled. The same
    two declarations were written out per control family, so a fifth family
    would look enabled — an invisible failure rather than a loud one. */

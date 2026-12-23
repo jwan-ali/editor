@@ -551,6 +551,16 @@ rather than extending. Three properties of that fence are load-bearing: the togg
 because an emptied rule styles as little as no rule; and the class-existence check tests a class
 **boundary** rather than `includes`.
 
+**The class must also be seen.** The `is-on` fill is one step off the bar it sits on (identical in
+dark), so the pressed toolbar and bubble buttons carry an inset ring in `--ed-ctl-border`, which
+`tokens-contrast.test.ts` holds at 3:1 against both surfaces (WCAG 1.4.11).
+
+**A selected image wears the focus ring.** A node selection has no caret, so arrowing onto an
+image showed nothing, and the context-menu key that opens its actions had no visible target.
+
+**The slash menu's selected row is ringed the same way.** The arrows move it and Enter runs it,
+and its fill is one step off the popup's own colour.
+
 ## `IconToggle` is a shared component with a DELIBERATE boundary
 
 `IconToggle.svelte` is a tip-wrapped icon button that carries a pressed state, and it exists

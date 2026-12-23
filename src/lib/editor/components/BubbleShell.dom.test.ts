@@ -280,3 +280,59 @@ describe("BubbleShell", () => {
     expect(focusDocument).toHaveBeenCalled();
   });
 });
+
+describe("BubbleShell Tab", () => {
+  function withControls(role: "toolbar" | "dialog") {
+    const close = vi.fn();
+    const onfocusout = vi.fn();
+    const { el } = render({
+      role,
+      onfocusout,
+      keys: { container: null, close, focusDocument: vi.fn() },
+    });
+    const first = document.createElement("input");
+    const last = document.createElement("button");
+    const outside = document.createElement("button");
+    el.append(first, last);
+    document.body.append(outside);
+    const key = (type: "keydown" | "keyup", name = "Tab") =>
+      first.dispatchEvent(new KeyboardEvent(type, { key: name, bubbles: true, cancelable: true }));
+    const leave = (to: Element | null) =>
+      first.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: to }));
+    return { close, onfocusout, first, last, outside, key, leave };
+  }
+
+  it("a toolbar is dismissed by Tab", () => {
+    const { close, key } = withControls("toolbar");
+    key("keydown");
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("a dialog keeps Tab between its controls", () => {
+    const { close, last, key, leave } = withControls("dialog");
+    key("keydown");
+    leave(last);
+    key("keyup");
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("a dialog closes when Tab takes focus out, after the caller's focusout", () => {
+    const { close, onfocusout, outside, key, leave } = withControls("dialog");
+    key("keydown");
+    leave(outside);
+    expect(close).toHaveBeenCalledOnce();
+    expect(onfocusout.mock.invocationCallOrder[0]!).toBeLessThan(
+      close.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("a dialog stays open when focus leaves without a Tab (Cancel, Apply, Escape)", () => {
+    const { close, outside, key, leave } = withControls("dialog");
+    leave(outside);
+    // …and a finished Tab does not arm a later, programmatic departure.
+    key("keydown");
+    key("keyup");
+    leave(outside);
+    expect(close).not.toHaveBeenCalled();
+  });
+});

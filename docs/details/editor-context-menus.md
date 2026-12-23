@@ -217,8 +217,9 @@ runs on every keystroke.
   Display-text and a Link-URL field, then Apply plus an Open-link icon and a
   Remove-link icon; Enter applies, Escape cancels); `bubbleLink` (text menu) edits the live
   selection, while `editLink` first
-  places the caret on the hovered link so the prefill and `extendMarkRange` apply
-  to it. `editImage` selects the anchored image and opens the alt-text form.
+  places the caret one position INSIDE the hovered link so the prefill and `extendMarkRange`
+  apply to it. At the link's start the caret counts as outside it whenever text precedes, and
+  Apply inserted a second link. `editImage` selects the anchored image and opens the alt-text form.
   The hook pattern keeps the registry free of component state.
 - `palette` — `color` / `highlight` render as swatch-grid dropdown panels
   anchored to their trigger (like the toolbar's) instead of buttons — text

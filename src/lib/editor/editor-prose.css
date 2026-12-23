@@ -33,6 +33,12 @@
     color: color-mix(in srgb, var(--ed-authored-color) 90%, #000);
   }
 }
+/* 4.5:1 by OKLCH lightness, keeping hue: capped on light, floored on dark (further down). */
+@supports (color: oklch(from red min(l, 0.5) c h)) {
+  .tiptap-wrap .tiptap [data-ed-color] {
+    color: oklch(from var(--ed-authored-color) min(l, 0.48) c h);
+  }
+}
 /* `[data-ed-highlight]`'s ink is set INLINE by the extension (`extensions.ts`), not
    here. A stylesheet rule at this spot could never take effect: an inline
    `color` beats any stylesheet rule, and that extension is the only producer
@@ -56,6 +62,12 @@
   [data-theme="dark"] .tiptap-wrap .tiptap [data-ed-color],
   .tiptap-wrap[data-theme="dark"] .tiptap [data-ed-color] {
     color: color-mix(in srgb, var(--ed-authored-color) 72%, #fff);
+  }
+}
+@supports (color: oklch(from color-mix(in srgb, red 50%, blue) max(l, 0.5) c h)) {
+  [data-theme="dark"] .tiptap-wrap .tiptap [data-ed-color],
+  .tiptap-wrap[data-theme="dark"] .tiptap [data-ed-color] {
+    color: oklch(from color-mix(in srgb, var(--ed-authored-color) 72%, #fff) max(l, 0.66) c h);
   }
 }
 .tiptap-wrap .tiptap h1 {
@@ -360,6 +372,11 @@
 .tiptap-wrap .tiptap img {
   max-width: 100%;
   border-radius: var(--ed-radius-lg);
+}
+/* A selected image has no caret: without a ring, arrowing onto it shows nothing. */
+.tiptap-wrap .tiptap img.ProseMirror-selectednode {
+  outline: var(--ed-ring-outline);
+  outline-offset: var(--ed-ring-outset);
 }
 .tiptap-wrap .tiptap table {
   width: 100%;

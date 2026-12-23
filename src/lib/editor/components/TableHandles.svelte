@@ -132,6 +132,10 @@
 	// describes the pointer's row or the caret's. The focusout path releases it
 	// rather than leaving it pinned (see `onHandleFocusOut`).
 	let handlesStale = false;
+	/** A rebuild is removing the focused handle. */
+	let resuming = false;
+	/** Reached by `Alt+Shift+T`, so Escape leads back to the text. */
+	let returnOnEscape = false;
 
 	/**
 	 * Liveness for the surface's async continuations (`act`, `resumeBand`, and the band
@@ -468,7 +472,10 @@
 			focusDocument();
 			return;
 		}
+		// Chrome fires `focusout` on a button it REMOVES; honoured, that drops the new set.
+		resuming = true;
 		await tick();
+		resuming = false;
 		if (!alive.guard()) return;
 		const button = overlayEl?.querySelector<HTMLButtonElement>(
 			`[data-handle="${handleKey(handle)}"]`
@@ -486,7 +493,18 @@
 
 	/** Alt+Arrow on a focused handle; `arrowAxis` is the module's ONE arrow→direction
 	 * mapping, so a row band moves vertically and a column band horizontally. */
+	/** `Alt+Shift+T`: Tab in a table moves between cells, so no other key gets here. */
+	export function focusCaretHandle(): boolean {
+		const ed = activeEditor();
+		if (!ed || !handlesEnabled() || !caretCellInfo(ed)) return false;
+		returnOnEscape = true;
+		fireAndForget(resumeBand(ed, 'row'));
+		return true;
+	}
+
 	function onHandleKeyDown(e: KeyboardEvent, handle: HandlePosition) {
+		// An idle Escape is the host's, and a prevented one has already closed something.
+		if (returnOnEscape && !e.defaultPrevented && handleEscape(e, focusDocument, null)) return;
 		if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
 		const delta = arrowAxis(e, handle.side === 'row' ? 'vertical' : 'horizontal');
 		if (!delta) return;
@@ -766,10 +784,12 @@
 
 	function onHandleFocusOut(e: FocusEvent) {
 		focusedHandleKey = null;
+		if (resuming) return;
 		// Focus moved to our own sibling: the mounted band is still the one being
 		// used, so nothing is stale about it and nothing may be dropped. The
 		// sibling's own `focus` handler re-takes the latch from here.
 		if (focusStaysInOverlay(e)) return;
+		returnOnEscape = false;
 		// A refused replacement left a band describing the row the user has
 		// already left (they hovered/tabbed elsewhere while it was frozen). Drop
 		// it instead of pinning it over the new row: the next pointermove or
@@ -793,6 +813,7 @@
 		// The click that ENDS a drag is its release, not a request for the band
 		// bubble — but `detail === 0` is a keyboard/programmatic activation.
 		if (bandDrag.swallowsClick(handle) && e.detail !== 0) return;
+		if (e.detail !== 0) returnOnEscape = false;
 		// REFUSE the open when the band resolves to no buttons, BEFORE any state
 		// write: `bubbleButtons` still holds the previous handle's answer here (it is
 		// derived over the `openHandle` this line sets), which is why the resolver is

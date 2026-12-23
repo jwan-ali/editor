@@ -25,7 +25,7 @@ import {
   rectMidX,
   REPOSITION_EPSILON_PX,
 } from "../placement";
-import { composedElementFromEvent, focusedChain, isDetached } from "../menu-dom";
+import { composedElementFromEvent, isDetached } from "../menu-dom";
 import { isCellSelection, mergeOrSplitEnabled } from "../table-handles";
 import { BUBBLE_ROVE_SELECTOR, focusEdge } from "../roving";
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from "../panel-focus";
@@ -36,7 +36,7 @@ import { createCaretTick, type CaretTickStore } from "./caret-tick.svelte";
 import { createRafCoalescer } from "./raf-coalesce";
 import { createLatch, fireAndForget, reportDegradation } from "./defer";
 import { createLiveMessage } from "./live-message.svelte";
-import { FIND_SEED_MAX_CHARS } from "../constants";
+import { FIND_SEED_MAX_CHARS, SEED_POSITIONS_PER_CHAR } from "../constants";
 
 /** The identity half of a {@link ContextMenuTarget} — the fields that decide
  * whether two targets are the SAME bubble. Exported because the selection
@@ -743,6 +743,10 @@ export function createContextMenuState(opts: {
       canMergeOrSplit(editor)
     )
       return;
+    // Focusing an image bubble blurs the editor; keep the text bubble from replacing it.
+    const { from, node } = editor.state.selection as { from: number; node?: unknown };
+    if (node && contextMenu?.type === "image" && editor.view.nodeDOM(from) === activeContextEl)
+      return;
     if (menus.text?.event === "selection") {
       // A multi-cell (or merged-cell) `CellSelection` is not a text selection: its
       // actions live on `TableCellHandle`, which the user asks for. Opening the
@@ -1059,12 +1063,18 @@ export function createContextMenuState(opts: {
     // Opening the link form is an edit operation — never in view mode.
     if (opts.getReadonly()) return false;
     if (hook === "editLink") {
-      // Caret first, form second: the form seeds from the selection,
-      // so moving before opening is what makes the seed post-move
-      // correct. Opening first means re-seeding after the move instead.
+      // Caret first, form second: the form seeds from the selection. ONE position
+      // in: at the link's start the caret is outside it, and Apply inserts a second link.
       try {
         const pos = editor.view.posAtDOM(menu.el, 0);
-        if (typeof pos !== "number" || focusedChain(editor).setTextSelection(pos).run() === false)
+        // Unfocused: `focus()` lands a frame later and would take focus from the form.
+        if (
+          typeof pos !== "number" ||
+          editor
+            .chain()
+            .setTextSelection(pos + 1)
+            .run() === false
+        )
           return false;
       } catch {
         // `posAtDOM` throws on a detached DOM, and the chain throws on a
@@ -1124,21 +1134,11 @@ export function createContextMenuState(opts: {
             link.setMirrorHref(href);
             if (!link.contextLinkUrl) link.contextLinkUrl = href;
           }
-          // Capped like every other seed. The anchor's text is arbitrary
-          // document content, and it is written into a `$state` a bound
-          // `<input>` holds — the same ceiling `openLinkForm` puts on its own
-          // selection seed, so a pasted link wrapping a large block cannot put
-          // a multi-megabyte string on the form.
-          // `Array.from` then slice, never `String#slice`: a UTF-16 cut can
-          // split a surrogate pair and put a lone surrogate into the field —
-          // the same hazard `ImageForm`'s `clampedAlt` and `sanitizeImageAlt`
-          // are written around.
-          const anchorChars = Array.from((menu.el.textContent ?? "").trim());
-          const anchorText =
-            anchorChars.length <= FIND_SEED_MAX_CHARS
-              ? anchorChars.join("")
-              : anchorChars.slice(0, FIND_SEED_MAX_CHARS).join("").trimEnd();
-          if (anchorText && !link.contextLinkText) link.contextLinkText = anchorText;
+          // Seeded whole or not at all: Apply writes a changed text back, so a
+          // truncated seed would cut the link. Empty means "keep the text".
+          const anchorText = (menu.el.textContent ?? "").trim();
+          const fits = anchorText.length <= FIND_SEED_MAX_CHARS * SEED_POSITIONS_PER_CHAR;
+          if (fits && !link.contextLinkText) link.contextLinkText = anchorText;
         }),
       );
       return true;

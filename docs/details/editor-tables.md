@@ -623,6 +623,20 @@ and no arm on those paths has one. Recomputing it would mean a second copy of
 `computeHandles`' arithmetic, so a frozen band stays frozen until the pointer or
 the caret recomputes it — and a keyboard user's band is dropped rather than moved.
 
+## Reaching the handles from the keyboard
+
+The handles render after the document, so Tab order puts them behind it, and Tab inside a table
+moves between cells. `Alt+Shift+T` is the way in: `mount-editor.ts` asks `openTableMenu` first
+(merge/split) and then `TableHandles.focusCaretHandle`, which drops any pointer's claim, rebuilds
+the set around the caret (a scroll may have dropped it) and focuses the row handle. Tab reaches
+the column handle; Enter opens the band bubble.
+
+**Escape returns to the text only after that shortcut.** A clicked handle leaves an idle Escape to
+the host, so it can close a dialog around the editor. Someone who got there by shortcut needs a
+way back that does not close the dialog.
+
+The `T` also matches on `code` when `key` is not a letter: macOS Option types a symbol.
+
 ## Moving a band
 
 **A band moves two ways, and both go through `moveBandTo`.** The drag on a handle and the four
@@ -651,6 +665,10 @@ never contains the old key, so `replaceHandles` would otherwise refuse it as sta
 matching handle is focused after `tick()` so the next press has a target. A pointer resting on a
 table owns the band and the caret path yields to it, so that case falls back to the pointer
 teardown.
+
+**The rebuild ignores `focusout`.** Chrome fires it on a focused button as the button is removed;
+read as the user leaving, it dropped the rebuilt set and left focus on `<body>`. happy-dom does not
+fire it, so the test emulates it.
 
 **Layout shifts re-anchor the overlay.** The bubble's rect is captured when a handle is clicked, and the
 handle positions come from the pointer/selection event that produced them — so a host section
