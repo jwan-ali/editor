@@ -186,6 +186,16 @@ describe("the grid is not a keyboard dead end", () => {
   });
 });
 
+describe("the typed size form on a narrow screen", () => {
+  // A shape fence: happy-dom does no layout, so the overflow cannot be measured here.
+  const css = readSource(resolve(import.meta.dirname, "../editor-floating-panels.css"));
+
+  it("wraps, and keeps the Insert button at the end of its row", () => {
+    expect(css).toMatch(/\.ed-tsize \{[^}]*flex-wrap: wrap;/);
+    expect(css).toMatch(/\.ed-tsize \.ed-btn \{[^}]*margin-inline-start: auto;/);
+  });
+});
+
 describe("TableGrid cell handlers are hoisted, not per-cell closures", () => {
   // THE MUTATION THIS GUARDS: putting the three handlers back inline as arrows
   // over `{rows, cols}`. `mouseenter` is NOT in Svelte 5's `DELEGATED_EVENTS`,

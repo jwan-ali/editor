@@ -218,12 +218,18 @@ button.ed-tcell.is-on {
    unrelated widgets. */
 .ed-tsize {
   display: flex;
+  /* The panel is capped to the screen; without this the row runs past it. */
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ed-gap);
   margin-top: var(--ed-pad-xs, 0.375rem);
   padding-top: var(--ed-pad-xs, 0.375rem);
   border-top: 1px solid var(--ed-border);
   font-size: var(--ed-fs-xs);
+}
+/* Keeps the button at the end of the row, also once it has wrapped. */
+.ed-tsize .ed-btn {
+  margin-inline-start: auto;
 }
 .ed-tsize-field {
   display: flex;

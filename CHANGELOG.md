@@ -82,6 +82,7 @@ Fixed:
 ### Fixed
 
 - PowerShell, Dockerfile and nginx blocks are recoloured when their grammars finish loading.
+- On a narrow screen, the table-size panel's Insert button no longer sticks out past the panel.
 - Editing a link from its preview card no longer inserts a second link beside it. It did so
   whenever text came before the link in its paragraph, so check stored documents for a link
   repeated back to back with the old and the new address.
