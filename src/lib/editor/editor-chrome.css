@@ -1,0 +1,533 @@
+/* Editor chrome styles — toolbar, buttons, inputs, layout, upload status.
+   Module 1 of 3, imported via ./editor.css (order: chrome → prose → floating).
+   Imported as side-effect; not scoped. */
+
+/* Tokens imported from ./tokens.css — not repeated here. */
+
+/* Host override contract: the `.tiptap-wrap :where(button)` reset is
+   single-class (0,1,0) with the element zeroed, so a ported host's plain-class
+   rules win without specificity battles. Keep new selectors at a single class
+   (0,1,0) and rely on source order — never specificity — when one surface
+   tweaks another's rule.
+
+   This is the OPPOSITE policy to the scope contract at the top of
+   editor-floating.css, and the difference is load-bearing rather than an
+   oversight: chrome is in-flow inside the host's own card, so bare classes
+   are safe here and are what keeps host overrides winning; floating surfaces
+   sit above host chrome, so they want a `.tiptap-wrap` prefix to stay out of
+   the host's cascade. Pick the contract from the file you are editing — do
+   not mix them in one selector.
+
+   Read that as floating's INTENT, not as its current state: floating is still
+   mid-migration and most of its rules are bare, because prefixing them
+   retroactively would raise them from (0,1,0) to (0,2,0) and re-break the
+   bare-class-wins-by-order ladder that this file, `.code-lang-menu` and
+   `button.ed-danger` all document. Take the rule from the header of the file
+   you are editing, not from this sentence. See
+   docs/details/editor-styling.md. */
+
+/* Progressive enhancement: a `color-mix()` value is an ENHANCEMENT behind a
+   feature query, never a second declaration in the same rule.
+
+   A two-declaration pair ("plain first, `color-mix()` second") is INERT whenever
+   the plain half contains a `var()` — which is every case in this module,
+   because the plain half is a token read. Both halves are then unchecked at
+   parse time; the cascade discards the plain one outright, so it never becomes
+   a candidate; and only the winner's value is computed, where the unsupported
+   function makes the declaration invalid at computed-value time → `unset` →
+   `initial`. The plain value never paints.
+
+   The measured consequences, in an engine without `color-mix()`: the find
+   highlight was a TRANSPARENT background with no box-shadow (the bar reported
+   "3 matches" and the document showed none), the loading skeleton card was
+   transparent, the primary button's hover fill vanished, and the table
+   band preview lost its background AND its outline.
+
+   The feature query is `@supports (color: color-mix(in srgb, red 50%, blue))`
+   at every site: `color-mix()` is a `<color>` function, so an engine that
+   supports it accepts it wherever a colour is accepted, and one query shape
+   is one spelling of the answer. See docs/details/editor-styling.md. */
+
+/* Button reset. The wrap is a REAL class and the element is `:where`d, so this
+   sits at the file's stated single-class (0,1,0) target and every `button.ed-*`
+   rule below (0,1,1) still wins without a specificity ladder.
+
+   The wrap must NOT be `:where`d: `:where` does not merely zero a selector's
+   weight, it DELETES the requirement. The unscoped form this replaced matched
+   every button in the host document, flattening them with the same
+   `background: none; border: none; padding: 0` the editor wants only on its
+   own chrome. */
+/* `:not(.ui-btn)`: the kit's `<Button>` draws itself, and this reset would strip it. */
+.tiptap-wrap :where(button:not(.ui-btn)) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+/* Shared focus ring for chrome controls (toolbar, inputs, links). `:where` on
+   the SUBJECT list keeps this at (0,2,0) so the inset-ring sites in
+   editor-floating.css (`button.ed-item`, `button.ed-tcell`) still win without
+   a specificity ladder. One `outline` token (`--ed-ring-outline`), three
+   offsets — `1px` here, `-2px` inset on bordered surfaces, `2px` on `.tiptap
+   pre` (a scroll container). See docs/details/editor-styling.md.
+
+   `select` is NOT in this list: the module renders no `<select>` (the language
+   and align pickers are both `role="menu"` surfaces). A dead subject in the
+   rule the whole module's focus ring hangs off is worse than no subject — the
+   first person to add one gets the ring by accident and nobody reviews it. If a
+   `select` ever lands here, add it back WITH a deliberate decision about its
+   ring rather than inheriting this.
+
+   The document surface itself is NOT in this list: `.tiptap` paints no ring
+   by design (the caret is the indication), so focusing the document never
+   draws an outline around it. Forced colors keeps its own Highlight ring.
+
+   The wrap stays a real class — `:where(.tiptap-wrap)` matched every control
+   in the host document, and `--ed-ring-outline` is declared only on
+   `.tiptap-wrap, .sc-portal, .sc-pop, .code-lang-menu` (tokens.css), so the
+   shorthand was invalid out there and ERASED focus rings across the host app.
+   The body-portalled families carry their own rings
+   (`.code-lang-opt:focus-visible` in editor-prose.css, `.sc-item:focus-visible`
+   in SlashCommandList.svelte). */
+.tiptap-wrap :where(button, input:not(.ui-input), a):focus-visible {
+  outline: var(--ed-ring-outline);
+  outline-offset: var(--ed-ring-outset);
+}
+/* Icon sizing, and the classes sit on lucide `<svg>` roots, which never
+   receive this component's scope class (Svelte 5 does not propagate it across
+   component boundaries) — so the rule has to reach them from an ancestor the
+   component DOES own, which is what `.tiptap-wrap` is.
+
+   This file is an UNSCOPED module stylesheet ("Imported as side-effect; not
+   scoped"), so there is no `:global` here to write: that is Svelte scoped-style
+   syntax and this construct does not exist in this file. Compare the correct
+   usage in `SlashCommandList.svelte`, where `.sc-ic` IS inside a scoped sheet
+   and `:global(.sc-ic)` is what reaches the icon root. */
+.tiptap-wrap .ed-ic {
+  width: var(--ed-icon);
+  height: var(--ed-icon);
+  flex-shrink: 0;
+}
+.tiptap-wrap .ed-ic-s {
+  width: var(--ed-icon-sm);
+  height: var(--ed-icon-sm);
+  flex-shrink: 0;
+}
+/* Self-contained spinner lives in tokens.css (shared with the slash
+   popup, which imports only tokens.css) — no local duplicate. Under
+   reduced motion it is SLOWED, not stopped: it is the only progress
+   affordance for an in-flight upload, and `animation: none` fires no
+   events. See the guard in tokens.css. */
+.tiptap-wrap .ed-dim {
+  color: var(--ed-muted-fg);
+}
+/* Placeholder spacer for menu items that lack a checkmark. It wears `.ed-ic`
+   for the box (same dimensions, so the row stays aligned) and adds only the
+   display the SVG root does not need. Scoped: always inside the wrap (MenuPanel
+   renders at the component root). */
+.tiptap-wrap .ed-ic-sp {
+  display: inline-block;
+}
+/* Visually-hidden labels live in tokens.css (shared with the slash popup's
+   .sc-live — one declaration, two names). */
+/* Icon wrapper that hides decorative lucide SVGs from AT without hiding
+   the button itself (aria-hidden on the svg root alone is unreliable
+   across renderers). */
+.tiptap-wrap .ed-ic-wrap {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+/* Empty menu fallback (MenuPanel with no items). */
+.tiptap-wrap .ed-item--empty {
+  padding: var(--ed-pad-xs, 0.375rem) var(--ed-pad-md, 0.625rem);
+  font-size: var(--ed-fs-sm);
+  color: var(--ed-muted-fg);
+}
+/* TipWrap proxy wrapper: an inline-flex box so a disabled action's focusable
+   `<span>` still participates in the toolbar's single-row layout. Scoped:
+   every TipWrap call site (Toolbar, ContextBubble, FindPanel, LinkForm) is a
+   `.tiptap-wrap` descendant.
+
+   `TableHandles` is deliberately NOT in that list: its `bubbleButton` puts
+   `data-tip` straight on the button and never disables, so it needs no proxy.
+   If the handle bubble ever gains a `disabled` state, it has to adopt
+   `TipWrap` or this list is out of date. */
+.tiptap-wrap .ed-tbc {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+/* Disabled-action wrappers take focus (the inner button is untabbable):
+   same visible ring as the buttons they stand in for. */
+.tiptap-wrap .ed-tbc[tabindex="0"]:focus-visible {
+  outline: var(--ed-ring-outline);
+  outline-offset: var(--ed-ring-outset);
+  border-radius: var(--ed-radius-md);
+}
+/* The control a disabled `TipWrap` proxy stands in for. `aria-hidden` (on the
+   markup) because the proxy announces it and the two must not both reach the
+   a11y tree; `display: contents` so the wrapper contributes no box — the
+   proxy's `inline-flex` must lay its child out exactly as it did unwrapped, or
+   every disabled control in the module shifts by one element. Same treatment
+   `.ed-tgrid-row` gets in floating, for the same reason. */
+.tiptap-wrap .ed-tbc-inner {
+  display: contents;
+}
+/* Shared `--ed-target-touch` icon-square box for toolbar buttons, context-bubble
+   buttons (ed-cmb) and the link form's open-link anchor (ed-form-open).
+   One box, one hover/is-on state: color-only variants subclass it.
+
+   `.ed-form-open` is the ONE subject without a `button.` prefix, and that is the
+   element type rather than an oversight: it is an `<a>`, so prefixing it would
+   make this rule inert. The reason is written at its own definition too (see
+   `editor-floating.css`, which is where the `<a>` is rendered), but it is repeated
+   here because the `button.` prefix is this file's stated convention — a reader
+   applying that convention to the fourth subject would silently break the link
+   form's open-link button, and a bare `.ed-form-open` sitting in a list of
+   `button.` selectors reads as a mistake until they go looking for the note. */
+button.ed-tbb,
+button.ed-trig,
+.ed-form-open,
+button.ed-cmb {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: var(--ed-target-touch);
+  height: var(--ed-target-touch);
+  padding: 0;
+  border-radius: var(--ed-radius-md);
+}
+.ed-form-open,
+button.ed-cmb {
+  color: var(--ed-fg);
+  transition: var(--ed-transition-quick);
+}
+button.ed-trig--lbl {
+  width: auto;
+  gap: var(--ed-pad-2xs);
+  padding: 0 var(--ed-pad-xs, 0.375rem);
+}
+.ed-tbb:hover,
+.ed-trig:hover,
+.ed-tbb.is-on,
+.ed-trig.is-on,
+.ed-form-open:hover,
+.ed-cmb:hover,
+.ed-cmb.is-on {
+  background: var(--ed-accent-bg);
+  color: var(--ed-accent-fg);
+}
+/* ONE disabled dimming rule for every control that can be disabled. The same
+   two declarations were written out per control family, so a fifth family
+   would look enabled — an invisible failure rather than a loud one. */
+.tiptap-wrap :is(.ed-cmb, .ed-linkcard-act):disabled {
+  opacity: var(--ed-disabled-opacity);
+  cursor: not-allowed;
+}
+
+/* Panel and form buttons are `@ja/ui` `<Button>`s: only layout is stated here. */
+button.ed-btn {
+  flex-shrink: 0;
+}
+button.ed-btn--icon {
+  padding: 0;
+}
+button.ed-btn--ghost.ed-btn--icon {
+  min-width: var(--ed-target-touch);
+}
+button.ed-btn--ghost.is-on {
+  background: var(--ed-accent-bg);
+}
+button.ed-btn--find {
+  min-width: var(--ed-btn-min-w, var(--ed-ctl-text-min-w, 3.25rem));
+}
+/* The one danger ramp, at the specificity every carrier needs: a single
+   `button.ed-danger` rule is (0,1,1), and the hover rules it has to beat are
+   (0,2,1) — so the (0,1,1) rule would LOSE to them, not tie with them, and
+   two of the three carriers (`.ed-cmb`, `.ed-btn--icon`) would turn from red
+   to `--ed-accent-fg` on hover. Only `.ed-linkcard-act` kept its colour, by
+   accident of its hover rule declaring no `color`. The carriers below are
+   (0,2,1) each, so they TIE with the hover rules they beat and the source
+   order decides.
+   See docs/details/editor-styling.md. */
+button.ed-danger,
+button.ed-cmb.ed-danger,
+button.ed-btn--icon.ed-danger,
+button.ed-linkcard-act.ed-danger {
+  color: var(--ed-destructive);
+}
+
+/* Text inputs. */
+/* The box is the kit's `.ui-input`; this is the layout hook. */
+.ed-in {
+  min-width: 0;
+}
+
+.tiptap-wrap {
+  width: 100%;
+  min-width: 0;
+  /* The positioning context for `.ed-scrollmore`, which is absolutely placed
+	   against the bottom of the editor card. `relative` and not `static`, and
+	   deliberately on the WRAP rather than on `.tiptap-editor`: the scroller is
+	   the thing that moves, so an absolutely-positioned child of it would scroll
+	   away with its own content — the hint has to stay pinned to the box's bottom
+	   edge while the box scrolls. */
+  position: relative;
+}
+/* Hidden (not just transparent) while the editor JS loads — see the
+   `class:is-loading` in Editor.svelte. This was `class:hidden`, the only
+   Tailwind utility the module depended on: Svelte's `class:` directive
+   toggles a CLASS, not the `hidden` attribute, so the UA `[hidden]` rule
+   never applied and the rule resolved only through the host's Tailwind
+   build. A ported host without Tailwind got a transparent-but-present
+   editor, and the ~400px `min-height` above then rendered as a dead gap
+   above the skeleton — the exact failure the toggle exists to prevent.
+   Tied to the module-owned `.tiptap-editor` rather than a bare `.is-loading`
+   on purpose: a bare utility-class name is what once shadowed Tailwind's
+   responsive `hidden lg:block` and made the KB layout vanish (see the
+   scope contract at the top of editor-floating.css). */
+.tiptap-editor.is-loading {
+  display: none;
+}
+.tiptap-edit .tiptap-editor {
+  min-height: var(--ed-editor-min-height, var(--ed-doc-min-h, 400px));
+  /* The document scrolls inside the editor itself — the content area
+	   is capped to the space under the sticky bars (host chrome + this
+	   toolbar), so editing and find & replace move the editor's scroll
+	   position, never the page's.
+	   --ed-header-h is the stacked sticky chrome height (WebLARS passes 112px
+	   on edit pages = NavHeader 56 + form bar 56, 56px on the view page;
+	   portable default is 0). --ed-below-h is the page chrome BELOW the editor
+	   card (WebLARS sets it to 17px, 25px on lg, on the form's editor card —
+	   kb layout padding + card border; the form container is pb-0 so the two
+	   paddings don't stack — see KbPageForm; portable default is 0). 3rem is
+	   the editor's own chrome:
+	   the toolbar (~41px: 28px buttons + 12px padding + 1px border) + the card
+	   borders + the daylight token, so the docked box top lands just BELOW the
+	   stuck toolbar — never tucked under it (a tuck reads as a clipped line
+	   behind the bar). With header + below exact, the page bottom lands flush
+	   too: no stranded gap. */
+  /* ONE declaration, and the dynamic viewport comes from `--ed-vh`
+	   (tokens.css), which holds `100vh` and is redefined to `100dvh` inside
+	   `@supports (height: 1dvh)`.
+
+	   A hand-written pair (`100vh` then `100dvh`) is INERT on every browser
+	   without `dvh`: both halves contain a `var()`, so nothing is checked at
+	   parse time; the cascade picks the `dvh` line outright; and only then is its
+	   value computed, where the unknown unit makes the declaration invalid at
+	   computed-value time → `unset` → `initial` → `none`. The editor's scroll
+	   clamp silently vanished and long documents scrolled the PAGE instead of the
+	   editor card, on precisely the browsers the pair was written to protect.
+
+	   The `var()` fallback on `--ed-vh` is the same one the WIDTH axis carries
+	   in `editor-floating.css`: a use site outside the four token roots resolves
+	   an undeclared custom property to nothing, and `max-height` — a `max-`
+	   property — then hands back its initial (`none`), which is the scroll clamp
+	   disappearing rather than clamping. The width axis had the fallback and
+	   the height axis did not, and the asymmetry is what let the editor's scroll
+	   clamp vanish while its width clamp held. See
+	   docs/details/editor-styling.md. */
+  max-height: calc(
+    var(--ed-vh, 100vh) - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) -
+      var(--ed-toolbar-h, 3rem) - var(--ed-editor-daylight, 0.25rem)
+  );
+  overflow-y: auto;
+  /* Wide tables scroll inside the editor (pre blocks already do) instead of
+	   clipping on narrow viewports — no node-view wrapper needed. */
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  padding: 0.75rem 0.875rem;
+}
+.tiptap-view .tiptap-editor {
+  padding: 0;
+}
+
+/* "There is more below the fold", shown only while that is true (see the effect
+   in `Editor.svelte`). A gradient, not a shadow and not a border: the affordance
+   is "the content continues", so the mark has to look like content fading out
+   rather than like a divider under it.
+
+   The gradient goes to the WRAPPER's surface rather than to `transparent`,
+   because the editor card is `--ed-popover-bg` and a fade to transparent over a
+   different host background would darken instead. The gradient is written INLINE
+   rather than as a token: it is a paint of this element's own box, referenced by
+   exactly one rule, so a `--ed-*` name would be a second spelling to keep in step
+   with nothing.
+
+   `pointer-events: none` so it cannot eat a click meant for the last line of the
+   document, which is exactly the line the hint is drawing attention to.
+
+   The relative-colour gradient is an ENHANCEMENT behind a feature query, not
+   a second declaration in the same rule. Relative colour syntax is NEWER than
+   `color-mix()`, so an engine that has one but not the other is the case the
+   pair exists for — and a two-declaration pair cannot express it: both halves
+   contain a `var()`, so neither is checked at parse time, the cascade discards
+   the plain one outright, and only the winner's value is computed, where the
+   unsupported relative-colour syntax makes the whole `background` shorthand
+   invalid at computed-value time → `unset` → `background-image: none`. The
+   hint rendered with NO fade at all, not with the hard cut the pair promised.
+
+   The query tests a relative-colour value on `color`; an engine that supports
+   relative colour accepts it wherever a colour is accepted. See
+   docs/details/editor-styling.md. */
+.ed-scrollmore {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 2.5rem;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: var(--ed-pad-2xs);
+  pointer-events: none;
+  background: linear-gradient(to top, var(--ed-popover-bg) 30%, transparent);
+}
+@supports (color: rgb(from red r g b / 0)) {
+  .ed-scrollmore {
+    background: linear-gradient(
+      to top,
+      var(--ed-popover-bg) 30%,
+      rgb(from var(--ed-popover-bg) r g b / 0)
+    );
+  }
+}
+.ed-scrollmore-label {
+  padding: var(--ed-pad-3xs, 0.125rem) var(--ed-pad-sm);
+  border-radius: var(--ed-radius-pill);
+  background: var(--ed-muted-bg);
+  color: var(--ed-muted-fg);
+  font-size: var(--ed-fs-xs);
+  line-height: var(--ed-lh-sm);
+}
+.ed-tb {
+  position: sticky;
+  top: var(--ed-header-h, 0px);
+  z-index: var(--ed-z-toolbar);
+  display: flex;
+  align-items: center;
+  gap: var(--ed-gap-xs);
+  overflow-x: auto;
+  /* `--ed-pad-sm`, because this is the bar's own inline padding (below) and
+	   the scroll padding has to agree with it to centre a focused control. */
+  scroll-padding-inline: var(--ed-pad-sm);
+  /* Twenty-plus controls overflow on narrow viewports: keep the scrollbar
+	   thin but present (overlay-scroll platforms hide it until scroll) so the
+	   overflow is discoverable. Keyboard focus already scrolls the focused
+	   control into view (see Toolbar.svelte's focusin handler). Under 720px
+	   the bar wraps to two rows instead (see the media query below) — a
+	   wrapped bar beats a hidden scrollbar on touch, where horizontal
+	   scrolling is the least discoverable gesture. */
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--ed-border);
+  background: var(--ed-muted-bg);
+  padding: var(--ed-pad-xs, 0.375rem) var(--ed-pad-sm);
+  box-shadow: var(--ed-shadow-sm);
+  /* The bar's inner radius: the card's `--ed-radius-lg` minus the 1px border
+	   the line above draws, so the two curves NEST instead of crossing. Spelled
+	   once as a local because it is read twice in the same declaration and a
+	   mismatch between the two corners is a visible kink. */
+  --ed-bar-radius: calc(var(--ed-radius-lg) - 1px);
+  border-radius: var(--ed-bar-radius) var(--ed-bar-radius) 0 0;
+}
+/* The pre-mount FALLBACK for `inert` (Toolbar.svelte sets both), for engines
+   that ignore the attribute: the controls stop being hit targets, so a press
+   lands on the bar itself — which has no handler — instead of on a control
+   whose action `withEditor` would swallow silently. The bar still hit-tests, so
+   the click does not fall through to the page behind it. */
+.ed-tb[aria-disabled="true"] > * {
+  pointer-events: none;
+}
+.ed-sep {
+  flex-shrink: 0;
+  margin: 0 var(--ed-pad-2xs);
+  height: 1rem;
+  width: 1px;
+  background: var(--ed-border);
+}
+.ed-sep--tight {
+  margin: 0 var(--ed-pad-hair);
+}
+/* The tall variant, for a row whose neighbours are taller than a 1rem bar (the
+   palette's swatch grid, whose buttons are 1.5rem). This is a MODIFIER on
+   `.ed-sep`, not a second name for the same rule — and it inherits the
+   separator's margin rather than cancelling it, because the spacing is the
+   correct reading of a separator. */
+.ed-sep--lg {
+  height: 1.25rem;
+}
+/* Narrow viewports (≤720px): wrap the toolbar instead of horizontal
+   scrolling — every control stays visible without a scrollbar gesture, at
+   the cost of a taller sticky bar (the --ed-header-h clamp already accounts
+   for the toolbar's own height approximately; the `--ed-editor-daylight`
+   gap of 0.25rem covers one wrapped row). Separators hide when wrapped so a
+   row never starts with a dangling rule. */
+@media (max-width: 720px) {
+  /* Scoped to the toolbar, which is the ONLY surface that wraps. These
+	   classes are shared: ContextBubble (the danger group AND the whole table
+	   section), TableHandles and FindPanel all render separators, none of them
+	   wrap, and the context/table bubbles are exactly the narrow pills most
+	   likely to be under 720px.
+
+	   The `.tiptap-wrap` prefix is the scope contract at the top of
+	   editor-floating.css, applied to this file too. The separator rules were
+	   already safe by DESCENDANT — `.ed-tb .ed-sep` cannot reach another
+	   surface's separators — while the subject itself was not: a bare `.ed-tb`
+	   matches any element carrying the class, in a host's page as much as in
+	   the editor. */
+  .tiptap-wrap .ed-tb {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .tiptap-wrap .ed-tb .ed-sep {
+    display: none;
+  }
+}
+
+/* Single home for `.ed-grow` (was split: `flex: 1` in editor-floating.css,
+   the status-row override below in this file). Used by the image status row
+   AND the find panel, so one definition in the module that loads first is
+   what keeps the two from drifting.
+
+   WRAP-SCOPED like every other utility in the module (`.tiptap-wrap .ed-w-40`
+   and friends above). It was bare, and a bare `ed-*` utility is the class of
+   collision the `hidden lg:block` incident was: it matches any element carrying
+   the class, in a host's page as much as in the editor. Every use is inside the
+   editor's own chrome, which is what makes the wrap scope sufficient as well as
+   correct — and `.ed-gap` is scoped the same way in
+   `editor-floating-panels.css`. See docs/details/editor-styling.md. */
+.tiptap-wrap .ed-grow {
+  flex: 1;
+}
+
+/* Image upload feedback. */
+.ed-imgstatus {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--ed-gap);
+  padding: var(--ed-pad-xs, 0.375rem) var(--ed-pad-sm) var(--ed-pad-hair);
+  font-size: var(--ed-fs-xs);
+  color: var(--ed-destructive);
+}
+.ed-imgstatus .ed-grow {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Non-fault rows — a success, and the cancel NOTICE — share the row (polite
+   live region) in the normal foreground; destructive red would misread either
+   as an error. The store's three-way kind is what puts them here. */
+.ed-imgstatus.is-ok {
+  color: var(--ed-muted-fg);
+}
+/* The bar itself is the kit's `Progress`; the row only sizes it. */
+.ed-imgbar {
+  width: 4rem;
+  flex-shrink: 0;
+}
+/* Success and cancel rows are not faults, so the ROW's text is the muted
+   foreground rather than destructive red — that is `.ed-imgstatus.is-ok`
+   above, and it is a `color`, so the message and the Dismiss button change.
+   The row's ICON and its live-region urgency come from the same kind: only
+   `error` reaches the alert arm (`ImageStatusRow.svelte`). */

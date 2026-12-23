@@ -1,0 +1,534 @@
+/* Editor prose styles — the document itself: typography, code blocks +
+   highlight.js palettes, tables, task lists, placeholder, find highlights.
+   Module 2 of 3, imported via ./editor.css (order: chrome → prose → floating).
+   Not scoped. Tokens live in ./tokens.css. */
+
+.tiptap-wrap .tiptap {
+  /* The document surface intentionally paints no focus ring: the caret is
+	   the focus indication (standard for rich-text editors), so a 2px outline
+	   around the whole document on every click reads as a border. Toolbar and
+	   panel controls keep their rings (editor-chrome.css); forced colors keeps
+	   its Highlight ring (editor-floating.css). See docs/details/editor-styling.md. */
+  outline: none;
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
+    Arial, sans-serif;
+  color: var(--ed-fg);
+  line-height: 1.7;
+  overflow-wrap: break-word;
+}
+.tiptap-wrap .tiptap [data-ed-color] {
+  color: var(--ed-fg);
+}
+/* The `color-mix()` half is an ENHANCEMENT behind a feature query, not a
+   second declaration in the same rule. A two-declaration pair is INERT when
+   the plain half contains a `var()`: both halves are then unchecked at parse
+   time, the cascade discards the plain one outright, and only the winner's
+   value is computed — where the unsupported function makes it invalid at
+   computed-value time, which resolves to `unset` rather than to the fallback.
+   The authored colour would have VANISHED (inherited) in exactly the engines
+   the pair exists to serve. See docs/details/editor-styling.md. */
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .tiptap-wrap .tiptap [data-ed-color] {
+    color: color-mix(in srgb, var(--ed-authored-color) 90%, #000);
+  }
+}
+/* `[data-ed-highlight]`'s ink is set INLINE by the extension (`extensions.ts`), not
+   here. A stylesheet rule at this spot could never take effect: an inline
+   `color` beats any stylesheet rule, and that extension is the only producer
+   of the attribute — so a rule here would be a second, silently-dead home for
+   `--ed-on-tint`.
+
+   The inline style carries its own `var(--ed-on-tint, #171717)` fallback because
+   `generateHTML()` output also reaches the server DOCX export and any host
+   rendering a bare fragment with no stylesheet, where the token is undeclared.
+   Dark mode therefore needs no branch here: the ink over an authored pastel is
+   constant across themes, which is why it is one token and not two. */
+[data-theme="dark"] .tiptap-wrap .tiptap [data-ed-color],
+.tiptap-wrap[data-theme="dark"] .tiptap [data-ed-color] {
+  /* Plain fallback first: without it a color-mix-less webview drops the
+	   authored colour entirely (the declaration is invalid at computed-value
+	   time, so `color` inherits instead of falling back to the light branch's
+	   --ed-fg). Same pair-then-enhancement idiom as every other mix here. */
+  color: var(--ed-fg);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  [data-theme="dark"] .tiptap-wrap .tiptap [data-ed-color],
+  .tiptap-wrap[data-theme="dark"] .tiptap [data-ed-color] {
+    color: color-mix(in srgb, var(--ed-authored-color) 72%, #fff);
+  }
+}
+.tiptap-wrap .tiptap h1 {
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.25;
+  margin-top: var(--ed-doc-gap-2xl);
+  margin-bottom: var(--ed-doc-gap-sm);
+}
+.tiptap-wrap .tiptap h2 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: var(--ed-doc-gap-xl);
+  margin-bottom: var(--ed-doc-gap-xs);
+}
+.tiptap-wrap .tiptap h3 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-top: var(--ed-doc-gap-lg);
+  margin-bottom: var(--ed-doc-gap-xs);
+}
+.tiptap-wrap .tiptap p {
+  margin-top: 0;
+  margin-bottom: var(--ed-doc-gap-sm);
+}
+.tiptap-wrap .tiptap hr {
+  border: none;
+  border-top: 1px solid var(--ed-border);
+  margin: var(--ed-doc-gap-lg) 0;
+}
+.tiptap-wrap .tiptap blockquote {
+  border-left: 3px solid var(--ed-border);
+  padding-left: var(--ed-doc-gap-md);
+  color: var(--ed-muted-fg);
+  margin: var(--ed-doc-gap-md) 0;
+}
+.tiptap-wrap .tiptap ul {
+  list-style: disc;
+  padding-left: var(--ed-doc-gap-lg);
+  margin: var(--ed-doc-gap-xs) 0 var(--ed-doc-gap-md);
+}
+.tiptap-wrap .tiptap ol {
+  list-style: decimal;
+  padding-left: var(--ed-doc-gap-lg);
+  margin: var(--ed-doc-gap-xs) 0 var(--ed-doc-gap-md);
+}
+.tiptap-wrap .tiptap li {
+  margin: var(--ed-pad-2xs) 0;
+}
+.tiptap-wrap .tiptap li > p {
+  margin-bottom: 0;
+}
+.tiptap-wrap .tiptap a {
+  color: var(--ed-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tiptap-wrap .tiptap code {
+  background: var(--ed-muted-bg);
+  border-radius: var(--ed-radius-md);
+  padding: var(--ed-pad-3xs, 0.125rem) var(--ed-pad-xs, 0.375rem);
+  font-family: var(--ed-font-mono);
+  font-size: var(--ed-fs-inline);
+}
+.tiptap-wrap .tiptap pre {
+  background: var(--ed-muted-bg);
+  scrollbar-width: thin;
+  border-radius: var(--ed-radius-lg);
+  padding: var(--ed-doc-gap-md);
+  overflow-x: auto;
+  margin: var(--ed-doc-gap-md) 0;
+}
+.tiptap-wrap .tiptap pre:focus-visible {
+  outline: var(--ed-ring-outline);
+  /* 2px, and this is the ONE site in the module that is not -2px: `pre` is a
+	   scroll container, so an outset ring would be drawn half outside the visible
+	   box and clip against the scrollport. The rest of the module's ring sites
+	   split two ways — `1px` on the two `editor-chrome.css` readers (the wrap
+	   reset and the TipWrap proxy) plus the toolbar triggers, `-2px` on the
+	   bordered surfaces that must not grow (`.code-lang-opt`,
+	   `button.ed-tcell`, `button.ed-item`, the slash popup) — and
+	   `editor-chrome.css` argues the shared `outline` is one ring across all of
+	   them. That claim is written down here rather than left to be inferred: ONE
+	   `outline`, three offsets, each with a reason. Stated rather than asserted,
+	   because a ring offset is a rendering choice and jsdom evaluates none of it. */
+  outline-offset: 2px;
+}
+.tiptap-wrap .tiptap pre code {
+  background: transparent;
+  padding: 0;
+  font-size: var(--ed-fs-sm);
+}
+
+/* Code block language picker (node view). */
+.tiptap-wrap .tiptap .code-block-node {
+  position: relative;
+}
+.tiptap-wrap .tiptap .code-lang-btn {
+  position: absolute;
+  top: 0.375rem;
+  right: 0.5rem;
+  /* Hidden, and hidden by `opacity` + `pointer-events` ONLY.
+
+	   A `visibility` declaration would be dead here: it sets the INITIAL value
+	   (`visible`), and nothing in the module or the UA sheet ever sets
+	   `visibility: hidden` on this element, so the transition could never fire.
+	   Worse than dead, it reads as a visibility MECHANISM, so the next reader
+	   assumes the base withholds the element from AT and from the tab order —
+	   when in fact `opacity: 0` leaves it fully focusable and fully exposed.
+	   `.ed-tip`'s focus handling would be the place that actually needs a
+	   decision here; this is not it. */
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ed-dur-quick);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ed-pad-2xs);
+  cursor: pointer;
+  font-family: var(--ed-font-mono);
+  font-size: var(--ed-fs-xs);
+  line-height: 1.25rem;
+  color: var(--ed-muted-fg);
+  background: var(--ed-popover-bg);
+  border: 1px solid var(--ed-ctl-border);
+  border-radius: var(--ed-radius-md);
+  padding: 0 var(--ed-pad-xs, 0.375rem);
+  box-shadow: var(--ed-shadow-sm);
+}
+.tiptap-wrap .tiptap .code-block-node:hover .code-lang-btn,
+.tiptap-wrap .tiptap .code-block-node:focus-within .code-lang-btn,
+.tiptap-wrap .tiptap .code-lang-btn:focus-visible,
+.tiptap-wrap .tiptap .code-lang-btn.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+.tiptap-wrap .tiptap .code-lang-btn:hover {
+  color: var(--ed-accent-fg);
+  border-color: var(--ed-ring);
+}
+.tiptap-wrap .tiptap .code-lang-btn svg {
+  width: var(--ed-icon-sm);
+  height: var(--ed-icon-sm);
+}
+/* The trigger's language label. It carried a class with NO rule in any module,
+   so it looked right only by inheriting the button's mono 0.75rem — while the
+   menu rows' labels had a home (`.code-lang-opt-lbl`). Named here so the two
+   label elements share an owner instead of one of them meaning nothing. */
+.tiptap-wrap .tiptap .code-lang-btn .code-lang-lbl {
+  white-space: nowrap;
+}
+/* Floating list, appended to document.body (outside .tiptap-wrap, hence
+   no wrap prefix). Token scope comes from .code-lang-menu in tokens.css.
+   The container sizing lives with the other `.ed-panel*` rules below (after
+   `.ed-panel--menu`, so the bare class wins by order — no doubled
+   specificity). */
+.code-lang-list {
+  max-height: 7.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.code-lang-opt {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--ed-gap-lg);
+  border-radius: var(--ed-radius-sm);
+  /* `font` reset first: the shorthand would otherwise re-reset
+	   font-size after it. The menu lives on document.body, outside
+	   .tiptap-wrap, so the wrap's `button { font: inherit }` reset
+	   does not reach it. */
+  font: inherit;
+  /* Tight vertical rhythm for a compact, scrollable language list. `--ed-target`
+	   rather than a bare `1.5rem`: the coarse-pointer arm below re-declares this
+	   height at a LARGER value, so the value would otherwise have two homes and a
+	   re-skin that moved `--ed-target` would leave these rows at the old height
+	   while every sibling moved with it.
+
+	   (`--ed-target` is the DESKTOP pitch; the coarse arm's larger value is a
+	   different number with no token, which is why only this side is a
+	   duplication.) */
+  min-height: var(--ed-target);
+  padding: var(--ed-pad-2xs) var(--ed-pad-sm);
+  font-size: var(--ed-fs-xs);
+  line-height: var(--ed-lh-sm);
+  text-align: left;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: inherit;
+  transition: var(--ed-transition-quick);
+}
+.code-lang-opt:hover,
+.code-lang-opt:focus-visible,
+.code-lang-opt.is-on {
+  background: var(--ed-accent-bg);
+  color: var(--ed-accent-fg);
+}
+/* The ring is stated here, and not in the hover/focus/`is-on` group above:
+   that group's only two selectors are `:hover` and `:focus-visible`, the base
+   `.code-lang-opt` sets no outline, and the rule below re-states one — so a
+   `outline: none` in the group above would be three lines of nothing that read
+   as a focus-suppression the next author would have to reason about. The two
+   sibling ring sites (button.ed-tcell, button.ed-item) never paired their
+   selectors, and this one now matches. */
+.code-lang-opt:focus-visible {
+  outline: var(--ed-ring-outline);
+  outline-offset: var(--ed-ring-inset);
+}
+.code-lang-ic {
+  width: var(--ed-icon-sm);
+  height: var(--ed-icon-sm);
+  flex-shrink: 0;
+  visibility: hidden;
+  color: var(--ed-accent-fg);
+}
+/* The SELECTED language gets the accent pair from the group above (hover /
+   focus / is-on), so this only has to reveal the check glyph that marks it.
+   Without the glyph the selected row would be one a screen reader calls
+   "current language" and a sighted user sees as identical to every other
+   row. */
+.code-lang-opt.is-on .code-lang-ic {
+  visibility: visible;
+}
+.code-lang-opt-lbl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-lang-group {
+  margin-top: var(--ed-pad-xs, 0.375rem);
+  padding: var(--ed-pad-2xs) var(--ed-pad-sm) var(--ed-pad-3xs, 0.125rem);
+  font-size: var(--ed-fs-xxxs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ed-muted-fg);
+}
+.code-lang-group:first-of-type {
+  margin-top: 0;
+}
+
+/* Code semantics — the highlight.js GitHub palette, read from `--ed-code-*`
+   (declared light AND dark in tokens.css, and measured against `--ed-muted-bg`
+   by tokens-contrast.test.ts). There is deliberately no dark block here: `pre`
+   sits inside `.tiptap-wrap`, one of the four token roots, so the token
+   branches with the theme by itself, and a second copy of the values could only
+   disagree with the first — it would also leave a host's `--ed-code-*`
+   override applying in light mode only. NO `var()` fallbacks either: the tokens
+   resolve inside every token root, and a quoted light value would be a second,
+   dark-wrong answer to a question the token already answers per theme.
+   See docs/details/editor-styling.md §"The syntax-highlighting palette". */
+.tiptap-wrap .tiptap pre code .hljs-comment,
+.tiptap-wrap .tiptap pre code .hljs-quote {
+  color: var(--ed-code-comment);
+  font-style: italic;
+}
+.tiptap-wrap .tiptap pre code .hljs-keyword,
+.tiptap-wrap .tiptap pre code .hljs-selector-tag,
+.tiptap-wrap .tiptap pre code .hljs-doctag,
+.tiptap-wrap .tiptap pre code .hljs-name {
+  color: var(--ed-code-keyword);
+}
+.tiptap-wrap .tiptap pre code .hljs-string,
+.tiptap-wrap .tiptap pre code .hljs-regexp,
+.tiptap-wrap .tiptap pre code .hljs-addition {
+  color: var(--ed-code-string);
+}
+.tiptap-wrap .tiptap pre code .hljs-number,
+.tiptap-wrap .tiptap pre code .hljs-symbol,
+.tiptap-wrap .tiptap pre code .hljs-bullet,
+.tiptap-wrap .tiptap pre code .hljs-literal {
+  color: var(--ed-code-number);
+}
+.tiptap-wrap .tiptap pre code .hljs-title,
+.tiptap-wrap .tiptap pre code .hljs-section,
+.tiptap-wrap .tiptap pre code .hljs-function {
+  color: var(--ed-code-title);
+}
+.tiptap-wrap .tiptap pre code .hljs-attr,
+.tiptap-wrap .tiptap pre code .hljs-variable,
+.tiptap-wrap .tiptap pre code .hljs-template-variable,
+.tiptap-wrap .tiptap pre code .hljs-params,
+.tiptap-wrap .tiptap pre code .hljs-attribute {
+  color: var(--ed-code-attr);
+}
+.tiptap-wrap .tiptap pre code .hljs-built_in,
+.tiptap-wrap .tiptap pre code .hljs-type,
+.tiptap-wrap .tiptap pre code .hljs-meta {
+  color: var(--ed-code-builtin);
+}
+.tiptap-wrap .tiptap pre code .hljs-deletion {
+  color: var(--ed-code-deletion);
+}
+.tiptap-wrap .tiptap pre code .hljs-emphasis {
+  font-style: italic;
+}
+.tiptap-wrap .tiptap pre code .hljs-strong {
+  font-weight: 700;
+}
+.tiptap-wrap .tiptap img {
+  max-width: 100%;
+  border-radius: var(--ed-radius-lg);
+}
+.tiptap-wrap .tiptap table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: var(--ed-doc-gap-md) 0;
+  font-size: var(--ed-fs-sm);
+}
+.tiptap-wrap .tiptap th,
+.tiptap-wrap .tiptap td {
+  position: relative;
+  border: 1px solid var(--ed-border);
+  padding: var(--ed-doc-gap-xs) var(--ed-doc-gap-sm);
+  text-align: left;
+  vertical-align: top;
+}
+.tiptap-wrap .tiptap th {
+  background: var(--ed-muted-bg);
+  font-weight: 600;
+}
+.tiptap-wrap .tiptap .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--ed-primary);
+  opacity: 0.15;
+}
+/* Dark: near-invisible at 0.15 on dark surfaces — mirror the find-highlight
+   pattern with a stronger wash. Keeps `.tiptap` on BOTH branches, like every
+   other dark block in this file: dropping it tied the rule with the base rule
+   at (0,3,0), so the wash applied only because this block happens to sit
+   later in the file. Re-ordering the dark and print blocks would have
+   silently reverted it. */
+[data-theme="dark"] .tiptap-wrap .tiptap .selectedCell::after,
+.tiptap-wrap[data-theme="dark"] .tiptap .selectedCell::after {
+  opacity: 0.32;
+}
+
+/* Native checkboxes via tiptap v3's TaskItem node view (`li > label >
+   input[type='checkbox'] + div`): keyboard-focusable, Space-toggled, and
+   carrying an aria-label ("Task item checkbox for …") plus a visually-hidden
+   text mirror — so AT announces each item with its checked state and keyboard
+   users toggle the box itself, not just the toolbar/slash commands. The change
+   event writes the `checked` attr in edit mode. In readonly the mount wiring
+   disables the inputs (see mount-editor.ts): without that, a keyboard user
+   could focus a box whose Space-toggle instantly reverts — a confusing flash
+   with no state change. Disabled removes them from tab order and announces
+   them dimmed.
+   Styling rides `accent-color`
+   (primary in both themes) instead of a drawn box, so the paint can never
+   drift from the mark.
+   Selector note: the node view builds its `li` by hand and never sets
+   `data-type` (only `data-checked`), so `li[data-type='taskItem']` selectors
+   never match the live DOM — key off the parent `ul[data-type] > li`, which
+   TaskList renders through the stock renderHTML path. */
+.tiptap-wrap .tiptap ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+.tiptap-wrap .tiptap ul[data-type="taskList"] > li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ed-gap-lg);
+}
+.tiptap-wrap .tiptap ul[data-type="taskList"] > li > div {
+  min-width: 0;
+}
+.tiptap-wrap .tiptap ul[data-type="taskList"] > li > label {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-top: var(--ed-pad-2xs);
+  cursor: pointer;
+}
+.tiptap-wrap .tiptap ul[data-type="taskList"] > li input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--ed-primary);
+  cursor: pointer;
+}
+.tiptap-view .tiptap ul[data-type="taskList"] > li > label,
+.tiptap-view .tiptap ul[data-type="taskList"] > li input[type="checkbox"] {
+  cursor: default;
+}
+/* Readonly boxes are disabled by the mount wiring (see above): keep the
+   accent paint (a greyed box reads as broken, not readonly) while dropping
+   the pointer affordance entirely. */
+.tiptap-view .tiptap ul[data-type="taskList"] > li input[type="checkbox"]:disabled {
+  pointer-events: none;
+  opacity: 1;
+}
+
+.tiptap-edit .tiptap p.is-editor-empty:first-child::before,
+.tiptap-view .tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--ed-muted-fg);
+}
+
+/* Decorations from the FindAndReplace extension; amber = any match,
+   deeper = current. Plain rgb first (older webviews), color-mix over the
+   dedicated find tokens second — `--ed-amber` is the body TEXT amber, not a
+   highlight tint, and its value is a different hue in each theme.
+
+   The plain rgb lines read `--ed-find-rgb`, the CHANNEL triplet of the same
+   two theme tokens, so there is no literal here to fall out of step with
+   `--ed-find-match` — which is what a bare `rgb(245 158 11 / α)` did, and it
+   was invisible to `placement.dom.test.ts`, whose fallback fence only reads
+   `var(--ed-*, <fallback>)`. Retuning the token moved the `color-mix` line and
+   left the fallback beside it on the previous hue, in precisely the
+   color-mix-less webview the fallback exists to serve.
+
+   The `color-mix()` half is an ENHANCEMENT behind a feature query, not a
+   second declaration in the same rule. A two-declaration pair is INERT when
+   the plain half contains a `var()` — and BOTH of these plain halves do
+   (`rgb(var(--ed-find-rgb) / α)`), so both halves were unchecked at parse
+   time, the cascade discarded the plain ones outright, and only the winners'
+   values were computed, where the unsupported function made them invalid at
+   computed-value time → `unset`. The find highlight was then a TRANSPARENT
+   background with NO box-shadow: the bar reported "3 matches" and the
+   document showed none. See docs/details/editor-styling.md. */
+.tiptap-wrap .find-and-replace-result {
+  border-radius: var(--ed-radius-xs);
+  background: rgb(var(--ed-find-rgb) / 0.35);
+  box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 0.45);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .tiptap-wrap .find-and-replace-result {
+    background: color-mix(in srgb, var(--ed-find-match) 35%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-match) 45%, transparent);
+  }
+}
+.tiptap-wrap .find-and-replace-result-current {
+  border-radius: var(--ed-radius-xs);
+  background: rgb(var(--ed-find-rgb) / 0.7);
+  box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 0.85);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .tiptap-wrap .find-and-replace-result-current {
+    background: color-mix(in srgb, var(--ed-find-current) 70%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-current) 85%, transparent);
+  }
+}
+/* Dark: stronger alpha + dark text stays legible over code/pre surfaces. */
+[data-theme="dark"] .tiptap-wrap .find-and-replace-result,
+.tiptap-wrap[data-theme="dark"] .find-and-replace-result {
+  background: rgb(var(--ed-find-rgb) / 0.45);
+  box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 0.6);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  [data-theme="dark"] .tiptap-wrap .find-and-replace-result,
+  .tiptap-wrap[data-theme="dark"] .find-and-replace-result {
+    background: color-mix(in srgb, var(--ed-find-match) 45%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-match) 60%, transparent);
+  }
+}
+[data-theme="dark"] .tiptap-wrap .find-and-replace-result-current,
+.tiptap-wrap[data-theme="dark"] .find-and-replace-result-current {
+  background: rgb(var(--ed-find-rgb) / 0.85);
+  box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 1);
+  color: var(--ed-on-tint);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  [data-theme="dark"] .tiptap-wrap .find-and-replace-result-current,
+  .tiptap-wrap[data-theme="dark"] .find-and-replace-result-current {
+    background: color-mix(in srgb, var(--ed-find-current) 85%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-current) 100%, transparent);
+  }
+}

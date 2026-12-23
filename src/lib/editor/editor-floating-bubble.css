@@ -1,0 +1,150 @@
+/* Editor floating surfaces — the selection / link / image bubble, the link
+   preview card and the bubble variant of the shared link form.
+ *
+ * PART of the editor's floating-surface module. The module is one CASCADE
+ * in five files, and the ORDER is the contract: `editor-floating.css`
+ * imports these in order, and a CSS-native `@import` is INLINED by the
+ * pipeline, so the emitted order is exactly the order written here — the
+ * same order the single sheet used to carry, and the order the
+ * bare-class-wins-by-order rules assume.
+ *
+ * After the panels: the bubble REUSES the panel chrome (`.ed-panel`’s shadow
+   and surface tokens) and overrides it, so it has to come after.
+ *
+ * See docs/details/editor-styling.md. */
+
+/* Surface (background / ink / border / radius / `overflow-y` /
+   `overscroll-behavior` / entrance animation) is the SHARED popover rule in
+   tokens.css, alongside `.ed-panel` and `.sc-pop` — this block is the
+   positioning and the clamp only. A hand-written copy of the shared
+   declarations here would drift from them, and it carried a `--ed-radius-md`
+   corner where the shared rule declares `--ed-radius-lg`.
+
+   The bubble's BOX is split across three files by layer, and this is the
+   middle one: paint + entrance in `tokens.css`, placement + clamp here, popover
+   shadow in `editor-floating-panels.css`. A change to the box touches all
+   three, so all three say so. */
+.ed-bubble {
+  position: fixed;
+  z-index: var(--ed-z-bubble);
+  transform: translate(-50%, -100%);
+  padding: var(--ed-pad-2xs);
+  /* Viewport clamp (same guard, same tokens and the same reasoning as
+	   `.ed-panel` above): a tall link card + edit form near the viewport edge
+	   must shrink instead of overflowing. The JS Y-clamp keeps the anchor; this
+	   keeps the whole pill on-screen. The `var()` fallback on `--ed-vh` is the
+	   same one `.ed-panel` carries: a use site outside the four token roots
+	   resolves an undeclared custom property to nothing, and `max-height` then
+	   hands back its initial (`none`) — the guard disappearing rather than
+	   clamping. */
+  max-width: var(--ed-clamp, calc(100vw - (var(--ed-viewport-margin, 8px) * 2)));
+  /* The popover ceiling plus the viewport clamp, the SAME pair `.ed-panel` and
+	   `.sc-pop` use: the clamp alone left the bubble with no token a theme could
+	   bound, so a reskin that resized the popover moved every surface except this
+	   one. `--ed-pop-max-h` matches the slash popup's ceiling; a taller payload
+	   (many host-registered actions) scrolls via the shared popover rule. */
+  max-height: min(
+    var(--ed-pop-max-h, 24rem),
+    calc(var(--ed-vh, 100vh) - (var(--ed-viewport-margin, 8px) * 2))
+  );
+}
+.ed-bubble.is-below {
+  transform: translate(-50%, 0);
+}
+/* The table bubble hides until its first measurement settles, so the first frame
+   does not flash at a width it has not got yet and then jump. A `visibility` +
+   `pointer-events` pair is a CLASS rather than an inline style string so it is
+   overridable without `!important`, and so it does not state the same logical
+   state a SECOND way — `aria-hidden` + `inert` as attributes, `visibility` +
+   `pointer-events` as CSS. A host that wants a fade instead has a class to
+   override.
+
+   Deliberately NOT a `:not(.is-below)` combination or a sibling rule: it is its
+   own class so the token is greppable, and so a surface that is unmeasured and
+   below-the-anchor still gets it. */
+.ed-bubble--unmeasured {
+  visibility: hidden;
+  pointer-events: none;
+}
+/* Link preview card: URL first (the information you hover for), then
+   labeled actions — replaces the unlabeled icon row for links. (Inherits
+   the base translate; only the padding differs.) */
+.ed-bubble--card {
+  padding: 0;
+}
+.ed-linkcard {
+  display: flex;
+  flex-direction: column;
+  min-width: min(
+    var(--ed-pop-w, 16rem),
+    var(--ed-clamp-lg, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2)))
+  );
+  max-width: min(
+    var(--ed-pop-w-lg, 24rem),
+    var(--ed-clamp, calc(100vw - (var(--ed-viewport-margin, 8px) * 2)))
+  );
+}
+.ed-linkcard-url {
+  padding: var(--ed-pad-xs, 0.375rem) var(--ed-pad-md, 0.625rem);
+  border-bottom: 1px solid var(--ed-border);
+  font-size: var(--ed-fs-xs);
+}
+.ed-linkcard-url a {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ed-primary);
+}
+.ed-linkcard-actions {
+  display: flex;
+  align-items: stretch;
+  padding: var(--ed-pad-2xs);
+  /* The GAP axis, not the padding axis — see `SlashCommandList`'s note on
+	   `--ed-gap-lg`: a re-skin that moves one scale leaves a cross-axis read
+	   behind. The fallback matches `tokens.css`'s declaration. */
+  gap: var(--ed-gap-xs);
+}
+button.ed-linkcard-act {
+  display: flex;
+  align-items: center;
+  gap: var(--ed-gap, 0.375rem);
+  border: none;
+  background: none;
+  padding: var(--ed-pad-2xs) var(--ed-pad-sm);
+  border-radius: var(--ed-radius-sm);
+  font-size: var(--ed-fs-xs);
+  line-height: var(--ed-lh-sm);
+  color: var(--ed-popover-fg);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: var(--ed-transition-quick);
+}
+.ed-copy-check {
+  color: var(--ed-accent-fg);
+}
+button.ed-linkcard-act:hover {
+  background: var(--ed-accent-bg);
+}
+/* Compact (bubble) variant of the shared link form. */
+.ed-bubble-form {
+  padding: var(--ed-pad-2xs);
+}
+/* Stacked form variant keeps its own width in the bubble: the inputs go
+   full-width of the form instead of a legacy fixed single row.
+   Keyed on `.ed-form--compact` ALONE, not `.ed-form--link.ed-form--compact`.
+   The pair would force the single-field alt-text form (`ImageForm.svelte`) to
+   carry a class meaning "the two-field link dialog" — a class it has no
+   business on, containing no link, no second field and no `.ed-form-open`
+   anchor. Any future rule keyed on `.ed-form--link` (a second field, a URL
+   validator, an Enter-order rule) would have silently applied to it.
+   `--compact` is the axis the width actually depends on. */
+.ed-form--compact {
+  width: var(--ed-pop-w, 16rem);
+  max-width: var(--ed-clamp-lg, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2)));
+}
+.ed-form--compact .ed-in {
+  width: 100%;
+}
+/* ed-form-open / ed-cmb share the toolbar button box — see the shared
+   `--ed-target-touch` icon-square rule at the top of the file. */

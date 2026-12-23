@@ -1,0 +1,52 @@
+/* Editor floating-surface styles — dropdown panels, link form, find bar,
+   context bubble, table handles, skeleton/load-failure, tooltip, plus the
+   coarse-pointer, narrow-viewport, forced-colors and print overrides.
+   Module 3 of 3, imported via ./editor.css (order: chrome → prose → floating).
+   Mostly UNSCOPED, and the bare-class form is deliberate — see the SCOPE
+   CONTRACT below. */
+
+/* SCOPE CONTRACT (read before adding a rule here).
+
+   Most of this module is written with BARE classes (`.ed-panel`, `.ed-bubble`,
+   `.tbl-*`, `.ed-tip`) rather than a `.tiptap-wrap` prefix. Only two families
+   are genuinely portalled to `document.body`, outside the wrap:
+     - `.sc-*`  — the slash popup (slash-command.svelte.ts)
+     - `.code-lang-*` — the code-language menu, which is itself an
+       `ed-panel ed-panel--menu code-lang-menu` node (code-block-highlight.ts)
+       — that is the ONE reason the bare `.ed-panel` rules must stay bare.
+   Everything else here (the panels, the bubble, the table handles, the
+   skeleton) is a `.tiptap-wrap` DESCENDANT that merely PAINTS outside the
+   wrap via `position: fixed`. `position` does not move a node in the DOM, so
+   the tokens cascade into it and `.tiptap-wrap *` still matches it.
+
+   So: prefix with `.tiptap-wrap` unless the node is one of the two portalled
+   families. Doing that retroactively is a separate change — it would raise
+   these selectors from (0,1,0)/(0,1,1) to (0,2,0)/(0,2,1) and re-break the
+   bare-class-wins-by-order ladder that editor-chrome.css, `.code-lang-menu`
+   and `button.ed-danger` all document.
+
+   Note this is the OPPOSITE of the host-override contract at the top of
+   editor-chrome.css ("keep it at a single class and let source order decide").
+   The two are both correct for their own module: chrome is in-flow inside the
+   host's own card, so bare classes there are safe and are what keeps host
+   overrides winning; floating surfaces paint above host chrome (and some are
+   portalled), so they are scoped to stay out of the host's cascade. Take the
+   contract from the file you are editing, and never mix them in one selector
+   — a `.tiptap-wrap`-prefixed rule in chrome would out-rank the plain-class
+   host rules the contract there exists to let through.
+
+   See docs/details/editor-styling.md. */
+
+/* The CASCADE, in five parts. A CSS-native `@import` is INLINED by the
+   pipeline (the reason `tokens.css` is imported as a JS-side import instead —
+   see `editor.css`), so the emitted order is exactly the order written here:
+   the same order the single sheet carried, and the order the
+   bare-class-wins-by-order rules assume. Read the parts in this order before
+   adding a rule to any of them.
+
+   See docs/details/editor-styling.md. */
+@import "./editor-floating-panels.css";
+@import "./editor-floating-bubble.css";
+@import "./editor-floating-tables.css";
+@import "./editor-floating-chrome.css";
+@import "./editor-floating-overrides.css";

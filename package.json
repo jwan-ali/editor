@@ -1,0 +1,134 @@
+{
+  "name": "@ja/editor",
+  "version": "0.1.0",
+  "description": "Tiptap-based rich-text editor for Svelte 5, built on @ja/ui",
+  "license": "UNLICENSED",
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "!dist/**/testing",
+    "!dist/routes",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "**/*.css",
+    "**/*.svelte"
+  ],
+  "types": "./dist/index.d.ts",
+  "svelte": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "svelte": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./pure": {
+      "types": "./dist/editor/pure.d.ts",
+      "svelte": "./dist/editor/pure.js",
+      "default": "./dist/editor/pure.js"
+    },
+    "./content": {
+      "types": "./dist/editor/content.d.ts",
+      "svelte": "./dist/editor/content.js",
+      "default": "./dist/editor/content.js"
+    },
+    "./server/markdown": {
+      "types": "./dist/editor/server/to-json.d.ts",
+      "svelte": "./dist/editor/server/to-json.js",
+      "default": "./dist/editor/server/to-json.js"
+    },
+    "./server/word/import": {
+      "types": "./dist/editor/server/word/convert.d.ts",
+      "svelte": "./dist/editor/server/word/convert.js",
+      "default": "./dist/editor/server/word/convert.js"
+    },
+    "./server/word/export": {
+      "types": "./dist/editor/server/word/export.d.ts",
+      "svelte": "./dist/editor/server/word/export.js",
+      "default": "./dist/editor/server/word/export.js"
+    }
+  },
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "preview": "vp preview",
+    "prepare": "svelte-kit sync || echo ''",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "test": "vp test run",
+    "package": "svelte-kit sync && svelte-package -i src/lib -o dist && publint",
+    "prepublishOnly": "pnpm package"
+  },
+  "dependencies": {
+    "@tiptap/core": "^3.30.1",
+    "@tiptap/extension-code-block": "^3.30.1",
+    "@tiptap/extension-code-block-lowlight": "^3.30.1",
+    "@tiptap/extension-color": "^3.30.1",
+    "@tiptap/extension-find-and-replace": "3.30.1",
+    "@tiptap/extension-highlight": "^3.30.1",
+    "@tiptap/extension-image": "^3.30.1",
+    "@tiptap/extension-link": "^3.30.1",
+    "@tiptap/extension-placeholder": "^3.30.1",
+    "@tiptap/extension-table": "^3.30.1",
+    "@tiptap/extension-task-item": "^3.30.1",
+    "@tiptap/extension-task-list": "^3.30.1",
+    "@tiptap/extension-text-align": "^3.30.1",
+    "@tiptap/extension-text-style": "^3.30.1",
+    "@tiptap/html": "^3.30.1",
+    "@tiptap/markdown": "^3.30.1",
+    "@tiptap/pm": "^3.30.1",
+    "@tiptap/starter-kit": "^3.30.1",
+    "@tiptap/suggestion": "^3.30.1",
+    "esm-env": "^1.2.2",
+    "highlight.js": "^11.11.2",
+    "lowlight": "^3.3.0"
+  },
+  "devDependencies": {
+    "@ja/ui": "*",
+    "@lucide/svelte": "~1.55.0",
+    "@sveltejs/adapter-static": "^3.0.10",
+    "@sveltejs/kit": "^2.70.3",
+    "@sveltejs/package": "^2.5.7",
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@types/html-to-docx": "^1.8.1",
+    "@types/jsdom": "^28.0.3",
+    "@types/node": "^26.6.4",
+    "@types/turndown": "^5.0.6",
+    "happy-dom": "^20.14.5",
+    "html-to-docx": "^1.8.0",
+    "jsdom": "^30.0.1",
+    "jszip": "^3.10.1",
+    "mammoth": "^1.12.1",
+    "publint": "^0.3.12",
+    "svelte": "~5.57.2",
+    "svelte-check": "^4.7.6",
+    "turndown": "^7.2.4",
+    "typescript": "^6.0.3",
+    "vite": "catalog:",
+    "vite-plus": "1.1.0",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "@ja/ui": "^0.1.0",
+    "@lucide/svelte": "^1",
+    "html-to-docx": "^1.8.0",
+    "jszip": "^3.10.1",
+    "mammoth": "^1.12.1",
+    "svelte": "^5"
+  },
+  "peerDependenciesMeta": {
+    "jszip": {
+      "optional": true
+    },
+    "mammoth": {
+      "optional": true
+    },
+    "html-to-docx": {
+      "optional": true
+    }
+  }
+}

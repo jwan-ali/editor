@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="text-scale" content="scale" />
+
+    <!-- No web fonts — the design system uses Primer's system font stacks
+         (see base.css), matching GitHub's own rendering. -->
+    <!-- A script-src CSP must allow this block by hash or nonce; SvelteKit's
+         `csp` covers only the scripts it generates. -->
+    <script>
+      // Apply the saved/system theme before first paint to avoid a flash.
+      (function () {
+        var t = null;
+        // Its own try: blocked site data throws on ACCESS (a SecurityError), and
+        // one try around everything skipped the system preference with it, so a
+        // dark-mode user with storage blocked was always painted light.
+        try {
+          t = localStorage.getItem("theme");
+        } catch (e) {}
+        if (t !== "light" && t !== "dark") {
+          t =
+            window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light";
+        }
+        document.documentElement.setAttribute("data-theme", t);
+      })();
+    </script>
+    %sveltekit.head%
+  </head>
+  <body data-sveltekit-preload-data="hover">
+    <div style="display: contents">%sveltekit.body%</div>
+  </body>
+</html>
