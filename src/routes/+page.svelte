@@ -38,7 +38,7 @@
   {#snippet actions()}
     <Switch bind:checked={readonly} label="Read only" />
     <SegmentedControl
-      ariaLabel="Theme"
+      aria-label="Theme"
       size="sm"
       options={[
         { value: "light", label: "Light" },

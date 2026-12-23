@@ -9,6 +9,7 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 ### Breaking
 
 - Import from `@ja/editor` (see README for the entry points) and import `@ja/ui/tokens.css`.
+- Needs `@ja/ui` 0.4.0 or later.
 - A stored string the editor cannot load unchanged now locks it: it shows an empty, read-only
   document, `onContentError` fires, and `getJSON()` returns the string as it was. This covers
   invalid JSON, broken structure and unknown nodes, marks, attributes or keys. Unknown

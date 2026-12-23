@@ -208,7 +208,7 @@
 				class="ed-imgbar"
 				indeterminate={!upload.uploadProgressKnown}
 				value={upload.uploadPercent ?? 0}
-				ariaLabel={upload.uploadProgressKnown
+				aria-label={upload.uploadProgressKnown
 					? IMAGE_PROGRESS_LABEL
 					: IMAGE_PROGRESS_INDETERMINATE_LABEL}
 				valueText={upload.uploadProgressKnown ? batchValueText : undefined}

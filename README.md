@@ -18,9 +18,8 @@ A tiptap rich-text editor for Svelte 5, built on the `@ja/ui` kit.
 <Editor initialValue={json} {uploadImage} ariaLabel="Document" onUpdate={(markdown) => save(markdown)} />
 ```
 
-Peer dependencies: `svelte` ^5, `@lucide/svelte` ^1, `@ja/ui` (one that exports `claimEscape` and
-whose `Progress` takes `ariaLabel`). The editor renders in the
-browser. Images need `uploadImage` or `uploadUrl`; no endpoint is built in.
+Peer dependencies: `svelte` ^5, `@lucide/svelte` ^1, `@ja/ui` ^0.4.0. The
+editor renders in the browser. Images need `uploadImage` or `uploadUrl`; no endpoint is built in.
 
 ## Saving and loading
 
