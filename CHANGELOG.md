@@ -68,6 +68,10 @@ Fixed:
 
 ### Changed
 
+- Code highlighting re-reads only the block you edit. A block with no language keeps the
+  detected one while you type and is detected again after a half-second pause, so a new block
+  has no colours until then.
+- `@tiptap/extension-code-block-lowlight` is no longer a dependency.
 - Buttons, text fields and the loading skeleton are the kit's; colours, radii, spacing and
   layers come from kit tokens.
 - The upload progress bar is the kit's `Progress`, so it takes the kit's `--accent` and no longer
@@ -77,6 +81,7 @@ Fixed:
 
 ### Fixed
 
+- PowerShell, Dockerfile and nginx blocks are recoloured when their grammars finish loading.
 - Editing a link from its preview card no longer inserts a second link beside it. It did so
   whenever text came before the link in its paragraph, so check stored documents for a link
   repeated back to back with the old and the new address.

@@ -52,7 +52,7 @@ merge is INJECTED, so the file is `import type`-only against `@tiptap/core` and 
 graph. Measured on the KB page's eager chunk graph: **713.2 kB → 408.7 kB raw** (234.5 → 142.8
 kB gzip).
 
-And the fence now has both halves, cross-checked: the file-scoped allow-list (three files, each
+And the fence now has both halves, cross-checked: the file-scoped allow-list (four files, each
 with a documented reason), and a walk of the **static import graph from `index.ts`** that
 asserts nothing reachable from the barrel binds a `@tiptap/*` value — with NO allow-list,
 because for the eager barrel the rule is absolute. A dynamic `import()` is not an edge (the

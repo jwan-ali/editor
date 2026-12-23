@@ -550,7 +550,9 @@ extension's decoration class names or to scattered viewport reads.
 
 `code-block-highlight.dom.test.ts` covers the language menu extracted out of the node view
 (`buildLanguageMenu`) and the node-view glue itself (`update`/`stopEvent`/`ignoreMutation`/`destroy`
-via `createCodeBlockNodeView`). `extensions.ts` shares one `baseExtensions` helper so the
+via `createCodeBlockNodeView`). `code-block-decorations.dom.test.ts` covers the highlighting plugin:
+equivalence with a highlight from scratch after each kind of edit, what each edit costs, and the
+deferred auto-detection. `extensions.ts` shares one `baseExtensions` helper so the
 client/import/export sets cannot drift. `editorMenus` is deep-frozen.
 
 The markdown-manager promise resets on failure so one transient error cannot poison later imports.

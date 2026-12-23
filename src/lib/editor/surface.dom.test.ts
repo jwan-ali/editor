@@ -1202,7 +1202,7 @@ describe("pure entry point", () => {
  * *value* imports. Textual, by design: the failure it guards is a bundler-graph
  * property, and a graph-level test would need the built output.
  *
- * The THREE files that MUST keep a static value import are named below, with
+ * The FOUR files that MUST keep a static value import are named below, with
  * the documented reason each is allowed it — and whether it reaches the EAGER
  * host barrel (`index.ts`) or only the rewiring seam (`internals.ts`):
  *
@@ -1212,6 +1212,8 @@ describe("pure entry point", () => {
  *     only through `extensions.ts`'s dynamic import.
  *   - `code-block-highlight.ts` — a configured Extension value, reached only
  *     through `extensions.ts`'s dynamic import.
+ *   - `code-block-decorations.ts` — the ProseMirror plugin that extension
+ *     installs, reached only through `code-block-highlight.ts`.
  *
  * **Which is why the fence below is GRAPH-level and not file-scoped.** The
  * file-scoped half still runs (it is the cheap, direct statement of the rule),
@@ -1229,9 +1231,10 @@ describe("eager tiptap graph", () => {
     "safe-link.ts",
     "slash-command.svelte.ts",
     "code-block-highlight.ts",
+    "code-block-decorations.ts",
   ]);
 
-  it("has no static value import of @tiptap/* outside the three documented files", () => {
+  it("has no static value import of @tiptap/* outside the four documented files", () => {
     // `import type … from 'x'` and `import { type A } from 'x'` are erased;
     // a bare `import { A } from 'x'` is not. Matching the clause (rather
     // than the whole statement) is what tells them apart.
@@ -1257,7 +1260,7 @@ describe("eager tiptap graph", () => {
     // `internals` rewiring seam may import a tiptap value, because that seam
     // documents its eager cost. The eager BARREL is what every host page
     // loads, and for it the rule is absolute: not one file in its static
-    // closure may bind a `@tiptap/*` value. So the three files the allow-list
+    // closure may bind a `@tiptap/*` value. So the four files the allow-list
     // above names must all be UNREACHABLE from the barrel, and the
     // non-vacuity case below asserts exactly that.
     //
@@ -1298,11 +1301,11 @@ describe("eager tiptap graph", () => {
     // The claim the fence above rests on, stated as its own case so a reader
     // does not have to derive it.
     //
-    // The allow-list above says "these three may import a tiptap value" —
+    // The allow-list above says "these four may import a tiptap value" —
     // true, because they live on the `internals` rewiring seam, which
     // documents its eager cost. The fence above says "nothing the eager
     // barrel can reach may import one" — and the two are only compatible if
-    // the three are UNREACHABLE from the barrel. If one of them ever became
+    // the four are UNREACHABLE from the barrel. If one of them ever became
     // reachable, the absolute rule would be failing and the allow-list would
     // be quietly excusing it.
     //

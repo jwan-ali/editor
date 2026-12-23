@@ -1,10 +1,10 @@
 # Editor code blocks
 
-The code-block subsystem is three files, and they are a unit: `code-block-language.ts`
-(the shared `language` render-gate), `code-block-highlight.ts` (the highlight node
-view, the language menu, and the deferred grammar chunk) and `code-languages.ts`
-(the grouped language catalog). All three answer questions about the same
-`codeBlock.language` attribute, and each is reachable from a different surface.
+The code-block subsystem is four files, and they are a unit: `code-block-language.ts`
+(the shared `language` render-gate), `code-block-highlight.ts` (the node view, the
+language menu, and the deferred grammar chunk), `code-block-decorations.ts` (the
+highlighting plugin) and `code-languages.ts` (the grouped language catalog). All four
+answer questions about the same `codeBlock.language` attribute.
 
 ## The language render-gate
 
@@ -166,6 +166,34 @@ valid as of the last reconciliation, so an undo, a remote edit, or a
 `deleteTable` on the parent row still returns a number — and `setNodeMarkup` then
 writes `language` onto whatever node now occupies that slot.
 
+## Highlighting
+
+`code-block-decorations.ts` replaces the plugin in `@tiptap/extension-code-block-lowlight`,
+which walked the whole document on every transaction, caret moves included, and on an edit
+in any code block highlighted **every** code block again. With ten auto-detected blocks that
+was hundreds of milliseconds per key. So the extension is built on the plain `CodeBlock`, and
+the work here is bounded by the edit:
+
+- A transaction that changes no document does nothing.
+- An edit re-reads only the textblocks in the changed ranges. Every textblock, not only code:
+  a block that just became a paragraph still carries its colours.
+- Results are cached by node, so a block that only moved, or sits next to the edit, is not
+  tokenized again.
+
+**Auto-detection waits for a pause.** A block with no language, or with one that is not
+registered, is detected by `highlightAuto`, which tries every grammar (tens of milliseconds
+for a 15-line block). While the block is being edited it keeps the language it already has,
+and `CODE_REDETECT_DELAY_MS` after the last edit it is detected again. The visible cost: a
+block typed from empty has no colours until the first pause.
+
+"The block being edited" means its opening token survived the transaction and its `language`
+did not change. Anything else is a new block and is detected at once: mount, `setJSON`, a
+paste of a whole block, a language change, and the repaint after a late grammar.
+
+The re-detection is a transaction with no steps, so it fires no `onUpdate` and adds no undo
+step. It waits out an IME composition. `code-block-decorations.dom.test.ts` checks the
+incremental result against a highlight of the same document from scratch.
+
 ## Grammar loading
 
 **The extra grammars are a deferred chunk, loaded only when the document can
@@ -203,6 +231,12 @@ only fires for a document that HAS a code block, so every document without one
 would otherwise pay a full tree walk, synchronously, on every transaction. The
 full walk runs from `onCreate` and from the repaint drain, which fires once per
 successful grammar load per waiting editor.
+
+**The repaint rewrites each code block's node**, which the plugin then highlights as new.
+Its positions come from `codeBlockPositions`, which counts the root from `-1` (it has no
+opening token). Counting it from `0` put every position one too far, and the repaint threw
+into its own `catch` without a word; a stub `nodeAt` that ignores the position cannot see
+that, so the test uses a real editor.
 
 **The memo is a version counter, and it has one mutation point.** The registered
 grammar set changes in exactly one place — the `register()` success — so a

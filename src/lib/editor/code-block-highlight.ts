@@ -10,10 +10,11 @@ import type { Attrs, Fragment, Mark, NodeType, Slice } from "@tiptap/pm/model";
 import type { ViewMutationRecord } from "@tiptap/pm/view";
 import type { Transaction } from "@tiptap/pm/state";
 import { createLowlight, common } from "lowlight";
-import { CodeBlockLowlight } from "@tiptap/extension-code-block-lowlight";
+import { CodeBlock } from "@tiptap/extension-code-block";
+import { codeBlockHighlightPlugin } from "./code-block-decorations";
 // `mergeAttributes` as a VALUE, and INJECTED into `withGatedCodeLanguage` below.
 //
-// This file already carries `@tiptap/core` in its static graph — the lowlight
+// This file already carries `@tiptap/core` in its static graph — the code-block
 // extension depends on it — so reading the merge from the same package adds no
 // package to the graph, only a named binding. The file is not on the EAGER
 // host barrel: `extensions.ts` reaches it through a dynamic
@@ -219,25 +220,9 @@ export function ensureExtraGrammars(): Promise<void> {
  * not a direct dependency of this package. */
 type DocNode = Editor["state"]["doc"];
 
-/** Every `codeBlock` position in the document, in document order. Used both
- * to decide whether the editor needs the extra grammars at all and to repaint
- * every block when they land. ALL of them, not the first: a document whose
- * `nginx` block is second never left `highlightAuto` after the grammars
- * registered.
- *
- * Walks an explicit stack instead of `doc.descendants` so it can carry a
- * DEPTH. The `descendants` callback receives no depth, so it cannot enforce a
- * cap — and neither `Node.fromJSON` nor the content validator does: a stored
- * document nested past `MAX_CONTENT_WALK_DEPTH` is accepted and loaded, then
- * overflowed the stack here. Past the cap the subtree is skipped, so a code
- * block nested too deep is simply left unhighlighted.
- *
- * `fragmentHasCodeBlock` and `hasCodeBlock` cap at `CODE_BLOCK_SEARCH_DEPTH`
- * rather than the module depth, on purpose — see their own comments; they are
- * on the keystroke path and ask a different question.
- *
- * Child positions use ProseMirror's own arithmetic (see `Fragment#nodesBetween`).
- */
+/** Every `codeBlock` position, in document order: all of them, since any may need
+ * a late grammar. It carries a DEPTH, which `doc.descendants` cannot: nothing
+ * upstream caps how deep a stored document nests. */
 function codeBlockPositions(editor: Editor): number[] {
   if (!liveEditor(editor)) return [];
   const out: number[] = [];
@@ -246,7 +231,8 @@ function codeBlockPositions(editor: Editor): number[] {
     if (node.type.name === "codeBlock") out.push(pos);
     node.forEach((child: DocNode, offset: number) => visit(child, pos + 1 + offset, depth + 1));
   };
-  visit(editor.state.doc, 0, 0);
+  // The root has no opening token, so its first child sits at 0.
+  visit(editor.state.doc, -1, 0);
   return out;
 }
 
@@ -396,13 +382,8 @@ export function warmExtraGrammars(editor: Editor, tr?: Transaction): void {
  * cannot reject), so the `.catch` arm never reaches here — but the guard states
  * the invariant rather than leaving it to the call graph.
  *
- * `liveEditor` is the guard and also the prune: a destroyed instance is dropped
- * rather than repainted, which is why the set needs no teardown hook to stay
- * bounded. `hasCodeBlock` is the cost gate — `refreshCodeBlockDecorations`
- * walks the document twice on its own.
- *
- * Swap-then-clear, so a repaint that synchronously adds a new obligation lands
- * in the NEXT drain rather than being dropped.
+ * `liveEditor` also prunes: a destroyed instance is dropped. Swap-then-clear, so
+ * a repaint that adds a new obligation lands in the NEXT drain.
  */
 function dischargeRepaints(): void {
   if (!extrasRegistered || repaintOwed.size === 0) return;
@@ -457,8 +438,7 @@ export function refreshCodeBlockDecorations(editor: Editor): void {
     tr.setMeta("preventUpdate", true);
     for (const pos of positions) {
       const node = editor.state.doc.nodeAt(pos);
-      // Re-writing the same attrs makes the node view rebuild, which is
-      // what re-runs the highlighter against the now-registered grammar.
+      // A rewritten node is highlighted afresh, against the new grammar.
       if (node) tr.setNodeMarkup(pos, undefined, { ...node.attrs });
     }
     editor.view.dispatch(tr);
@@ -1186,13 +1166,15 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 }
 
 export const CodeBlockHighlight = withGatedCodeLanguage(
-  CodeBlockLowlight.configure({
-    lowlight,
+  CodeBlock.configure({
     enableTabIndentation: true,
     tabSize: 4,
   }),
   mergeAttributes,
 ).extend({
+  addProseMirrorPlugins() {
+    return [...(this.parent?.() ?? []), codeBlockHighlightPlugin(this.name, lowlight)];
+  },
   onCreate() {
     warmExtraGrammars(this.editor);
   },
