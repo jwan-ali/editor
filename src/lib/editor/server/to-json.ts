@@ -18,7 +18,12 @@ import type { Extensions } from "@tiptap/core";
 import { createNodeFromContent, getSchema } from "@tiptap/core";
 import { Fragment, Node, type MarkType, type NodeType, type Schema } from "@tiptap/pm/model";
 import type { JSONContent } from "@tiptap/core";
-import { MAX_CONTENT_WALK_DEPTH, hasSafeContentAttributes, isContentShape } from "../safe-content";
+import {
+  MAX_CONTENT_WALK_DEPTH,
+  hasSafeContentAttributes,
+  isContentShape,
+  safeCodeLanguage,
+} from "../safe-content";
 import { MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from "../constants";
 
 let managerPromise: Promise<MarkdownManager> | null = null;
@@ -108,6 +113,11 @@ function normaliseForSchema(node: unknown, schema: Schema, depth = 0): JSONConte
   }
   const nodeType = nodeTypeOf(node, schema);
   if (node.marks?.length) node.marks = normaliseMarks(node.marks, schema);
+  // A fence's info string may carry more than the language (`js {1,3}`). Keeping
+  // the first word, or none, is what stops one label refusing the whole import.
+  if (node.type === "codeBlock" && typeof node.attrs?.language === "string") {
+    node.attrs.language = safeCodeLanguage(node.attrs.language.split(/\s/)[0]) || null;
+  }
   // An unknown node type is left alone for the validator to name, rather than
   // guessed at here.
   if (!nodeType || !node.content) return [node];
@@ -127,8 +137,9 @@ function normaliseForSchema(node: unknown, schema: Schema, depth = 0): JSONConte
     }
   }
 
-  // The hoist emptied this node. What happens next is a question only the schema
-  // can answer, and it has TWO answers:
+  // This node has no content, because the hoist emptied it or the parser gave it
+  // none (`>`, `1. `). What happens next is a question only the schema can
+  // answer, and it has TWO answers:
   //
   //   - the type ACCEPTS empty (`paragraph`, `heading` — `inline*`). Then an empty
   //     one is an artifact the source never had, and it is dropped: `# ![img]` is
@@ -141,13 +152,14 @@ function normaliseForSchema(node: unknown, schema: Schema, depth = 0): JSONConte
   //     node type's own required content, which `createAndFill` is ProseMirror's
   //     own primitive for.
   //
-  // Both sides keep this from being a way to delete authored content: `kept`
-  // reaches zero only if `node.content` was non-empty when the loop started, and
-  // whatever the hoist removed is returned as siblings rather than discarded.
-  if (kept.length === 0 && node.content.length > 0) {
-    if (acceptsEmpty(nodeType)) return hoisted;
-    node.content = fillFor(nodeType, node.attrs);
-    return [node, ...hoisted];
+  // Neither deletes authored content: a node is dropped only if the hoist emptied
+  // it, and whatever the hoist removed is returned as siblings.
+  if (kept.length === 0) {
+    if (!acceptsEmpty(nodeType)) {
+      node.content = fillFor(nodeType, node.attrs);
+      return [node, ...hoisted];
+    }
+    if (node.content.length > 0) return hoisted;
   }
   // `kept` is non-empty but may still need a PREFIX: `listItem` is
   // `paragraph block*`, so an item whose only child is a hoisted image is

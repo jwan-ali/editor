@@ -20,11 +20,15 @@
 // and the exporter.
 
 import { DEV } from "esm-env";
-import type { Extensions, MarkdownParseHelpers, MarkdownToken } from "@tiptap/core";
+import type { Extensions, InputRule, MarkdownParseHelpers, MarkdownToken } from "@tiptap/core";
+import type { DOMOutputSpec } from "@tiptap/pm/model";
 import { isSafeCssColor, MAX_SHAPE_TEST_LENGTH } from "./constants";
 import { markdownAlt, markdownDestination, markdownTitle, safeHrefOrNull } from "./link-url";
 import { withGatedCodeLanguage } from "./code-block-language";
+import { withSafeMarkdown } from "./markdown-code";
+import { markdownReaders } from "./markdown-text";
 import {
+  isSafeColwidth,
   isSafeImageSource,
   isSafeTableSpan,
   isStorableImageSource,
@@ -103,6 +107,14 @@ function safeImage(image: AnyExtension, mergeAttributes: CoreMergeAttributes): A
       const { src: _dropped, ...safeAttrs } = HTMLAttributes;
       return ["img", mergeAttributes(this.options.HTMLAttributes ?? {}, safeAttrs)];
     },
+    // Typing `![alt](src)` bypasses `parseHTML`, so it gets the same gate.
+    addInputRules(this: { parent?: (() => InputRule[]) | null }) {
+      return (this.parent?.() ?? []).map((rule) => {
+        const apply = rule.handler;
+        rule.handler = (props) => (isStorableImageSource(props.match[3]) ? apply(props) : null);
+        return rule;
+      });
+    },
     parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {
       // Reject unsafe schemes, then normalize — one gate so the image and
       // link parse paths cannot drift. `safeHrefOrNull` folds both steps.
@@ -146,6 +158,56 @@ function safeImage(image: AnyExtension, mergeAttributes: CoreMergeAttributes): A
   });
 }
 
+/** The parts of a ProseMirror node {@link gateColumns} touches. */
+type TableNode = {
+  attrs: Record<string, unknown>;
+  firstChild: TableNode | null;
+  content: { replaceChild: (index: number, node: TableNode) => unknown };
+  marks: unknown;
+  type: { create: (attrs: unknown, content: unknown, marks: unknown) => TableNode };
+  forEach: (fn: (child: TableNode) => void) => void;
+  copy: (content: unknown) => TableNode;
+};
+
+/** `table` with the first row's `colspan` / `colwidth` made safe to render. */
+function gateColumns(table: TableNode): TableNode {
+  const row = table.firstChild;
+  if (!row) return table;
+  let changed = false;
+  const cells: TableNode[] = [];
+  row.forEach((cell) => {
+    const { colspan, colwidth } = cell.attrs;
+    const spanOk = isSafeTableSpan(colspan);
+    const widthOk = colwidth == null || isSafeColwidth(colwidth);
+    if (spanOk && widthOk) {
+      cells.push(cell);
+      return;
+    }
+    changed = true;
+    const attrs = {
+      ...cell.attrs,
+      colspan: spanOk ? colspan : 1,
+      colwidth: widthOk ? colwidth : null,
+    };
+    cells.push(cell.type.create(attrs, cell.content, cell.marks));
+  });
+  if (!changed) return table;
+  return table.copy(table.content.replaceChild(0, row.type.create(row.attrs, cells, row.marks)));
+}
+
+/** Gates the node before upstream's `renderHTML` builds `<colgroup>` from it:
+ * that path reads `colspan` and `colwidth` directly, past any per-attribute gate. */
+function safeTable(table: AnyExtension): AnyExtension {
+  return table.extend({
+    renderHTML(
+      this: { parent?: ((props: object) => DOMOutputSpec) | null },
+      props: { node: TableNode; HTMLAttributes: Record<string, unknown> },
+    ) {
+      return this.parent!({ ...props, node: gateColumns(props.node) });
+    },
+  });
+}
+
 /**
  * The render-time backstop for a table cell's `align`.
  *
@@ -177,9 +239,17 @@ function safeTableCell(
   return cell.extend({
     renderHTML(
       this: { options: { HTMLAttributes?: Record<string, unknown> } },
-      { HTMLAttributes }: { HTMLAttributes: Record<string, unknown> },
+      {
+        node,
+        HTMLAttributes,
+      }: {
+        node: { attrs: Record<string, unknown> };
+        HTMLAttributes: Record<string, unknown>;
+      },
     ) {
       const attrs = { ...HTMLAttributes };
+      if (node.attrs.colwidth != null && !isSafeColwidth(node.attrs.colwidth))
+        delete attrs.colwidth;
       const align = readAlignFromStyle(attrs.style);
       delete attrs.align;
       delete attrs.style;
@@ -241,31 +311,13 @@ function readAlignFromStyle(style: unknown): string | null {
 }
 
 /**
- * The render-time backstop for `textAlign`, and why it exists alongside
- * the audit in `safe-content.ts`.
+ * The render-time backstop for `textAlign`: the upstream global attribute
+ * interpolates the stored value into a `style` string unchecked, and the client
+ * mount never runs the audit.
  *
- * `@tiptap/extension-text-align` declares `textAlign` as a GLOBAL attribute
- * whose `renderHTML` returns `{ style: `text-align: ${attributes.textAlign}` }`
- * — the stored value interpolated into a live `style` attribute. Note what the
- * base does and does not check: its `parseHTML` validates against the
- * `alignments` option, its `renderHTML` consults nothing. So an attribute that
- * reached the schema by any route other than parsing (a stored document, an
- * import) was written through unvalidated.
- *
- * Every OTHER audited attribute has a second gate on the way out
- * (`isSafeImageSource` for an image `src`, `safeColor` for a colour, a
- * re-derivation from `TABLE_ALIGNMENTS` for a cell `align`, tiptap's own
- * `isAllowedUri` for a link `href`); without this one, `hasSafeContentAttributes`
- * is the sole enforcement — and the walk is depth-capped, so a document nested
- * past `MAX_CONTENT_WALK_DEPTH` is never checked at all.
- *
- * This therefore REIMPLEMENTS the base's `addGlobalAttributes` rather than
- * patching it — the only public way to reach the base's field is through
- * `this.parent`, which is tiptap internals. `types`, `default` and `parseHTML`
- * are the base's own behaviour; only `renderHTML` differs, and it fails to "no
- * alignment" rather than to "wrong alignment". `extensions.dom.test.ts` pins all
- * three halves, so a tiptap change to this option shape fails here rather than
- * silently reverting the gate.
+ * It REIMPLEMENTS `addGlobalAttributes` (the base's field is reachable only through
+ * tiptap internals). Only `renderHTML` differs, and it fails to "no alignment".
+ * `extensions.dom.test.ts` pins it.
  */
 export function safeTextAlign(align: AnyExtension): AnyExtension {
   return align.extend({
@@ -411,7 +463,7 @@ function baseExtensions(
     ...(codeBlock === null
       ? [withGatedCodeLanguage(parts.CodeBlock, mergeAttributes)]
       : [codeBlock]),
-    parts.Table,
+    safeTable(parts.Table),
     safeTableCell(parts.TableCell, "td", mergeAttributes),
     safeTableCell(parts.TableHeader, "th", mergeAttributes),
     parts.TableRow,
@@ -719,7 +771,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
     ...baseExtensions(shared, codeBlockMod?.CodeBlockHighlight ?? null, core.mergeAttributes),
     // Markdown stays registered for `getMarkdown()` only — the form's
     // markdown tab is a read-only source view, see frontend-conventions.
-    Markdown,
+    withSafeMarkdown(Markdown, core.Mark),
     taskListKeymap(core.Extension),
     editorKeymap(core.Extension),
     // Slash hint only when the palette exists (edit mode): a readonly
@@ -786,6 +838,7 @@ async function createServerExtensions(): Promise<Extensions> {
       core.mergeAttributes,
     ),
     ...stylingExtensions({ TextStyle, Color, Highlight, TextAlign }, core.getStyleProperty),
+    ...markdownReaders(core.Extension),
   ];
 }
 

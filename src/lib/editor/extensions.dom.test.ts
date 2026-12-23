@@ -997,3 +997,45 @@ describe("mayHaveCodeBlock", () => {
     expect(src).toMatch(/withGatedCodeLanguage\(parts\.CodeBlock, mergeAttributes\)/);
   });
 });
+
+describe("table column render gate", () => {
+  const html = async (attrs: Record<string, unknown>) => {
+    const editor = new Editor({
+      extensions: await createExportExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "table",
+            content: [
+              {
+                type: "tableRow",
+                content: [{ type: "tableCell", attrs, content: [{ type: "paragraph" }] }],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    try {
+      return editor.getHTML();
+    } finally {
+      editor.destroy();
+    }
+  };
+
+  it("keeps a real column width", async () => {
+    expect(await html({ colwidth: [120] })).toContain("width: 120px");
+  });
+
+  it("never writes a string width into a style", async () => {
+    const out = await html({ colwidth: ["0;position:fixed;background:url(//e.example/b);x:"] });
+    expect(out).not.toContain("position");
+    expect(out).not.toContain("e.example");
+  });
+
+  it("does not build a column per unit of a hostile colspan", async () => {
+    const out = await html({ colspan: 100_000 });
+    expect(out.match(/<col /g)).toHaveLength(1);
+  });
+});

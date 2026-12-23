@@ -318,8 +318,7 @@ describe("hasSafeContentAttributes", () => {
 
   it("stops descending past the depth cap instead of overflowing the stack", () => {
     // Build a document deeper than the cap, with an unsafe href just past it.
-    // Past the cap the subtree is accepted uninspected (the callers
-    // schema-validate first), so this must return rather than throw.
+    // Past the cap the tree is rejected, so this must return rather than throw.
     let node: Record<string, unknown> = {
       type: "paragraph",
       content: [
@@ -345,39 +344,19 @@ describe("hasSafeContentAttributes", () => {
     expect(hasSafeContentAttributes(doc([shallow]))).toBe(false);
   });
 
-  it("the depth cap does NOT skip the SHAPE check", () => {
-    // The ordering of the two guards, asserted because it is invisible in the
-    // result for every well-formed input: the cap's answer is "accept
-    // uninspected", so evaluated first it accepts the shape check too. Only
-    // `isValidPageContent` schema-validates before calling in — on the
-    // `internals.ts` seam, where a host hands this function
-    // `JSON.parse(hostJson)`, the shape guard is the only thing between a
-    // malformed tree and the walk that dereferences `node.content`.
-    //
-    // The malformed node lands at EXACTLY `MAX_CONTENT_WALK_DEPTH + 1` — the only
-    // depth at which the two orderings differ. See
-    // docs/details/editor-safe-content.md §The depth cap.
-    const wrapTo = (leaf: Record<string, unknown>) => {
-      let node = leaf;
-      // doc is depth 0, so N wrappers put the leaf at depth N + 1.
-      for (let i = 0; i < MAX_CONTENT_WALK_DEPTH; i++) {
-        node = { type: "blockquote", content: [node] };
-      }
-      return node;
+  it("rejects a tree past the depth cap, however harmless", () => {
+    // What the walk cannot inspect it cannot vouch for.
+    const wrap = (times: number) => {
+      let node: Record<string, unknown> = { type: "paragraph" };
+      for (let i = 0; i < times; i++) node = { type: "blockquote", content: [node] };
+      return doc([node]);
     };
-    // Leaf at depth MAX + 1: past the cap, so accepted uninspected — the
-    // documented, intended behaviour.
-    expect(hasSafeContentAttributes(doc([wrapTo({ type: "paragraph" })]))).toBe(true);
-    // Same depth and shape, MALFORMED content: the shape guard still runs.
-    expect(hasSafeContentAttributes(doc([wrapTo({ type: "paragraph", content: "x" })]))).toBe(
-      false,
-    );
+    // doc is depth 0, so N wrappers put the paragraph at depth N + 1.
+    expect(hasSafeContentAttributes(wrap(MAX_CONTENT_WALK_DEPTH - 1))).toBe(true);
+    expect(hasSafeContentAttributes(wrap(MAX_CONTENT_WALK_DEPTH))).toBe(false);
   });
 
-  it("a malformed subtree just INSIDE the cap is rejected too (control for the above)", () => {
-    // Without this, the case above would also pass against a `depth` cap of
-    // zero — which is the other way to stop skipping the shape check, and the
-    // one that would defeat the stack-overflow protection the cap exists for.
+  it("a malformed subtree inside the cap is rejected too", () => {
     let deep: Record<string, unknown> = { type: "doc", content: "x" };
     for (let i = 0; i < 5; i++) deep = { type: "blockquote", content: [deep] };
     expect(hasSafeContentAttributes(deep)).toBe(false);
@@ -502,10 +481,7 @@ describe("attribute TYPE is part of the gate", () => {
 });
 
 describe("the depth cap skips the whole attribute audit, not just URLs and colours", () => {
-  // The cap's docstring must NOT say it "only weakens the URL/colour audit":
-  // alignment is audited too, and `textAlign` is the one audited attribute
-  // with no render-time backstop, so past the cap the walk really is the whole
-  // boundary. Both halves need a test that would fail if it stopped being.
+  // The cap must fail CLOSED for every audited attribute.
   const nest = (depth: number, inner: unknown) => {
     let n = inner;
     for (let i = 0; i < depth; i++) n = { type: "blockquote", content: [n] };
@@ -513,15 +489,14 @@ describe("the depth cap skips the whole attribute audit, not just URLs and colou
   };
   const evil = 'center;background:url("https://evil.example/beacon")';
 
-  it("rejects the payload at depth 0 and accepts it past the cap — the documented gap", () => {
+  it("rejects the payload at depth 0 and past the cap", () => {
     const shallow = doc([{ type: "paragraph", attrs: { textAlign: evil } }]);
     const deep = nest(MAX_CONTENT_WALK_DEPTH + 1, {
       type: "paragraph",
       attrs: { textAlign: evil },
     });
     expect(hasSafeContentAttributes(shallow)).toBe(false);
-    // Premise for the next test: past the cap the walk really does stop.
-    expect(hasSafeContentAttributes(deep)).toBe(true);
+    expect(hasSafeContentAttributes(deep)).toBe(false);
   });
 });
 
@@ -685,21 +660,14 @@ describe("table cell spans", () => {
     expect((row[0]!.content as JSONContent[])[0]!.attrs).toMatchObject({ rowspan: 1 });
   });
 
-  it("reports FALSE past the depth cap — nothing below was reached, so nothing below was written", () => {
-    // The one honest `false`, and the whole subtree below it is unrepaired: a
-    // caller that believes the clamp covered a document has been told otherwise.
-    const deep = cell({ colspan: 5_000_000 });
-    const cellAttrs = () => {
-      const table = (deep.content as JSONContent[])[0]!;
-      const row = (table.content as JSONContent[])[0]!;
-      return (row.content as JSONContent[])[0]!.attrs as Record<string, number>;
-    };
-    expect(clampTableSpans(deep, MAX_CONTENT_WALK_DEPTH + 1)).toBe(false);
-    expect(cellAttrs().colspan, "the capped call repaired nothing").toBe(5_000_000);
-    // Non-vacuity: the same tree, one level inside the cap, IS repaired — so the
-    // `false` above is the cap and not "the fixture was never hostile".
+  it("repairs a cell however deep it is nested", () => {
+    // The client mount never runs the audit, so a skipped cell would reach
+    // `TableView.updateColumns`'s loop. Deep enough to overflow a recursive walk.
+    let node = (cell({ colspan: 5_000_000 }).content ?? [])[0]!;
+    for (let i = 0; i < 50_000; i++) node = { type: "blockquote", content: [node] };
+    const deep = doc([node]);
     expect(clampTableSpans(deep)).toBe(true);
-    expect(cellAttrs().colspan).toBe(MAX_TABLE_SPAN);
+    expect(clampTableSpans(deep), "nothing left to repair").toBe(false);
   });
 
   it("leaves a document it did not repair byte-identical", () => {
@@ -709,5 +677,35 @@ describe("table cell spans", () => {
     const before = JSON.stringify(clean);
     expect(clampTableSpans(clean)).toBe(false);
     expect(JSON.stringify(clean)).toBe(before);
+  });
+});
+
+describe("table `colwidth`", () => {
+  const table = (colwidth: unknown) =>
+    doc([
+      {
+        type: "table",
+        content: [{ type: "tableRow", content: [{ type: "tableCell", attrs: { colwidth } }] }],
+      },
+    ]);
+
+  it("accepts what the table schema means by it", () => {
+    for (const ok of [null, [120], [0, 240], [null]]) {
+      expect(hasSafeContentAttributes(table(ok)), JSON.stringify(ok)).toBe(true);
+    }
+  });
+
+  it("rejects anything that is not a bounded list of whole widths", () => {
+    const bad = ["120", ["0;position:fixed"], [-1], [1.5], [10_001], new Array(257).fill(1), {}];
+    for (const value of bad) {
+      expect(hasSafeContentAttributes(table(value)), JSON.stringify(value)).toBe(false);
+    }
+  });
+
+  it("drops a rejected value on the repair path", () => {
+    const hostile = table(["0;position:fixed"]);
+    expect(clampTableSpans(hostile)).toBe(true);
+    expect(hasSafeContentAttributes(hostile)).toBe(true);
+    expect(JSON.stringify(hostile)).not.toContain("position");
   });
 });

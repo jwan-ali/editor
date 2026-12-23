@@ -180,6 +180,9 @@
 	// and the template reads both; it is `$state.raw` so a deep proxy cannot
 	// recurse into ProseMirror's circular document/view graph.
 	let instance: EditorInstance | null = $state.raw(null);
+	// A refused document: the editing controls go, as in readonly.
+	let contentLocked = $state(false);
+	const viewOnly = $derived(mountReadonly || contentLocked);
 	let toolbarEl: HTMLDivElement | null = $state(null);
 	let toolbarHeight = $state(0);
 	// One rAF per resize burst rather than one layout read per ResizeObserver
@@ -471,6 +474,7 @@
 		function startMount() {
 			const epoch = ++mountEpoch;
 			mountFailure = null;
+			contentLocked = false;
 			// Drop a previous instance before re-wiring (retry path): the
 			// load-failed state never holds one, but the guard keeps a
 			// double-retry from leaking.
@@ -529,7 +533,8 @@
 					onReady?.(fns);
 				},
 				showImageStatus: (message) => showImageStatus(message),
-				getOnContentError: () => onContentError
+				getOnContentError: () => onContentError,
+				onLockChange: (locked) => (contentLocked = locked)
 			})
 				.then((inst) => {
 					// Superseded by a retry or by teardown — both bumped the epoch.
@@ -563,10 +568,11 @@
 			// promise, the focus spin) see a superseded attempt.
 			mountEpoch++;
 			retryMount = () => {};
-			releaseDegradationSink();
 			detachListeners();
 			instance?.teardown();
 			instance = null;
+			// After the teardown: it delivers a last `onUpdate`, whose throw must reach `onError`.
+			releaseDegradationSink();
 			moreBelow.destroy();
 			toolbarSize.destroy();
 			uploadState.destroy();
@@ -587,7 +593,7 @@
 	style:--ed-header-h={chromeHeight + 'px'}
 	style:--ed-toolbar-h={toolbarHeight ? `${toolbarHeight}px` : undefined}
 >
-	{#if !mountReadonly}
+	{#if !viewOnly}
 		<!--
 			Sits above the editor's internal scroll area, so the formatting
 			controls stay visible while the document scrolls beneath them. `top`
@@ -626,7 +632,7 @@
 		<ContextBubble
 			{bubble}
 			{panel}
-			readonly={mountReadonly}
+			readonly={viewOnly}
 			{withEditor}
 			editor={instance?.editor ?? null}
 			{menus}
@@ -649,7 +655,7 @@
 		{palettes}
 		{withEditor}
 		{labels}
-		readonly={mountReadonly}
+		readonly={viewOnly}
 	/>
 
 	<!-- Hidden (not just transparent) while the editor JS loads: the editor is
@@ -691,7 +697,7 @@
 	     space and is not painted by DOM order among z-indexed siblings — and it
 	     fixes the one thing the group label could not: a keyboard user no longer
 	     meets eight "Row N actions" buttons before the article. -->
-	{#if !mountReadonly && menusEnableTableHandles(menus)}
+	{#if !viewOnly && menusEnableTableHandles(menus)}
 		<TableHandles
 			editor={instance?.editor ?? null}
 			runAction={runContextAction}

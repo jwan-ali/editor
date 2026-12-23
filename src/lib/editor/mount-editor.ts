@@ -11,7 +11,8 @@
 
 import { claimEscape } from "@ja/ui";
 import { DEV } from "esm-env";
-import type { Editor, EditorOptions, JSONContent } from "@tiptap/core";
+import { untrack } from "svelte";
+import type { Editor, EditorOptions } from "@tiptap/core";
 import type { EditorMenusConfig } from "./editor-menus";
 import {
   setSlashErrorHandler,
@@ -27,8 +28,10 @@ import type { ContextMenuState } from "./state/context-menu.svelte";
 import type { ToolbarState } from "./state/toolbar.svelte";
 import type { FindState } from "./state/find.svelte";
 import { createRafCoalescer } from "./state/raf-coalesce";
-import { callHostCallback, createTimeout, fireAndForget, reportDegradation } from "./state/defer";
-import { clampTableSpans, emptyDoc } from "./safe-content";
+import { callHostCallback, fireAndForget, reportDegradation } from "./state/defer";
+import { createUpdateDelivery } from "./state/update-delivery";
+import { repairPastedSlice } from "./paste-guard";
+import { createStoredDocument, isBlankDocument } from "./stored-document";
 import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR, UPDATE_DEBOUNCE_MAX_MS } from "./constants";
 import { CONTENTEDITABLE_SELECTOR, isComposing, TEXT_FIELD_SELECTOR } from "./roving";
 import { liveEditor } from "./panel-focus";
@@ -41,12 +44,6 @@ import {
 } from "./menu-dom";
 import { sectionOpensOnPress, warnUnreachableMenus } from "./editor-menus";
 import { mergeOrSplit } from "./table-handles";
-
-/** The ONE sentence for the two sites that diagnose a schema-rejected document
- * (the `onContentError` option and the constructor-time retry). The host's
- * sentence is `schemaValidationMessage()`; this one goes through
- * `reportDegradation`, so a host's `onError` sees it. */
-const SCHEMA_VALIDATION_LOG = "Editor: initial content failed schema validation.";
 
 /**
  * The READONLY editor that owns the PAGE-CHROME Ctrl+F.
@@ -118,6 +115,8 @@ type EditorInstanceDeps = {
    * Absent means 0 — the per-frame coalescing that predates the option. */
   getUpdateDebounceMs?: () => number;
   getOnContentError?: () => ((message: string) => void) | undefined;
+  /** A refused document locked the editor, or a later `setJSON` unlocked it. */
+  onLockChange?: (locked: boolean) => void;
   onReady?: (fns: EditorFns) => void;
   showImageStatus: (message: string) => void;
 };
@@ -230,22 +229,6 @@ function reportContentError(message: string, onError?: (message: string) => void
   });
 }
 
-/** The ONE host-facing sentence for "the stored document is not a ProseMirror
- * doc" — hosts render it VERBATIM (see `HostProps.onContentError`), so it is a
- * user-facing string and not a diagnostic, and the module's most drift-prone
- * literal. One builder, so the two tiptap code paths that can reject stored
- * content cannot word it differently.
- *
- * The SUBJECT is the stored document on both paths, deliberately, and the
- * function takes no argument: the content being rejected at `new Editor()` time
- * is exactly the same stored content the `setContent` path validates, so naming
- * the phase in the string would hand hosts two texts for one fault. The phase
- * reaches the CONSOLE instead, where "applying stored content" and
- * "constructing the editor" are worth telling apart. */
-function schemaValidationMessage(): string {
-  return "Stored content failed schema validation — rendering an empty document.";
-}
-
 function currentUpdateHandler(deps: EditorInstanceDeps): ((markdown: string) => void) | undefined {
   return deps.getOnUpdate?.();
 }
@@ -267,106 +250,6 @@ function currentContentErrorHandler(
   deps: EditorInstanceDeps,
 ): ((message: string) => void) | undefined {
   return deps.getOnContentError?.();
-}
-
-/**
- * Is this error "the stored content does not match the schema"?
- *
- * **The `cause` is the robust half.** tiptap throws
- * `new Error('[tiptap error]: Invalid JSON content', { cause })` where the
- * cause is ProseMirror's own `Node.check()` failure — a `RangeError`. The
- * message is tiptap's INTERNAL string, so matching on it alone means a tiptap
- * upgrade that rewords it turns a recoverable "empty doc + host
- * `onContentError`" into a hard `loadFailed` / Retry row. The cause's CLASS is
- * a platform type, not a library's wording, so it survives the reword.
- *
- * (tiptap's own `createDoc` matches the same two strings — but it has no
- * fallback, and it is not the module's only reader.)
- */
-function isContentValidationError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if (
-    error.message === "[tiptap error]: Invalid JSON content" ||
-    error.message === "[tiptap error]: Invalid HTML content"
-  ) {
-    return true;
-  }
-  const cause = (error as { cause?: unknown }).cause;
-  return cause instanceof RangeError;
-}
-
-/** `{}` is not a valid ProseMirror doc; fall back to an empty one.
- * Empty/whitespace-only input is an intentional clear (the symmetric inverse
- * of `getJSON() === ''`), not corruption — it resolves silently without
- * surfacing through `onContentError`. */
-function parseJsonContent(json: string, onError?: (message: string) => void): JSONContent {
-  if (!json || !json.trim()) return emptyDoc();
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(json);
-  } catch {
-    // The user just sees an empty document. Surfaces through the host's
-    // callback when provided; otherwise a breadcrumb for whoever has to
-    // work out why the page rendered blank.
-    reportContentError("Stored content is not valid JSON — rendering an empty document.", onError);
-    return emptyDoc();
-  }
-  // JSON ok but schema wrong (e.g. persisted `{}` or truncated content).
-  // Treat as corrupt too — same fallback, same host surfacing.
-  if (!parsed || typeof parsed !== "object" || (parsed as { type?: unknown }).type !== "doc") {
-    reportContentError(
-      "Stored content is not a valid document — rendering an empty document.",
-      onError,
-    );
-    return emptyDoc();
-  }
-  // The `MAX_TABLE_SPAN` clamp, and this is where it has to live.
-  //
-  // `hasSafeContentAttributes` REJECTS an out-of-range cell span at the store
-  // gate, so nothing new can be written — but `@tiptap/extension-table`'s
-  // `TableView.updateColumns` runs `for (let j = 0; j < colspan; j++)` reading
-  // `node.attrs.colspan` DIRECTLY, so it is reached on the very first paint,
-  // before any transaction, and no `renderHTML` sits on that path. A
-  // ProseMirror plugin cannot help either: `appendTransaction` fires only on a
-  // TRANSACTION, and the constructor's content is not one.
-  //
-  // So this is the ingest point for both paths — the `new Editor()` content and
-  // `setJSON` both land here — and it is the only place a clamp can land
-  // before the first render. Clamping rather than rejecting on purpose: an
-  // absurd span on one cell costs that cell its span, and rejecting would throw
-  // away every other paragraph of the page.
-  clampTableSpans(parsed);
-  return parsed as JSONContent;
-}
-
-function safeSetContent(editor: Editor, json: string, onError?: (message: string) => void): void {
-  const content = parseJsonContent(json, onError);
-  try {
-    editor.commands.setContent(content, { emitUpdate: false, errorOnInvalidContent: true });
-    return;
-  } catch (err) {
-    if (!isContentValidationError(err)) {
-      // Through the seam, because nothing else reports this one: the promise
-      // this runs inside has already resolved, so `Editor.svelte`'s `.catch`
-      // will never see it. A bare `console.error` here was one of the
-      // production-loud dialects the DEV-gated seam exists to remove.
-      reportDegradation("failed to apply valid stored content.", err);
-      return;
-    }
-    // The host renders this string verbatim, so it must be a stable,
-    // user-facing sentence — `isContentValidationError` already
-    // classified the error, and tiptap's own message ("[tiptap error]:
-    // Invalid JSON content") is an internal detail that belongs in the
-    // console, not in an admin's DOM.
-    console.error("Editor: stored content failed schema validation.", err);
-    reportContentError(schemaValidationMessage(), onError);
-    try {
-      editor.commands.setContent(emptyDoc(), { emitUpdate: false, errorOnInvalidContent: true });
-    } catch (fallbackError) {
-      reportDegradation("failed to render the empty fallback document.", fallbackError);
-    }
-    return;
-  }
 }
 
 /**
@@ -436,8 +319,8 @@ const PRESS_ANYWHERE = { scoped: true, requirePressSection: false } as const;
 function buildEditorOptions(
   deps: EditorInstanceDeps,
   extensions: EditorOptions["extensions"],
-  updateCoalescer: ReturnType<typeof createRafCoalescer>,
-  updateDebounce: ReturnType<typeof createTimeout>,
+  updates: ReturnType<typeof createUpdateDelivery>,
+  stored: ReturnType<typeof createStoredDocument>,
 ): Partial<EditorOptions> {
   const { initialValue, readonly, containerEl } = deps;
   const editorAttributes: Record<string, string> = {
@@ -485,11 +368,7 @@ function buildEditorOptions(
     element: containerEl,
     extensions,
     contentType: "json",
-    content:
-      initialValue && initialValue.trim()
-        ? parseJsonContent(initialValue, currentContentErrorHandler(deps))
-        : "",
-    editable: !readonly,
+    ...stored.options(initialValue),
     coreExtensionOptions: { tabindex: { value: readonly ? "0" : undefined } },
     enableContentCheck: true,
     editorProps: {
@@ -586,6 +465,7 @@ function buildEditorOptions(
         bubble.openContextMenu(target.type, target.el);
         return true;
       },
+      transformPasted: repairPastedSlice,
       handlePaste: (_view: unknown, event: ClipboardEvent) => {
         if (readonly) return false;
         return takeImagePayload(event.clipboardData, deps);
@@ -603,48 +483,24 @@ function buildEditorOptions(
       // multi-step command) would pay that walk per step while only the
       // LAST state is observable to the host. The closure reads the
       // document at FRAME time, so a coalesced burst delivers the final
-      // markdown rather than the first. The coalescer is destroyed with
-      // the instance, so a queued frame never calls a host after teardown.
+      // markdown rather than the first.
       //
       // Read live, when the callback runs: the host may attach or detach
       // the handler between the transaction and the delivery, and the
       // contract is that presence is not snapshotted at mount.
       const deliver = () => {
         const fn = currentUpdateHandler(deps);
-        if (!fn) return;
+        // A delivery still queued when a refusal emptied the document.
+        if (!fn || stored.held !== null) return;
         callHostCallback("onUpdate handler", () => fn(ed.getMarkdown()));
       };
-      // A quiet period REPLACES the frame coalescing rather than stacking on
-      // top of it: `set` collapses a burst the same way, over a longer
-      // window, and running both would only add a frame of latency.
-      const debounceMs = updateDebounceMs(deps);
-      if (debounceMs > 0) {
-        updateDebounce.set(deliver, debounceMs);
-        return;
-      }
-      updateCoalescer.schedule(deliver);
+      // A quiet period REPLACES the frame coalescing rather than stacking on it.
+      updates.queue(deliver, updateDebounceMs(deps));
     },
-    /**
-     * tiptap's STRUCTURED signal that the stored content did not match the
-     * schema.
-     *
-     * **This is the only path that reports it.** tiptap's `createDoc()`
-     * catches the content-validation error INTERNALLY: it builds a fallback
-     * document and emits `contentError`, so `new Editor()` does not throw
-     * for invalid content at all. The module's own `parseJsonContent` only
-     * checks that the stored JSON parses and is doc-shaped — a document whose
-     * nodes carry attributes the schema does not know passes it and fails
-     * tiptap's `Node.check()` — so before this option was wired, such a
-     * document rendered as an EMPTY editor with the host told nothing, which
-     * is the one outcome `HostProps.onContentError` promises never to be
-     * silent about.
-     *
-     * The message is the module's own stable sentence, not tiptap's internal
-     * one: hosts render it verbatim.
-     */
+    // Stored content is checked before it gets here (`stored-document.ts`), so this is
+    // a later insert that tiptap refused. Without a handler tiptap throws.
     onContentError: ({ error }: { error: Error }) => {
-      reportDegradation(SCHEMA_VALIDATION_LOG, error);
-      reportContentError(schemaValidationMessage(), currentContentErrorHandler(deps));
+      reportDegradation("content failed schema validation.", error);
     },
   };
 }
@@ -858,7 +714,7 @@ function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) => void 
       fireAndForget(ctx.bubble.focusContextMenu());
       return;
     }
-    if (!ctx.readonly && isModCombo(e, "k")) {
+    if (!ctx.readonly && ctx.editor.isEditable !== false && isModCombo(e, "k")) {
       if (inTextField(composedElementFromEvent(e))) return;
       e.preventDefault();
       ctx.panel.openMenuForced("link", ctx.panel.getTrigger("link"));
@@ -893,6 +749,7 @@ function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) => void 
     }
     if (
       !ctx.readonly &&
+      ctx.editor.isEditable !== false &&
       e.altKey &&
       e.shiftKey &&
       typeof e.key === "string" &&
@@ -1025,16 +882,17 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   // Fail fast: no container means no editor — skip the ~200KB chunk load.
   if (!deps.isAlive() || !containerEl) return null;
 
-  const [{ Editor }, { createClientExtensions }, { createSearchRegex }] = await Promise.all([
-    import("@tiptap/core"),
-    import("./extensions"),
-    // The extension's OWN regex compiler — the find bar's gate. It is a
-    // dynamic import for the same reason the other two are: a static
-    // `@tiptap/*` value import would put the graph in the eager host
-    // barrel. The chunk is the SAME one `extensions.ts` loads, so this
-    // costs no bytes.
-    import("@tiptap/extension-find-and-replace"),
-  ]);
+  const [{ Editor, Extension }, { createClientExtensions }, { createSearchRegex }] =
+    await Promise.all([
+      import("@tiptap/core"),
+      import("./extensions"),
+      // The extension's OWN regex compiler — the find bar's gate. It is a
+      // dynamic import for the same reason the other two are: a static
+      // `@tiptap/*` value import would put the graph in the eager host
+      // barrel. The chunk is the SAME one `extensions.ts` loads, so this
+      // costs no bytes.
+      import("@tiptap/extension-find-and-replace"),
+    ]);
 
   // The find bar's regex gate is the engine that will COMPILE the pattern,
   // not the platform's: regex-mode terms are compiled with RE2JS, and an
@@ -1057,53 +915,43 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   });
   if (!deps.isAlive()) return null;
 
-  const updateCoalescer = createRafCoalescer();
-  // The opt-in quiet period's timer, owned by the instance like the coalescer
-  // beside it — teardown below drops a pending delivery, and `createTimeout`
-  // latches so a late transaction cannot re-arm one.
-  const updateDebounce = createTimeout();
-  const editorOptions = buildEditorOptions(deps, extensions, updateCoalescer, updateDebounce);
-  let editor: Editor;
-  try {
-    editor = new Editor(editorOptions);
-  } catch (error) {
-    if (!isContentValidationError(error)) {
-      // NO log here. `wireEditorInstance` rethrows, `Editor.svelte`'s
-      // `.catch` catches it and reports "failed to load the editor bundle"
-      // — so a log here would print a SECOND differently-worded line at
-      // HTTP-console level, with no de-duplication. `state/defer.ts` names
-      // the shape it forbids ("a SECOND report of a thing that was
-      // reported") and gives the reason: a failed mount renders the
-      // `role="alert"` Retry row, so the console already has one.
-      throw error;
-    }
-    // Same reasoning as the constructor-time `setContent` failure below:
-    // the diagnostic goes to the deviation sink (DEV console + host `onError`),
-    // and the host's content handler gets the stable user-facing sentence.
-    reportDegradation(SCHEMA_VALIDATION_LOG, error);
-    reportContentError(schemaValidationMessage(), currentContentErrorHandler(deps));
-    // The retry is guarded because a second failure is a DIFFERENT fault from
-    // the first, and the caller's single report for this function ("failed to
-    // load the editor bundle") would otherwise be the only description of it —
-    // the same "one fault, one sentence" rule the constructor arm above follows.
-    //
-    // Nothing needs releasing before this retry, and that is a fact about
-    // tiptap's constructor rather than a hope: it builds the document
-    // (`createDoc`, where a content-validation error is raised) BEFORE it
-    // mounts (`mount` → `createView`), and its `setOptions` early-returns
-    // while there is no view. The failed attempt therefore never reached the
-    // container, so there is no orphaned ProseMirror view to hand to
-    // `destroy()` here — none was created.
-    try {
-      editor = new Editor({ ...editorOptions, content: emptyDoc() });
-    } catch (retryError) {
-      // Two reports, and both are wanted here: this throw REJECTS
-      // `wireEditorInstance`, so the caller logs it, and this is the more
-      // specific description of a fault that caller's generic sentence cannot
-      // carry. They are different faults, not one fault seen twice.
-      reportDegradation("failed to render the empty fallback document.", retryError);
-      throw retryError;
-    }
+  const updates = createUpdateDelivery();
+  // `aria-readonly` for a locked editor. A readonly one already carries it.
+  const markLocked = (locked: boolean) => {
+    if (readonly) return;
+    if (locked) editor.view.dom?.setAttribute?.("aria-readonly", "true");
+    else editor.view.dom?.removeAttribute?.("aria-readonly");
+  };
+  const stored = createStoredDocument({
+    readonly,
+    onRefused: (message, fault) => {
+      // The host's sentence has no room for the cause. It logs once in production too.
+      if (fault) {
+        reportDegradation("stored content failed schema validation.", fault);
+        if (!DEV) console.error("Editor: stored content failed schema validation.", fault);
+      }
+      reportContentError(message, currentContentErrorHandler(deps));
+    },
+    onLockChange: (locked) => {
+      markLocked(locked);
+      if (locked) {
+        panel.closeMenu();
+        bubble.close();
+      }
+      deps.onLockChange?.(locked);
+    },
+  });
+  const editorOptions = buildEditorOptions(
+    deps,
+    [...extensions, stored.lockExtension(Extension)],
+    updates,
+    stored,
+  );
+  // A throw is not logged here: `Editor.svelte`'s `.catch` reports the failed mount.
+  const editor: Editor = new Editor(editorOptions);
+  if (stored.held !== null) {
+    markLocked(true);
+    deps.onLockChange?.(true);
   }
   const editorOwnerId = `ed-editor-${++editorOwnerUid}`;
   const viewDom = editor.view.dom as HTMLElement | undefined;
@@ -1274,6 +1122,13 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   keydownTarget.addEventListener("keydown", editorKeydown as EventListener, {
     signal: listeners.signal,
   });
+  if (!readonly) {
+    const flushWhenHidden = () => {
+      if (document.visibilityState === "hidden") updates.flush();
+    };
+    document.addEventListener("visibilitychange", flushWhenHidden, { signal: listeners.signal });
+    window.addEventListener("pagehide", updates.flush, { signal: listeners.signal });
+  }
   // `const` inside the `if`, not a `let` outside it: the signal owns the
   // removal, so the teardown does not re-narrow this to null, and an outer
   // `let` with its initializer has nothing to do.
@@ -1348,17 +1203,15 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     });
   }
 
-  let current: Editor | null = editor;
   let tornDown = false;
-  // `liveEditor(current)` is the last operand: the instance can be non-null
-  // after teardown, so the liveness check is load-bearing.
-  const alive = () => deps.isAlive() && liveEditor(current) !== null;
+  // Writes only: reads stay open, so a host can still save from its `onDestroy`.
+  const alive = () => !tornDown && deps.isAlive() && liveEditor(editor) !== null;
   const teardown = () => {
     if (tornDown) return;
     tornDown = true;
+    updates.flush();
+    updates.destroy();
     refreshCoalescer.destroy();
-    updateCoalescer.destroy();
-    updateDebounce.destroy();
     taskObserver?.disconnect();
     taskObserver = null;
     setSlashUploadHandler(editor, null);
@@ -1370,7 +1223,6 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     // hand-written removal can.
     listeners.abort();
     if (readonly && lastReadonlyEditor === editor) lastReadonlyEditor = null;
-    current = null;
     // Guarded, like the abandoned-instance teardown above: the same call on
     // the same kind of object, and a throw here would abort the rest of the
     // host's teardown (`Editor.svelte` fans out to the whole state graph from
@@ -1391,17 +1243,15 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   callHostCallback("onReady handler", () =>
     deps.onReady?.({
       getJSON: () => {
-        const cur = current;
-        if (!alive() || !cur) return "";
-        return cur.isEmpty ? "" : JSON.stringify(cur.getJSON());
+        if (stored.held !== null) return stored.held;
+        return isBlankDocument(editor.state.doc) ? "" : JSON.stringify(editor.getJSON());
       },
-      getMarkdown: () => {
-        const cur = current;
-        return alive() && cur ? cur.getMarkdown() : "";
-      },
+      getMarkdown: () => editor.getMarkdown(),
       setJSON: (json) => {
-        const cur = current;
-        if (alive() && cur) safeSetContent(cur, json, currentContentErrorHandler(deps));
+        if (!alive()) return;
+        // Report the outgoing edit first. `untrack`: a caller's effect must not subscribe.
+        untrack(updates.flush);
+        if (alive()) stored.load(editor, json);
       },
     }),
   );

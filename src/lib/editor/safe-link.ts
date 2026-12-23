@@ -61,35 +61,16 @@ import {
  * See docs/details/editor-safe-content.md.
  */
 export const SafeLink = Link.configure({
-  openOnClick: "whenNotEditable",
+  // OFF, not "whenNotEditable": upstream turns that value into `true`, and its
+  // handler returns early when NOT editable, so it opened links only while
+  // editing, through a `window.open` with no `noopener`. A readonly click follows
+  // the `<a>` itself; editing has the bubble's Open action (`openInNewTab`).
+  openOnClick: false,
   protocols: [FILE_PROTOCOL],
   /**
-   * The href gate the RENDER path runs, and the one that has to type-check.
-   *
-   * `@tiptap/extension-link`'s own `renderHTML` calls
-   * `this.options.isAllowedUri(HTMLAttributes.href, …)`, whose default is
-   * `isAllowedUri(url, ctx.protocols)` — and that helper ends in
-   * `uri.replace(UNICODE_WHITESPACE_REGEX_GLOBAL, "")`, which THROWS
-   * `TypeError: uri.replace is not a function` on a non-string truthy `href`.
-   * So tiptap's gate is a VALUE gate, not a TYPE gate, and the default is only
-   * safe because ProseMirror normally guarantees the type.
-   *
-   * It does not, here. The Link mark declares `href` with no attribute type, so
-   * `computeAttrs` runs no `validate` and nothing coerces it — and the walk's
-   * `isSafeStringAttr` check is depth-capped: a document nested one level past
-   * `MAX_CONTENT_WALK_DEPTH` is accepted UNINSPECTED, so a non-string href
-   * survives validation and then throws inside `Link.renderHTML` on every
-   * reader's mount.
-   *
-   * So the type test belongs HERE, at the render gate, exactly as
-   * `renderMarkdown` below already treats `attrs.title` with `String()` for the
-   * same reason. A non-string href is not allowed, which is tiptap's own
-   * "rejected" branch — it renders `<a href="">`, inert — rather than a crash.
-   *
-   * tiptap's own `isAllowedUri` is called with `ctx.protocols` rather than
-   * reimplemented, so the protocol semantics are byte-identical to the default:
-   * the only difference is the `typeof` test in front of it.
-   *
+   * The RENDER-path href gate. The `typeof` test is load-bearing: `href` declares
+   * no attribute type, and upstream's `isAllowedUri` THROWS on a non-string. It is
+   * still called, with `ctx.protocols`, so the protocol semantics are the default's.
    * See docs/details/editor-safe-content.md.
    */
   isAllowedUri: (url, ctx) =>
@@ -117,31 +98,29 @@ export const SafeLink = Link.configure({
     });
     return {
       ...parent,
-      class: gate("class", () => safeLinkClass()),
-      target: gate("target", (attrs) => safeLinkTarget(attrs.target)),
-      // The `rel` gate REPAIRS rather than erases, and it reads the EFFECTIVE
-      // target — the same number the store gate reads, so the two ends of the
-      // pipe cannot answer different questions about the same attribute.
-      //
-      // `attrs.target` here is the COMPUTED attribute, so tiptap's default
-      // (`_blank`) is already in it, and `effectiveLinkTarget` is what the
-      // STORE gate applies to the raw stored value — the two agree.
-      rel: gate("rel", (attrs) => {
-        const rel = safeLinkRel(attrs.rel, effectiveLinkTarget(attrs.target));
-        // `null` here means one of three things: the document named no
-        // `rel` (leave it to tiptap's default), the shape is wrong, or the
-        // value would re-enable the opener. Only the last two are the
-        // gate's business — the first is the document's absence, and
-        // erasing it would take the default with it.
-        if (rel !== null) return rel;
-        if (attrs.rel == null) return null;
-        // A `rel` the gate refuses is REPLACED by the safe list, so the
-        // anchor keeps `noopener` (and `noreferrer`) rather than losing
-        // them. The module's own constant, not a read of
-        // `this.options.HTMLAttributes.rel`: a host's configuration must
-        // not be able to become the repair for a hostile stored value.
-        return SAFE_LINK_REL;
-      }),
+      // `parseHTML` cleans what a paste brings, or one odd attribute makes the
+      // whole document fail the store gate. `null` takes tiptap's default.
+      class: { ...gate("class", () => safeLinkClass()), parseHTML: () => null },
+      target: {
+        ...gate("target", (attrs) => safeLinkTarget(attrs.target)),
+        parseHTML: (element: HTMLElement) => safeLinkTarget(element.getAttribute("target")),
+      },
+      // `rel` REPAIRS rather than erases, and reads the EFFECTIVE target, as the
+      // store gate does.
+      rel: {
+        ...gate("rel", (attrs) => {
+          const target = effectiveLinkTarget(attrs.target);
+          // An explicit `null` overrides tiptap's default, so it is filled here.
+          if (attrs.rel == null) return target === "_blank" ? SAFE_LINK_REL : null;
+          // The module's constant, never a host's configuration.
+          return safeLinkRel(attrs.rel, target) ?? SAFE_LINK_REL;
+        }),
+        parseHTML: (element: HTMLElement) =>
+          safeLinkRel(
+            element.getAttribute("rel"),
+            effectiveLinkTarget(safeLinkTarget(element.getAttribute("target"))),
+          ),
+      },
     };
   },
   parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {

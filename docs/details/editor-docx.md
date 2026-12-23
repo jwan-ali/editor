@@ -26,6 +26,10 @@ the hoist emptied, and resolves a mark set — each rule read from the schema
 taken against the minimal content the repair itself builds), none from a list of
 known node or mark names.
 
+It also narrows a `codeBlock.language` to the fence's first word, or to none. A
+documentation site's `js {1,3}` or `js title="a.js"` would otherwise fail the
+`hasSafeContentAttributes` check at the end and refuse the whole file over a label.
+
 Two details worth carrying:
 
 - **ProseMirror has no primitive that repairs a mark set.** `Mark.setFrom` (the
@@ -214,8 +218,8 @@ filter on `textAlign` and `withGatedCodeLanguage` all execute here exactly as th
 do on a reader's mount. Only `sanitizeExportImages`'s image-`src` allowlist is
 this path's own, and it is narrower than the render gate by design.
 
-**The one attribute no render gate covers is the table span, which has no
-`renderHTML` to gate it, so it is CLAMPED instead.** `MAX_TABLE_SPAN` bounds
+**The table span is CLAMPED on this path, not only gated at render.**
+`MAX_TABLE_SPAN` bounds
 `@tiptap/extension-table`'s `TableView.updateColumns` on the client, and
 `html-to-docx` is the same shape on this path: measured against the pinned
 converter, a cell's span drives its per-column table work LINEARLY (2 → 21 kB,

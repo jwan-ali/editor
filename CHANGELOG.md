@@ -9,8 +9,61 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 ### Breaking
 
 - Import from `@ja/editor` (see README for the entry points) and import `@ja/ui/tokens.css`.
+- A stored string the editor cannot load unchanged now locks it: it shows an empty, read-only
+  document, `onContentError` fires, and `getJSON()` returns the string as it was. This covers
+  invalid JSON, broken structure and unknown nodes, marks, attributes or keys. Unknown
+  attributes and keys used to be dropped without a word, so check stored documents before
+  upgrading. The `onContentError` messages changed, and it no longer fires for an insert
+  refused after mount (`onError` does).
+- `getJSON()` returns `''` only for one blank paragraph. An empty table, heading, list, quote,
+  code block, centred paragraph or several blank lines are now saved; they used to be `''`.
+- A pending `onUpdate` is no longer dropped. It runs at once on unmount, before `setJSON`
+  replaces the document, and when the page is hidden or closed. If `onUpdate` saves to a record
+  id, change the id after `setJSON` returns. A save made while the page closes needs `keepalive`
+  or `sendBeacon` to get through.
+- After unmount, `EditorFns.getJSON()` and `getMarkdown()` return the final document. They used
+  to return `''`, so a save from `onDestroy` could overwrite a stored document with nothing.
 - `DEFAULT_WEBLARS_UPLOAD_URL` is gone. Pass `uploadUrl` or `uploadImage`.
 - Dark mode is `data-theme="dark"`. The `.dark` class and `data-ed-theme` are no longer read.
+
+### Security
+
+Changes of behaviour, compared with WebLARS:
+
+- `hasSafeContentAttributes` now rejects a document nested deeper than
+  `MAX_CONTENT_WALK_DEPTH` (it used to accept that part unchecked), and a table
+  `colwidth` that is not a list of whole widths from 0 to 10000.
+- Clicking a link while editing no longer opens it. It did so without `noopener`, giving
+  the opened page a handle on the editor's tab. Use the link bubble's Open action.
+
+Fixed:
+
+- Removing an editor that had focus, as `{#key}` or `{#if}` does, threw Svelte's
+  `state_unsafe_mutation`.
+- A table `colwidth` could inject CSS into `getHTML()` and `generateHTML()` output.
+- Code containing backticks could leave its code block or span in `getMarkdown()` output,
+  turning any HTML inside it live for a renderer that allows raw HTML.
+- A table nested past the depth cap kept an unbounded `colspan`, which could freeze the page.
+- Pasted links with several classes or an unusual `target` or `rel`, and typed
+  `![alt](src)` with a refused source, made a document that failed
+  `hasSafeContentAttributes`. A pasted link's `class` is now dropped.
+- A link stored with `rel: null` rendered `target="_blank"` without `rel`.
+- Pasted and dropped tables are repaired like loaded ones.
+- A pasted code block with a language `hasSafeContentAttributes` refuses no longer keeps it.
+- `setJSON('')` clears the document. It used to keep the previous one and report an error, as
+  did `setJSON` with an invalid string, so a reused editor could save one record into another.
+- A document with an unknown node used to leave a blank editable editor that saved `''`.
+- Markdown and Word import no longer refuse a whole file over a code fence such as
+  `js {1,3}`: the first word is kept if it is a valid language, else none.
+- Text in `getMarkdown()` output could read back as something else: a paragraph starting `#`,
+  `-`, `1.` or `Dr.` became a heading or list, `|` broke a table, bold next to punctuation
+  became asterisks, and line breaks split headings, task items or paragraphs. The output now carries
+  backslash escapes, numeric character references and `<br>` where needed, so compare
+  documents, not Markdown strings. README lists what Markdown still cannot keep.
+- Markdown import reads `<br>`, `<em>`, `<strong>` and numeric character references on a
+  server. They were literal text. The readers are part of `createImportExtensions()` and
+  `createExportExtensions()`.
+- Markdown import no longer refuses a whole file over an empty quote or numbered item.
 
 ### Changed
 

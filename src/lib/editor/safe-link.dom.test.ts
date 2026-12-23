@@ -1,6 +1,8 @@
 /**
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Editor } from "@tiptap/core";
+import { StarterKit } from "@tiptap/starter-kit";
 import { SAFE_PROTOCOLS } from "./constants";
 import { SafeLink } from "./safe-link";
 import { normalizeUrl, safeHrefOrNull } from "./link-url";
@@ -454,7 +456,33 @@ describe("SafeLink.parseMarkdown", () => {
 
   it("disables click-to-open while editing (selects instead of navigating)", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect((SafeLink as any).options.openOnClick).toBe("whenNotEditable");
+    expect((SafeLink as any).options.openOnClick).toBe(false);
+  });
+
+  it("opens no window from a click on a link, editable or not", async () => {
+    // The option's value is not the behaviour: upstream has inverted it before.
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const editor = new Editor({
+      element: host,
+      extensions: [StarterKit.configure({ link: false }), SafeLink],
+      content: '<p><a href="https://e.example/">x</a></p>',
+    });
+    try {
+      for (const editable of [true, false]) {
+        editor.setEditable(editable);
+        const event = new MouseEvent("click", { bubbles: true, button: 0 });
+        const link = host.querySelector("a")!;
+        Object.defineProperty(event, "target", { value: link });
+        editor.view.someProp("handleClick", (handle) => handle(editor.view, 1, event));
+      }
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      editor.destroy();
+      host.remove();
+      open.mockRestore();
+    }
   });
 });
 
@@ -503,6 +531,12 @@ describe("store/render parity for the link `rel`", () => {
     }[] = [
       // No `rel` at all — the document's absence, and tiptap's default.
       { stored: { href: "/ok" }, storedVerdict: true, renderedRel: "noopener noreferrer nofollow" },
+      // An explicit `null` overrides tiptap's default, so the render fills it.
+      {
+        stored: { href: "/ok", target: "_blank", rel: null },
+        storedVerdict: true,
+        renderedRel: "noopener noreferrer nofollow",
+      },
       // A safe `rel` survives verbatim.
       { stored: { href: "/ok", rel: "noopener" }, storedVerdict: true, renderedRel: "noopener" },
       // The hostile shape: refused by the store, and the safe list at

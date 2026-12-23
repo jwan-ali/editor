@@ -3,6 +3,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import { Schema } from "@tiptap/pm/model";
 
 // wireEditorInstance is Editor.svelte's extracted tiptap wiring. The tiptap
 // graph is dynamically imported inside it, so the stubs must be installed
@@ -30,6 +31,8 @@ let editorStub: {
   view: { dom?: HTMLElement };
   isDestroyed: boolean;
   isEmpty: boolean;
+  schema: Schema;
+  setEditable: ReturnType<typeof vi.fn>;
   getJSON: () => unknown;
   getMarkdown: () => string;
 };
@@ -47,6 +50,7 @@ vi.mock("@tiptap/core", async (importOriginal) => {
 
 const { wireEditorInstance } = await import("./mount-editor");
 import { resetWarnOnceLedger } from "./editor-menus";
+import { repairPastedSlice } from "./paste-guard";
 import { installDegradationSink } from "./state/defer";
 const activeInstances: { teardown: () => void }[] = [];
 async function trackedWireEditorInstance(
@@ -133,6 +137,15 @@ beforeEach(() => {
     view: { dom: document.createElement("div") },
     isDestroyed: false,
     isEmpty: false,
+    // Enough schema for `setJSON`'s check.
+    schema: new Schema({
+      nodes: {
+        doc: { content: "block+" },
+        paragraph: { group: "block", content: "text*" },
+        text: {},
+      },
+    }),
+    setEditable: vi.fn(),
     getJSON: () => ({ type: "doc" }),
     getMarkdown: () => "# hello",
   };
@@ -664,7 +677,7 @@ describe("wireEditorInstance", () => {
     }
   });
 
-  it("onReady hands over fns that read the live editor and guard post-teardown calls", async () => {
+  it("onReady hands over fns that still read after teardown, and no longer write", async () => {
     const onReady = vi.fn();
     const alive = { value: true };
     const deps = makeDeps({ onReady, isAlive: () => alive.value });
@@ -673,12 +686,12 @@ describe("wireEditorInstance", () => {
     const fns = onReady.mock.calls[0]![0];
     expect(fns.getJSON()).toBe('{"type":"doc"}');
     expect(fns.getMarkdown()).toBe("# hello");
-    // Post-teardown (the component's destroyed flag flips isAlive): silent
-    // no-ops, not throws.
-    inst!.teardown();
+    // Post-teardown (the component's destroyed flag flips isAlive): the final
+    // document is still readable, and a write is a silent no-op.
     alive.value = false;
-    expect(fns.getJSON()).toBe("");
-    expect(fns.getMarkdown()).toBe("");
+    inst!.teardown();
+    expect(fns.getJSON()).toBe('{"type":"doc"}');
+    expect(fns.getMarkdown()).toBe("# hello");
     fns.setJSON('{"type":"doc"}');
     expect(editorStub.commands.setContent).not.toHaveBeenCalled();
   });
@@ -702,52 +715,39 @@ describe("wireEditorInstance", () => {
     warn.mockRestore();
   });
 
-  it("falls back only for Tiptap content-validation failures", async () => {
+  it.each([
+    ["an unknown node", '{"type":"doc","content":[{"type":"callout"}]}'],
+    [
+      "a broken structure",
+      '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"paragraph"}]}]}',
+    ],
+  ])("locks over %s and hands the string back, until a document that loads", async (_, bad) => {
     const onContentError = vi.fn();
-    editorStub.commands.setContent!.mockImplementationOnce(() => {
-      throw new Error("[tiptap error]: Invalid JSON content");
-    });
-    const deps = makeDeps({ getOnContentError: () => onContentError });
-    await trackedWireEditorInstance(deps);
-    const fns = deps.onReady.mock.calls[0]![0];
-    fns.setJSON('{"type":"doc"}');
-    expect(editorStub.commands.setContent).toHaveBeenCalledTimes(2);
-    expect(onContentError).toHaveBeenCalledWith(expect.stringContaining("schema validation"));
-  });
-
-  it("classifies a content-validation failure by its CAUSE, not only by tiptap’s wording", async () => {
-    // tiptap's message is an INTERNAL string, so matching on it alone means an
-    // upgrade that rewords it turns a recoverable "empty doc + host
-    // `onContentError`" into a hard failure. The CAUSE is ProseMirror's
-    // `Node.check()` failure — a `RangeError`, a platform type rather than a
-    // library's wording — so it survives the reword.
-    const onContentError = vi.fn();
+    const onLockChange = vi.fn();
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    editorStub.commands.setContent!.mockImplementationOnce(() => {
-      throw new Error("[tiptap error]: Something Else Entirely", {
-        cause: new RangeError("Invalid content for node paragraph"),
-      });
-    });
-    const deps = makeDeps({ getOnContentError: () => onContentError });
+    const deps = makeDeps({ getOnContentError: () => onContentError, onLockChange });
     await trackedWireEditorInstance(deps);
     const fns = deps.onReady.mock.calls[0]![0];
-    fns.setJSON('{"type":"doc"}');
-    expect(editorStub.commands.setContent, "the empty fallback still ran").toHaveBeenCalledTimes(2);
+    fns.setJSON(bad);
+    expect(editorStub.commands.setContent).toHaveBeenCalledWith(
+      { type: "doc", content: [{ type: "paragraph" }] },
+      expect.anything(),
+    );
+    expect(fns.getJSON()).toBe(bad);
+    expect(editorStub.setEditable).toHaveBeenLastCalledWith(false, false);
+    expect(onLockChange).toHaveBeenLastCalledWith(true);
     expect(onContentError).toHaveBeenCalledWith(expect.stringContaining("schema validation"));
+
+    fns.setJSON('{"type":"doc"}');
+    expect(fns.getJSON()).toBe('{"type":"doc"}');
+    expect(editorStub.setEditable).toHaveBeenLastCalledWith(true, false);
+    expect(onLockChange).toHaveBeenLastCalledWith(false);
     consoleError.mockRestore();
   });
 
-  it("reports a schema-invalid document through tiptap’s contentError hook", async () => {
-    // The ONE path that reports it. tiptap's `createDoc()` catches the
-    // content-validation error INTERNALLY — it builds a fallback document
-    // and emits `contentError`, so `new Editor()` does not throw. The
-    // module's own parse only checks that the stored JSON parses and is
-    // doc-shaped, so a document whose nodes carry attributes the schema
-    // does not know passes it and fails tiptap's `Node.check()`.
-    //
-    // Before the hook was wired, such a document rendered as an EMPTY
-    // editor with the host told nothing — the one outcome
-    // `HostProps.onContentError` promises never to be silent about.
+  it("does not call a content error after mount a fault in the stored document", async () => {
+    // tiptap raises `contentError` for a refused insert too. Locking there would hand
+    // `getJSON` the old string and drop everything typed since.
     const onContentError = vi.fn();
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     const deps = makeDeps({ getOnContentError: () => onContentError });
@@ -755,9 +755,13 @@ describe("wireEditorInstance", () => {
     const opts = editorStub.opts as unknown as {
       onContentError: (props: { error: Error }) => void;
     };
-    expect(typeof opts.onContentError, "the hook is installed").toBe("function");
     opts.onContentError({ error: new Error("[tiptap error]: Invalid JSON content") });
-    expect(onContentError).toHaveBeenCalledWith(expect.stringContaining("schema validation"));
+    expect(onContentError).not.toHaveBeenCalled();
+    expect(editorStub.setEditable).not.toHaveBeenCalled();
+    expect(consoleError).toHaveBeenCalledWith(
+      "Editor: content failed schema validation.",
+      expect.any(Error),
+    );
     consoleError.mockRestore();
   });
 
@@ -874,18 +878,46 @@ describe("wireEditorInstance", () => {
     expect(onUpdate).toHaveBeenCalledWith("# hello");
   });
 
-  it("teardown cancels a queued update frame", async () => {
+  it("teardown delivers a queued update at once, and only once", async () => {
     const onUpdate = vi.fn();
     const deps = makeDeps({ getOnUpdate: () => onUpdate });
     const inst = await trackedWireEditorInstance(deps);
     const opts = editorStub.opts as { onUpdate: (p: { editor: TiptapEditor }) => void };
     opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
     inst!.teardown();
+    expect(onUpdate).toHaveBeenCalledTimes(1);
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-    expect(onUpdate).not.toHaveBeenCalled();
+    expect(onUpdate).toHaveBeenCalledTimes(1);
   });
 
-  it("honours an opt-in quiet period, and drops a pending one on teardown", async () => {
+  it("delivers an update made on a hidden page, which gets no frames", async () => {
+    const onUpdate = vi.fn();
+    await trackedWireEditorInstance(makeDeps({ getOnUpdate: () => onUpdate }));
+    const opts = editorStub.opts as { onUpdate: (p: { editor: TiptapEditor }) => void };
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
+    try {
+      opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+      await vi.waitFor(() => expect(onUpdate).toHaveBeenCalledWith("# hello"));
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("setJSON delivers the pending update before it replaces the document", async () => {
+    const order: string[] = [];
+    const deps = makeDeps({ getOnUpdate: () => () => order.push("onUpdate") });
+    await trackedWireEditorInstance(deps);
+    editorStub.commands.setContent!.mockImplementation(() => order.push("setContent"));
+    const opts = editorStub.opts as { onUpdate: (p: { editor: TiptapEditor }) => void };
+    opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+    deps.onReady.mock.calls[0]![0].setJSON('{"type":"doc"}');
+    expect(order).toEqual(["onUpdate", "setContent"]);
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    expect(order).toEqual(["onUpdate", "setContent"]);
+  });
+
+  it("honours an opt-in quiet period, and delivers a pending one on teardown", async () => {
     // Real timers for the mount (the wiring path awaits a dynamic import and
     // an rAF), fake ones for the quiet period this case is about.
     const onUpdate = vi.fn();
@@ -918,13 +950,14 @@ describe("wireEditorInstance", () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(onUpdate).toHaveBeenCalledTimes(1);
       expect(onUpdate).toHaveBeenCalledWith("# hello");
-      // A pending quiet period is dropped on teardown, exactly as a queued
+      // A pending quiet period is cut short on teardown, exactly as a queued
       // frame is.
       onUpdate.mockClear();
       opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
       inst!.teardown();
+      expect(onUpdate).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1000);
-      expect(onUpdate).not.toHaveBeenCalled();
+      expect(onUpdate).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }
@@ -1070,13 +1103,19 @@ describe("wireEditorInstance", () => {
     expect(ctx.openContextMenu).toHaveBeenCalledWith("link", link);
   });
 
+  it("repairs a pasted or dropped table before it reaches the document", async () => {
+    await trackedWireEditorInstance(makeDeps());
+    const props = editorStub.opts.editorProps as { transformPasted: unknown };
+    expect(props.transformPasted).toBe(repairPastedSlice);
+  });
+
   it("a touch tap opens the bubble without also following the link", async () => {
     // `preventDefault()` on `pointerup` cannot suppress the compat click
     // that drives link activation, and the mouseup ProseMirror delivers to
     // `handleClick` is not the event whose default action is the
     // navigation. Without a guard on the CLICK, a tap would open the
     // bubble AND navigate away with unsaved edits, the exact outcome
-    // `openOnClick: 'whenNotEditable'` exists to prevent.
+    // `openOnClick: false` exists to prevent.
     //
     // **The `await` between the two handler calls is the assertion.** Calling
     // both handlers in one synchronous block skips the microtask checkpoint a

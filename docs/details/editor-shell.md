@@ -311,7 +311,7 @@ log, and a log in DEV only.**
 
 **Only the SECOND kind earns a log, because the first is already reported where the user can
 see it.** A failed mount renders the `role="alert"` Retry row, a failed upload writes the status
-row, and a rejected document goes out through `onContentError`. Logging those again here would
+row, and a refused document goes out through `onContentError`. Logging those again here would
 be a SECOND report of a thing that was reported — and a second report of the same fault is
 exactly the noise that buries the first occurrence.
 

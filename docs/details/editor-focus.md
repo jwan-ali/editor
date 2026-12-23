@@ -180,6 +180,16 @@ matches is a property of the panel KIND, so both policies live in
 (a class vs the `aria-checked` attribute), which is why the policy moved here instead of
 being re-spelled per component.
 
+## Removing a focused editor
+
+A browser fires `blur` as a focused element is removed, so it arrives while Svelte is still
+updating the DOM, and a plain write to state then throws `state_unsafe_mutation`. tiptap turns the
+blur into a transaction and emits it from inside `dispatchTransaction`, so the lock extension
+(`stored-document.ts`) `untrack`s the whole dispatch. That covers every editor listener, now and
+later, and keeps them synchronous. A DOM listener of the module's own is not covered and has to
+defer, as the tooltip's `focusout` does. happy-dom fires no such `blur`;
+`Editor.unmount-focused.dom.test.ts` emulates it.
+
 ## Liveness: `liveEditor` and `isSameLiveEditor`
 
 `liveEditor(editor)` returns the editor or `null` when it is missing or destroyed.

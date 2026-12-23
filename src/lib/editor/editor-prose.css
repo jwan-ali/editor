@@ -462,6 +462,11 @@
   color: var(--ed-muted-fg);
 }
 
+/* Locked over a refused document: the slash hint would advertise a dead key. */
+.tiptap-edit .tiptap[contenteditable="false"] p.is-editor-empty:first-child::before {
+  content: none;
+}
+
 /* Decorations from the FindAndReplace extension; amber = any match,
    deeper = current. Plain rgb first (older webviews), color-mix over the
    dedicated find tokens second — `--ed-amber` is the body TEXT amber, not a

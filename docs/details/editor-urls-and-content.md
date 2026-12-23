@@ -188,8 +188,8 @@ an attribute escaping the depth-capped walk cannot then escape the RENDER, namin
 `uri.replace(UNICODE_WHITESPACE_REGEX_GLOBAL, "")` and throws `TypeError: uri.replace is not a
 function` on a non-string truthy `href`. It only ever does not crash because ProseMirror normally
 guarantees the type, and it does not here — the Link mark declares `href` with no attribute type,
-so `computeAttrs` runs no `validate` and nothing coerces it. With the walk capped at 100, a
-non-string `href` at leaf depth 101 is accepted uninspected and then throws inside
+so `computeAttrs` runs no `validate` and nothing coerces it. The client mount runs no audit, so a
+stored non-string `href` reaches the mark and throws inside
 `Link.renderHTML` on every reader's mount: the permanent "The editor failed to load." panel,
 whose Retry re-runs the same failing mount. `SafeLink` configures `isAllowedUri` with a `typeof`
 test in front of tiptap's own helper, so a non-string href takes tiptap's "rejected" branch —

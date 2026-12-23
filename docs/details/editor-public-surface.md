@@ -282,47 +282,46 @@ evaluated at frame time: adding a handler from `undefined` later starts serializ
 remount, while an absent handler still skips it entirely. The coalescing is because `getMarkdown()`
 walks the whole document — a burst of transactions (an IME composition, a command that dispatches
 more than once) would pay that walk per step while only the last state is observable. The closure
-reads the document at frame time, so the host receives the FINAL markdown; the coalescer is
-destroyed with the instance, so a queued frame never reaches the host after teardown.
+reads the document at frame time, so the host receives the FINAL markdown.
 
-`updateDebounceMs` is the opt-in quiet period on top of that: a positive value replaces the frame
+`onUpdateDebounceMs` is the opt-in quiet period on top of that: a positive value replaces the frame
 with a `createTimeout` handle, so a burst across several frames still costs one serialization of
 the final document. It is read live per transaction, clamped to `UPDATE_DEBOUNCE_MAX_MS` (a quiet
 period must not become "autosave every thirty seconds"), and a value of `0` — the default — is
-byte-for-byte the per-frame behaviour above. Teardown drops a pending delivery exactly as it drops
-a queued frame.
+byte-for-byte the per-frame behaviour above.
+
+**A pending delivery is flushed, never dropped** (`state/update-delivery.ts`). Three events cut
+the wait short, because after any of them the edit may never be reported:
+
+- **Teardown**, before the editor is destroyed. Svelte hands a teardown the PREVIOUS values of
+  what changed, so under `{#key id}` the host's callback still reads the old `id`.
+  `Editor.svelte` releases the `onError` sink after this, so a throw from the handler is reported.
+- **`setJSON`**, before the document is replaced. It runs inside the host's call, so no teardown
+  rule protects the host here: it must change the record it saves to after `setJSON` returns.
+  The flush is `untrack`ed, so an effect that calls `setJSON` does not subscribe to what the
+  handler reads.
+- **The page is hidden or closed** (`visibilitychange`, `pagehide`; edit mode only). No teardown
+  runs then. An edit made while already hidden, such as an upload finishing, is timed instead of
+  framed, because a hidden page gets no frames. The host's save has to outlive the page.
+
+Teardown destroys the delivery after flushing it, so nothing reaches the host afterwards.
+
+**The `EditorFns` getters outlive the editor; `setJSON` does not.** tiptap keeps the final state
+through `destroy()`, and a host's `onDestroy` runs after the editor's teardown, so an empty answer
+there would be saved over the stored document.
+
 `onContentError` is passed as a live wrapper, while `onReady` reads the current callback at its one
 mount-time handoff (and is contained there — see above).
 
-**`onContentError`'s string is the module's most drift-prone literal, and it is one builder**
-(`schemaValidationMessage` in `mount-editor.ts`): the two tiptap code paths that can reject stored
-content — `setContent` and the `new Editor()` constructor — each carried their own byte-identical
-copy, so a host keying a "this page is broken" UI off the text would have split into two branches on
-nothing but which path happened to reject first. The PHASE does not go in the string (the content
-being rejected at constructor time is the same stored document) — it reaches the console. tiptap's
-own message goes to `console.error` instead, because hosts render the host-facing sentence verbatim
-and `[tiptap error]: Invalid JSON content` is not something an admin should read in the page.
-
-**The CONSTRUCTOR path is tiptap's `contentError` HOOK, and matching its message was not
-enough.** tiptap's `createDoc()` catches the content-validation error INTERNALLY — it builds a
-fallback document and emits `contentError`, so `new Editor()` does not throw for invalid content at
-all. The module's own `parseJsonContent` only checks that the stored JSON parses and is doc-shaped,
-so a document whose nodes carry attributes the schema does not know passes it and fails tiptap's
-`Node.check()` — and with the hook unwired, such a document rendered as an EMPTY editor with the
-host told nothing, which is the one outcome `onContentError` promises never to be silent about. The
-`onContentError` editor option is now wired to the same builder.
-
-**And the message is tiptap's INTERNAL string, so the classification has a second half.** The
-`setContent` path throws `new Error('[tiptap error]: Invalid JSON content', { cause })`, and the
-CAUSE is ProseMirror's own `Node.check()` failure — a `RangeError`, a platform type rather than a
-library's wording. Matching on the message alone means an upgrade that rewords it turns a
-recoverable "empty doc + host `onContentError`" into a hard `loadFailed` / Retry row; the cause's
-class survives the reword.
+**`onContentError` says one thing: a stored string was refused.** Which strings are, and what
+the lock does, is [editor-safe-content.md §Refused documents](editor-safe-content.md#refused-documents).
+The three sentences live in `stored-document.ts`, because hosts render them verbatim; the cause
+goes to the console and `onError`. A `contentError` tiptap raises after mount is a refused insert,
+not a stored string: it reaches `onError` only, and locks nothing.
 
 Empty input (`setJSON('')`, whitespace-only) is an intentional clear, not corruption: it resolves
 silently to an empty doc, symmetric with `getJSON() === ''` and the empty `initialValue` mount path.
-Schema checks are enabled on the client and on KB writes; hosts should keep Save disabled until a user
-edits or explicitly replaces corrupt content. Programmatic restores apply with `emitUpdate: false`,
+Schema checks are enabled on the client and on KB writes. Programmatic restores apply with `emitUpdate: false`,
 so `onUpdate` never fires for `setJSON`.
 
 ## Extension points

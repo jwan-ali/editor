@@ -119,11 +119,9 @@ export function safeLinkRel(value: unknown, target: unknown): string | null {
 }
 
 /** Hard cap on tree depth for {@link hasSafeContentAttributes}. Past the cap the
- * subtree is accepted without inspection, which weakens the whole ATTRIBUTE audit —
- * and that is why the cap must be evaluated AFTER the shape check.
+ * tree is REJECTED: what the walk cannot inspect it cannot vouch for.
  *
- * The render-time gates are what carry the safety, so the cap is not the only
- * boundary. Single-sourced: the DOCX exporter imports this number for a deliberately
+ * Single-sourced: the DOCX exporter imports this number for a deliberately
  * different past-cap policy, and every walker compares `depth > cap`.
  *
  * Declared above its walkers, so the bound reads once. */
@@ -150,42 +148,56 @@ export function isSafeTableSpan(value: unknown): boolean {
   );
 }
 
-/** Clamp every out-of-range `colspan` / `rowspan` in a document tree to
- * {@link MAX_TABLE_SPAN}, in place, and report whether anything changed.
- *
- * **The repair, deliberately not the rejection** — for documents that got past the
- * store gate anyway (pre-audit, an `internals` host, a subtree past
- * `MAX_CONTENT_WALK_DEPTH`). Rejecting would throw away a page's every other
- * paragraph over one cell's span.
- *
- * The return value is the whole question: `true` only when something was actually
- * clamped, so a caller that re-runs it cannot believe it repaired something it did
- * not. `false` past the depth cap is honest: nothing below was reached. */
-export function clampTableSpans(node: unknown, depth = 0): boolean {
-  if (depth > MAX_CONTENT_WALK_DEPTH) return false;
-  if (!isRecord(node)) return false;
-  const attrs = node.attrs;
-  let changed = false;
-  if (isRecord(attrs) && (node.type === "tableCell" || node.type === "tableHeader")) {
-    for (const key of ["colspan", "rowspan"] as const) {
-      const value = attrs[key];
-      if (value == null) continue;
-      if (isSafeTableSpan(value)) continue;
-      // A non-numeric span reaches the loop as `j < value`, which is `false` for
-      // NaN and `0` and `true` only for a number that compares — so a hostile
-      // string that coerces to a big number is the live case, and the safe answer
-      // for either shape is `1`.
-      attrs[key] = typeof value === "number" ? MAX_TABLE_SPAN : 1;
-      changed = true;
-    }
+/** The widest column, in pixels, a `colwidth` entry may name. */
+const MAX_COLUMN_WIDTH = 10_000;
+
+/** A bounded list of whole pixel widths, `0` or `null` meaning "unset". Upstream
+ * writes each entry into a `style` string, so a string entry is free-form CSS. */
+export function isSafeColwidth(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_TABLE_SPAN &&
+    value.every(
+      (width) =>
+        width === null || (Number.isSafeInteger(width) && width >= 0 && width <= MAX_COLUMN_WIDTH),
+    )
+  );
+}
+
+/** The values a cell's `attrs` need replacing, or `null` when they are sound. */
+export function cellAttrRepairs(attrs: Record<string, unknown>): Record<string, unknown> | null {
+  const repairs: Record<string, unknown> = {};
+  for (const key of ["colspan", "rowspan"] as const) {
+    const value = attrs[key];
+    if (value == null || isSafeTableSpan(value)) continue;
+    // Only an oversized NUMBER is clamped: `0`, a string or `NaN` becomes `1`.
+    repairs[key] = typeof value === "number" && value > MAX_TABLE_SPAN ? MAX_TABLE_SPAN : 1;
   }
-  const content = node.content;
-  if (Array.isArray(content)) {
-    // OR-ed in rather than discarded: a clamp inside a table cell must be visible
-    // to the caller holding the document root, which is where both callers call in.
-    for (const child of content) {
-      if (clampTableSpans(child, depth + 1)) changed = true;
+  if (attrs.colwidth != null && !isSafeColwidth(attrs.colwidth)) repairs.colwidth = null;
+  return Object.keys(repairs).length > 0 ? repairs : null;
+}
+
+/** Repair a tree in place with {@link cellAttrRepairs}. `true` only when something
+ * was written.
+ *
+ * NOT depth-capped, unlike the audit: the client mount never runs the audit, so a
+ * skipped cell would reach `updateColumns`'s loop. Hence the explicit stack. */
+export function clampTableSpans(root: unknown): boolean {
+  let changed = false;
+  const pending: unknown[] = [root];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (!isRecord(node)) continue;
+    const attrs = node.attrs;
+    if (isRecord(attrs) && (node.type === "tableCell" || node.type === "tableHeader")) {
+      const repairs = cellAttrRepairs(attrs);
+      if (repairs) {
+        Object.assign(attrs, repairs);
+        changed = true;
+      }
     }
+    const content = node.content;
+    if (Array.isArray(content)) for (const child of content) pending.push(child);
   }
   return changed;
 }
@@ -238,15 +250,12 @@ function isSafeStringAttr(value: unknown, isSafe: (candidate: string) => boolean
  * waiting.
  *
  * The SHAPE guard is not optional — {@link isContentShape} is a shallow property test,
- * O(1) at any depth, and the depth cap is an "accept uninspected" answer, so anything
- * it skips is skipped entirely. The parameter is `unknown` because `internals.ts`
+ * O(1) at any depth. The parameter is `unknown` because `internals.ts`
  * exports this as the seam for a host with a custom image path, where it will be
  * pointed at `JSON.parse(hostJson)`: it must return `false`, not throw. */
 export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
-  // Shape FIRST, ordering load-bearing: with the cap first, a malformed tree at
-  // depth 101 returned `true`, the opposite of this function's own contract.
   if (!isContentShape(node)) return false;
-  if (depth > MAX_CONTENT_WALK_DEPTH) return true;
+  if (depth > MAX_CONTENT_WALK_DEPTH) return false;
   const attrs = isRecord(node.attrs) ? node.attrs : {};
   // The image src goes through the same helper so the next audited attribute cannot
   // pick the coercing form up by copying its neighbour.
@@ -273,6 +282,12 @@ export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
     (node.type === "tableCell" || node.type === "tableHeader") &&
     (attrs.colspan != null || attrs.rowspan != null) &&
     !(isSafeTableSpan(attrs.colspan ?? 1) && isSafeTableSpan(attrs.rowspan ?? 1))
+  )
+    return false;
+  if (
+    (node.type === "tableCell" || node.type === "tableHeader") &&
+    attrs.colwidth != null &&
+    !isSafeColwidth(attrs.colwidth)
   )
     return false;
   // The alignment attribute, audited on BOTH sides: `extensions.ts#safeTextAlign`
@@ -363,10 +378,10 @@ export function isContentShape(node: unknown): node is JSONContent {
   return true;
 }
 
-/** A fresh, empty document — the fallback for content the schema cannot load.
+/** A fresh, empty document. The paragraph is required: `doc` holds `block+`.
  *
  * A FACTORY, not a shared const: the object is handed to tiptap's `setContent` and to
  * the DOCX exporter, neither of which promises non-mutation. */
 export function emptyDoc(): JSONContent {
-  return { type: "doc", content: [] };
+  return { type: "doc", content: [{ type: "paragraph" }] };
 }

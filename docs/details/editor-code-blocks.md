@@ -51,8 +51,8 @@ The gate is on the RENDER side, and it is not the audit's backstop:
 `hasSafeContentAttributes` (`safe-content.ts`) is what rejects a hostile
 `language` at the two STORED-content gates, and that walk is depth-capped. The
 render gate covers the inputs the audit does not see — a paste, a drag-in, an
-`internals` host handing the editor hand-built JSON, a code block nested past
-`MAX_CONTENT_WALK_DEPTH`, or a document stored before the audit arm existed.
+`internals` host handing the editor hand-built JSON, the client mount (which runs
+no audit), or a document stored before the audit arm existed.
 
 **A rejected value renders as `''`, not as a sanitised guess.** `''` is what "no
 language" already means to all three sinks: the code block is still a code block,
@@ -70,6 +70,27 @@ static value importers, and that allow-list is FILE-scoped: it could not see tha
 the file is transitively reachable from the public barrel. See
 [editor-public-surface.md](editor-public-surface.md) and
 [editor-audit-lessons.md](editor-audit-lessons.md) §32.
+
+## Markdown delimiters
+
+Code cannot be backslash-escaped in markdown, so its delimiter is the only thing
+keeping it code: content that ends its own fence or span comes out of
+`getMarkdown()` as live markdown, raw HTML included. `markdown-code.ts` holds both
+halves.
+
+- **Code blocks.** `withGatedCodeLanguage`'s `renderMarkdown` sizes the fence one
+  backtick longer than the longest run in the body (`codeFence`).
+- **Inline code.** A mark's `renderMarkdown` never sees its text: upstream renders
+  it against a placeholder to find the delimiters. So `withSafeMarkdown` wraps the
+  serializer, and `prepareCodeForMarkdown` swaps a span that needs its own
+  delimiter for a serializer-only `edCodeSpan` mark, flattens line endings (a blank
+  line ends the paragraph), and escapes `|` inside a table cell, where GFM splits
+  the row even inside code. Ordinary code is passed through unchanged.
+
+Text that is not code is [editor-markdown.md](editor-markdown.md).
+
+Only the editor's `getMarkdown()` has the inline half. A `MarkdownManager` a host
+builds from `createExportExtensions()` gets the fence sizing alone.
 
 ## The node view
 

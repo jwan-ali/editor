@@ -16,18 +16,22 @@ import type {
   TOOLBAR_ACTION_LABELS,
 } from "./constants";
 
-/** Editor API handed to the host via `onReady`. Calls after teardown are silent no-ops. */
+/** Editor API handed to the host via `onReady`. After unmount the getters still return the
+ * final document, and `setJSON` is a silent no-op. */
 export type EditorFns = {
-  /** Stored-document JSON (`''` when empty). Same shape as `initialValue`/`setJSON`. */
+  /** Stored-document JSON, `''` for one blank paragraph. While a refused string holds the
+   * editor locked, that string, unchanged. */
   getJSON: () => string;
   /** One-way serialization (tiptap markdown): the form's markdown tab is a read-only view. */
   getMarkdown: () => string;
-  /** Replace the document; invalid JSON renders an empty doc and surfaces via `onContentError` (never throws).
-   * Empty/whitespace-only input clears to an empty doc silently (the
+  /** Replace the document. A string that cannot be loaded unchanged locks the editor over an
+   * empty document and surfaces via `onContentError` (never throws); the next one that loads
+   * unlocks it. Empty/whitespace-only input clears to an empty doc silently (the
    * symmetric inverse of `getJSON() === ''`) — it is not corruption.
    * The replacement applies with `emitUpdate: false`, so `onUpdate` does
    * NOT fire for it: a programmatic restore never flips the host's dirty
-   * flag. Undo still returns to the previous document (it is a normal
+   * flag. A pending `onUpdate` for the OUTGOING document runs first, from inside this
+   * call, so change the record it saves to after `setJSON` returns. Undo still returns to the previous document (it is a normal
    * undoable transaction, just without the update event). */
   setJSON: (json: string) => void;
 };
@@ -173,13 +177,13 @@ export type HostProps = {
    * serialization runs per call, so keep the handler cheap; omit it when you only
    * need the document at submit time — absence skips serialization. Read live, and
    * NOT fired for programmatic `setJSON` restores, so a dirty flag tracks user edits
-   * only. */
+   * only. A pending call runs at once on unmount, before `setJSON` and when the page is
+   * hidden or closed, so a save must be able to outlive the page (`keepalive`). */
   onUpdate?: (markdown: string) => void;
   /** Quiet period before `onUpdate`, in ms. `0` (default) keeps the per-frame
    * coalescing — at most one full-document pass per frame. Set it for an expensive
    * handler or a large document; clamped to `0 … UPDATE_DEBOUNCE_MAX_MS`, non-finite
-   * and negative values treated as `0`. A pending debounce is DROPPED on teardown
-   * (the document is never at risk — read it from `getJSON()`). */
+   * and negative values treated as `0`. */
   onUpdateDebounceMs?: number;
   onFindOpen?: (open: boolean) => void;
   /** The module's non-user-facing failures — the class that degrades silently and
@@ -189,9 +193,9 @@ export type HostProps = {
    * fault twice; a throw from it is swallowed. Not `onContentError`, which is about
    * the DOCUMENT. See docs/details/editor-public-surface.md §`onError`. */
   onError?: (message: string, error?: unknown) => void;
-  /** Invalid stored JSON (initialValue or setJSON): the editor renders an
-   * empty document and hands the message here; omit to fall back to a
-   * console.warn breadcrumb. */
+  /** A refused `initialValue` or `setJSON` string: the editor shows an empty, locked
+   * document and hands the message here; omit to fall back to a console.warn
+   * breadcrumb. `getMarkdown()` is `''` while locked, so do not save it then. */
   onContentError?: (message: string) => void;
   /** Override image upload. Receives the upload-session signal (the built-in fetch
    * aborts on teardown; a late result is dropped). **The returned promise must

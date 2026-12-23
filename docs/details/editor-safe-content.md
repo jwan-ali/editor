@@ -58,18 +58,19 @@ one of those sinks is a re-gate for one of them.** Naming the sinks found a
 missing attribute; counting the sinks found a gate that covered only some of
 them.
 
-| Attribute                                         | Sink it reaches                                | Walk predicate                   | Render-side re-gate                                |
-| ------------------------------------------------- | ---------------------------------------------- | -------------------------------- | -------------------------------------------------- |
-| `image.attrs.src`                                 | `<img src>`                                    | `isStorableImageSource`          | `isSafeImageSource` (`extensions.ts`)              |
-| `textStyle` / `highlight` colour                  | `style` attribute                              | `isSafeCssColor`                 | `safeColor` (`extensions.ts`)                      |
-| `tableCell` / `tableHeader` `align`               | `style` attribute (`text-align`)               | `TABLE_ALIGNMENTS`               | `safeTableCell` re-derives from `TABLE_ALIGNMENTS` |
-| `heading` / `paragraph` `textAlign`               | `style` attribute                              | `TEXT_ALIGNMENTS`                | `safeTextAlign` (`extensions.ts`)                  |
-| `codeBlock.language`                              | `class` attribute + markdown fence delimiter   | `SAFE_CODE_LANGUAGE_RE`          | `withGatedCodeLanguage` (`code-block-language.ts`) |
-| `link` `href`                                     | `<a href>`                                     | `isSafeHref`                     | `SafeLink#isAllowedUri`                            |
-| `link` `class`                                    | `<a class>`                                    | `SAFE_LINK_CLASS_RE`             | `safeLinkClass()` → `null`                         |
-| `link` `target` / `rel`                           | `<a target>` / `<a rel>`                       | `safeLinkTarget` / `safeLinkRel` | per-attribute `renderHTML` in `SafeLink`           |
-| `link` `title`                                    | `<a title>`                                    | type test                        | none — `renderMarkdown` coerces it, so it is inert |
-| `tableCell` / `tableHeader` `colspan` / `rowspan` | `TableView.updateColumns` (`<col>` per column) | `isSafeTableSpan`                | **none — no `renderHTML` can reach it**            |
+| Attribute                                         | Sink it reaches                                | Walk predicate                   | Render-side re-gate                                 |
+| ------------------------------------------------- | ---------------------------------------------- | -------------------------------- | --------------------------------------------------- |
+| `image.attrs.src`                                 | `<img src>`                                    | `isStorableImageSource`          | `isSafeImageSource` (`extensions.ts`)               |
+| `textStyle` / `highlight` colour                  | `style` attribute                              | `isSafeCssColor`                 | `safeColor` (`extensions.ts`)                       |
+| `tableCell` / `tableHeader` `align`               | `style` attribute (`text-align`)               | `TABLE_ALIGNMENTS`               | `safeTableCell` re-derives from `TABLE_ALIGNMENTS`  |
+| `heading` / `paragraph` `textAlign`               | `style` attribute                              | `TEXT_ALIGNMENTS`                | `safeTextAlign` (`extensions.ts`)                   |
+| `codeBlock.language`                              | `class` attribute + markdown fence delimiter   | `SAFE_CODE_LANGUAGE_RE`          | `withGatedCodeLanguage` (`code-block-language.ts`)  |
+| `link` `href`                                     | `<a href>`                                     | `isSafeHref`                     | `SafeLink#isAllowedUri`                             |
+| `link` `class`                                    | `<a class>`                                    | `SAFE_LINK_CLASS_RE`             | `safeLinkClass()` → `null`                          |
+| `link` `target` / `rel`                           | `<a target>` / `<a rel>`                       | `safeLinkTarget` / `safeLinkRel` | per-attribute `renderHTML` in `SafeLink`            |
+| `link` `title`                                    | `<a title>`                                    | type test                        | none — `renderMarkdown` coerces it, so it is inert  |
+| `tableCell` / `tableHeader` `colwidth`            | `style` attribute on `<table>` and `<col>`     | `isSafeColwidth`                 | `safeTable` / `safeTableCell`                       |
+| `tableCell` / `tableHeader` `colspan` / `rowspan` | `TableView.updateColumns` (`<col>` per column) | `isSafeTableSpan`                | `safeTable` for `<colgroup>`; `TableView`: **none** |
 
 The last row is the one that changed the shape of the module's argument, and it
 is covered in its own section below.
@@ -78,16 +79,12 @@ is covered in its own section below.
 
 `@tiptap/extension-text-align` declares `textAlign` as a GLOBAL attribute whose
 `renderHTML` interpolates the stored value into a live `style` string and —
-unlike its own `parseHTML` — consults no allowlist. So `hasSafeContentAttributes`
-is the only enforcement, and the walk is depth-capped: a document nested past
-`MAX_CONTENT_WALK_DEPTH` skips the check entirely while rendering verbatim
-(measured, `isValidPageContent` returned false at depth 0 and true at depth 101,
-and both emitted `text-align: center; background: url("https://evil.example/beacon");`).
+unlike its own `parseHTML` — consults no allowlist. The client mount never runs
+`hasSafeContentAttributes`, so without a render gate a stored
+`center; background: url("https://evil.example/beacon")` reaches the DOM verbatim.
 `extensions.ts` re-derives from the same set via `safeTextAlign`, the fourth
 audited attribute to get a render-time gate after the image `src`, the colour and
-the cell `align`. The cap weakens the whole ATTRIBUTE audit, not only the
-URL/colour subset — and that reassuring phrasing is what let the one attribute
-without a second gate look covered.
+the cell `align`.
 
 ### The FIFTH attribute, and the three sinks a re-gate has to cover
 
@@ -129,7 +126,7 @@ to install the gate on either, which is why `code-block-language.ts` is a separa
 module all three sinks can import.
 
 Reachable without a hostile host config: a `codeBlock` nested one level past
-`MAX_CONTENT_WALK_DEPTH` (the audit returns `true` for it uninspected), an
+`MAX_CONTENT_WALK_DEPTH` (the client mount runs no audit), an
 `internals` host handing the editor hand-built JSON, or any document stored before
 the audit arm existed. A stored `"x\n\n<script>…"` closes the markdown fence; a
 stored `"x ed-panel"` renders a fixed overlay inside the exported HTML.
@@ -165,6 +162,12 @@ attribute in the same document, or the store refuses a page the renderer would
 have drawn.
 
 ## The link mark: five attributes and two ends of a pipe
+
+**`SafeLink` sets `openOnClick: false`.** Upstream turns `"whenNotEditable"` into
+`true` while its handler returns early when the view is NOT editable, so that value
+opened links only while editing, through a `window.open` with no `noopener`. A
+readonly click follows the rendered `<a>`; editing uses the bubble's Open action
+(`openInNewTab`). `safe-link.dom.test.ts` asserts the behaviour, not only the option.
 
 The same lesson repeats on the link mark, one attribute over. **The
 `@tiptap/extension-link` mark declares FIVE attributes — `href`, `target`, `rel`,
@@ -276,7 +279,7 @@ documented extension point and composes with it.
 ## `colspan` is a WORK bound, and no `renderHTML` can reach it
 
 `tableCell`/`tableHeader` declare `colspan`, `rowspan` and `colwidth` with no
-`validate`, and the walk audits `align` only. **`@tiptap/extension-table`'s
+`validate`. **`@tiptap/extension-table`'s
 `TableView.updateColumns` runs
 `for (let j = 0; j < colspan; j++) { … createElement('col') }`, reading
 `node.attrs.colspan` DIRECTLY** — and `TableView` is installed on every render,
@@ -290,18 +293,32 @@ exporter's `createColGroup` runs the same loop.
 Three gates, because the sinks genuinely differ and none of them is sufficient
 alone:
 
-| Gate                           | Where                                                             | Covers                                                                 |
-| ------------------------------ | ----------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `MAX_TABLE_SPAN` in the walk   | the store — 3 KB routes, importer                                 | nothing new can be STORED                                              |
-| `clampTableSpans`              | `mount-editor.ts`'s JSON ingest, `server/word/export.ts`'s export | the first paint, `setJSON`, pre-audit documents, and the DOCX exporter |
-| `safeTableCell`'s render clamp | `extensions.ts`                                                   | an HTML paste or import that bypassed both                             |
+| Gate                         | Where                                                           | Covers                                                                      |
+| ---------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `MAX_TABLE_SPAN` in the walk | the store — 3 KB routes, importer                               | nothing new can be STORED                                                   |
+| `clampTableSpans`            | `stored-document.ts`'s ingest, `server/word/export.ts`'s export | the first paint, `setJSON`, pre-audit documents, and the DOCX exporter      |
+| `safeTable`, `safeTableCell` | `extensions.ts`                                                 | `renderHTML`: `getHTML()`, a host's `generateHTML`, a paste past the others |
+
+`clampTableSpans` is deliberately NOT depth-capped, unlike the audit: the client
+mount never runs the audit, so a cell it skipped would reach the loop. It keeps an
+explicit stack instead of recursing.
+
+### `colwidth` is a style sink
+
+`createColGroup` writes each `colwidth` entry into the `style` of a `<col>` and,
+summed (by string concatenation, for a string entry), of the `<table>`. A stored
+`["0;position:fixed;…"]` is therefore free-form CSS in `getHTML()` and
+`generateHTML()` output; the live `TableView` assigns through CSSOM and drops it.
+`isSafeColwidth` accepts only a bounded list of whole widths. The walk rejects,
+`clampTableSpans` nulls it, and `safeTable` gates the node BEFORE upstream builds
+`<colgroup>`, because that code reads node attrs past any per-attribute gate.
 
 The middle one is load-bearing and is where a ProseMirror plugin would have
 failed: `appendTransaction` fires only on a TRANSACTION, and the constructor's
 content is not one — so the overflow ran on the **first paint**, before any
-plugin could act. `parseJsonContent` is the single ingest point for both
-`new Editor()` and `setJSON`, and it is the only place a clamp can land before
-the first render.
+plugin could act. `parseStored` (`stored-document.ts`) is the single ingest point
+for both `new Editor()` and `setJSON`, and it is the only place a clamp can land
+before the first render.
 
 It **clamps** rather than rejects, deliberately. The walk rejects a new STORE;
 on the render side an absurd span on one cell should cost that cell its span,
@@ -313,7 +330,52 @@ string that coerces to a big number is the live case.
 **This is the general shape of a sink no `renderHTML` can reach:** the gate has
 to live on the INGEST path. `TableView` reads node attrs, so no render-time
 override is reachable from it — the store walk and the ingest clamp are the only
-two places a span can be bounded.
+two places a span can be bounded there.
+
+## Refused documents
+
+Loading must not change a stored document without saying so, because the next save makes the
+change permanent. `stored-document.ts` therefore refuses a string that is not JSON, is not a
+`doc`, has a node or mark the schema does not know, breaks a content rule, or holds a value in a
+field the schema would drop (an unknown attribute or key; `null` holds nothing). ProseMirror's own
+`nodeFromJSON` + `check` covers all but the last. An empty string, and a `doc` with no content and
+no other key, are empty documents.
+
+A refused string is held: `getJSON()` returns it unchanged, the editor shows an empty document,
+and nothing can edit it. `editable: false` stops typing only, so the `edDocumentLock` extension
+also drops every transaction that changes the document, which keeps commands, host actions and
+`onUpdate` out. It also `untrack`s every dispatch
+([editor-focus.md §Removing a focused editor](editor-focus.md#removing-a-focused-editor)). The toolbar and table handles go, as in readonly. The next `setJSON` that loads
+(`''` included) unlocks, and neither replacement is an undo step.
+
+The strings are checked BEFORE tiptap builds from them (`onBeforeCreate`, where the schema first
+exists). Its own `contentError` fallback loads the refused document as it is.
+
+**There is no schema version and no migration.** A schema change that renames or removes a node,
+mark or attribute locks every document that uses it, so it needs a migration first.
+
+This is the editor's gate. It is not `hasSafeContentAttributes`, which audits values and answers
+`true` for an unknown node.
+
+## Pasted slices
+
+A paste or a drop never passes `parseStored`, and a `data-pm-slice` wrapper
+on the clipboard builds nodes with attributes no `parseHTML` saw. So
+`repairPastedSlice` (`paste-guard.ts`, the mount's `transformPasted`) applies the
+`clampTableSpans` rule, `cellAttrRepairs`, to the slice. No tested payload got
+such a cell into the document past ProseMirror's own fitting; the guard does not
+depend on that.
+
+The same applies to what the store gate would refuse: a paste or a keystroke must
+not produce a document the host cannot save.
+
+- **Links.** `SafeLink`'s `parseHTML` drops `class` and keeps `target` / `rel`
+  only when the gate accepts them.
+- **Code language.** `withGatedCodeLanguage` gates the `parseHTML` read and the
+  language upstream's VS Code paste handler takes from the clipboard (a refused one
+  becomes `plaintext`); the slice repair covers the wrappers.
+- **Images.** The `![alt](src)` input rule bypasses the image `parseHTML`, so
+  `safeImage` gates it with `isStorableImageSource`; a refused source stays text.
 
 ## The audit gates attribute TYPE, not just its value
 
@@ -405,6 +467,12 @@ so the fix cannot pass by refusing everything.
 number, single-sourced from `safe-content.ts` — so "deeper than the cap" means
 one thing module-wide.
 
+**The audit REJECTS past the cap.** What it cannot inspect it cannot vouch for:
+accepting it let any attribute through under enough blockquotes. The importer
+throws at the same depth and the exporter truncates, so a document the audit
+refuses is one neither of them would have kept. `clampTableSpans`, a repair, has
+no cap.
+
 Nothing upstream caps it for you: `Node.fromJSON` has no guard and the content
 validator explicitly accepts a too-deep document. The walkers carry their own
 recursion rather than using `doc.descendants`, whose callback receives no depth,
@@ -442,14 +510,11 @@ leave the slice walk broken and the suite green. `codeBlockPositions`, the third
 walker in that file, sits on the module cap: it must find EVERY block to re-mark
 them, not detect one.
 
-**Past the cap, the exporter relaxes SHAPE and the audit relaxes ATTRIBUTES — and
-only the first one is loud.** `isContentNode` is a shape check, so past the cap
-it must ACCEPT the remainder rather than reject the document, which is what it
-does. A `false` there becomes `emptyDoc()` in `safeParseContent`, which makes
-the truncation arms in `sanitizeExportImages` / `inlineLocalExportImages`
-unreachable for the one case they exist for: 99 nested blockquotes export as a
-valid, 200-OK, completely empty `.docx`. One past-cap policy now, owned by the
-walkers that have one.
+**Past the cap the exporter must still ACCEPT the shape.** `isContentNode` is a
+shape check: a `false` there becomes `emptyDoc()` in `safeParseContent`, which
+makes the truncation arms in `sanitizeExportImages` / `inlineLocalExportImages`
+unreachable for the one case they exist for — 99 nested blockquotes would export
+as a valid, 200-OK, completely empty `.docx`.
 
 **The cap is not the cheap way to make an attacker-controlled payload expensive —
 BREADTH is.** `mount-editor.ts` reads `textContent` once; there is no `text/html`

@@ -149,6 +149,19 @@ describe("Editor.svelte mount lifecycle", () => {
     await m.unmount();
   });
 
+  it("drops the toolbar while a refused document holds the editor locked", async () => {
+    const m = await mountEditor();
+    const lock = h.capturedDeps!.onLockChange as (locked: boolean) => void;
+    const toolbar = () => m.target.querySelector('[role="toolbar"]');
+    resolveWire(makeInstance());
+    await vi.waitFor(() => expect(toolbar()).not.toBeNull());
+    lock(true);
+    await vi.waitFor(() => expect(toolbar()).toBeNull());
+    lock(false);
+    await vi.waitFor(() => expect(toolbar()).not.toBeNull());
+    await m.unmount();
+  });
+
   it("unmount during the async load tears the late instance down instead of leaking it", async () => {
     const m = await mountEditor();
     const inst = makeInstance();

@@ -45,6 +45,22 @@ vi.mock("@tiptap/markdown", async (importOriginal) => {
 });
 
 describe("markdownToPageContent", () => {
+  it.each([">", "a\n\n>\n\nb", "1. ", "1. a\n2. "])(
+    "fills an empty quote or numbered item instead of refusing: %j",
+    async (markdown) => {
+      await expect(markdownToPageContent(markdown)).resolves.toContain('"type":"paragraph"');
+    },
+  );
+
+  it("reads <br>, <em>, <strong> and character references without a DOM", async () => {
+    const json = await markdownToPageContent("a<br>b &#97; <em>i</em> <strong>s</strong>");
+    const [paragraph] = JSON.parse(json).content;
+    const text = paragraph.content.map((n: JSONContent) => n.text ?? "\n").join("");
+    expect(text).toBe("a\nb a i s");
+    const marks = paragraph.content.flatMap((n: JSONContent) => n.marks?.map((m) => m.type) ?? []);
+    expect(marks).toEqual(["italic", "bold"]);
+  });
+
   it("parses into the editor schema: code fence, tasks, table, link", async () => {
     const json = await markdownToPageContent(
       [
@@ -541,5 +557,23 @@ describe("markdownToPageContent refuses pathological nesting", () => {
     // three above and break every real document with a quoted reply in it.
     const json = await markdownToPageContent(`${">".repeat(8)}hello\n`);
     expect(json).toContain("blockquote");
+  });
+});
+
+describe("a code fence's info string", () => {
+  it.each([
+    ["js", "js"],
+    ["objective-c", "objective-c"],
+    ["js {1,3}", "js"],
+    ['js title="a.js"', "js"],
+    ["{r}", null],
+    ["x".repeat(65), null],
+  ])("imports %s", async (info, language) => {
+    for (const body of ["x\n", ""]) {
+      const json = await markdownToPageContent(`\`\`\`${info}\n${body}\`\`\``);
+      const block = (JSON.parse(json) as JSONContent).content![0]!;
+      expect(block.type).toBe("codeBlock");
+      expect(block.attrs?.language).toBe(language);
+    }
   });
 });
