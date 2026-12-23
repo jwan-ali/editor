@@ -525,7 +525,16 @@ describe("the internals barrel carries the whole menu-DOM surface", () => {
   // `asElement` / `asNode` are private for a stronger reason: they answer a
   // question about THIS module's own DOM reads, and a rewiring host has its
   // own elements in its own realm, where `instanceof` already works.
-  const DELIBERATELY_PRIVATE = ["captureVisualViewport", "asElement", "asNode"];
+  //
+  // `pressIsForEditor` / `enclosingModal` are how the editor's OWN listeners decide whose
+  // key press it is; no host has asked for them, and publishing is hard to take back.
+  const DELIBERATELY_PRIVATE = [
+    "captureVisualViewport",
+    "asElement",
+    "asNode",
+    "pressIsForEditor",
+    "enclosingModal",
+  ];
 
   it("re-exports every menu-dom export except the documented ones", () => {
     const source = readSource(join(__dirname, "menu-dom.ts"));
@@ -588,7 +597,13 @@ describe("the internals barrel carries the whole menu-DOM surface", () => {
   it("names every deliberate omission, and says which", () => {
     // The exemption list is the one place a further gap could be introduced
     // silently, so its contents are asserted rather than trusted.
-    expect(DELIBERATELY_PRIVATE).toEqual(["captureVisualViewport", "asElement", "asNode"]);
+    expect(DELIBERATELY_PRIVATE).toEqual([
+      "captureVisualViewport",
+      "asElement",
+      "asNode",
+      "pressIsForEditor",
+      "enclosingModal",
+    ]);
     const source = readSource(join(__dirname, "menu-dom.ts"));
     for (const name of DELIBERATELY_PRIVATE) {
       expect(source).toContain(`function ${name}(`);

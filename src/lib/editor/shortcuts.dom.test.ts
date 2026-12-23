@@ -136,7 +136,7 @@ const CANONICAL: Record<string, RowKeyEvent> = {
  * are in no extension's keymap and this file cannot press them. Each is covered
  * behaviourally in `mount-editor.dom.test.ts` — checked by name below, so the claim
  * is verified rather than written here and trusted. */
-const DISPATCHED_ELSEWHERE = ["LINK", "TABLE", "FIND"] as const;
+const DISPATCHED_ELSEWHERE = ["LINK", "FIND"] as const;
 
 describe("the row → keystroke translation", () => {
   // An instrument with no isolating case is evidence about the fence rather
@@ -328,25 +328,15 @@ describe("every advertised binding actually does something", () => {
 });
 
 describe("the rows mount-editor.ts owns", () => {
-  /**
-   * The chord a row's keys spell to a user, as `mount-editor.ts` guards it.
-   *
-   * A row that carries its OWN modifiers is not a platform-modifier shortcut:
-   * the handler tests `altKey && shiftKey` and never tests `ctrlKey`. A row
-   * with no explicit modifier IS one, and the handler tests `metaKey || ctrlKey`.
-   * Both spellings have to work — `ariaShortcut` prepends the platform modifier
-   * to the announced value regardless.
-   */
+  /** The chord a row's keys spell to a user, as `mount-editor.ts` guards it. */
   function chordFor(id: ShortcutId): string {
-    const keys = SHORTCUT_ROWS[id]!;
-    const explicit = keys.filter((k) => k === "Alt" || k === "Shift");
-    return explicit.length ? keys.join("+") : "Ctrl+" + keys.join("+");
+    return "Ctrl+" + SHORTCUT_ROWS[id]!.join("+");
   }
 
   it("are covered by name in mount-editor.dom.test.ts, not merely claimed to be", () => {
-    // These three are dispatched from `mount-editor.ts`'s own keydown listener,
+    // These two are dispatched from `mount-editor.ts`'s own keydown listener,
     // so no extension keymap contains them and this file cannot press them.
-    // `mount-editor.dom.test.ts` covers all three behaviourally; the claim is
+    // `mount-editor.dom.test.ts` covers both behaviourally; the claim is
     // CHECKED here rather than written in a comment and trusted.
     //
     // The chord is DERIVED from the row, not typed: a literal would be this
@@ -360,11 +350,8 @@ describe("the rows mount-editor.ts owns", () => {
         `${id} advertises ${chordFor(id)}, and mount-editor.dom.test.ts presses no test by that name`,
       ).toBe(true);
     }
-    // …and the panel each of the two that opens a slot actually opens is
-    // asserted there too, since "pressed the key" without "opened the thing"
-    // is the same shape of claim one level down. `TABLE` is excluded: it opens
-    // a BUBBLE rather than a panel slot, and the assertion for it is the
-    // `openTableMenu` call the test above checks.
+    // …and the panel each one opens is asserted there too, since "pressed the
+    // key" without "opened the thing" is the same shape of claim one level down.
     for (const [id, slot] of [
       ["LINK", "link"],
       ["FIND", "find"],
@@ -374,9 +361,5 @@ describe("the rows mount-editor.ts owns", () => {
         `${id} opens '${slot}' but no test asserts the slot`,
       ).toBe(true);
     }
-    expect(
-      source.includes("openTableMenu"),
-      "TABLE opens a bubble and no test asserts openTableMenu was called",
-    ).toBe(true);
   });
 });

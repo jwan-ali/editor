@@ -79,6 +79,11 @@ export function createBandDrag(deps: {
     dragging = false;
   }
 
+  function abort() {
+    if (drag && dragging) suppressedClick = { side: drag.side, index: drag.index };
+    end();
+  }
+
   /** Arm a drag on press. A plain click still reaches the handle's click handler,
    * which is why this records rather than prevents anything. */
   function arm(e: PointerEvent, handle: HandlePosition) {
@@ -287,6 +292,7 @@ export function createBandDrag(deps: {
     move,
     release,
     cancel,
+    abort,
     end,
     moveByKeyboard,
   };

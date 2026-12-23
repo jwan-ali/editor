@@ -409,7 +409,7 @@ template, a `$derived` or an effect.
   condition still holds. Runs in both modes (edit + readonly). The table menu
   is available from row/column handles, the cell handle, via `Alt+Shift+T`
   (the one bubble that carries the table group, alone — `tableMenu` on the
-  target), and `Mod+Shift+M` dispatches merge/split from the document with no
+  target; only over a merged cell or a multi-cell selection), and `Mod+Shift+M` dispatches merge/split from the document with no
   selection at all — see `SELECTION_TABLE_ACTION_IDS` and
   [editor-tables.md](editor-tables.md#merge-and-split).
 - **Blur suppression** — losing focus to the toolbar, the find/link panels or

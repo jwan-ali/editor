@@ -26,7 +26,7 @@ import {
   REPOSITION_EPSILON_PX,
 } from "../placement";
 import { composedElementFromEvent, focusedChain, isDetached } from "../menu-dom";
-import { isCellSelection } from "../table-handles";
+import { isCellSelection, mergeOrSplitEnabled } from "../table-handles";
 import { BUBBLE_ROVE_SELECTOR, focusEdge } from "../roving";
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from "../panel-focus";
 import { createHoverTracker } from "./hover";
@@ -646,6 +646,14 @@ export function createContextMenuState(opts: {
     return placeAtSelectionGeometry(geometry, base);
   }
 
+  function canMergeOrSplit(editor: Editor): boolean {
+    try {
+      return mergeOrSplitEnabled(editor);
+    } catch {
+      return false; // a torn-down editor has no cell to act on
+    }
+  }
+
   function openTableMenu(): boolean {
     // Same teardown latch as `openContextMenu`; the boolean is the contract
     // callers dispatch on, so a destroyed store reports "did not open".
@@ -665,8 +673,9 @@ export function createContextMenuState(opts: {
       !sectionActionIds(menus.table, "edit", "table")?.length
     )
       return false;
+    if (!bubbleActionRowVisible("text", menus, false, false, true)) return false;
     const editor = liveEditor(opts.getEditor());
-    if (!editor || !isTableActive(editor)) return false;
+    if (!editor || !isTableActive(editor) || !canMergeOrSplit(editor)) return false;
     const containerEl = opts.getContainerEl();
     if (!containerEl) return false;
     // After the fallible placement, for the reason the same ordering note
@@ -727,6 +736,13 @@ export function createContextMenuState(opts: {
       if (selectionBlock === "pointer" && contextMenu?.type === "text") setMenu(null);
       return;
     }
+    if (
+      contextMenu?.tableMenu &&
+      contextMenu.selFrom === editor.state.selection.from &&
+      contextMenu.selTo === editor.state.selection.to &&
+      canMergeOrSplit(editor)
+    )
+      return;
     if (menus.text?.event === "selection") {
       // A multi-cell (or merged-cell) `CellSelection` is not a text selection: its
       // actions live on `TableCellHandle`, which the user asks for. Opening the
@@ -959,7 +975,7 @@ export function createContextMenuState(opts: {
     // so the two are in lockstep past this point.
     if (!editor || !geometry) return;
     // An empty selection closes the bubble.
-    if (editor.state.selection.empty) {
+    if (editor.state.selection.empty && !contextMenu?.tableMenu) {
       setMenu(null);
       return;
     }

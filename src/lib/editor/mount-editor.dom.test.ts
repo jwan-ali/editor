@@ -425,19 +425,8 @@ describe("wireEditorInstance", () => {
   });
 
   it("Alt+Shift+T opens the table bubble from the document", async () => {
-    // The POSITIVE path for the toolbar's `TABLE` shortcut row. The row is
-    // advertised on a button (a `kbd` chip and an `aria-keyshortcuts`), and a
-    // row can be advertised, be guarded, and have nothing anywhere asserting
-    // that pressing it does the thing its label says — which is the exact gap
-    // `shortcuts.dom.test.ts` closes for the twelve rows it can press itself and
-    // checks by name for the three it cannot.
-    //
-    // Note the row advertises `Alt+Shift+T` while `ariaShortcut` prepends the
-    // platform modifier, so the announced spelling is `Control+Alt+Shift+T`
-    // and the handler — which tests `altKey && shiftKey` and NOT `ctrlKey` —
-    // accepts both. So the press below carries the platform modifier too, and
-    // the second press drops it: the row's chord and the row's announced chord
-    // both have to work, and neither is the one a reader would guess.
+    // The handler tests `altKey && shiftKey` and not `ctrlKey`, so the press
+    // works with the platform modifier and without it.
     const deps = makeDeps();
     await trackedWireEditorInstance(deps);
     const bubble = deps.bubble as unknown as {
@@ -541,6 +530,35 @@ describe("wireEditorInstance", () => {
     deps.containerEl.dispatchEvent(onDoc);
     expect(bubble.openTableMenu).toHaveBeenCalled();
     expect(onDoc.defaultPrevented).toBe(true);
+  });
+
+  it.each([
+    ["the table menu opens", true, true, { prevented: true, refreshed: 0 }],
+    ["a text selection gets the text bubble", false, false, { prevented: true, refreshed: 1 }],
+    ["a bare caret keeps the browser's menu", false, true, { prevented: false, refreshed: 0 }],
+  ])("context-menu key in a table: %s", async (_name, opens, empty, expected) => {
+    const deps = makeDeps();
+    await trackedWireEditorInstance(deps);
+    (editorStub as unknown as Record<string, unknown>).isActive = (name: string) =>
+      name === "table";
+    editorStub.state = {
+      selection: { from: 2, to: empty ? 2 : 6, empty },
+      doc: { textBetween: () => "" },
+    };
+    const bubble = deps.bubble as unknown as {
+      openTableMenu: ReturnType<typeof vi.fn>;
+      refreshContextMenu: ReturnType<typeof vi.fn>;
+    };
+    bubble.openTableMenu.mockReturnValue(opens);
+    const event = new KeyboardEvent("keydown", {
+      key: "F10",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    deps.containerEl.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(expected.prevented);
+    expect(bubble.refreshContextMenu).toHaveBeenCalledTimes(expected.refreshed);
   });
 
   it("does not intercept the context-menu key when menus are disabled", async () => {
@@ -1001,6 +1019,30 @@ describe("wireEditorInstance", () => {
     expect(e.defaultPrevented).toBe(false);
     expect(deps.panel.openMenu).toBe(null);
     foreignWrap.remove();
+  });
+
+  it.each([
+    ["a modal the editor is not in keeps native find", false, false],
+    ["a modal around the editor still opens the find bar", true, true],
+  ])("readonly Ctrl+F: %s", async (_name, holdsEditor, opens) => {
+    const deps = makeDeps({ readonly: true });
+    await trackedWireEditorInstance(deps);
+    const modal = document.createElement("div");
+    modal.setAttribute("aria-modal", "true");
+    const button = document.createElement("button");
+    modal.append(button);
+    document.body.append(modal);
+    if (holdsEditor) modal.append(deps.containerEl);
+    const e = new KeyboardEvent("keydown", {
+      key: "f",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    button.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(opens);
+    expect(deps.panel.openMenu === "find").toBe(opens);
+    modal.remove();
   });
 
   it("ignores a blur whose focus moved inside the editable DOM", async () => {

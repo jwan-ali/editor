@@ -126,12 +126,6 @@ export function kbShortcut(
  *
  * `keys` lists what comes AFTER the implied platform modifier: `kbShortcut` /
  * `ariaShortcut` prepend ⌘ or Ctrl, so `['Shift', 'S']` means Cmd/Ctrl+Shift+S.
- * `TABLE` is the one row whose chord carries its own modifiers and no platform
- * modifier; `mount-editor.ts`'s handler tests `altKey && shiftKey` and accepts
- * the platform modifier as well, because `ariaShortcut` prepends it regardless.
- * Both spellings therefore work, and `shortcuts.dom.test.ts` derives the bare chord
- * from the row rather than typing it.
- *
  * Do not mirror `BLOCK_TYPES[].keys` here: those rows advertised `Alt+0..4`,
  * which nothing bound, so a row may carry `keys` only once the keymap actually
  * registers it.
@@ -150,7 +144,6 @@ export const SHORTCUTS = {
   ORDERED: ["Shift", "7"],
   TASK: ["Shift", "9"],
   DIVIDER: ["Alt", "-"],
-  TABLE: ["Alt", "Shift", "T"],
   FIND: ["F"],
 } as const satisfies Record<string, readonly string[]>;
 

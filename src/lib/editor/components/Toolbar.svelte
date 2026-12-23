@@ -409,9 +409,8 @@
 
 <!-- Same reason as `toolButton`: an object, so the three ADJACENT optionals
      (`extraClass`, `shortcut`, `accessibleLabel`) are named at the call site
-     rather than reached by position. `toolDropdown('table', 'Insert table', false,
-     tableChildren, '', 'TABLE')` has to spell an empty string to reach `shortcut`,
-     and the empty string is not obviously "no modifier class" at a glance. -->
+     rather than reached by position: positionally, reaching `shortcut` means spelling
+     an empty string, which is not obviously "no modifier class" at a glance. -->
 {#snippet toolDropdown({
 	name,
 	label,
@@ -644,15 +643,10 @@
 		shortcut: 'TASK',
 		toggle: true
 	})}
-	<!-- `Alt+Shift+T` (wired in mount-editor's keydown) reaches the same panel
-	     from the document, so it belongs in SHORTCUTS like every other
-	     registered binding — it was the one keymap row the record did not
-	     know about, which is the drift the record exists to prevent. -->
 	{@render toolDropdown({
 		name: 'table',
 		label: act('insertTable'),
-		children: tableChildren,
-		shortcut: 'TABLE'
+		children: tableChildren
 	})}
 	{@render toolButton({
 		Icon: Minus,

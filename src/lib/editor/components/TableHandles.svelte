@@ -9,6 +9,7 @@
 		eventInsideContainer,
 		isContainingShadowHost,
 		observeSize,
+		pressIsForEditor,
 		scrollMovesContainer
 	} from '../menu-dom';
 	import {
@@ -31,7 +32,7 @@
 	import { makeEditorSeam } from '../panel-focus';
 	import { runSettled } from '../actions';
 	import { bandActionDeclinedMessage } from '../editor-menus';
-	import { arrowAxis } from '../roving';
+	import { arrowAxis, handleEscape } from '../roving';
 	import { sameRectWithin } from '../placement';
 	import { callHostValue, createLatch, fireAndForget, reportDegradation } from '../state/defer';
 	import { createRafCoalescer } from '../state/raf-coalesce';
@@ -1000,6 +1001,22 @@
 		closeBubble();
 	}
 
+	function onDocKeyDown(e: KeyboardEvent) {
+		if (bandDrag.dragging) {
+			handleEscape(e, cancelDrag, null);
+			return;
+		}
+		if (!openHandle) return;
+		const target = composedElementFromEvent(e);
+		if (bubble.el?.contains(target) || !pressIsForEditor(target, getContainerEl?.())) return;
+		handleEscape(e, closeBubble, null);
+	}
+
+	function cancelDrag() {
+		bandDrag.abort();
+		setPreview(null);
+	}
+
 	function onWindowScrollOrResize(e: Event) {
 		// `resize` invalidates the CLAMP and the flip (both depend on the
 		// viewport); a `scroll` only when it is one of the scrollers the table is
@@ -1119,6 +1136,7 @@
      is no manual add/remove pair to keep in sync. -->
 <svelte:document
 	onpointerdowncapture={onDocPointerDown}
+	onkeydowncapture={onDocKeyDown}
 /><!-- No `onpointerdown` arm: a touch tap fires pointerdown → pointerup → click
 	 with NO pointermove in between, and the CARET path is what builds the band
 	 from it (`selectionUpdate` → `syncHandlesFromCaret`) — the same arm that
@@ -1182,6 +1200,7 @@
 				class:is-open={isOpen}
 				class:is-dragging={bandDrag.isCarried(handle)}
 				data-handle={handleKey(handle)}
+				data-no-swipe
 				style:left={`${handle.x}px`}
 				style:top={`${handle.y}px`}
 				aria-label={handleLabel}

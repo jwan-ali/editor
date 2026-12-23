@@ -173,7 +173,13 @@ an outside pointerdown.
 The kit's `Dialog` and `Drawer` listen for Escape on `document`, so a press that closes something
 in the editor would close the host too. Every handler that closes on Escape calls the kit's
 `claimEscape(event)`, and only when it closes something: an idle Escape must still reach the host.
-`escape-claim.test.ts` fails on a file that reads the key and does not claim it.
+`escape-claim.test.ts` fails on a file that reads the key and does not claim it. It cannot see a
+surface that never reads the key, so each surface that opens something needs its own test.
+
+A table handle keeps focus when clicked, outside the bubble it opens, so `BubbleShell` never hears
+that press. `TableHandles` and `TableCellHandle` listen on `document` in the capture phase, skip a
+press inside the bubble, and answer only a press the editor owns (`pressIsForEditor`,
+`menu-dom.ts`). A live row or column drag takes Escape from anywhere.
 
 - `stopPropagation` does not do this job. The dialog is portaled to `body`, so Svelte's delegated
   handlers run on `document`, the same node as the dialog's listener.
@@ -474,14 +480,14 @@ stops matching the moment the list is edited.
 
 ## `mount-editor.ts` keydown
 
-| Binding               | Target                                        | Notes                                                                                                                                                                                                                 |
-| --------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Escape`              | `document` (readonly) / `.tiptap-wrap` (edit) | The edit-mode binding is on the wrapper that CONTAINS the find bar, so toolbar/panel focus still reaches it.                                                                                                          |
-| `Ctrl/Cmd+F`          | same                                          | Opens find. Plus a document-capture bridge that re-opens find from the code-language menu, which mounts on the editor's `.tiptap-wrap` when one exists and only reaches the document for a host that renders no wrap. |
-| `Ctrl/Cmd+K`          | same                                          | Opens the shared link form.                                                                                                                                                                                           |
-| `ContextMenu` / `F10` | same                                          | Focuses the editor action bubble.                                                                                                                                                                                     |
-| `Alt+Shift+T`         | same                                          | Opens the table bubble. It did not run the typing guard, so it opened the table bubble mid-query.                                                                                                                     |
-| `Ctrl/Cmd+Shift+M`    | same                                          | Merges the selected cells, or splits the caret's merged cell. A raw-DOM arm because `extensions.ts` cannot statically reach `table-handles`; no toolbar row advertises it, so it is not in `SHORTCUTS`.               |
+| Binding               | Target                                        | Notes                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Escape`              | `document` (readonly) / `.tiptap-wrap` (edit) | The edit-mode binding is on the wrapper that CONTAINS the find bar, so toolbar/panel focus still reaches it.                                                                                                                                                                                                                                                        |
+| `Ctrl/Cmd+F`          | same                                          | Opens find, except from a modal the editor is not in (`enclosingModal`: `aria-modal`, or a native `showModal()` dialog), where native find keeps the key. Plus a document-capture bridge that re-opens find from the code-language menu, which mounts on the editor's `.tiptap-wrap` when one exists and only reaches the document for a host that renders no wrap. |
+| `Ctrl/Cmd+K`          | same                                          | Opens the shared link form.                                                                                                                                                                                                                                                                                                                                         |
+| `ContextMenu` / `F10` | same                                          | Focuses the editor action bubble. In a table with nothing to merge or split, a text selection gets the text bubble and a bare caret keeps the browser's menu.                                                                                                                                                                                                       |
+| `Alt+Shift+T`         | same                                          | Opens the table bubble. It did not run the typing guard, so it opened the table bubble mid-query. Only over a merged cell or a multi-cell selection; elsewhere the press is left alone.                                                                                                                                                                             |
+| `Ctrl/Cmd+Shift+M`    | same                                          | Merges the selected cells, or splits the caret's merged cell. A raw-DOM arm because `extensions.ts` cannot statically reach `table-handles`; no toolbar row advertises it, so it is not in `SHORTCUTS`.                                                                                                                                                             |
 
 The floating tooltip has its own Escape arm outside this bundle: `doc-listeners.ts` hands
 `keydown` to `tooltip.onDocKeyDown`, which hides the tip without preventing the key, so an open
@@ -576,14 +582,10 @@ changed in the way the button is labelled. Three properties of that choice are t
   `-` is `keyCode: 189` (not char code 45), and a row's own capital letter is the SHIFTED key.
   A synthetic `key` no keyboard produces tests something a user cannot do.
 
-The three rows `mount-editor.ts` dispatches from its own keydown listener (`Mod-k`,
-`Alt+Shift+T`, `Mod-f`) are in no extension keymap and cannot be pressed here, so they are
-covered behaviourally in `mount-editor.dom.test.ts` — and the fence **checks that by name**,
-deriving each chord from the row rather than typing it. Writing that check found the gap it
-was looking for: `Alt+Shift+T` had a test for its GUARD (the press being ignored inside a
-text field) and none for the press working. The positive path presses the row both with and
-without the platform modifier, because the row advertises `Alt+Shift+T` while `ariaShortcut`
-prepends `Control` and the handler tests `altKey && shiftKey` without testing `ctrlKey`.
+The two rows `mount-editor.ts` dispatches from its own keydown listener (`Mod-k`, `Mod-f`)
+are in no extension keymap and cannot be pressed here, so they are covered behaviourally in
+`mount-editor.dom.test.ts` — and the fence **checks that by name**, deriving each chord from
+the row rather than typing it.
 
 The fence closes with an **accounting**: a new shortcut is either pressed here, named in the
 `DISPATCHED_ELSEWHERE` list, or the balance assertion fails. Without it the fence would cover
@@ -592,9 +594,9 @@ only the rows that existed when it was written.
 `Toolbar.dom.test.ts` mounts the toolbar for the one thing it owns that nothing else can: the
 shortcut table. It asserts every control's visible `kbd` chip and its `aria-keyshortcuts` are
 derived from the same `SHORTCUTS` row, pins the whole keymap, and adds a second case pinning
-the _other_ direction — a binding `mount-editor.ts` registers that no toolbar row advertises,
-which is how `Alt+Shift+T` ended up reachable from the document while its button showed no
-chip. Add the row when you add the keymap branch, not after.
+the _other_ direction — a toolbar binding `mount-editor.ts` registers that no row advertises.
+Add the row when you add the keymap branch, not after. A binding no button performs has no row:
+`Alt+Shift+T` (the menu of a table the caret is in) and `Mod+Shift+M` (merge or split).
 
 Shortcut labels are platform-aware via `kbShortcut` (the platform is sniffed lazily once and
 memoized — `userAgentData.platform` with `navigator.platform` fallback, never baked in at

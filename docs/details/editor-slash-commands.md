@@ -145,6 +145,11 @@ own `--ed-z-slash` was silently ignored. A class beats an inline fallback here
 because the z-index stays inline: the wrapper is created before the Svelte
 component's scoped CSS is attached to the document.
 
+**Focus moving elsewhere closes the popup.** It sits on `body` above modals, so a dialog
+opening over the editor would have it painted on top. The extension's `onBlur` exits the
+suggestion when `relatedTarget` names something outside the popup. A blur with no
+`relatedTarget` (the window losing focus, a press on nothing) leaves it open.
+
 **The mount is DEFERRED until the item list has settled.** `@tiptap/suggestion`
 builds every props object with `items: initialItems ?? []`, and `minQueryLength`
 defaults to 0, so the lifecycle for one keystroke is an `onStart` — or an

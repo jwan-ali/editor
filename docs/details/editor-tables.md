@@ -50,7 +50,7 @@ surfaces' window listeners.
 
 The gesture is `createBandDrag` (`state/band-drag.svelte.ts`). It owns the gesture's state
 (`drag`, `dragTarget`, `dragging`, the suppressed click) and its methods — `arm`, `move`,
-`release`, `cancel`, `end`, `moveByKeyboard` — and touches the surface only through callbacks:
+`release`, `cancel`, `abort`, `end`, `moveByKeyboard` — and touches the surface only through callbacks:
 it closes the band bubble, paints the preview, announces, and ends a move through the handle
 set's own exits (`dropHandles`, `resumeBand`, `focusDocument`, `markStale`), which stay in
 `TableHandles.svelte` with the focus latch they have to respect. Those exits are passed in as
@@ -68,6 +68,10 @@ third: a release that lands outside the page never reaches `pointerup` and no
 stays non-null, `onPointerMove`'s first branch (`if (drag)`) keeps the hover
 path frozen, and the drop band stays painted until a press with the same
 `pointerId`. `onWindowBlur` ends it.
+
+**Escape is the user's own exit** (`abort`). Nothing moves, and the click that the release still
+fires on the captured handle is swallowed. Both handle kinds carry the kit's `data-no-swipe`, so
+a sideways drag on a column handle does not swipe a host `Drawer` shut.
 
 **A `pointercancel` is scoped to the gesture it cancels.** The listener is on the window, so it
 sees every cancelled pointer on the page — a touch scroll, a host widget losing capture — and a
@@ -1046,7 +1050,7 @@ ended, and again after every merge (the merged cell stays selected, so the Split
 (`.tbl-handle--cell`) at the top-right corner of the cell range the action acts on; click opens a
 one-button bubble (`Merge cells` / `Split cell`, named by arm because the registry label stays
 state-independent), `Mod+Shift+M` stays the pointer-free path, and `Alt+Shift+T` still opens the
-table group on request (`tableMenu` on the target — see
+table group on request, where there is something to merge or split (`tableMenu` on the target — see
 [editor-bubbles.md](editor-bubbles.md#the-action-row-is-one-list)).
 
 It is a SEPARATE component from `TableHandles` on purpose: those handles are band-keyed (side +

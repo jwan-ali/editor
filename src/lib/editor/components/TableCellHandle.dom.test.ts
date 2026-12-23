@@ -123,6 +123,30 @@ describe("TableCellHandle", () => {
     await m.unmount();
   });
 
+  it("Escape on the handle closes the bubble and claims the press; elsewhere it is left", async () => {
+    const { editor } = mergedCellEditor();
+    const m = await mountHandle(editor);
+    const press = () => {
+      const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      handleEl()!.dispatchEvent(e);
+      return e;
+    };
+    expect(press().defaultPrevented, "nothing open: the page's press").toBe(false);
+    handleEl()!.click();
+    await tick();
+    expect(press().defaultPrevented).toBe(true);
+    await tick();
+    expect(document.querySelector(".tbl-bubble")).toBeNull();
+    await m.unmount();
+  });
+
+  it("marks the handle as no place for a host drawer to start a swipe", async () => {
+    const { editor } = mergedCellEditor();
+    const m = await mountHandle(editor);
+    expect(handleEl()!.hasAttribute("data-no-swipe")).toBe(true);
+    await m.unmount();
+  });
+
   it("a press outside closes the bubble", async () => {
     const { editor } = mergedCellEditor();
     const m = await mountHandle(editor);

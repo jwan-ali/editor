@@ -39,6 +39,7 @@ import {
   asElement,
   closestEditorWrap,
   composedElementFromEvent,
+  enclosingModal,
   resolveBubbleTarget,
   type BubbleTarget,
 } from "./menu-dom";
@@ -701,11 +702,13 @@ function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) => void 
       const contextTarget =
         pressBubbleTarget(e, ctx.deps, PRESS_ANYWHERE, menus) ??
         contextTargetAtSelection(ctx.editor, ctx.containerEl);
+      const inTable =
+        !contextTarget && typeof ctx.editor.isActive === "function" && ctx.editor.isActive("table");
+      const tableMenu = inTable && ctx.bubble.openTableMenu();
+      if (inTable && !tableMenu && ctx.editor.state.selection.empty) return;
       e.preventDefault();
       if (contextTarget) ctx.bubble.openContextMenu(contextTarget.type, contextTarget.el);
-      else if (typeof ctx.editor.isActive === "function" && ctx.editor.isActive("table"))
-        ctx.bubble.openTableMenu();
-      else ctx.bubble.refreshContextMenu();
+      else if (!tableMenu) ctx.bubble.refreshContextMenu();
       // Fire-and-forget: the focus lands after a `tick`, so a rejection here
       // can only come from a torn-down tick or a host callback inside
       // `focusContextMenu`. The bubble's own guards already bail in those
@@ -825,6 +828,8 @@ function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) => void 
       if (inTextField(t)) return;
       const foreignEditable = t?.closest?.(CONTENTEDITABLE_SELECTOR) as HTMLElement | null;
       if (foreignEditable && !ctx.containerEl?.contains(foreignEditable)) return;
+      const modal = enclosingModal(t);
+      if (modal && ctx.containerEl && !modal.contains(ctx.containerEl)) return;
       // Readonly binds on `document` (shortcuts must work wherever focus
       // sits), so two readonly editors on one page would both answer a
       // single Ctrl+F. A press inside another editor's wrap belongs to

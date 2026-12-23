@@ -475,6 +475,13 @@ are anchor facts (open/copy/editLink) pays nothing per keystroke.
 the user asked for (`openTableMenu`, `Alt+Shift+T` / the ContextMenu key), which marks its target
 `tableMenu: true`; the AUTOMATIC selection bubble has no table group.
 
+**The on-request menu has its own lifetime.** It is a `text` target that opens at a bare caret or
+over a `CellSelection`, both of which close an automatic text bubble. So `refreshContextMenu` keeps
+a `tableMenu` target while the selection is where it was opened and `mergeOrSplitEnabled` still
+answers yes, and a scroll or resize repositions it. Without that the refresh after the opening
+transaction closed it one frame later. `openTableMenu` declines when there is nothing to merge or
+split: the row would be one disabled button.
+
 **The header toggles used to be a third consumer and no longer are.** Their `aria-pressed` came
 from `caretHeaderPressedState`, which walks the caret row's cells; the toggles are BAND actions, so
 the selection bubble can no longer render one (see `SELECTION_TABLE_ACTION_IDS`) and that derived is

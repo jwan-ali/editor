@@ -127,9 +127,13 @@ async function mountHandles(
   /** The registry dispatcher's answer, for the cases about a HOST action's
    * lifetime rather than about which arm dispatched. */
   runActionImpl?: (id: string) => boolean | void | Promise<boolean>,
+  /** Put the table and the component in a container, as `Editor.svelte` does, for the cases
+   * about what is INSIDE the editor and what is page. */
+  wrap?: HTMLElement,
 ): Promise<Mount> {
   const table = makeTable(2, 3);
-  document.body.append(table);
+  if (wrap) document.body.append(wrap);
+  (wrap ?? document.body).append(table);
   const restore = withRects(
     [table, ...table.rows, ...[...table.rows].flatMap((tr) => [...tr.cells])],
     [
@@ -153,8 +157,9 @@ async function mountHandles(
     runAction,
     announce,
     ...(menus ? { menus } : {}),
+    ...(wrap ? { getContainerEl: () => wrap } : {}),
   };
-  const instance = mount(TableHandles, { target: document.body, props });
+  const instance = mount(TableHandles, { target: wrap ?? document.body, props });
   return {
     unmount: async () => {
       await unmount(instance);
@@ -1099,6 +1104,90 @@ describe("TableHandles.svelte", () => {
     await Promise.resolve();
     expect(bubble()).toBeNull();
     expect(m.chain.focus).toHaveBeenCalled();
+    await m.unmount();
+  });
+
+  /** An Escape aimed at `target`, as the browser dispatches it. */
+  function pressEscape(target: Element, init: KeyboardEventInit = {}): KeyboardEvent {
+    const e = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    target.dispatchEvent(e);
+    return e;
+  }
+
+  it("Escape on a clicked handle closes the bubble and claims the press", async () => {
+    // A mouse click leaves focus on the handle, outside the bubble: unclaimed, the press
+    // closed a kit dialog around the editor and left the bubble to die with it.
+    const m = await mountHandles();
+    pointerMove(60, 30);
+    await Promise.resolve();
+    const handle = handleButtons()[0]!;
+    handle.click();
+    await Promise.resolve();
+    expect(bubble()).not.toBeNull();
+    const e = pressEscape(handle);
+    await Promise.resolve();
+    expect(bubble()).toBeNull();
+    expect(e.defaultPrevented, "a dialog around the editor must not get it").toBe(true);
+    // With nothing left to close, the press is the page's again.
+    expect(pressEscape(handleButtons()[0] ?? document.body).defaultPrevented).toBe(false);
+    await m.unmount();
+  });
+
+  it.each([
+    ["a press from elsewhere on the page", {}],
+    ["a composing press", { isComposing: true }],
+  ])("Escape: leaves the bubble open for %s", async (_name, init) => {
+    const wrap = document.createElement("div");
+    wrap.className = "tiptap-wrap";
+    const m = await mountHandles(undefined, undefined, wrap);
+    const field = document.createElement("input");
+    document.body.append(field);
+    pointerMoveAt(60, 30, wrap.querySelectorAll("td")[4]!);
+    await Promise.resolve();
+    handleButtons()[0]!.click();
+    await Promise.resolve();
+    const e = pressEscape("isComposing" in init ? handleButtons()[0]! : field, init);
+    await Promise.resolve();
+    expect(e.defaultPrevented).toBe(false);
+    expect(bubble()).not.toBeNull();
+    field.remove();
+    await m.unmount();
+    wrap.remove();
+  });
+
+  it("Escape mid-drag cancels the reorder and claims the press", async () => {
+    const m = await mountHandles();
+    pointerMove(60, 30);
+    await Promise.resolve();
+    const row = handleButtons().find((b) => b.classList.contains("tbl-handle--row"))!;
+    pointerAt("pointerdown", 0, 30, row);
+    pointerAt("pointermove", 0, 5, row);
+    await Promise.resolve();
+    const e = pressEscape(row);
+    await Promise.resolve();
+    expect(e.defaultPrevented).toBe(true);
+    expect(row.classList.contains("is-dragging")).toBe(false);
+    expect(document.body.querySelector(".tbl-preview")).toBeNull();
+    pointerAt("pointerup", 0, 5, row);
+    // The click the release fires is the drag's, not a request for the bubble.
+    row.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    await Promise.resolve();
+    expect(bubble()).toBeNull();
+    expect(moveTableRow).not.toHaveBeenCalled();
+    await m.unmount();
+  });
+
+  it("marks the handles as no place for a host drawer to start a swipe", async () => {
+    const m = await mountHandles();
+    pointerMove(60, 30);
+    await Promise.resolve();
+    expect(handleButtons()).toHaveLength(2);
+    expect(handleButtons().every((b) => b.hasAttribute("data-no-swipe"))).toBe(true);
     await m.unmount();
   });
 

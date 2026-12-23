@@ -43,6 +43,26 @@ export function closestEditorWrap(el: Element | null | undefined): HTMLElement |
   }
 }
 
+export function pressIsForEditor(
+  target: Element | null,
+  container: HTMLElement | null | undefined,
+): boolean {
+  if (!target || !container) return true;
+  const wrap = closestEditorWrap(container) ?? container;
+  return wrap.contains(target) || target.contains(wrap) || isContainingShadowHost(target, wrap);
+}
+
+export function enclosingModal(el: Element | null | undefined): Element | null {
+  const marked = el?.closest?.('[aria-modal="true"]');
+  if (marked) return marked;
+  const dialog = el?.closest?.("dialog");
+  try {
+    return dialog?.matches(":modal") ? dialog : null;
+  } catch {
+    return null; // this DOM does not know `:modal`, so it has no modal dialog to find
+  }
+}
+
 /** Shadow-root-safe mount for transient nodes owned by a plain element
  * (LinkForm's open-link anchor, which owns no editor accessor by design):
  * the editor's `.tiptap-wrap` when present, else the shadow root, else body.

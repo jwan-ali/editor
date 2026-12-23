@@ -88,3 +88,21 @@ Fixed:
   (newer than 0.1.2).
 - Closing the find bar with Escape no longer throws.
 - Removing a focused control that shows a tooltip no longer throws `state_unsafe_mutation`.
+- Escape closes the menu of a clicked table handle, and cancels a row or column drag. In a kit
+  `Dialog` or `Drawer` it used to close the whole dialog.
+- A sideways touch drag on a table handle no longer swipes a kit `Drawer` shut.
+- Ctrl/Cmd+F in a modal that does not contain the editor is left to the browser. A read-only
+  editor behind the modal used to open its find bar there and take focus.
+- The slash menu closes when focus moves elsewhere, so it no longer stays on top of a dialog
+  that opens over the editor.
+- The table menu opened with `Alt+Shift+T` or the context-menu key no longer closes right after
+  it opens. It now opens only over a merged cell or a multi-cell selection, where "Merge or split
+  cells" can run. Elsewhere in a table the context-menu key shows the text bubble for a
+  selection, and the browser's own menu at a bare caret.
+- The Insert table button no longer advertises `Alt+Shift+T`, which never inserted a table. The
+  key still opens the table menu.
+- Fixed in `@ja/ui`, so these need a version newer than 0.3.0: Tab that indents a list or moves
+  between table cells no longer also moves focus in a `Dialog`, `Drawer` or `TaskModal`, and
+  popups are no longer offset in a movable or centred dialog.
+
+`@ja/ui` `Popover` is not a supported container for the editor; see the README.

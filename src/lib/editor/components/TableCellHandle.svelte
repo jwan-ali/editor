@@ -14,9 +14,11 @@
 		composedElementFromEvent,
 		eventInsideContainer,
 		isDetached,
+		pressIsForEditor,
 		scrollMovesContainer,
 		selectElement
 	} from '../menu-dom';
+	import { handleEscape } from '../roving';
 	import {
 		ACTION_FAILED_MESSAGE,
 		BAND_ACTION_DONE_MESSAGE,
@@ -187,6 +189,13 @@
 		bubble.close();
 	}
 
+	function onDocKeyDown(e: KeyboardEvent) {
+		if (!bubble.isOpen) return;
+		const target = composedElementFromEvent(e);
+		if (bubble.el?.contains(target) || !pressIsForEditor(target, getContainerEl?.())) return;
+		handleEscape(e, () => bubble.close(), null);
+	}
+
 	function onHandleClick(e: MouseEvent) {
 		e.stopPropagation();
 		if (bubble.isOpen) {
@@ -228,7 +237,10 @@
 		labels?.cellAction?.[arm] ?? CELL_ACTION_LABELS[arm] ?? fallback;
 </script>
 
-<svelte:document onpointerdowncapture={onDocPointerDown} />
+<svelte:document
+	onpointerdowncapture={onDocPointerDown}
+	onkeydowncapture={onDocKeyDown}
+/>
 <svelte:window
 	onpointermove={onPointerMove}
 	onscrollcapture={onScrollOrResize}
@@ -246,6 +258,7 @@
 		class="tbl-handle tbl-handle--cell"
 		class:is-open={bubble.isOpen}
 		data-cell-handle={target.arm}
+		data-no-swipe
 		style:left={`${target.box.right}px`}
 		style:top={`${target.box.top}px`}
 		aria-label={handleLabel}

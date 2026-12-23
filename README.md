@@ -70,6 +70,15 @@ The editor follows the kit: `data-theme="dark"` on `<html>`, on an ancestor or o
 instance. Override `--ed-*` custom properties to change the editor alone, or kit tokens to
 change both.
 
+## Inside a kit overlay
+
+`Dialog`, `Drawer` and `TaskModal` can hold the editor. **`Popover` is not a supported
+container.** The slash menu is mounted on `body`, so a click on one of its commands counts as a
+press outside and closes the popover, and the popover is small for the editor's floating panels.
+
+The editor's floating surfaces are `position: fixed`. Any host element around the editor that
+sets `transform`, `filter` or `contain` becomes their containing block and offsets them.
+
 ## Develop
 
 `pnpm dev` (playground, port 5002), `pnpm check`, `pnpm test`, `pnpm package`. Image upload in the

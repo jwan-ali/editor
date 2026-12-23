@@ -39,7 +39,7 @@ import {
 import SlashCommandList from "./SlashCommandList.svelte";
 import { pickImageFile, uploadAndInsertImage } from "./upload";
 import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_MESSAGE } from "./constants";
-import { editorMount, lastResortMount, syncPortalTheme } from "./menu-dom";
+import { asElement, editorMount, lastResortMount, syncPortalTheme } from "./menu-dom";
 import { liveEditor } from "./panel-focus";
 import { isRovingNavKey, wrapIndex } from "./roving";
 import { SLASH_POPUP_Z_INDEX } from "./placement";
@@ -714,6 +714,13 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 
   addOptions() {
     return { commands: slashCommands };
+  },
+
+  onBlur({ editor, event }) {
+    const next = asElement(event.relatedTarget);
+    if (!next || next.closest(".sc-portal")) return;
+    if (!slashCommandKey.getState(editor.state)?.active) return;
+    exitSuggestion(editor.view, slashCommandKey);
   },
 
   addProseMirrorPlugins() {
