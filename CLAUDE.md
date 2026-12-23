@@ -48,6 +48,12 @@ pnpm exec vp fmt .   # oxfmt defaults, as in ja-ui; .svelte files are not covere
 - **Controls come from `@ja/ui`** where the kit has one; values come from its tokens. Surfaces
   that follow the text selection stay the editor's own.
 - **The public API is `package.json#exports`.** Changing it is a breaking change.
+- **Breaking changes are allowed.** Don't avoid them or add compatibility shims. This covers
+  exports, props and callbacks, `--ed-*` properties and peer dependency ranges. Report each one in
+  your response and list it in CHANGELOG.md under "Breaking" with the replacement. The consuming
+  app adjusts when updating.
+- **Stored documents are the exception.** If a change would make the editor refuse or alter a JSON
+  document it could load before, say so before implementing it and let me decide.
 - **No hand-picked `z-index`:** the `--ed-z-*` ladder derives from the kit's `--z-*`.
 - Many tests read source and CSS. Change one deliberately, and never delete it just to pass.
 
