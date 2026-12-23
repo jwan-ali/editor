@@ -113,7 +113,7 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "@ja/ui": "^0.1.0",
+    "@ja/ui": "^0.2.0",
     "@lucide/svelte": "^1",
     "html-to-docx": "^1.8.0",
     "jszip": "^3.10.1",
