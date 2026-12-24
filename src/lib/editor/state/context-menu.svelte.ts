@@ -1193,7 +1193,7 @@ export function createContextMenuState(opts: {
           );
           return false;
         }
-        // Through `actionAllowedInReadonly`, not `!action.readonly`. The seam
+        // Through `actionAllowedInReadonly`, not `!action.showInReadonly`. The seam
         // is a STRICT `=== true` and a truthiness test is not, so a plain-JS
         // host's `readonly: 1` would be dispatched here and dropped at render by
         // `resolveMenuActions` — two answers to one question.

@@ -74,6 +74,7 @@ import { readSource } from "./testing/read-source";
 const PUBLIC_SURFACE = [
   "default",
   "Editor",
+  "onEditorError",
   "editorMenus",
   // Links, with the render/open gate that refuses `file:`, for a host's own anchors.
   "normalizeUrl",

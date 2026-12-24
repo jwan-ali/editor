@@ -296,7 +296,7 @@ alone:
 | Gate                         | Where                                                           | Covers                                                                      |
 | ---------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `MAX_TABLE_SPAN` in the walk | the store — 3 KB routes, importer                               | nothing new can be STORED                                                   |
-| `clampTableSpans`            | `stored-document.ts`'s ingest, `server/word/export.ts`'s export | the first paint, `setJSON`, pre-audit documents, and the DOCX exporter      |
+| `clampTableSpans`            | `stored-document.ts`'s ingest, `server/word/export.ts`'s export | the first paint, `setValue`, pre-audit documents, and the DOCX exporter     |
 | `safeTable`, `safeTableCell` | `extensions.ts`                                                 | `renderHTML`: `getHTML()`, a host's `generateHTML`, a paste past the others |
 
 `clampTableSpans` is deliberately NOT depth-capped, unlike the audit: the client
@@ -317,7 +317,7 @@ The middle one is load-bearing and is where a ProseMirror plugin would have
 failed: `appendTransaction` fires only on a TRANSACTION, and the constructor's
 content is not one — so the overflow ran on the **first paint**, before any
 plugin could act. `parseStored` (`stored-document.ts`) is the single ingest point
-for both `new Editor()` and `setJSON`, and it is the only place a clamp can land
+for both `new Editor()` and `setValue`, and it is the only place a clamp can land
 before the first render.
 
 It **clamps** rather than rejects, deliberately. The walk rejects a new STORE;
@@ -341,11 +341,11 @@ field the schema would drop (an unknown attribute or key; `null` holds nothing).
 `nodeFromJSON` + `check` covers all but the last. An empty string, and a `doc` with no content and
 no other key, are empty documents.
 
-A refused string is held: `getJSON()` returns it unchanged, the editor shows an empty document,
+A refused string is held: `getValue()` returns it unchanged, the editor shows an empty document,
 and nothing can edit it. `editable: false` stops typing only, so the `edDocumentLock` extension
 also drops every transaction that changes the document, which keeps commands, host actions and
 `onchange` out. It also `untrack`s every dispatch
-([editor-focus.md §Removing a focused editor](editor-focus.md#removing-a-focused-editor)). The toolbar and table handles go, as in readonly. The next `setJSON` that loads
+([editor-focus.md §Removing a focused editor](editor-focus.md#removing-a-focused-editor)). The toolbar and table handles go, as in readonly. The next `setValue` that loads
 (`''` included) unlocks, and neither replacement is an undo step.
 
 The strings are checked BEFORE tiptap builds from them (`onBeforeCreate`, where the schema first

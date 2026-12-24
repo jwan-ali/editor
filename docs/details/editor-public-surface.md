@@ -176,13 +176,17 @@ every one of them.
 Names follow the platform: callbacks are lowercase (`onchange`), ARIA and `class` props are spelled
 as the attributes, so the kit's `FieldAria` object spreads straight onto the editor.
 
-`EditorHandle` is what `onready` and `onchange` hand over: `getJSON`, `getMarkdown`, `setJSON`,
+`EditorHandle` is what `onready` and `onchange` hand over: `getValue`, `getMarkdown`, `setValue`,
 `isEmpty`, `focus`. There is one per editor, built in `wireEditorInstance`. **A throw from
 `onready` is contained**, like every other host callback: it is reported through the module's one
 logging policy and the editor stays mounted. The handoff runs at the end of
 `wireEditorInstance`, so before the containment existed a host's own coding error tore the
 instance down and was reported to the user as "the editor failed to load" — the one failure
 class where the message named the wrong cause.
+
+**The image helpers take their optional arguments as an object** (`UploadImageOptions`,
+`UploadAndInsertOptions`). `uploadAndInsertImageAt`, which also takes a batch's insert anchor, is
+the module's own and is not exported, so the anchor's type stays private.
 
 **`labels` is the accessible-name seam for the module's chrome** (`EditorLabels` in `types.ts`):
 `toolbar`, `blockType`, `align`, `find`, `table`, `tableSize`, `tableSizeForm`, `link`, `tableControls`,
@@ -235,7 +239,7 @@ only on an editable document.
 `--opacity-disabled`, turns `menus.enabled` off (no bubbles or table handles) and stops clicks on
 links.
 
-**`name`** appends `getJSON()` to the form's data on its `formdata` event, so nothing is serialized
+**`name`** appends `getValue()` to the form's data on its `formdata` event, so nothing is serialized
 while typing. The listener sits on the editor's root node and matches the closest `<form>`. Before
 the editor exists it appends `initialValue`. A disabled editor appends nothing.
 
@@ -256,19 +260,20 @@ would leave the effect with no sources at all — it would run once and never ag
 exactly the shape the guard exists to detect. The report goes through `reportDegradation`,
 the module's ONE logging policy.
 
-**`onerror` is the production half of the logging policy, and it exists because the DEV-only
+**`onEditorError` is the production half of the logging policy, and it exists because the DEV-only
 console left a hole.** The seam (`state/defer.ts#reportDegradation`) is deliberately silent in a
 shipped build — a hot-path failure would log once per keystroke — so the class it covers (a
 detached anchor, a band command that threw, a host callback that threw) had no breadcrumb at all
-once deployed, while the user saw only "Action could not be completed". `onerror` gets the
+once deployed, while the user saw only "Action could not be completed". A handler gets the
 module's own sentence without the `Editor: ` prefix the console channel adds, plus the caught
 value when there was one.
 
-It is read LIVE — the installed sink closes over the prop, so adding a handler after mount takes
-effect without remounting — and the sinks are module-scoped, so every mounted editor's handler
-hears each report and two editors sharing one handler hear a fault twice. A throw from the handler is swallowed. The rule it must
-not be confused with: `oncontenterror` is about the DOCUMENT (a rejected stored JSON) and has its
-own always-reported contract; `onerror` is about the module's own swallowed failures.
+It is a page-wide export rather than a prop, because the reporting call sites do not know which
+editor they belong to. As a prop it received every editor's failures under one editor's name. A
+report reaches each handler once, however many times it subscribed, and each release removes its
+own subscription. A throw from the handler is swallowed. It must not be confused with
+`oncontenterror`, which is about one editor's DOCUMENT (a rejected stored JSON) and has its own
+always-reported contract.
 
 **`contentMaxHeight` is checked for shape, because an unparseable value is dropped
 SILENTLY.** The prop is a raw string, and an invalid inline `max-height` is discarded by
@@ -307,11 +312,11 @@ the wait short, because after any of them the edit may never be reported (a chan
 
 - **Teardown**, before the editor is destroyed. Svelte hands a teardown the PREVIOUS values of
   what changed, so under `{#key id}` the host's callback still reads the old `id`.
-  `Editor.svelte` releases the `onerror` sink after this, so a throw from the handler is reported.
-- **`setJSON`**, before the document is replaced (and before its uploads are abandoned, see
-  [editor-upload.md](editor-upload.md#setjson-during-an-upload)). It runs inside the host's call, so no teardown
-  rule protects the host here: it must change the record it saves to after `setJSON` returns.
-  The flush is `untrack`ed, so an effect that calls `setJSON` does not subscribe to what the
+  A throw from the handler is still reported through `onEditorError`.
+- **`setValue`**, before the document is replaced (and before its uploads are abandoned, see
+  [editor-upload.md](editor-upload.md#setvalue-during-an-upload)). It runs inside the host's call, so no teardown
+  rule protects the host here: it must change the record it saves to after `setValue` returns.
+  The flush is `untrack`ed, so an effect that calls `setValue` does not subscribe to what the
   handler reads.
 - **The page is hidden or closed** (`visibilitychange`, `pagehide`; edit mode only). No teardown
   runs then. An edit made while already hidden, such as an upload finishing, is timed instead of
@@ -319,7 +324,7 @@ the wait short, because after any of them the edit may never be reported (a chan
 
 Teardown destroys the delivery after flushing it, so nothing reaches the host afterwards.
 
-**The `EditorHandle` getters outlive the editor; `setJSON` does not.** tiptap keeps the final state
+**The `EditorHandle` getters outlive the editor; `setValue` does not.** tiptap keeps the final state
 through `destroy()`, and a host's `onDestroy` runs after the editor's teardown, so an empty answer
 there would be saved over the stored document.
 
@@ -329,13 +334,13 @@ mount-time handoff (and is contained there — see above).
 **`oncontenterror` says one thing: a stored string was refused.** Which strings are, and what
 the lock does, is [editor-safe-content.md §Refused documents](editor-safe-content.md#refused-documents).
 The three sentences live in `stored-document.ts`, because hosts render them verbatim; the cause
-goes to the console and `onerror`. A `contentError` tiptap raises after mount is a refused insert,
-not a stored string: it reaches `onerror` only, and locks nothing.
+goes to the console and `onEditorError`. A `contentError` tiptap raises after mount is a refused insert,
+not a stored string: it reaches `onEditorError` only, and locks nothing.
 
-Empty input (`setJSON('')`, whitespace-only) is an intentional clear, not corruption: it resolves
-silently to an empty doc, symmetric with `getJSON() === ''` and the empty `initialValue` mount path.
+Empty input (`setValue('')`, whitespace-only) is an intentional clear, not corruption: it resolves
+silently to an empty doc, symmetric with `getValue() === ''` and the empty `initialValue` mount path.
 Schema checks are enabled on the client and on KB writes. Programmatic restores apply with `emitUpdate: false`,
-so `onchange` never fires for `setJSON`.
+so `onchange` never fires for `setValue`.
 
 ## Extension points
 
@@ -423,7 +428,7 @@ the split it replaced was invisible — `applyMark` tested `isEditable` itself w
 toolbar commands (`Toolbar.svelte`'s `cmd`) tested it nowhere, inert only because the bar is not
 rendered in view mode. A new mutating command now either declares itself or is visibly assuming
 edit mode. Context-menu dispatch is NOT part of this: it has its own ladder (`runContextAction`) with
-the `readonly` flag, because copy/open must keep working on a readonly bubble.
+the `showInReadonly` flag, because copy/open must keep working on a readonly bubble.
 
 **An action result is settled in ONE place.** `settleActionResult(id, result, onOk?)` is the ladder
 from "the action returned" to "did it work": `false` is a DECLINE and needs nothing said about it, a

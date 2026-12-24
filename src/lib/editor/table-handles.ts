@@ -1032,7 +1032,7 @@ function bandCommand(
  * **A refused move is `false`; only the chunk load rejects.** The two are
  * different faults for the caller: `false` is a decline (stale band, detached
  * cell) and the callers announce it as one, while a rejection is the one fault
- * worth a diagnostic and a host `onerror` report. See `planBandMove`.
+ * worth a diagnostic and a host `onEditorError` report. See `planBandMove`.
  */
 /** The geometry half of {@link moveBandTo}: `null` for every refusal, `'noop'`
  * for a clamped destination on the source, else the 1-based pair and the

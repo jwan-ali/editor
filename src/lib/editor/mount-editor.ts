@@ -96,6 +96,8 @@ type EditorInstanceDeps = {
   getMenus: () => EditorMenusConfig;
   /** Live read of the host's own slash commands. */
   getSlashCommands?: () => EditorProps["slashCommands"];
+  /** Live read: whether an uploader is configured. */
+  canUploadImage?: () => boolean;
   containerEl: HTMLDivElement | undefined;
   /** Readonly anchors the find bar at the wrapper (it has no toolbar trigger). */
   wrapEl: HTMLDivElement | undefined;
@@ -107,7 +109,7 @@ type EditorInstanceDeps = {
   find: FindState;
   /** `at` is the drop point; a paste has none. */
   onImageFiles: (files: File[], at?: number) => void;
-  /** `setJSON` is about to replace the document. */
+  /** `setValue` is about to replace the document. */
   onDocumentReplace?: () => void;
   /** The slash palette's Image row: see `slash-handlers.ts`. */
   pickImage?: (beforeUpload: () => boolean) => Promise<void>;
@@ -126,7 +128,7 @@ type EditorInstanceDeps = {
    * Absent means 0 — the per-frame coalescing that predates the option. */
   getChangeDebounceMs?: () => number;
   getOnContentError?: () => ((message: string) => void) | undefined;
-  /** A refused document locked the editor, or a later `setJSON` unlocked it. */
+  /** A refused document locked the editor, or a later `setValue` unlocked it. */
   onLockChange?: (locked: boolean) => void;
   onReady?: (handle: EditorHandle) => void;
   showImageStatus: (message: string) => void;
@@ -1013,6 +1015,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     initialContent: deps.initialValue,
     getHints: deps.getHints,
     getSlashCommands: deps.getSlashCommands,
+    canUploadImage: deps.canUploadImage,
     // The menu is gone by then, so the failure goes to a region that is always mounted.
     onSlashCommandFailed: () => panel.announce(ACTION_FAILED_MESSAGE),
   });
@@ -1044,12 +1047,12 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   const alive = () => !tornDown && deps.isAlive() && liveEditor(editor) !== null;
   let tornDown = false;
   const handle: EditorHandle = {
-    getJSON: () => {
+    getValue: () => {
       if (stored.held !== null) return stored.held;
       return isBlankDocument(editor.state.doc) ? "" : JSON.stringify(editor.getJSON());
     },
     getMarkdown: () => editor.getMarkdown(),
-    setJSON: (json) => {
+    setValue: (json) => {
       if (!alive()) return;
       // Report the outgoing edit first. `untrack`: a caller's effect must not subscribe.
       untrack(updates.flush);
@@ -1115,7 +1118,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   // keyboard-focusable when non-editable (Space toggles-then-reverts — a
   // confusing flash with no state change). Disable them instead: out of
   // tab order, announced dimmed, no flash. Content can arrive later via
-  // programmatic setJSON, so a childList observer covers replacements; edit
+  // programmatic setValue, so a childList observer covers replacements; edit
   // mode never installs it (`redrawNodeViews` hands it fresh, enabled boxes).
   // containerEl is defined here (the !containerEl early-return above guards it).
   let taskObserver: MutationObserver | null = null;

@@ -89,8 +89,8 @@ module's own. `components/a11y.dom.test.ts` fails on any class in the markup tha
 `<html>`, on any ancestor, or on one instance. See
 [details/editor-styling.md](details/editor-styling.md).
 
-**No baked-in upload endpoint.** The editor is unconfigured unless the host passes `uploadUrl`
-or `uploadImage`.
+**No baked-in upload endpoint.** Unless the host passes `uploadUrl` or `uploadImage`, the editor
+offers no Image control and refuses pasted or dropped images.
 
 ## Rules this module holds itself to
 

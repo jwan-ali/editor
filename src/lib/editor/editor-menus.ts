@@ -348,7 +348,7 @@ export type ContextMenuAction = {
   /** Disabled while the link or image URL is unsafe. */
   needsSafeHref?: boolean;
   /** It changes nothing, so it is also offered in readonly. */
-  readonly?: boolean;
+  showInReadonly?: boolean;
   /** Destructive action: renders with danger styling + a preceding divider. */
   danger?: boolean;
 };
@@ -386,8 +386,8 @@ export type MenuAction = Omit<ContextMenuAction, "menu" | "run"> & {
  * a predicate that has to be imported from a second module to check a second
  * module's type is one refactor away from being wrong in one of them.
  */
-export function actionAllowedInReadonly(action: Pick<MenuAction, "readonly">): boolean {
-  return action.readonly === true;
+export function actionAllowedInReadonly(action: Pick<MenuAction, "showInReadonly">): boolean {
+  return action.showInReadonly === true;
 }
 
 /**
@@ -406,7 +406,7 @@ export const contextMenuRegistry: Record<string, MenuAction> = {
     id: "open",
     label: "Open",
     icon: ArrowUpRight,
-    readonly: true,
+    showInReadonly: true,
     needsSafeHref: true,
     run: ({ editor, href, src }) => {
       const url = href ?? src;
@@ -422,7 +422,7 @@ export const contextMenuRegistry: Record<string, MenuAction> = {
     id: "copy",
     label: "Copy URL",
     icon: Copy,
-    readonly: true,
+    showInReadonly: true,
     needsSafeHref: true,
     copies: true,
     run: ({ editor, href, src }) => {
@@ -438,7 +438,7 @@ export const contextMenuRegistry: Record<string, MenuAction> = {
     id: "copyText",
     label: "Copy",
     icon: Copy,
-    readonly: true,
+    showInReadonly: true,
     copies: true,
     run: ({ editor }) => {
       const { from, to, empty } = editor.state.selection;
@@ -1048,7 +1048,7 @@ export function unknownContextActionWarning(id: string): string {
  * an export with no reader is the second spelling waiting to happen.
  */
 function readonlyUnsafeActionWarning(id: string): string {
-  return `Editor: readonly context-menu action "${id}" is not readonly-safe — dropped.`;
+  return `Editor: readonly context-menu action "${id}" has no showInReadonly — dropped.`;
 }
 
 /**

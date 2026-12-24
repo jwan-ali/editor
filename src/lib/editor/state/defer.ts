@@ -92,7 +92,7 @@ export function deferOnce(ms: number, fn: () => void): void {
  * kind, and anything that needs REPORTING belongs in a status row. PRODUCTION
  * stays silent; DEV warns, because a rejection here is also how a BROKEN
  * continuation (a throw inside `pickImage`) shows up once. Deliberately not
- * `reportDegradation`: that channel reaches the host's `onerror` in production.
+ * `reportDegradation`: that channel reaches the host's `onEditorError` in production.
  *
  * See docs/editor.md §"Repairs and degradation".
  */
@@ -108,7 +108,7 @@ export function fireAndForget(promise: Promise<unknown>): void {
  * failure that DEGRADES SILENTLY AND FOREVER — not for the
  * RECOVERABLE-BY-DESIGN kind, which is reported through a surface the user can
  * see. A host can subscribe to the same events in production through
- * {@link installDegradationSink}.
+ * {@link onEditorError}.
  *
  * DEV-only on the console because a failure on a hot path is a failure per
  * keystroke: `callHostCallback` wraps `onchange`, which runs on every commit, so
@@ -133,65 +133,40 @@ export function reportDegradation(label: string, error?: unknown): void {
   else console.error(`Editor: ${label}`, error);
 }
 
-/** The host-facing half of {@link reportDegradation}. NOT exported: the only
- * name a host needs is `EditorProps.onerror`, and `dead-exports.test.ts` treats an
- * export nothing else references as dead weight. */
-type DegradationSink = (label: string, error?: unknown) => void;
+/** What {@link onEditorError} calls. `message` has no prefix; `error` is what was caught. */
+type ErrorHandler = (message: string, error?: unknown) => void;
 
 /**
- * The installed sinks — MODULE scope, because the failures they report are
- * raised from modules with no host reference at all (`menu-dom.ts`,
- * `bubble-actions.ts`, `table-handles.ts`).
+ * The subscriptions, page-wide: the failures are raised from modules that do not know
+ * which editor they belong to (`menu-dom.ts`, `table-handles.ts`).
  *
- * A REGISTRY, not a single pointer, and reports broadcast to every live entry.
- * "The most recently mounted editor owns it" was the earlier model and it made
- * two mounted editors lie about each other: a report raised from editor A was
- * delivered to B's `onerror` (the newest one), and B's unmount cleared the slot
- * outright — so A's own failures had no channel at all afterwards. Neither is
- * observable from a single-editor test, and both are reachable in this repo
- * (`KbPageForm` mounts the edit editor and then a readonly preview one).
- *
- * Broadcasting is the honest repair given that the reporting call sites have no
- * owner to name: every mounted host hears the failure, and unmounting one
- * removes exactly its own entry. The cost is a duplicate delivery when two
- * editors are given the SAME `onerror` — a host that wants one report per fault
- * should share one handler and dedupe by `label`.
+ * One record per call, so each release removes its own even when two callers passed the
+ * same function.
  */
-const degradationSinks: DegradationSink[] = [];
+const subscriptions = new Set<{ handler: ErrorHandler }>();
 
 /**
- * Install the host's degradation channel and hand back the release.
+ * Hear the failures the editor contains: a throwing host callback or menu action, a
+ * detached anchor, a failed load. They come from any editor on the page, and each is
+ * delivered once per handler. Returns the unsubscribe function.
  *
- * The release is OWNERSHIP-CHECKED, the same rule `setAriaControls` states for
- * `aria-controls`: a surface that tears down after its replacement installed a
- * sink must not remove the newer one — and, unlike the single-pointer version,
- * removing the NEWER sink leaves the older one live instead of silencing the
- * module. Idempotent, so a teardown path needs no guard of its own.
- *
- * Each sink is called inside its own `try` — a host callback is the one thing
- * this module calls out of its own control, a THROW from the error channel of
- * all places must not become the failure, and one broken sink must not starve
- * the rest (the same rule `dispatchHooks` follows for panel hooks).
+ * A throw from a handler is swallowed: reporting a broken error channel through the error
+ * channel is a loop.
  */
-export function installDegradationSink(next: DegradationSink): () => void {
-  if (!degradationSinks.includes(next)) degradationSinks.push(next);
-  let released = false;
+export function onEditorError(handler: ErrorHandler): () => void {
+  const subscription = { handler };
+  subscriptions.add(subscription);
   return () => {
-    if (released) return;
-    released = true;
-    const at = degradationSinks.indexOf(next);
-    if (at !== -1) degradationSinks.splice(at, 1);
+    subscriptions.delete(subscription);
   };
 }
 
 function reportToHost(label: string, error?: unknown): void {
-  for (const sink of [...degradationSinks]) {
+  for (const handler of new Set([...subscriptions].map((entry) => entry.handler))) {
     try {
-      sink(label, error);
+      handler(label, error);
     } catch {
-      // Intentionally empty: see `installDegradationSink`. Reporting a
-      // broken error channel through the error channel is a loop, and the
-      // console half above still fired.
+      // Intentionally empty: see `onEditorError`.
     }
   }
 }
@@ -204,11 +179,8 @@ function reportToHost(label: string, error?: unknown): void {
  * called on every commit, `oncontenterror` on every rejected document, and the
  * upload status writer on every refused or failed file.
  *
- * `EditorProps.onerror` is NOT in that list: it is the sink
- * {@link reportDegradation} calls, and a throw from it is swallowed at the
- * install seam, so a failed upload is reported to the console's production tier
- * (`uploadFailedMessage`) rather than through the host channel. The two are
- * different classes — see `types.ts#onerror`.
+ * An {@link onEditorError} handler is NOT in that list: it is what
+ * {@link reportDegradation} calls, and a throw from it is swallowed there.
  *
  * So the containment lives here once, and each site names its own failure in
  * `label` — which is the part that genuinely differs, and the part a reader needs

@@ -54,7 +54,7 @@ vi.mock("@tiptap/core", async (importOriginal) => {
 const { wireEditorInstance } = await import("./mount-editor");
 import { resetWarnOnceLedger } from "./editor-menus";
 import { repairPastedSlice } from "./paste-guard";
-import { installDegradationSink } from "./state/defer";
+import { onEditorError } from "./state/defer";
 const activeInstances: { teardown: () => void }[] = [];
 async function trackedWireEditorInstance(
   deps: Parameters<typeof wireEditorInstance>[0],
@@ -143,7 +143,7 @@ beforeEach(() => {
     view: { dom: document.createElement("div") },
     isDestroyed: false,
     isEmpty: false,
-    // Enough schema for `setJSON`'s check.
+    // Enough schema for `setValue`'s check.
     schema: new Schema({
       nodes: {
         doc: { content: "block+" },
@@ -758,26 +758,26 @@ describe("wireEditorInstance", () => {
     const inst = await trackedWireEditorInstance(deps);
     expect(onReady).toHaveBeenCalledTimes(1);
     const handle = onReady.mock.calls[0]![0];
-    expect(handle.getJSON()).toBe('{"type":"doc"}');
+    expect(handle.getValue()).toBe('{"type":"doc"}');
     expect(handle.getMarkdown()).toBe("# hello");
     // Post-teardown (the component's destroyed flag flips isAlive): the final
     // document is still readable, and a write is a silent no-op.
     alive.value = false;
     inst!.teardown();
-    expect(handle.getJSON()).toBe('{"type":"doc"}');
+    expect(handle.getValue()).toBe('{"type":"doc"}');
     expect(handle.getMarkdown()).toBe("# hello");
-    handle.setJSON('{"type":"doc"}');
+    handle.setValue('{"type":"doc"}');
     expect(editorStub.commands.setContent).not.toHaveBeenCalled();
   });
 
-  it("setJSON parses and forwards to setContent", async () => {
+  it("setValue parses and forwards to setContent", async () => {
     const deps = makeDeps();
     await trackedWireEditorInstance(deps);
     const handle = deps.onReady.mock.calls[0]![0];
-    handle.setJSON('{"type":"doc"}');
+    handle.setValue('{"type":"doc"}');
     expect(editorStub.commands.setContent).toHaveBeenCalledTimes(1);
     // Corrupt JSON falls back to an empty doc rather than throwing.
-    handle.setJSON("not json at all");
+    handle.setValue("not json at all");
     expect(editorStub.commands.setContent).toHaveBeenCalledTimes(2);
   });
 
@@ -802,18 +802,18 @@ describe("wireEditorInstance", () => {
     const deps = makeDeps({ getOnContentError: () => onContentError, onLockChange });
     await trackedWireEditorInstance(deps);
     const handle = deps.onReady.mock.calls[0]![0];
-    handle.setJSON(bad);
+    handle.setValue(bad);
     expect(editorStub.commands.setContent).toHaveBeenCalledWith(
       { type: "doc", content: [{ type: "paragraph" }] },
       expect.anything(),
     );
-    expect(handle.getJSON()).toBe(bad);
+    expect(handle.getValue()).toBe(bad);
     expect(editorStub.setEditable).toHaveBeenLastCalledWith(false, false);
     expect(onLockChange).toHaveBeenLastCalledWith(true);
     expect(onContentError).toHaveBeenCalledWith(expect.stringContaining("schema validation"));
 
-    handle.setJSON('{"type":"doc"}');
-    expect(handle.getJSON()).toBe('{"type":"doc"}');
+    handle.setValue('{"type":"doc"}');
+    expect(handle.getValue()).toBe('{"type":"doc"}');
     expect(editorStub.setEditable).toHaveBeenLastCalledWith(true, false);
     expect(onLockChange).toHaveBeenLastCalledWith(false);
     consoleError.mockRestore();
@@ -821,7 +821,7 @@ describe("wireEditorInstance", () => {
 
   it("does not call a content error after mount a fault in the stored document", async () => {
     // tiptap raises `contentError` for a refused insert too. Locking there would hand
-    // `getJSON` the old string and drop everything typed since.
+    // `getValue` the old string and drop everything typed since.
     const onContentError = vi.fn();
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     const deps = makeDeps({ getOnContentError: () => onContentError });
@@ -848,7 +848,7 @@ describe("wireEditorInstance", () => {
     const deps = makeDeps({ getOnContentError: () => onContentError });
     await trackedWireEditorInstance(deps);
     const handle = deps.onReady.mock.calls[0]![0];
-    handle.setJSON('{"type":"doc"}');
+    handle.setValue('{"type":"doc"}');
     expect(editorStub.commands.setContent).toHaveBeenCalledTimes(1);
     expect(onContentError).not.toHaveBeenCalled();
     // Through `reportDegradation`, so the `Editor: ` prefix is the SEAM's to add
@@ -861,18 +861,18 @@ describe("wireEditorInstance", () => {
     consoleError.mockRestore();
   });
 
-  it("setJSON('') clears silently — empty is not corruption", async () => {
+  it("setValue('') clears silently — empty is not corruption", async () => {
     const onContentError = vi.fn();
     const deps = makeDeps({ getOnContentError: () => onContentError });
     await trackedWireEditorInstance(deps);
     const handle = deps.onReady.mock.calls[0]![0];
-    handle.setJSON("");
-    handle.setJSON("   ");
+    handle.setValue("");
+    handle.setValue("   ");
     expect(editorStub.commands.setContent).toHaveBeenCalledTimes(2);
     // An intentional clear never surfaces through onContentError…
     expect(onContentError).not.toHaveBeenCalled();
     // …while actual corruption still does.
-    handle.setJSON("not json at all");
+    handle.setValue("not json at all");
     expect(onContentError).toHaveBeenCalledTimes(1);
   });
 
@@ -975,14 +975,14 @@ describe("wireEditorInstance", () => {
     }
   });
 
-  it("setJSON delivers the pending update before it replaces the document", async () => {
+  it("setValue delivers the pending update before it replaces the document", async () => {
     const order: string[] = [];
     const deps = makeDeps({ getOnChange: () => () => order.push("onchange") });
     await trackedWireEditorInstance(deps);
     editorStub.commands.setContent!.mockImplementation(() => order.push("setContent"));
     const opts = editorStub.opts as { onUpdate: (p: { editor: TiptapEditor }) => void };
     opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
-    deps.onReady.mock.calls[0]![0].setJSON('{"type":"doc"}');
+    deps.onReady.mock.calls[0]![0].setValue('{"type":"doc"}');
     expect(order).toEqual(["onchange", "setContent"]);
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
     expect(order).toEqual(["onchange", "setContent"]);
@@ -1642,7 +1642,7 @@ describe("wireEditorInstance", () => {
     // reported through the module's one logging policy and the editor stays.
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     const seen: [string, unknown][] = [];
-    const release = installDegradationSink((label, error) => seen.push([label, error]));
+    const release = onEditorError((label, error) => seen.push([label, error]));
     try {
       const deps = makeDeps({
         onReady: () => {

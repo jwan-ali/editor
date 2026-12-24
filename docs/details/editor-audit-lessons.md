@@ -618,7 +618,7 @@ therefore bought five million `<col>` nodes on every reader's mount and on every
 The instinct is a ProseMirror plugin, and a plugin does not work: **`appendTransaction` fires only on
 a TRANSACTION, and the constructor's content is not one**, so the overflow ran on the first paint.
 `parseStored` in `stored-document.ts` is the single ingest point for both `new Editor()` and
-`setJSON`, and it is the only place a clamp can land before the first render. It **clamps** rather
+`setValue`, and it is the only place a clamp can land before the first render. It **clamps** rather
 than rejects — the walk is what rejects a new store; on the render side one absurd cell should cost
 that cell its span, not the page its other paragraphs.
 

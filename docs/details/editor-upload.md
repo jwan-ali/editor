@@ -11,10 +11,12 @@ All upload surfaces share one policy (`UPLOAD_IN_FLIGHT_MESSAGE`): a second uplo
 is in flight reports ("already uploading") instead of racing the caret. The lease is held
 across toolbar, paste/drop and the slash pick+upload.
 
-**Image upload has no portable default.** `uploadImageFile` requires an explicit `uploadUrl`
-and warns instead of posting when none is supplied. When no `url` is supplied the result is
-`UPLOAD_NOT_CONFIGURED_MESSAGE`, routed to the status UI through `uploadAndInsertImage`'s
-`onError`, so no direct status write is needed at the call sites.
+**Image upload has no portable default.** With neither `uploadImage` nor `uploadUrl`,
+`Editor.svelte` derives `canUploadImage` as `false`: the toolbar leaves its Image button out, the
+slash menu leaves its Image row out (read per keystroke, like the host's commands), and a pasted
+or dropped image gets `UPLOAD_NOT_CONFIGURED_MESSAGE` in the status row without being queued, so
+there is nothing to Retry. The developer's sentence (`UPLOAD_NOT_CONFIGURED_HINT`) goes to the DEV
+console. `uploadImageFile`, called directly with an empty URL, answers the same way.
 
 **Paste/drop batches hold the lock for the whole batch**, so one paste of N images inserts all
 N sequentially instead of consuming only the first.
@@ -63,18 +65,18 @@ cannot take a paragraph there keeps the selection as ProseMirror mapped it.
 A batch shares ONE anchor, which advances past each image it inserts. Reading the selection per
 file would put each image where the previous one left the caret.
 
-## `setJSON` during an upload
+## `setValue` during an upload
 
-The upload belongs to the document being replaced, so `setJSON` abandons it before loading:
+The upload belongs to the document being replaced, so `setValue` abandons it before loading:
 `abandonUploads()` aborts the store's leases (the native picker included), drops the failed set
 behind Retry, and reports a cancel if a transfer was running.
 
 ## `state/upload.svelte.ts`
 
-**Leaving edit mode (`readonly` or `disabled`) abandons uploads**, as `setJSON` does.
+**Leaving edit mode (`readonly` or `disabled`) abandons uploads**, as `setValue` does.
 
 **The host hears about uploads through `onuploadingchange`,** which mirrors `imageUploading`:
-`Editor.svelte` reports each change once, and `false` at unmount. `getJSON()` lacks the image
+`Editor.svelte` reports each change once, and `false` at unmount. `getValue()` lacks the image
 until then, so a save made while it is `true` misses it.
 
 **A file the client gate refuses is not offered for Retry** (`uploadRefusalFor`): too large or
@@ -175,8 +177,8 @@ leaves one standing.
 the pick is a no-op by definition. Falling through with a bare `AbortController` opens
 the OS file browser anyway, then drops the chosen file with no status row and no explanation — a
 dialog that cannot do anything is worse than a refusal, because it looks like it worked.
-`UPLOAD_NOT_CONFIGURED_MESSAGE` would be the wrong report (it tells the host to pass an `uploadUrl`,
-and the host plainly has one; what is missing is the editor), and the shipped toolbar cannot reach
+`UPLOAD_NOT_CONFIGURED_MESSAGE` would be the wrong report (the host may well have an uploader;
+what is missing is the editor), and the shipped toolbar cannot reach
 this at all since it is `inert` pre-mount, so it DEV-warns to name the wiring fault rather than
 inventing a user-facing string for a path no user can take.
 

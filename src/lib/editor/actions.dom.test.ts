@@ -211,7 +211,7 @@ describe("runContextAction", () => {
         .split("\n")
         .forEach((line, i) => {
           // The TYPE declaration is the definition's own neighbour.
-          if (!/\baction\??\.readonly\b/.test(line)) return;
+          if (!/\baction\??\.showInReadonly\b/.test(line)) return;
           readers.push(`${rel}:${i + 1}  ${line.trim()}`);
         });
     }
@@ -220,7 +220,7 @@ describe("runContextAction", () => {
     // the field having been renamed out of existence.
     const menus = readSource(resolve(process.cwd(), "src/lib/editor/editor-menus.ts"));
     expect(menus).toMatch(/function actionAllowedInReadonly\s*\(/);
-    expect(menus).toMatch(/action\.readonly === true/);
+    expect(menus).toMatch(/action\.showInReadonly === true/);
   });
 
   it("blocks mutating actions on a readonly editor but keeps readonly ones", async () => {
@@ -228,7 +228,7 @@ describe("runContextAction", () => {
     const release = probe({
       id: "__readonlyProbe",
       label: "Probe",
-      readonly: true,
+      showInReadonly: true,
       run,
     });
     try {

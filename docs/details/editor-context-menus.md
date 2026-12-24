@@ -20,7 +20,7 @@ popover in `Editor.svelte`.
   readonly only consuming ones (`open`, `copy`, plus `copyText` for selected
   text). The dispatch guard is per-action, not per-list: `runContextAction`
   no-ops mutating actions on a non-editable editor unless the action carries
-  `readonly`, so a host's own read-only action sets the flag; it needs no list. The readonly view has no toolbar: the click fallback (see below) makes
+  `showInReadonly`, so a host's own read-only action sets the flag; it needs no list. The readonly view has no toolbar: the click fallback (see below) makes
   this menu the only link/image affordance there, and its text bubble (just
   Copy) the only way to copy a selection. ProseMirror syncs DOM selections and
   fires `selectionUpdate` in non-editable views too, so the bubble works
@@ -92,7 +92,7 @@ entry is frozen. `surface.dom.test.ts` fences the map off both barrels.
 ## A host's own actions
 
 `<Editor actions={[…]} />` takes `ContextMenuAction[]`: `id`, `label`, `menu` (`text`, `link` or
-`image`), `run`, and the optional flags `icon`, `pressed`, `copies`, `needsSafeHref`, `readonly`
+`image`), `run`, and the optional flags `icon`, `pressed`, `copies`, `needsSafeHref`, `showInReadonly`
 and `danger`. An action without an `icon` shows its label (the built-in rows are icon-only), and
 the link card and bubble rows wrap. `Editor.svelte` puts them on the menus config with `withHostActions`, so every
 resolver that already takes `menus` sees them and nothing is shared between editors. They render
@@ -217,7 +217,7 @@ runs on every keystroke.
 
 **The readonly gate is ONE definition, and it has three call sites of two shapes.**
 `actionAllowedInReadonly` answers "may this action run on a non-editable editor", and it
-lives beside the `readonly` flag it reads — a predicate that has to be imported from a
+lives beside the `showInReadonly` flag it reads — a predicate that has to be imported from a
 second module to check a second module's type is one refactor away from being wrong in one of
 them. `runContextAction` and `runMenuAction` test the live editor at DISPATCH time;
 `resolveMenuActions` filters a list at RENDER time and additionally warns per dropped id. All
@@ -238,7 +238,7 @@ from the tuple, so a fifth palette fails to compile until it is handled.
 
 **What a row does besides running is a flag on its action**, not a list of ids: `pressed`
 (toggle), `copies` (confirmation, bubble stays open), `needsSafeHref` (disabled on an unsafe link)
-and `readonly`.
+and `showInReadonly`.
 
 Every fault the resolution path can hit — an unknown id, a missing section, a
 non-array list, an action that ran without a `ctx.type` — reports through
@@ -452,7 +452,7 @@ replaces it.
 
 1. Add the target type + `event` + action lists to `editorMenus`.
 2. Add the built-in actions to `contextMenuRegistry`, with their flags (`pressed`, `copies`,
-   `needsSafeHref`, `readonly`).
+   `needsSafeHref`, `showInReadonly`).
 3. If a host should be able to add to the new menu, add its type to `ContextMenuAction.menu` and
    to the check in `hostActionsFor`.
 4. Wire the detection: selection-driven targets go into `refreshContextMenu`;

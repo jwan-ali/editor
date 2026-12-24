@@ -22,23 +22,23 @@
 .sc-pop,
 .code-lang-menu {
   color-scheme: light;
-  --ed-border: var(--border-default);
+  --ed-border: var(--color-border);
   /* The BOUNDARY of an interactive control (WCAG 1.4.11, 3:1). `--ed-border` is the
 	   decorative rule between sections and is not one. */
-  --ed-ctl-border: var(--border-control);
-  --ed-accent-bg: var(--bg-hover);
-  --ed-accent-fg: var(--text-primary);
-  --ed-muted-fg: var(--text-secondary);
-  --ed-ring: var(--accent);
-  --ed-popover-bg: var(--bg-popover);
-  --ed-popover-fg: var(--text-primary);
-  --ed-fg: var(--text-primary);
-  --ed-link: var(--text-link);
-  --ed-muted-bg: var(--bg-canvas-subtle);
-  --ed-primary: var(--btn-primary-bg);
-  --ed-primary-fg: var(--btn-primary-text);
-  --ed-destructive: var(--accent-text-red);
-  --ed-amber: var(--accent-text-orange);
+  --ed-ctl-border: var(--color-border-control);
+  --ed-accent-bg: var(--color-state-hover);
+  --ed-accent-fg: var(--color-text);
+  --ed-muted-fg: var(--color-text-muted);
+  --ed-ring: var(--color-focus-ring);
+  --ed-popover-bg: var(--color-surface-raised);
+  --ed-popover-fg: var(--color-text);
+  --ed-fg: var(--color-text);
+  --ed-link: var(--color-text-link);
+  --ed-muted-bg: var(--color-surface-sunken);
+  --ed-primary: var(--color-primary);
+  --ed-primary-fg: var(--color-on-primary);
+  --ed-destructive: var(--color-danger-text);
+  --ed-amber: var(--color-warning-text);
   /* Find-and-replace decorations are a HIGHLIGHT tint, not body text, so
 	   they cannot borrow `--ed-amber` (which is a readable text amber:
 	   #b45309 light / #fbbf24 dark). Their own pair, with a real light and
@@ -71,7 +71,7 @@
   --ed-code-keyword: #cf222e;
   --ed-code-string: #0a3069;
   --ed-code-number: #0550ae;
-  --ed-code-title: var(--accent-text-purple);
+  --ed-code-title: var(--color-on-category-purple-subtle);
   --ed-code-attr: #953800;
   --ed-code-builtin: #116329;
   --ed-code-deletion: #82071e;
@@ -379,7 +379,7 @@
 	   hairline lift on small chrome (toolbar, code-lang trigger, table
 	   handles); --ed-shadow-pop: the floating-surface shadow (panels,
 	   bubbles, slash popup). The tooltip is the kit's and brings its own. */
-  --ed-shadow-sm: var(--btn-shadow);
+  --ed-shadow-sm: var(--shadow-control);
   --ed-shadow-pop: var(--shadow-overlay);
   /* Print overrides (see the @media print block in editor-floating.css).
 	   Named rather than spelled as `#f5f5f5` / `#000` / `#fff` at the use

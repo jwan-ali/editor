@@ -248,11 +248,11 @@ describe("containers", () => {
   });
 });
 
-describe("setJSON during an upload", () => {
+describe("setValue during an upload", () => {
   it("cancels it, so the image never reaches the new document", async () => {
     const m = await open(p("record A"));
     m.paste("a.png");
-    m.fns.setJSON(docOf(p("record B")));
+    m.fns.setValue(docOf(p("record B")));
     flushSync();
     expect(m.calls[0]!.signal.aborted).toBe(true);
     expect(m.row()).toContain(UPLOAD_CANCELLED_MESSAGE);
@@ -263,7 +263,7 @@ describe("setJSON during an upload", () => {
   it("cancels the rest of a batch", async () => {
     const m = await open();
     m.paste("1.png", "2.png");
-    m.fns.setJSON(docOf(p("record B")));
+    m.fns.setValue(docOf(p("record B")));
     await m.calls[0]!.settle();
     expect(m.calls).toHaveLength(1);
     expect(m.outline()).toEqual(["record B"]);
@@ -272,7 +272,7 @@ describe("setJSON during an upload", () => {
   it("frees the upload for the new document", async () => {
     const m = await open();
     m.paste("a.png");
-    m.fns.setJSON(docOf(p("record B")));
+    m.fns.setValue(docOf(p("record B")));
     m.paste("b.png");
     await m.calls[1]!.settle();
     await m.calls[0]!.settle();
@@ -285,7 +285,7 @@ describe("setJSON during an upload", () => {
     m.paste("a.png");
     await m.calls[0]!.settle({ error: "Nope." });
     expect(m.row()).toContain("Retry");
-    m.fns.setJSON(docOf(p("record B")));
+    m.fns.setValue(docOf(p("record B")));
     flushSync();
     expect(m.row()).toBe("");
   });

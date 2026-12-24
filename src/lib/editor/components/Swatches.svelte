@@ -43,7 +43,7 @@
 	// gate, not a second parse-time one: the
 	// value is document content that reaches this component as an inline
 	// `style="--sw: {c}"`, and the parse-time gate in `extensions.ts` only covers
-	// documents that went through it. A `setJSON` on the internals seam, or a host
+	// documents that went through it. A `setValue` on the internals seam, or a host
 	// that owns the tiptap instance, can put arbitrary text in `current` — so an
 	// unusable value degrades to "no colour" (which the clear control already
 	// represents) instead of landing in a style attribute.

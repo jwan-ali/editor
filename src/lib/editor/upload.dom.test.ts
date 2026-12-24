@@ -14,6 +14,8 @@ import {
   NON_IMAGE_MESSAGE,
   SVG_NOT_SUPPORTED_MESSAGE,
   UNSUPPORTED_IMAGE_MESSAGE,
+  UPLOAD_NOT_CONFIGURED_HINT,
+  UPLOAD_NOT_CONFIGURED_MESSAGE,
 } from "./constants";
 
 describe("uploadImageFile", () => {
@@ -194,10 +196,13 @@ describe("uploadImageFile", () => {
   });
 
   it("returns config error when no upload url is supplied", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     await expect(uploadImageFile(file, "")).resolves.toEqual({
-      error: expect.stringContaining("not configured"),
+      error: UPLOAD_NOT_CONFIGURED_MESSAGE,
     });
+    expect(warn).toHaveBeenCalledWith(UPLOAD_NOT_CONFIGURED_HINT);
+    warn.mockRestore();
   });
 
   it("rejects a 200 with a malformed body instead of inserting src=undefined", async () => {
@@ -234,7 +239,9 @@ describe("uploadImageFile", () => {
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     const controller = new AbortController();
     controller.abort();
-    await expect(uploadImageFile(file, "/api/kb/images", controller.signal)).resolves.toEqual({
+    await expect(
+      uploadImageFile(file, "/api/kb/images", { signal: controller.signal }),
+    ).resolves.toEqual({
       aborted: true,
     });
     expect(fetch).not.toHaveBeenCalled();
@@ -247,7 +254,7 @@ describe("uploadImageFile", () => {
     globalThis.fetch = fetch;
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     const controller = new AbortController();
-    await uploadImageFile(file, "/api/kb/images", controller.signal);
+    await uploadImageFile(file, "/api/kb/images", { signal: controller.signal });
     expect(fetch).toHaveBeenCalledWith(
       "/api/kb/images",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
@@ -265,13 +272,11 @@ describe("uploadImageFile", () => {
     const controller = new AbortController();
     controller.abort();
     await expect(
-      uploadAndInsertImage(
-        editor,
-        file,
-        () => Promise.resolve({ url: "/u.png" }),
+      uploadAndInsertImage(editor, file, {
+        upload: () => Promise.resolve({ url: "/u.png" }),
         onError,
-        controller.signal,
-      ),
+        signal: controller.signal,
+      }),
     ).resolves.toBe(false);
     expect(onError).not.toHaveBeenCalled();
     expect(setImage).not.toHaveBeenCalled();
@@ -287,7 +292,10 @@ describe("uploadImageFile", () => {
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
     } as never;
     await expect(
-      uploadAndInsertImage(editor, file, () => Promise.reject(new Error("boom")), onError),
+      uploadAndInsertImage(editor, file, {
+        upload: () => Promise.reject(new Error("boom")),
+        onError,
+      }),
     ).resolves.toBe(false);
     expect(onError).toHaveBeenCalledWith("Image upload failed.");
     expect(setImage).not.toHaveBeenCalled();
@@ -300,10 +308,16 @@ describe("uploadImageFile", () => {
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
     } as never;
     await expect(
-      uploadAndInsertImage(editor, file, () => Promise.resolve({ url: "/u.png" }), onError),
+      uploadAndInsertImage(editor, file, {
+        upload: () => Promise.resolve({ url: "/u.png" }),
+        onError,
+      }),
     ).resolves.toBe(true);
     await expect(
-      uploadAndInsertImage(editor, file, () => Promise.resolve({ error: "nope" }), onError),
+      uploadAndInsertImage(editor, file, {
+        upload: () => Promise.resolve({ error: "nope" }),
+        onError,
+      }),
     ).resolves.toBe(false);
     expect(onError).toHaveBeenCalledWith("nope");
   });
@@ -318,12 +332,10 @@ describe("uploadImageFile", () => {
       chain: () => ({ focus: () => ({ setImage: () => ({ run }) }) }),
     } as never;
     await expect(
-      uploadAndInsertImage(
-        editor,
-        file,
-        () => Promise.resolve({ url: "/u.png", error: "" }),
+      uploadAndInsertImage(editor, file, {
+        upload: () => Promise.resolve({ url: "/u.png", error: "" }),
         onError,
-      ),
+      }),
     ).resolves.toBe(true);
     expect(run, "the image was inserted").toHaveBeenCalled();
     expect(onError, "and nothing was reported").not.toHaveBeenCalled();
@@ -349,7 +361,11 @@ describe("uploadImageFile", () => {
       isDestroyed: false,
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => true }) }) }),
     } as never;
-    await uploadAndInsertImage(editor, file, transport as never, vi.fn(), undefined, onProgress);
+    await uploadAndInsertImage(editor, file, {
+      upload: transport as never,
+      onError: vi.fn(),
+      onProgress,
+    });
     expect(onProgress).toHaveBeenCalledWith({ loaded: 5, total: 10 });
   });
 
@@ -377,14 +393,7 @@ describe("uploadImageFile", () => {
     });
     vi.useFakeTimers();
     try {
-      const pending = uploadAndInsertImage(
-        editor,
-        file,
-        transport as never,
-        onError,
-        undefined,
-        undefined,
-      );
+      const pending = uploadAndInsertImage(editor, file, { upload: transport as never, onError });
       await vi.advanceTimersByTimeAsync(UPLOAD_FETCH_TIMEOUT_MS + 10);
       await pending;
     } finally {
@@ -403,15 +412,13 @@ describe("uploadImageFile", () => {
       chain: () => ({ focus: () => ({ setImage: () => ({ run: vi.fn(() => true) }) }) }),
     } as never;
     await expect(
-      uploadAndInsertImage(editor, file, () => Promise.resolve(null as never), onError),
+      uploadAndInsertImage(editor, file, { upload: () => Promise.resolve(null as never), onError }),
     ).resolves.toBe(false);
     await expect(
-      uploadAndInsertImage(
-        editor,
-        file,
-        () => Promise.resolve({ url: "javascript:alert(1)" } as never),
+      uploadAndInsertImage(editor, file, {
+        upload: () => Promise.resolve({ url: "javascript:alert(1)" } as never),
         onError,
-      ),
+      }),
     ).resolves.toBe(false);
     expect(onError).toHaveBeenCalledTimes(2);
   });
@@ -435,24 +442,20 @@ describe("uploadImageFile", () => {
     // (a) url present but not a usable string, error present: the ERROR wins,
     // and its own text is what the user is told.
     await expect(
-      uploadAndInsertImage(
-        editor,
-        file,
-        () => Promise.resolve({ url: undefined, error: sizeMessage } as never),
+      uploadAndInsertImage(editor, file, {
+        upload: () => Promise.resolve({ url: undefined, error: sizeMessage } as never),
         onError,
-      ),
+      }),
     ).resolves.toBe(false);
     expect(onError).toHaveBeenCalledWith(sizeMessage);
 
     // (b) both usable: an error is still an error, so nothing is inserted.
     onError.mockClear();
     await expect(
-      uploadAndInsertImage(
-        editor,
-        file,
-        () => Promise.resolve({ url: "/ok.png", error: sizeMessage } as never),
+      uploadAndInsertImage(editor, file, {
+        upload: () => Promise.resolve({ url: "/ok.png", error: sizeMessage } as never),
         onError,
-      ),
+      }),
     ).resolves.toBe(false);
     expect(onError).toHaveBeenCalledWith(sizeMessage);
     expect(run).not.toHaveBeenCalled();
@@ -471,7 +474,10 @@ describe("uploadImageFile", () => {
     const inherited = Object.create({ url: "/from-prototype.png" }) as Record<string, unknown>;
     inherited.error = "nope";
     await expect(
-      uploadAndInsertImage(editor, file, () => Promise.resolve(inherited as never), onError),
+      uploadAndInsertImage(editor, file, {
+        upload: () => Promise.resolve(inherited as never),
+        onError,
+      }),
     ).resolves.toBe(false);
     expect(onError).toHaveBeenCalledWith("nope");
   });
@@ -492,12 +498,10 @@ describe("uploadImageFile", () => {
       chain: () => ({ focus, insertContentAt }),
     } as never;
     let resolveUpload!: (result: { url: string }) => void;
-    const pending = uploadAndInsertImage(
-      editor,
-      file,
-      () => new Promise((resolve) => (resolveUpload = resolve)),
-      vi.fn(),
-    );
+    const pending = uploadAndInsertImage(editor, file, {
+      upload: () => new Promise((resolve) => (resolveUpload = resolve)),
+      onError: vi.fn(),
+    });
     transactionHandler?.({
       transaction: { mapping: { map: (position: number) => position + 2 } },
     });
@@ -520,7 +524,10 @@ describe("uploadImageFile", () => {
       chain: () => ({ focus: () => ({ setImage: () => ({ run }) }) }),
     } as never;
     await expect(
-      uploadAndInsertImage(editor, file, () => Promise.resolve({ url: "/u.png" }), onError),
+      uploadAndInsertImage(editor, file, {
+        upload: () => Promise.resolve({ url: "/u.png" }),
+        onError,
+      }),
     ).resolves.toBe(false);
     expect(run).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
@@ -599,7 +606,7 @@ describe("uploadImageFile (XHR transport)", () => {
     // both.
     const xhr = installXhrDouble();
     try {
-      const pending = uploadImageFile(png(), "/api/kb/images", undefined, () => {});
+      const pending = uploadImageFile(png(), "/api/kb/images", { onProgress: () => {} });
       const req = xhr.last();
       req.status = 200;
       req.response = { url: "#x" };
@@ -621,7 +628,7 @@ describe("uploadImageFile (XHR transport)", () => {
     vi.useFakeTimers();
     const xhr = installXhrDouble();
     try {
-      const pending = uploadImageFile(png(), "/api/kb/images", undefined, () => {});
+      const pending = uploadImageFile(png(), "/api/kb/images", { onProgress: () => {} });
       await vi.advanceTimersByTimeAsync(UPLOAD_FETCH_TIMEOUT_MS);
       await expect(pending).resolves.toEqual({ error: "Image upload timed out." });
       expect(xhr.last().abort).toHaveBeenCalled();
@@ -637,7 +644,7 @@ describe("uploadImageFile (XHR transport)", () => {
     vi.useFakeTimers();
     const xhr = installXhrDouble();
     try {
-      const pending = uploadImageFile(png(), "/api/kb/images", undefined, () => {});
+      const pending = uploadImageFile(png(), "/api/kb/images", { onProgress: () => {} });
       await vi.advanceTimersByTimeAsync(UPLOAD_FETCH_TIMEOUT_MS);
       await expect(pending).resolves.toEqual({ error: "Image upload timed out." });
     } finally {
@@ -651,7 +658,7 @@ describe("uploadImageFile (XHR transport)", () => {
     const xhr = installXhrDouble();
     try {
       let settled = false;
-      const pending = uploadImageFile(png(), "/api/kb/images", undefined, () => {});
+      const pending = uploadImageFile(png(), "/api/kb/images", { onProgress: () => {} });
       void pending.then(() => (settled = true));
       const step = UPLOAD_FETCH_TIMEOUT_MS - 1000;
       for (const loaded of [2, 4, 6]) {
@@ -674,7 +681,10 @@ describe("uploadImageFile (XHR transport)", () => {
     const xhr = installXhrDouble();
     try {
       const controller = new AbortController();
-      const pending = uploadImageFile(png(), "/api/kb/images", controller.signal, () => {});
+      const pending = uploadImageFile(png(), "/api/kb/images", {
+        signal: controller.signal,
+        onProgress: () => {},
+      });
       controller.abort();
       await expect(pending).resolves.toEqual({ aborted: true });
       expect(xhr.last().abort).toHaveBeenCalled();
@@ -686,14 +696,14 @@ describe("uploadImageFile (XHR transport)", () => {
   it("returns the url on a 2xx, and rejects a bad body shape", async () => {
     const xhr = installXhrDouble();
     try {
-      const good = uploadImageFile(png(), "/api/kb/images", undefined, () => {});
+      const good = uploadImageFile(png(), "/api/kb/images", { onProgress: () => {} });
       const h1 = xhr.last();
       h1.status = 200;
       h1.response = { url: "/uploads/x.png" };
       h1.onload?.();
       await expect(good).resolves.toEqual({ url: "/uploads/x.png" });
 
-      const bad = uploadImageFile(png(), "/api/kb/images", undefined, () => {});
+      const bad = uploadImageFile(png(), "/api/kb/images", { onProgress: () => {} });
       const h2 = xhr.last();
       h2.status = 200;
       h2.response = { url: "javascript:alert(1)" };
@@ -707,13 +717,13 @@ describe("uploadImageFile (XHR transport)", () => {
   it("reports the HTTP status on a non-2xx, and status 0 as a failure", async () => {
     const xhr = installXhrDouble();
     try {
-      const denied = uploadImageFile(png(), "/api/kb/images", undefined, () => {});
+      const denied = uploadImageFile(png(), "/api/kb/images", { onProgress: () => {} });
       const h1 = xhr.last();
       h1.status = 413;
       h1.onload?.();
       await expect(denied).resolves.toEqual({ error: expect.stringContaining("413") });
 
-      const dead = uploadImageFile(png(), "/api/kb/images", undefined, () => {});
+      const dead = uploadImageFile(png(), "/api/kb/images", { onProgress: () => {} });
       const h2 = xhr.last();
       h2.status = 0;
       h2.onload?.();
@@ -729,7 +739,7 @@ describe("uploadImageFile (XHR transport)", () => {
     const xhr = installXhrDouble();
     try {
       const onProgress = vi.fn();
-      const pending = uploadImageFile(png(), "/api/kb/images", undefined, onProgress);
+      const pending = uploadImageFile(png(), "/api/kb/images", { onProgress });
       const h = xhr.last();
       h.upload.onprogress?.({ loaded: 5, total: 10, lengthComputable: true });
       h.status = 200;
@@ -747,7 +757,9 @@ describe("uploadImageFile (XHR transport)", () => {
     // arm's own try/catch has to settle the promise.
     const xhr = installXhrDouble({ sendThrows: true });
     try {
-      await expect(uploadImageFile(png(), "/api/kb/images", undefined, () => {})).resolves.toEqual({
+      await expect(
+        uploadImageFile(png(), "/api/kb/images", { onProgress: () => {} }),
+      ).resolves.toEqual({
         error: "Image upload failed.",
       });
     } finally {
@@ -907,7 +919,10 @@ describe("pickImageFile", () => {
       }),
     } as never;
     await expect(
-      uploadAndInsertImage(editor, file, () => Promise.resolve({ url: "/uploads/x.png" }), onError),
+      uploadAndInsertImage(editor, file, {
+        upload: () => Promise.resolve({ url: "/uploads/x.png" }),
+        onError,
+      }),
     ).resolves.toBe(false);
     expect(onError).toHaveBeenCalledWith(expect.stringContaining("could not be inserted"));
   });
@@ -944,7 +959,10 @@ describe("upload failure logging", () => {
     } as never;
     const file = new File([new Uint8Array(1)], "x.png", { type: "image/png" });
     await expect(
-      uploadAndInsertImage(editor, file, () => Promise.reject(new Error("host boom")), onError),
+      uploadAndInsertImage(editor, file, {
+        upload: () => Promise.reject(new Error("host boom")),
+        onError,
+      }),
     ).resolves.toBe(false);
     expect(onError).toHaveBeenCalledOnce();
     // The fault is reported, and the report says which path faulted.
@@ -976,7 +994,10 @@ describe("upload failure logging", () => {
     } as never;
     const file = new File([new Uint8Array(1)], "x.png", { type: "image/png" });
     await expect(
-      uploadAndInsertImage(editor, file, () => Promise.resolve({ url: "/uploads/x.png" }), onError),
+      uploadAndInsertImage(editor, file, {
+        upload: () => Promise.resolve({ url: "/uploads/x.png" }),
+        onError,
+      }),
     ).resolves.toBe(true);
     // Never throws, and never logs in a production build.
     expect(onError).not.toHaveBeenCalled();
@@ -1009,7 +1030,7 @@ describe("the upload ceiling covers the HOST transport, not only the built-in on
     const upload = vi.fn(async () => ok());
     const onError = vi.fn();
     await expect(
-      uploadAndInsertImage(editor(), file("image/png", 8 * 1024 * 1024), upload, onError),
+      uploadAndInsertImage(editor(), file("image/png", 8 * 1024 * 1024), { upload, onError }),
     ).resolves.toBe(false);
     expect(upload, "the host transport must not be called").not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledWith(expect.stringContaining("5 MB"));
@@ -1021,9 +1042,9 @@ describe("the upload ceiling covers the HOST transport, not only the built-in on
     for (const type of ["image/gif", "image/svg+xml", "image/avif", "text/plain"]) {
       const upload = vi.fn(async () => ok());
       const onError = vi.fn();
-      await expect(uploadAndInsertImage(editor(), file(type, 1024), upload, onError)).resolves.toBe(
-        false,
-      );
+      await expect(
+        uploadAndInsertImage(editor(), file(type, 1024), { upload, onError }),
+      ).resolves.toBe(false);
       expect(upload, type).not.toHaveBeenCalled();
       expect(onError, type).toHaveBeenCalled();
     }
@@ -1039,7 +1060,7 @@ describe("the upload ceiling covers the HOST transport, not only the built-in on
     // is).
     const upload = vi.fn(async () => ok());
     const onError = vi.fn();
-    await uploadAndInsertImage(editor(), file("image/png", 1024), upload, onError);
+    await uploadAndInsertImage(editor(), file("image/png", 1024), { upload, onError });
     expect(upload, "the host transport ran").toHaveBeenCalledTimes(1);
     // The refusal messages are the GATE's output, so asserting none of them is
     // the gate passing — without claiming the whole upload succeeded, which
@@ -1053,7 +1074,7 @@ describe("the upload ceiling covers the HOST transport, not only the built-in on
 
   it("accepts an empty MIME, which some OS/browser combos send for real images", async () => {
     const upload = vi.fn(async () => ok());
-    await uploadAndInsertImage(editor(), file("", 1024), upload, vi.fn());
+    await uploadAndInsertImage(editor(), file("", 1024), { upload, onError: vi.fn() });
     expect(upload, "an empty type still defers to the server, as before").toHaveBeenCalledTimes(1);
   });
 });

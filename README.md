@@ -19,11 +19,11 @@ A tiptap rich-text editor for Svelte 5, built on the `@ja/ui` kit.
   initialValue={json}
   {uploadImage}
   aria-label="Document"
-  onchange={(editor) => save(editor.getJSON())}
+  onchange={(editor) => save(editor.getValue())}
 />
 ```
 
-Peer dependencies: `svelte` ^5, `@lucide/svelte` ^1, `@ja/ui` ^0.4.0. The
+Peer dependencies: `svelte` ^5, `@lucide/svelte` ^1, `@ja/ui` ^0.6.0. The
 editor renders in the browser.
 
 ## Saving and loading
@@ -32,16 +32,16 @@ editor renders in the browser.
 
 | Method          | What it does                                                         |
 | --------------- | -------------------------------------------------------------------- |
-| `getJSON()`     | The document as a string, `''` when blank. This is what you store.   |
+| `getValue()`    | The document as a JSON string, `''` when blank. Store this.          |
 | `getMarkdown()` | A one-way export.                                                    |
-| `setJSON(json)` | Loads a stored string; `''` or `null` clears. No `onchange`.         |
+| `setValue(v)`   | Loads a stored string; `''` or `null` clears. No `onchange`.         |
 | `isEmpty()`     | `true` for a blank document.                                         |
 | `focus()`       | Focuses the document, readonly included. Does nothing when disabled. |
 
 An `onchange` still waiting (next frame, or `changeDebounceMs`) runs at once on unmount, before
-`setJSON`, before `readonly` or `disabled` takes effect, and when the page is hidden or closed.
-Change the record it saves to only after `setJSON` returns. While an image uploads, `getJSON()`
-does not have it yet, so hold the save until `onuploadingchange` reports `false`. `setJSON` also
+`setValue`, before `readonly` or `disabled` takes effect, and when the page is hidden or closed.
+Change the record it saves to only after `setValue` returns. While an image uploads, `getValue()`
+does not have it yet, so hold the save until `onuploadingchange` reports `false`. `setValue` also
 cancels uploads in progress, so do not echo a saved document back through it. A request made
 while the page closes is cancelled unless it can outlive the page: use `fetch` with
 `keepalive: true` (body limit 64 KiB) or `navigator.sendBeacon`. After unmount the getters still
@@ -49,12 +49,13 @@ return the final document.
 
 A string the editor cannot load unchanged (unknown node, mark or attribute, broken structure, not
 JSON) is not edited: the editor shows an empty, locked document, `oncontenterror` fires, and
-`getJSON()` returns the string as it was.
+`getValue()` returns the string as it was.
 
 ## Images
 
-Pass `uploadUrl` or `uploadImage`; no endpoint is built in. Images over `maxImageBytes` (default
-5 MB) are refused before anything is sent.
+Pass `uploadUrl` or `uploadImage`; no endpoint is built in. With neither, the editor offers no
+Image button or `/image` command, and a pasted or dropped image is refused with a message. Images
+over `maxImageBytes` (default 5 MB) are refused before anything is sent.
 
 `uploadUrl` gets a `POST` of `multipart/form-data` with the file in the field `image`. Answer
 with JSON `{ "url": "…" }`: an `http(s)` URL or a root-relative path.
@@ -84,14 +85,14 @@ new array to change them.
 <Editor {actions} />
 ```
 
-| Field           | Effect                                                               |
-| --------------- | -------------------------------------------------------------------- |
-| `icon`          | A Svelte component; without one the button shows the label.          |
-| `pressed(ctx)`  | Makes it a toggle; read again as the selection moves.                |
-| `copies`        | Keeps the menu open and shows the "Copied" confirmation.             |
-| `needsSafeHref` | Disabled on a link with an unsafe URL.                               |
-| `readonly`      | Also offered when the editor is readonly. Do not change it in `run`. |
-| `danger`        | Destructive styling.                                                 |
+| Field            | Effect                                                               |
+| ---------------- | -------------------------------------------------------------------- |
+| `icon`           | A Svelte component; without one the button shows the label.          |
+| `pressed(ctx)`   | Makes it a toggle; read again as the selection moves.                |
+| `copies`         | Keeps the menu open and shows the "Copied" confirmation.             |
+| `needsSafeHref`  | Disabled on a link with an unsafe URL.                               |
+| `showInReadonly` | Also offered when the editor is readonly. Do not change it in `run`. |
+| `danger`         | Destructive styling.                                                 |
 
 `run` may return `false`, or a promise of it, to report failure. It receives the raw Tiptap
 `editor` as `ctx.editor`, as a slash command's does: the API hands it out nowhere else, and it
@@ -126,6 +127,20 @@ searches the label, description and keywords. The typed text is removed before `
 return `false`, or a promise of it, to report failure. It can insert only what the editor already
 supports. The built-in commands cannot be hidden or replaced.
 
+## Errors
+
+`onEditorError` reports the failures the editor contains, such as a throwing callback or menu
+action, or a failed load. It is one subscription for every editor on the page:
+
+```ts
+import { onEditorError } from "@ja/editor";
+
+onMount(() => onEditorError((message, error) => logger.warn(message, error)));
+```
+
+It returns the unsubscribe function. Subscribe in the browser: on a server it would outlive the
+request. A stored string the editor refuses goes to that editor's `oncontenterror` instead.
+
 ## Wording
 
 `placeholder` is the empty editor's hint. `labels` translates the toolbar, menu and status
@@ -139,7 +154,7 @@ it (a submit, or `new FormData(form)`). With the kit's `Field`:
 
 ```svelte
 <script lang="ts">
-  import { Field, fieldIds } from "@ja/ui"; // `fieldIds` needs the `@ja/ui` release after 0.4.0
+  import { Field, fieldIds } from "@ja/ui";
   import { Editor } from "@ja/editor";
 </script>
 

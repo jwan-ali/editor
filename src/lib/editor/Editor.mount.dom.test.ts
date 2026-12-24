@@ -74,7 +74,7 @@ function makeInstance(): EditorInstance {
   } as unknown as TiptapEditor;
   return {
     editor,
-    handle: { getJSON: () => "" } as EditorInstance["handle"],
+    handle: { getValue: () => "" } as EditorInstance["handle"],
     sync: vi.fn(),
     teardown: vi.fn(() => h.calls.push("inst.teardown")),
   };

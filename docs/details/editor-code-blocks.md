@@ -187,7 +187,7 @@ and `CODE_REDETECT_DELAY_MS` after the last edit it is detected again. The visib
 block typed from empty has no colours until the first pause.
 
 "The block being edited" means its opening token survived the transaction and its `language`
-did not change. Anything else is a new block and is detected at once: mount, `setJSON`, a
+did not change. Anything else is a new block and is detected at once: mount, `setValue`, a
 paste of a whole block, a language change, and the repaint after a late grammar.
 
 The re-detection is a transaction with no steps, so it fires no `onUpdate` and adds no undo

@@ -413,7 +413,7 @@ function sameShape(present: { type: string }[], input: { type?: string }[]): boo
 
 /**
  * Convert imported markdown to the stored JSON document. Empty documents
- * serialize to '' to match the editor's `getJSON()` convention.
+ * serialize to '' to match the editor's `getValue()` convention.
  */
 /** The constructor name of a thrown value, for a message that must not
  * guess. `Error` instances name themselves; anything thrown by a third-party

@@ -64,6 +64,7 @@
 		toolbar,
 		withEditor,
 		pickImage,
+		canUploadImage = true,
 		imageUploading,
 		ready,
 		disabled = false,
@@ -75,6 +76,8 @@
 		toolbar: ToolbarState;
 		withEditor: WithEditor;
 		pickImage: () => void;
+		/** `false` leaves the Image button out: there is nowhere to upload to. */
+		canUploadImage?: boolean;
 		imageUploading: boolean;
 		/** False while the tiptap chunk loads: the bar renders but is inert,
 		 * so pre-mount presses cannot hit the silent no-op in `withEditor`. */
@@ -671,14 +674,16 @@
 			<ImageIcon class="ed-ic" aria-hidden="true" />
 		{/if}
 	{/snippet}
-	{@render toolButton({
-		label: act('image'),
-		tip: imageTip,
-		disabled: imageUploading,
-		action: pickImage,
-		busy: imageUploading,
-		iconContent: imageIcon
-	})}
+	{#if canUploadImage}
+		{@render toolButton({
+			label: act('image'),
+			tip: imageTip,
+			disabled: imageUploading,
+			action: pickImage,
+			busy: imageUploading,
+			iconContent: imageIcon
+		})}
+	{/if}
 	{@render toolButton({
 		Icon: ImageOff,
 		label: act('removeImage'),

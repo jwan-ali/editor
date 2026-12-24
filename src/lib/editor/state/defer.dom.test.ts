@@ -14,7 +14,7 @@ import {
   createLatch,
   createTimeout,
   fireAndForget,
-  installDegradationSink,
+  onEditorError,
   reportDegradation,
 } from "./defer";
 import { blankSourceComments, moduleSources as walkModule } from "../testing/fence-blank";
@@ -352,7 +352,7 @@ describe("the host degradation channel", () => {
     // The ordering — sink FIRST, gate second — is the whole property: a sink
     // call below the gate would only ever fire under Vitest.
     const sink = vi.fn();
-    const release = installDegradationSink(sink);
+    const release = onEditorError(sink);
     try {
       const error = new Error("boom");
       reportDegradation("context-menu anchor detached \u2014 action skipped.", error);
@@ -375,8 +375,8 @@ describe("the host degradation channel", () => {
     // reporting into a void.
     const first = vi.fn();
     const second = vi.fn();
-    const releaseFirst = installDegradationSink(first);
-    const releaseSecond = installDegradationSink(second);
+    const releaseFirst = onEditorError(first);
+    const releaseSecond = onEditorError(second);
     releaseFirst();
     try {
       reportDegradation("still here.");
@@ -396,8 +396,8 @@ describe("the host degradation channel", () => {
     // owned the channel and every older editor reported into it.
     const first = vi.fn();
     const second = vi.fn();
-    const releaseFirst = installDegradationSink(first);
-    const releaseSecond = installDegradationSink(second);
+    const releaseFirst = onEditorError(first);
+    const releaseSecond = onEditorError(second);
     try {
       reportDegradation("peek. 1");
       reportDegradation("peek. 2");
@@ -415,8 +415,8 @@ describe("the host degradation channel", () => {
     // editor that stayed mounted had no channel for the rest of its life.
     const first = vi.fn();
     const second = vi.fn();
-    const releaseFirst = installDegradationSink(first);
-    const releaseSecond = installDegradationSink(second);
+    const releaseFirst = onEditorError(first);
+    const releaseSecond = onEditorError(second);
     try {
       releaseSecond();
       reportDegradation("after the preview closed.");
@@ -427,14 +427,32 @@ describe("the host degradation channel", () => {
     }
   });
 
+  it("calls a shared handler once, and keeps it until its last release", () => {
+    const handler = vi.fn();
+    const releaseFirst = onEditorError(handler);
+    const releaseSecond = onEditorError(handler);
+    try {
+      reportDegradation("once.");
+      expect(handler).toHaveBeenCalledTimes(1);
+      releaseFirst();
+      releaseFirst();
+      reportDegradation("still subscribed.");
+      expect(handler).toHaveBeenCalledTimes(2);
+    } finally {
+      releaseSecond();
+    }
+    reportDegradation("gone.");
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
   it("one throwing sink does not starve the others", () => {
     // The same rule `dispatchHooks` follows: a broken consumer of the error
     // channel must not cost the next consumer its report.
     const healthy = vi.fn();
-    const releaseBroken = installDegradationSink(() => {
+    const releaseBroken = onEditorError(() => {
       throw new Error("sink is broken");
     });
-    const releaseHealthy = installDegradationSink(healthy);
+    const releaseHealthy = onEditorError(healthy);
     try {
       expect(() => reportDegradation("probe.")).not.toThrow();
       expect(healthy).toHaveBeenCalledWith("probe.", undefined);
@@ -447,7 +465,7 @@ describe("the host degradation channel", () => {
   it("a throwing sink cannot break the call site that reported", () => {
     // The error channel of all places: reporting a broken error channel
     // through the error channel is a loop, so the throw is dropped.
-    const release = installDegradationSink(() => {
+    const release = onEditorError(() => {
       throw new Error("sink is broken");
     });
     try {

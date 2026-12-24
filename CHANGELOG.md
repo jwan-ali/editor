@@ -10,26 +10,31 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 - Props `disabled`, `id`, `name` (submits the JSON with the surrounding form), `required`,
   `aria-describedby`, `aria-invalid` and `class`.
-- `EditorHandle.isEmpty()` and `focus()`. `setJSON` also accepts `null`.
+- `EditorHandle.isEmpty()` and `focus()`. `setValue` also accepts `null`.
 - Types `UploadProgress` and `ContextMenuActionCtx` are exported.
 - `initialValue={null}` is accepted and means an empty document.
 - `actions`: your own buttons for one editor's text, link or image menu, with optional
-  `pressed`, `copies`, `needsSafeHref` and `readonly`.
+  `pressed`, `copies`, `needsSafeHref` and `showInReadonly`.
 - `slashCommands`: your own commands in one editor's `/` menu, with the type
   `SlashCommandAction`.
-- Props `placeholder` and `maxImageBytes`. `uploadImageFile` and `uploadAndInsertImage` take the
-  limit as a new last argument.
+- Props `placeholder` and `maxImageBytes`.
+- `onEditorError(handler)` reports the failures the editor contains, from every editor on the
+  page, and returns the unsubscribe function.
+- Types `UploadImageOptions` and `UploadAndInsertOptions`.
 - `labels` also translates `loading`, `loadFailed`, `retry`, `moreBelow` and `emptyDocument`.
 
 ### Breaking
 
+- The `@ja/ui` peer is `^0.6.0`, which renames every colour token to `--color-*` / `--shadow-*`.
+  The editor reads the new names, so it does not work with an older kit. An app that overrode an
+  old kit token to restyle the editor renames it, using the table in the kit's CHANGELOG (0.6.0).
 - Types: `EditorFns` is now `EditorHandle`, `HostProps` is now `EditorProps`.
 - `registerContextAction` and `unregisterContextAction` are gone. Pass `actions` to the editor;
   an action now needs `menu` and `run`, and needs no entry in `menus`.
 - `COPY_ACTION_IDS`, `TOGGLE_ACTION_IDS`, `HREF_GATED_ACTION_IDS`, `isCopyAction`,
   `isToggleAction` and `isHrefGatedAction` are gone. Set `copies`, `pressed` or `needsSafeHref`
   on the action.
-- `ContextMenuAction.readonlySafe` is now `readonly`. `hook` and `palette` are gone from the
+- `ContextMenuAction.readonlySafe` is now `showInReadonly`. `hook` and `palette` are gone from the
   type.
 - `UploadResult`: a cancelled upload is `{ aborted: true }`, no longer `{ error: "" }`. An empty
   `error` without a `url` now shows the upload-failed message.
@@ -40,12 +45,19 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   `compareLanguageLabels`, `GROUP_ORDER` and their types) and `createClientExtensions` with
   `ClientExtensionOpts`. `createImportExtensions` and `createExportExtensions` are on
   `@ja/editor/content`; `REVOKE_OBJECT_URL_MS` and `COPY_FLASH_MS` are on `@ja/editor/pure`.
-- Callback props are lowercase: `onReady` → `onready`, `onUpdate` → `onchange`, `onError` →
-  `onerror`, `onContentError` → `oncontenterror`, `onUploadingChange` → `onuploadingchange`,
+- Callback props are lowercase: `onReady` → `onready`, `onUpdate` → `onchange`,
+  `onContentError` → `oncontenterror`, `onUploadingChange` → `onuploadingchange`,
   `onFindOpen` → `onfindopenchange`, `onUpdateDebounceMs` → `changeDebounceMs`.
+- The `onError` prop is gone. Subscribe with `onEditorError(handler)`, once for the page.
+- `EditorHandle.getJSON()` and `setJSON()` are now `getValue()` and `setValue()`. What is stored
+  is unchanged.
+- `uploadImageFile(file, url, signal, onProgress)` is now
+  `uploadImageFile(file, url, { signal, onProgress, maxBytes })`.
+- `uploadAndInsertImage(editor, file, upload, onError, signal, onProgress)` is now
+  `uploadAndInsertImage(editor, file, { upload, onError, signal, onProgress, maxBytes })`.
 - `ariaLabel` is now `aria-label` and `ariaLabelledby` is now `aria-labelledby`.
 - `onUpdate(markdown)` is now `onchange(editor)`: call `editor.getMarkdown()` or
-  `editor.getJSON()` for what you save. Nothing is serialized unless you ask, so the DEV warning
+  `editor.getValue()` for what you save. Nothing is serialized unless you ask, so the DEV warning
   about `onUpdate` on a large document is gone.
 - `readonly`, `aria-label` and `aria-labelledby` take effect when they change. Remove a
   `{#key readonly}` around the editor: it throws away the undo history.
@@ -62,25 +74,25 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   `ed-tgrid-label`, `ed-trig--lbl` → `ed-trig--label`, `code-lang-lbl` → `code-lang-label` and
   `code-lang-opt-lbl` → `code-lang-opt-label`. `ed-ic-sp` is gone; it had no effect.
 - Import from `@ja/editor` (see README for the entry points) and import `@ja/ui/tokens.css`.
-- Needs `@ja/ui` 0.4.0 or later.
+- Needs `@ja/ui` 0.5.0 or later.
 - A stored string the editor cannot load unchanged now locks it: it shows an empty, read-only
-  document, `oncontenterror` fires, and `getJSON()` returns the string as it was. This covers
+  document, `oncontenterror` fires, and `getValue()` returns the string as it was. This covers
   invalid JSON, broken structure and unknown nodes, marks, attributes or keys. Unknown
   attributes and keys used to be dropped without a word, so check stored documents before
   upgrading. The `oncontenterror` messages changed, and it no longer fires for an insert
-  refused after mount (`onerror` does).
-- `getJSON()` returns `''` only for one blank paragraph. An empty table, heading, list, quote,
+  refused after mount (`onEditorError` does).
+- `getValue()` returns `''` only for one blank paragraph. An empty table, heading, list, quote,
   code block, centred paragraph or several blank lines are now saved; they used to be `''`.
-- A pending `onchange` is no longer dropped. It runs at once on unmount, before `setJSON`
+- A pending `onchange` is no longer dropped. It runs at once on unmount, before `setValue`
   replaces the document, and when the page is hidden or closed. If `onchange` saves to a record
-  id, change the id after `setJSON` returns. A save made while the page closes needs `keepalive`
+  id, change the id after `setValue` returns. A save made while the page closes needs `keepalive`
   or `sendBeacon` to get through.
-- After unmount, `EditorHandle.getJSON()` and `getMarkdown()` return the final document. They used
+- After unmount, `EditorHandle.getValue()` and `getMarkdown()` return the final document. They used
   to return `''`, so a save from `onDestroy` could overwrite a stored document with nothing.
 - `DEFAULT_WEBLARS_UPLOAD_URL` is gone. Pass `uploadUrl` or `uploadImage`.
 - Dark mode is `data-theme="dark"`. The `.dark` class and `data-ed-theme` are no longer read.
-- `setJSON` now cancels uploads in progress and drops a pending Retry, even when the new document
-  equals the current one. Instead of echoing a saved document back through `setJSON`, keep the
+- `setValue` now cancels uploads in progress and drops a pending Retry, even when the new document
+  equals the current one. Instead of echoing a saved document back through `setValue`, keep the
   editor's own copy.
 - Pasted text is no longer turned into formatting: `**bold**`, `__init__` or `*x*` stay as
   pasted. Links are still detected, and typing the same characters still formats.
@@ -112,8 +124,8 @@ Fixed:
 - A link stored with `rel: null` rendered `target="_blank"` without `rel`.
 - Pasted and dropped tables are repaired like loaded ones.
 - A pasted code block with a language `hasSafeContentAttributes` refuses no longer keeps it.
-- `setJSON('')` clears the document. It used to keep the previous one and report an error, as
-  did `setJSON` with an invalid string, so a reused editor could save one record into another.
+- `setValue('')` clears the document. It used to keep the previous one and report an error, as
+  did `setValue` with an invalid string, so a reused editor could save one record into another.
 - A document with an unknown node used to leave a blank editable editor that saved `''`.
 - Markdown and Word import no longer refuse a whole file over a code fence such as
   `js {1,3}`: the first word is kept if it is a valid language, else none.
@@ -137,6 +149,9 @@ Fixed:
 
 ### Changed
 
+- With neither `uploadUrl` nor `uploadImage`, there is no Image button or `/image` command, and a
+  pasted or dropped image is refused with "Images can't be uploaded here." Picking a file used
+  to end in a message meant for developers.
 - A dropped image lands where it was dropped, not at the caret.
 - `/image` shows progress, Cancel and Retry, like the toolbar button.
 - The 30 s upload ceiling now counts from the last progress, so a slow upload that keeps moving
@@ -144,8 +159,7 @@ Fixed:
 - A paste from Word or Excel takes the text and ignores the picture of it on the clipboard.
 - An uploaded image is no longer left selected. If the caret has not moved, it goes to the line
   after the image, and an empty paragraph is added when there is none; otherwise the selection is
-  left alone. This applies to `uploadAndInsertImage` too, which takes a new optional seventh
-  argument that the batch path uses.
+  left alone. This applies to `uploadAndInsertImage` too.
 - Code highlighting re-reads only the block you edit. A block with no language keeps the
   detected one while you type and is detected again after a half-second pause, so a new block
   has no colours until then.
@@ -163,7 +177,7 @@ Fixed:
 - Typing just after an image was uploaded could replace it.
 - A finishing upload pulled the caret away from where the user was typing.
 - Several pasted or dropped images were inserted in reverse order.
-- An upload still running during `setJSON` put its image into the new document.
+- An upload still running during `setValue` put its image into the new document.
 - Pasting deleted `*`, `_`, `~`, `=` and backtick characters that looked like Markdown.
 - Lists pasted from Word arrived as paragraphs with typed bullets.
 - Highlights from Word and Google Docs, and Google Docs checklists, were lost on paste.

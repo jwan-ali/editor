@@ -14,6 +14,9 @@ export { default } from "./Editor.svelte";
 export { default as Editor } from "./Editor.svelte";
 export type { EditorHandle, EditorProps, EditorLabels, SlashCommandAction } from "./types";
 
+// The failures the editor contains, page-wide.
+export { onEditorError } from "./state/defer";
+
 // Menus and a host's own buttons.
 export { editorMenus } from "./editor-menus";
 export type {
@@ -34,7 +37,12 @@ export { downloadMarkdownFile, markdownFilename } from "./export-markdown";
 
 // Images.
 export { pickImageFile, uploadImageFile, uploadAndInsertImage } from "./upload";
-export type { UploadResult, UploadProgress } from "./upload";
+export type {
+  UploadResult,
+  UploadProgress,
+  UploadImageOptions,
+  UploadAndInsertOptions,
+} from "./upload";
 export { MAX_IMAGE_BYTES } from "./constants";
 
 // The styles come with `Editor.svelte`; importing them here would inject them twice.

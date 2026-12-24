@@ -341,8 +341,8 @@ suppressing it leaves a report with no diagnosis:
   document could not be read, and the validation error is the only explanation of WHY;
 - the Word exporter answering 200 with an empty document (`server/word/export.ts`) — a server
   has no status row at all;
-- a slash-command upload failure with no host `onerror` wired (`slash-command.svelte.ts`) —
-  `if (onError) onError(message); else console.error(message)` is that tier as one line.
+- the slash menu's Image row with no picker registered (`slash-command.svelte.ts`) — a wiring
+  fault that leaves the press doing nothing.
 
 Two consequences worth stating, because both are load-bearing rather than incidental. A site in
 this tier must log **once per occurrence**, never per frame or per keystroke — which is why the
@@ -355,31 +355,26 @@ DEV-gated too** — hence this seam rather than a fourth spelling. The two diffe
 report: `warnOnce` is a CONFIG fault (an unknown action id, a missing `ctx.type`), repeated
 once per fault; `reportDegradation` is a RUNTIME fault (an action threw, an upload failed).
 
-**A host can take the same events in PRODUCTION through `EditorProps.onerror`.**
-`installDegradationSink` (`state/defer.ts`) installs the host's channel, and `reportDegradation`
-calls it **before** the `DEV` (from `esm-env`) gate — the ordering is the property, because a call
-below the gate would only ever fire under Vitest. Without it the DEV-only console meant exactly
-what it was trying to avoid for the silent class: a shipped build threw the failure away and the
-user got only the live region's `ACTION_FAILED_MESSAGE`.
+**A host can take the same events in PRODUCTION through `onEditorError`** (`state/defer.ts`,
+exported from the package), and `reportDegradation` calls its handlers **before** the `DEV` (from
+`esm-env`) gate — the ordering is the property, because a call below the gate would only ever fire
+under Vitest. Without it the DEV-only console meant exactly what it was trying to avoid for the
+silent class: a shipped build threw the failure away and the user got only the live region's
+`ACTION_FAILED_MESSAGE`.
 
-Three constraints on that channel, all stated where it is installed:
+Three constraints on that channel, all stated where it is defined:
 
-- **the sinks are a MODULE-scoped REGISTRY, and a report broadcasts to every live entry** — one
-  entry per mounted editor. The failures are raised from modules with no host reference
-  (`menu-dom.ts`, `bubble-actions.ts`, `table-handles.ts`), and threading a host parameter through
-  every one of them would put an argument on functions whose design is that they take none. A
-  single "the newest mount owns the channel" pointer was the first model and it lied about two
-  editors: editor A's failure reached B's `onerror`, and B's unmount emptied the slot so A had no
-  channel afterwards. Broadcasting cannot misroute or silence, at the cost of a duplicate delivery
-  when two editors are given the SAME handler — a host that wants one report per fault shares one
-  handler.
-- **each release is ownership-checked**, like `setAriaControls`: an editor unmounting after its
-  replacement installed a sink must remove only its own entry — clearing the newer one leaves the
-  older one live rather than muting the module.
-- **the sink is called inside a `try`**, and the host hook's own throw is dropped — reporting a
-  broken error channel through the error channel is a loop.
+- **the subscriptions are PAGE-wide, and a report reaches every handler once.** The failures are
+  raised from modules with no host reference (`menu-dom.ts`, `bubble-actions.ts`,
+  `table-handles.ts`), and threading a host parameter through every one of them would put an
+  argument on functions whose design is that they take none. So the API is a module export, not a
+  prop that would claim to be about one editor.
+- **each release removes only its own subscription**, so two callers that passed the same function
+  cannot unsubscribe each other.
+- **the handler is called inside a `try`**, and its own throw is dropped — reporting a broken error
+  channel through the error channel is a loop.
 
-The console half is unchanged and is what a host with no `onerror` still gets in DEV.
+The console half is unchanged and is what a host with no `onEditorError` handler still gets in DEV.
 
 **A bare `if (DEV) console.warn(…)` is NOT one of the three, and the sites
 that still spell it are the STARTUP FENCES rather than reports.** `constants.ts` (the two
@@ -877,7 +872,7 @@ would double-step because the event still bubbles. Keep it that way.
 
 `initialValue` is read once at mount, so a post-mount change is a silent no-op.
 `state/mount-props.ts` reports it, once, on the DEV console and through `reportDegradation` — a
-production host has no console channel, so `onerror` is the only place the mistake can be seen.
+production host has no console channel, so `onEditorError` is the only place the mistake can be seen.
 One row per prop owns its snapshot, its live getter and its message. The snapshot read is
 UNCONDITIONAL, because a read inside an `DEV` (from `esm-env`) guard folds away in production and
 leaves the caller's `$effect` with no sources — it would run once and never again.

@@ -20,8 +20,10 @@ export const UPDATE_DEBOUNCE_MAX_MS = 5000;
 /** User-facing message for an editor mounted without uploadUrl/uploadImage.
  * Shared by the component wrapper, the direct uploader and the slash palette
  * so the three paths cannot drift. */
-export const UPLOAD_NOT_CONFIGURED_MESSAGE =
-  "Image upload not configured — provide uploadUrl or uploadImage.";
+export const UPLOAD_NOT_CONFIGURED_MESSAGE = "Images can't be uploaded here.";
+/** The developer's half of it, for the console. */
+export const UPLOAD_NOT_CONFIGURED_HINT =
+  "Editor: image upload is not configured — pass uploadUrl or uploadImage.";
 
 /** Image upload status line: how long a transient message stays visible.
  * Lives here (not placement.ts) with the other upload contract values. */

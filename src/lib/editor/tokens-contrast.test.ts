@@ -89,7 +89,12 @@ function token(theme: "light" | "dark", name: string): string | undefined {
     ? ((theme === "dark" ? dark.get(name) : undefined) ?? light.get(name))
     : ((theme === "dark" ? kitDark.get(name) : undefined) ?? kitLight.get(name));
   const reference = value && /^var\((--[\w-]+)\)$/.exec(value);
-  return reference ? token(theme, reference[1]!) : value;
+  if (reference) return token(theme, reference[1]!);
+  // The kit's state washes: a colour mixed into `transparent` is that colour at that alpha.
+  const wash =
+    value && /^color-mix\(in srgb, var\((--[\w-]+)\) ([\d.]+)%, transparent\)$/.exec(value);
+  const ink = wash && toRgba(token(theme, wash[1]!) ?? "");
+  return ink ? `rgb(${ink.r} ${ink.g} ${ink.b} / ${wash[2]}%)` : value;
 }
 
 type Rgba = { r: number; g: number; b: number; a: number };
@@ -196,7 +201,10 @@ describe.each(["light", "dark"] as const)("%s tokens", (theme) => {
       // into a no-op that reports green for a colour nobody measures.
       expect(fgValue, `${pair.fg} is not declared in tokens.css`).toBeDefined();
       expect(bgValue, `${pair.bg} is not declared in tokens.css`).toBeDefined();
-      const bg = toRgba(bgValue as string);
+      const raw = toRgba(bgValue as string);
+      // A translucent fill is measured as it paints, over the panel it sits on.
+      const surface = toRgba(token(theme, "--ed-popover-bg") as string);
+      const bg = raw && surface && over(raw, surface);
       const fg = toRgba(fgValue as string);
       expect(bg, `${pair.bg} (${bgValue}) is not a measurable colour`).not.toBeNull();
       expect(fg, `${pair.fg} (${fgValue}) is not a measurable colour`).not.toBeNull();

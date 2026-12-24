@@ -74,7 +74,7 @@ describe("what saves as ''", () => {
     "an empty document: %j",
     async (stored) => {
       const { fns, onContentError } = await mount(stored);
-      expect(fns.getJSON()).toBe("");
+      expect(fns.getValue()).toBe("");
       expect(onContentError).not.toHaveBeenCalled();
     },
   );
@@ -91,9 +91,9 @@ describe("what saves as ''", () => {
     ["two blank lines", [para(), para()]],
   ])("but not an empty %s, which survives save and reload", async (_, content) => {
     const { fns } = await mount(doc(...content));
-    const saved = fns.getJSON();
+    const saved = fns.getValue();
     expect(saved).not.toBe("");
-    expect((await mount(saved)).fns.getJSON()).toBe(saved);
+    expect((await mount(saved)).fns.getValue()).toBe(saved);
   });
 });
 
@@ -128,7 +128,7 @@ const EVERYTHING = doc(
       },
       {
         type: "tableRow",
-        // The header's widths: `setJSON` copies a column's width to every row.
+        // The header's widths: `setValue` copies a column's width to every row.
         content: [
           tableCell("tableCell", { colwidth: [120] }),
           tableCell("tableCell", { colwidth: [80] }),
@@ -141,11 +141,11 @@ const EVERYTHING = doc(
 describe("a document that loads", () => {
   it("saves the same string it was saved as", async () => {
     const first = await mount(EVERYTHING);
-    const saved = first.fns.getJSON();
+    const saved = first.fns.getValue();
     const second = await mount(saved);
-    expect(second.fns.getJSON()).toBe(saved);
-    second.fns.setJSON(saved);
-    expect(second.fns.getJSON()).toBe(saved);
+    expect(second.fns.getValue()).toBe(saved);
+    second.fns.setValue(saved);
+    expect(second.fns.getValue()).toBe(saved);
     expect(first.onContentError).not.toHaveBeenCalled();
     expect(second.onContentError).not.toHaveBeenCalled();
     expect(second.editor.isEditable).toBe(true);
@@ -168,7 +168,7 @@ describe("a document that loads", () => {
     expect(schemaFault(JSON.parse(imported) as JSONContent, schema)).toBeNull();
     const { fns, onContentError } = await mount(imported);
     expect(onContentError).not.toHaveBeenCalled();
-    expect(fns.getJSON()).not.toBe("");
+    expect(fns.getValue()).not.toBe("");
   });
 
   it("is not refused for an unknown field that holds nothing", async () => {
@@ -176,7 +176,7 @@ describe("a document that loads", () => {
       doc({ type: "paragraph", attrs: { indent: null }, content: [text("x")] }),
     );
     expect(onContentError).not.toHaveBeenCalled();
-    expect(fns.getJSON()).toContain('"x"');
+    expect(fns.getValue()).toContain('"x"');
   });
 });
 
@@ -197,14 +197,14 @@ const REFUSED: [string, string][] = [
 ];
 
 describe.each(REFUSED)("a stored string with %s", (_, stored) => {
-  it.each(["at mount", "through setJSON"])("is kept and locks the editor %s", async (via) => {
+  it.each(["at mount", "through setValue"])("is kept and locks the editor %s", async (via) => {
     const atMount = via === "at mount";
     const { editor, fns, onContentError, onUpdate, onLockChange } = await mount(
       atMount ? stored : doc(para(text("PREVIOUS"))),
     );
-    if (!atMount) fns.setJSON(stored);
+    if (!atMount) fns.setValue(stored);
 
-    expect(fns.getJSON()).toBe(stored);
+    expect(fns.getValue()).toBe(stored);
     expect(editor.getText()).toBe("");
     expect(editor.isEditable).toBe(false);
     expect(editor.view.dom.getAttribute("aria-readonly")).toBe("true");
@@ -215,26 +215,26 @@ describe.each(REFUSED)("a stored string with %s", (_, stored) => {
     editor.commands.undo();
     await nextFrame();
     expect(editor.getText()).toBe("");
-    expect(fns.getJSON()).toBe(stored);
+    expect(fns.getValue()).toBe(stored);
     expect(onUpdate).not.toHaveBeenCalled();
   });
 });
 
 describe("leaving the lock", () => {
-  it.each(["", doc(para(text("next")))])("setJSON(%j) unlocks", async (next) => {
+  it.each(["", doc(para(text("next")))])("setValue(%j) unlocks", async (next) => {
     const { editor, fns, onLockChange } = await mount("# Title");
-    fns.setJSON(next);
+    fns.setValue(next);
     expect(editor.isEditable).toBe(true);
     expect(editor.view.dom.hasAttribute("aria-readonly")).toBe(false);
     expect(onLockChange).toHaveBeenLastCalledWith(false);
     editor.commands.insertContent("typed ");
-    expect(fns.getJSON()).toContain("typed");
+    expect(fns.getValue()).toContain("typed");
   });
 
   it("leaves a readonly editor readonly", async () => {
     const { editor, fns } = await mount("# Title", true);
-    expect(fns.getJSON()).toBe("# Title");
-    fns.setJSON(doc(para(text("next"))));
+    expect(fns.getValue()).toBe("# Title");
+    fns.setValue(doc(para(text("next"))));
     expect(editor.isEditable).toBe(false);
     expect(editor.view.dom.getAttribute("aria-readonly")).toBe("true");
   });
@@ -242,8 +242,8 @@ describe("leaving the lock", () => {
   it("cannot be undone back into the document the refusal replaced", async () => {
     const { editor, fns } = await mount(doc(para(text("first"))));
     editor.commands.insertContent("edit ");
-    fns.setJSON("# Title");
-    fns.setJSON(doc(para(text("next"))));
+    fns.setValue("# Title");
+    fns.setValue(doc(para(text("next"))));
     editor.commands.undo();
     expect(editor.getText()).toBe("next");
   });

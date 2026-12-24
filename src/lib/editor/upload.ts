@@ -13,6 +13,7 @@ import {
   NON_IMAGE_MESSAGE,
   SVG_NOT_SUPPORTED_MESSAGE,
   UNSUPPORTED_IMAGE_MESSAGE,
+  UPLOAD_NOT_CONFIGURED_HINT,
   UPLOAD_NOT_CONFIGURED_MESSAGE,
   imageTooLargeMessage,
   imageUploadHttpMessage,
@@ -424,7 +425,7 @@ function uploadImageFileViaXhr(
       if (xhr.status === 0) {
         // DEV-only, per `state/defer.ts`'s console policy: the status row is
         // the user-facing report, and an upload failure is not the
-        // silent-forever class `onError` exists for.
+        // silent-forever class `onEditorError` exists for.
         if (DEV) console.error(uploadFailedMessage("xhr"), new Error("XHR status 0"));
         finish({ error: timedOut() ? IMAGE_UPLOAD_TIMEOUT_MESSAGE : IMAGE_UPLOAD_FAILED_MESSAGE });
         return;
@@ -492,6 +493,15 @@ export function uploadRefusalFor(file: File, maxBytes = MAX_IMAGE_BYTES): string
   return null;
 }
 
+export type UploadImageOptions = {
+  /** Aborting it stops the request, which then resolves to `{ aborted: true }`. */
+  signal?: AbortSignal;
+  /** Supplying it reports real progress, over XHR instead of `fetch`. */
+  onProgress?: (p: UploadProgress) => void;
+  /** The largest file accepted. Default 5 MB. */
+  maxBytes?: number;
+};
+
 /** Upload an image file and return the inserted URL or an error message.
  * `url` must be supplied by the host (no portable default). Passing an
  * empty string is treated as "not configured" by the editor's wrapper — this
@@ -502,14 +512,13 @@ export function uploadRefusalFor(file: File, maxBytes = MAX_IMAGE_BYTES): string
 export async function uploadImageFile(
   file: File,
   uploadUrl: string,
-  signal?: AbortSignal,
-  /** Supply this to get real upload progress, and the XHR transport with it.
-   * Omit it and the `fetch` path below runs unchanged. */
-  onProgress?: (p: UploadProgress) => void,
-  maxBytes = MAX_IMAGE_BYTES,
+  { signal, onProgress, maxBytes = MAX_IMAGE_BYTES }: UploadImageOptions = {},
 ): Promise<UploadResult> {
   if (signal?.aborted) return { aborted: true };
-  if (!uploadUrl) return { error: UPLOAD_NOT_CONFIGURED_MESSAGE };
+  if (!uploadUrl) {
+    if (DEV) console.warn(UPLOAD_NOT_CONFIGURED_HINT);
+    return { error: UPLOAD_NOT_CONFIGURED_MESSAGE };
+  }
   const refused = uploadRefusalFor(file, maxBytes);
   if (refused) return { error: refused };
   const requestController = new AbortController();
@@ -588,12 +597,37 @@ export async function uploadImageFile(
     if (signal?.aborted) return { aborted: true };
     if (timedOut || isAbortError) return { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE };
     // DEV-only, like the XHR arm's three: the returned message IS the status row,
-    // and an upload failure is not the silent-forever class `onError` exists for.
+    // and an upload failure is not the silent-forever class `onEditorError` exists for.
     if (DEV) console.error(uploadFailedMessage("fetch"), err);
     return { error: IMAGE_UPLOAD_FAILED_MESSAGE };
   } finally {
     release();
   }
+}
+
+export type UploadAndInsertOptions = {
+  /** The transport, with the same arguments as the `uploadImage` prop. */
+  upload: (
+    file: File,
+    signal?: AbortSignal,
+    onProgress?: (p: UploadProgress) => void,
+  ) => Promise<UploadResult>;
+  /** Receives the message to show when nothing was inserted, except after an abort. */
+  onError: (message: string) => void;
+  signal?: AbortSignal;
+  /** Passed on to `upload`. */
+  onProgress?: (p: UploadProgress) => void;
+  /** The largest file accepted. Default 5 MB. */
+  maxBytes?: number;
+};
+
+/** Upload `file` and insert it at the caret; `true` when the image is in the document. */
+export function uploadAndInsertImage(
+  editor: Editor,
+  file: File,
+  options: UploadAndInsertOptions,
+): Promise<boolean> {
+  return uploadAndInsertImageAt(editor, file, options);
 }
 
 /**
@@ -615,28 +649,12 @@ export async function uploadImageFile(
  * settles leaves `imageUploading` pinned true for the editor's lifetime.
  * See docs/details/editor-upload.md.
  */
-export async function uploadAndInsertImage(
+export async function uploadAndInsertImageAt(
   editor: Editor,
   file: File,
-  /**
-   * The transport. It takes the progress channel as its THIRD argument, which
-   * is the same slot `EditorProps#uploadImage` uses — so a host that wired a
-   * three-argument `uploadImage` to this module gets progress for free, and
-   * one that did not is unaffected.
-   */
-  upload: (
-    file: File,
-    signal?: AbortSignal,
-    onProgress?: (p: UploadProgress) => void,
-  ) => Promise<UploadResult>,
-  onError: (message: string) => void,
-  signal?: AbortSignal,
-  /** Forwarded to `upload` verbatim. `undefined` means the caller wants no bar,
-   * and the built-in uploader then runs its `fetch` path unchanged. */
-  onProgress?: (p: UploadProgress) => void,
+  { upload, onError, signal, onProgress, maxBytes = MAX_IMAGE_BYTES }: UploadAndInsertOptions,
   /** Shared by a batch, so its images keep their order. The caller releases it. */
   shared?: InsertAnchor,
-  maxBytes = MAX_IMAGE_BYTES,
 ): Promise<boolean> {
   if (signal?.aborted) return false;
   // The ceiling, applied to the HOST's transport too. This is the half

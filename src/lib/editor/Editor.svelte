@@ -10,12 +10,13 @@
 		EDITOR_LOAD_FAILED_MESSAGE,
 		EDITOR_LOADING_MESSAGE,
 		EDITOR_MORE_BELOW_LABEL,
-		EDITOR_RETRY_LABEL
+		EDITOR_RETRY_LABEL,
+		UPLOAD_NOT_CONFIGURED_HINT,
+		UPLOAD_NOT_CONFIGURED_MESSAGE
 	} from './constants';
 	import {
 		callHostCallback,
 		fireAndForget,
-		installDegradationSink,
 		reportDegradation
 	} from './state/defer';
 	import { track } from './state/track';
@@ -80,7 +81,6 @@
 		onchange,
 		changeDebounceMs = 0,
 		onfindopenchange,
-		onerror,
 		oncontenterror,
 		onuploadingchange,
 		uploadImage,
@@ -117,7 +117,6 @@
 			onchange,
 			changeDebounceMs,
 			onfindopenchange,
-			onerror,
 			oncontenterror,
 			onuploadingchange,
 			uploadImage,
@@ -153,11 +152,10 @@
 	let tableHandles = $state<ReturnType<typeof TableHandles> | undefined>();
 
 	// Portable upload: no baked-in endpoint. A host supplies `uploadUrl` or
-	// `uploadImage`, and the third argument selects the XHR transport (fetch
-	// cannot report progress). The not-configured message routes to the status
-	// UI through `uploadAndInsertImage`'s onError in BOTH consumers, so no direct
-	// status write is needed here; the session signal aborts the built-in fetch
-	// on teardown. See docs/details/editor-upload.md.
+	// `uploadImage`, and passing `onProgress` selects the XHR transport (fetch
+	// cannot report progress). With neither, `canUploadImage` below takes the
+	// Image controls away and refuses pasted files. The session signal aborts the
+	// built-in fetch on teardown. See docs/details/editor-upload.md.
 	// ONE call: `uploadImageFile` already owns the abort sentinel, the
 	// not-configured message and every refusal gate, so restating them here was a
 	// second copy of the same contract (and the copy is the one that would rot).
@@ -166,8 +164,15 @@
 	const doUpload = $derived(
 		uploadImage ??
 			((file: File, signal?: AbortSignal, onProgress?: (p: UploadProgress) => void) =>
-				uploadImageFile(file, uploadUrl ?? '', signal, onProgress, maxImageBytes))
+				uploadImageFile(file, uploadUrl ?? '', {
+					signal,
+					onProgress,
+					maxBytes: maxImageBytes
+				}))
 	);
+
+	// With neither prop there is nowhere to send a file, so Image is not offered.
+	const canUploadImage = $derived(Boolean(uploadImage || uploadUrl));
 
 	// The mount's failure as ONE value: `null` is "no failure", and the object
 	// carries the message the Retry row shows. Two fields (`mountFailed` beside a
@@ -407,7 +412,7 @@
 			snapshot: mountInitialValue,
 			live: () => initialValue ?? '',
 			message:
-				'`initialValue` is read once at mount. Changing it after mount has no effect — drive updates via `EditorHandle.setJSON` instead.'
+				'`initialValue` is read once at mount. Changing it after mount has no effect — drive updates via `EditorHandle.setValue` instead.'
 		}
 	});
 	$effect(() => mountOnlyGuard.check());
@@ -442,7 +447,7 @@
 				// Before the editor exists there is only what the host passed in, unchanged.
 				(event as FormDataEvent).formData.append(
 					name,
-					instance ? instance.handle.getJSON() : mountInitialValue
+					instance ? instance.handle.getValue() : mountInitialValue
 				);
 			},
 			{ signal: listeners.signal }
@@ -487,14 +492,6 @@
 		// module-level browser-wide flag the `kbShortcut`/`ariaShortcut` defaults
 		// read, in the same call.
 		toolbar.markPlatformReady();
-		// The host's degradation channel, installed UNCONDITIONALLY: the sink reads
-		// `onError` live, so a handler a host adds later takes effect without a
-		// remount, and a host with no handler pays an optional call. The registry
-		// keeps ONE entry per mounted editor and the release is ownership-checked,
-		// so neither a second editor's mount nor its unmount can mute this one.
-		const releaseDegradationSink = installDegradationSink((message, error) =>
-			onerror?.(message, error)
-		);
 		// Synchronous part first: the pointer handlers must be live even while
 		// the editor's dynamic imports are still loading (teardown unmounts them).
 		const detachListeners = attachDocListeners({ panel, bubble, tooltip });
@@ -525,6 +522,7 @@
 				}),
 				getMenus: () => activeMenus,
 				getSlashCommands: () => slashCommands,
+				canUploadImage: () => canUploadImage,
 				containerEl,
 				wrapEl,
 				focusTableHandle: () => tableHandles?.focusCaretHandle() ?? false,
@@ -536,6 +534,11 @@
 				// post-mount takes effect without remounting. onchange goes one
 				// step further as a getter: presence is evaluated per delivery.
 				onImageFiles: (files, at) => {
+					if (!canUploadImage) {
+						if (DEV) console.warn(UPLOAD_NOT_CONFIGURED_HINT);
+						showImageStatus(UPLOAD_NOT_CONFIGURED_MESSAGE);
+						return;
+					}
 					// `.catch` here rather than inside `uploadAndInsertFiles`: this is
 					// the paste/drop path, and a `void promise` with no handler is an
 					// unhandled-rejection seam — a future throw inside that function
@@ -575,7 +578,7 @@
 					//
 					// Through `reportDegradation`, not a bare `console.error`: this is
 					// the module's most user-visible failure, and the one a host
-					// monitoring `onError` could previously not see at all (the console
+					// monitoring `onEditorError` could previously not see at all (the console
 					// half of the seam stays DEV-only).
 					if (epoch !== mountEpoch) return;
 					mountFailure = { detail: err instanceof Error ? err.message : String(err) };
@@ -594,8 +597,6 @@
 			detachListeners();
 			instance?.teardown();
 			instance = null;
-			// After the teardown: it delivers a last `onchange`, whose throw must reach `onerror`.
-			releaseDegradationSink();
 			moreBelow.destroy();
 			toolbarSize.destroy();
 			uploadState.destroy();
@@ -632,6 +633,7 @@
 			{toolbar}
 			{withEditor}
 			{pickImage}
+			{canUploadImage}
 			imageUploading={uploadState.imageUploading}
 			{ready}
 			{disabled}

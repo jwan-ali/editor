@@ -187,7 +187,7 @@ describe("name", () => {
 
   it("adds the document to the form's data, under that name", async () => {
     const m = await open({ name: "body", initialValue: written });
-    expect(m.formData()).toEqual([["body", m.handle.getJSON()]]);
+    expect(m.formData()).toEqual([["body", m.handle.getValue()]]);
   });
 
   it("submits a refused document unchanged", async () => {
@@ -213,8 +213,8 @@ describe("the handle", () => {
   it("reports an empty document and takes null to clear it", async () => {
     const m = await open({ initialValue: docOf(paragraph("text")) });
     expect(m.handle.isEmpty()).toBe(false);
-    m.handle.setJSON(null);
+    m.handle.setValue(null);
     expect(m.handle.isEmpty()).toBe(true);
-    expect(m.handle.getJSON()).toBe("");
+    expect(m.handle.getValue()).toBe("");
   });
 });

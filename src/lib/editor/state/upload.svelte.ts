@@ -15,7 +15,7 @@ import {
   pickImageFile,
   progressIsMeasurable,
   progressPercent,
-  uploadAndInsertImage,
+  uploadAndInsertImageAt,
   uploadRefusalFor,
   type UploadProgress,
   type UploadResult,
@@ -565,9 +565,8 @@ export function createUploadState(opts: {
     // `if (file && editor)` below leaves the user with a picked image, no
     // status row, no upload and no explanation: a dialog that cannot do
     // anything is worse than a refusal, because it looks like it worked.
-    // `UPLOAD_NOT_CONFIGURED_MESSAGE` would be the wrong report — that one
-    // tells the host to pass an `uploadUrl`, and the host plainly has one;
-    // what is missing is the editor. The shipped toolbar cannot reach this
+    // `UPLOAD_NOT_CONFIGURED_MESSAGE` would be the wrong report — the host
+    // may well have an uploader; what is missing is the editor. The shipped toolbar cannot reach this
     // (it is `inert` before mount), so a DEV warning names the wiring fault
     // rather than inventing a user-facing string for a path no user can
     // take.
@@ -689,15 +688,17 @@ export function createUploadState(opts: {
     };
     const anchor = at === undefined ? undefined : createInsertAnchor(editor, at);
     try {
-      const ok = await uploadAndInsertImage(
+      const ok = await uploadAndInsertImageAt(
         editor,
         file,
-        opts.doUpload,
-        report,
-        signal,
-        progressChannel(signal),
+        {
+          upload: opts.doUpload,
+          onError: report,
+          signal,
+          onProgress: progressChannel(signal),
+          maxBytes: opts.getMaxBytes?.(),
+        },
         anchor,
-        opts.getMaxBytes?.(),
       );
       // `liveEditor(editor)`, not a raw `!editor.isDestroyed`: the await
       // above can land after teardown, and
@@ -791,15 +792,17 @@ export function createUploadState(opts: {
         // bytes are still on the field until its first event arrives, and
         // the row would draw them as this file's.
         progress = null;
-        const ok = await uploadAndInsertImage(
+        const ok = await uploadAndInsertImageAt(
           editor,
           file,
-          opts.doUpload,
-          collectError,
-          signal,
-          report,
+          {
+            upload: opts.doUpload,
+            onError: collectError,
+            signal,
+            onProgress: report,
+            maxBytes: opts.getMaxBytes?.(),
+          },
           anchor,
-          opts.getMaxBytes?.(),
         );
         // The file is DONE either way — a failure consumed the same time a
         // success did, and the batch moves on. Counting only the

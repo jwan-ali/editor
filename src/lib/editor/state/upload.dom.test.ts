@@ -235,7 +235,7 @@ describe("upload state", () => {
     // Declarations are not calls.
     const HANDLED = /(?:await|return|yield|fireAndForget\s*\(\s*)$/;
     const bare = [
-      ...src.matchAll(/(uploadAndInsert|uploadAndInsertFiles|uploadAndInsertImage)\s*\(/g),
+      ...src.matchAll(/(uploadAndInsert|uploadAndInsertFiles|uploadAndInsertImageAt)\s*\(/g),
     ]
       .map((m) => ({
         name: m[1],
@@ -958,7 +958,7 @@ describe("uploadAndInsert guards its whole post-await block", () => {
     // be the pre-await guard that already existed and the post-await writes
     // would again be uncovered.
     expect(guard, "the guard is the post-await one").toBeGreaterThan(
-      b.indexOf("await uploadAndInsertImage"),
+      b.indexOf("await uploadAndInsertImageAt"),
     );
   });
 });

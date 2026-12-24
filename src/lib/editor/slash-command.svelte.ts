@@ -38,7 +38,7 @@ import {
 } from "@lucide/svelte";
 import SlashCommandList from "./components/SlashCommandList.svelte";
 import { runSettled } from "./actions";
-import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_MESSAGE } from "./constants";
+import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_HINT } from "./constants";
 import { warnOnce } from "./editor-menus";
 import { asElement, syncPortalTheme } from "./menu-dom";
 import { liveEditor } from "./panel-focus";
@@ -273,7 +273,7 @@ export const slashCommands: SlashCommandItem[] = [
       if (!liveEditor(editor)) return;
       const pick = getSlashImageHandler(editor);
       if (!pick) {
-        console.error(UPLOAD_NOT_CONFIGURED_MESSAGE);
+        console.error(UPLOAD_NOT_CONFIGURED_HINT);
         return;
       }
       const popupState = popupStates.get(editor) ?? null;
@@ -685,6 +685,8 @@ type SlashCommandOptions = {
   /** This editor's own commands, shown after `commands`. */
   getHostCommands?: () => readonly SlashCommandAction[] | undefined;
   onHostCommandFailed?: () => void;
+  /** `false` leaves the Image row out. */
+  canUploadImage?: () => boolean;
 };
 
 export const SlashCommand = Extension.create<SlashCommandOptions>({
@@ -705,14 +707,20 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
     // Rebuilt only for a new array: rows are keyed by identity, and the filter's cache by the
     // list's. Held per editor, because a row reports its failure to the editor it ran in.
     let host: readonly SlashCommandAction[] | undefined;
+    let images = true;
     let catalog = this.options.commands;
     const currentCatalog = (): SlashCommandItem[] => {
       const next = this.options.getHostCommands?.();
-      if (next !== host) {
+      const nextImages = this.options.canUploadImage?.() ?? true;
+      if (next !== host || nextImages !== images) {
         host = next;
+        images = nextImages;
+        const builtIn = images
+          ? this.options.commands
+          : this.options.commands.filter((item) => item.id !== IMAGE_COMMAND_ID);
         catalog = Array.isArray(next)
-          ? [...this.options.commands, ...hostCommandRows(next, this.options.onHostCommandFailed)]
-          : this.options.commands;
+          ? [...builtIn, ...hostCommandRows(next, this.options.onHostCommandFailed)]
+          : builtIn;
       }
       return catalog;
     };

@@ -547,7 +547,7 @@ describe("extensions factories", () => {
     // INLINE MARKDOWN on the way back in, turning an untrusted alt into
     // structure.
     //
-    // Reachable without a hostile host: `EditorFns.setJSON` only checks
+    // Reachable without a hostile host: `EditorHandle.setValue` only checks
     // `type === 'doc'` (`mount-editor.ts`), so any document that did not come
     // through `hasSafeContentAttributes` — a Word import, an `internals` seam
     // caller — serializes through here.

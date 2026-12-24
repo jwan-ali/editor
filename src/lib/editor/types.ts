@@ -33,25 +33,25 @@ export type SlashCommandAction = {
 };
 
 /** The handle `onready` and `onchange` pass to the host. After unmount the getters still return
- * the final document, and `setJSON` and `focus` are silent no-ops. */
+ * the final document, and `setValue` and `focus` are silent no-ops. */
 export type EditorHandle = {
   /** Stored-document JSON, `''` for one blank paragraph. While a refused string holds the
    * editor locked, that string, unchanged. */
-  getJSON: () => string;
+  getValue: () => string;
   /** One-way serialization (tiptap markdown): the form's markdown tab is a read-only view. */
   getMarkdown: () => string;
   /** Replace the document. A string that cannot be loaded unchanged locks the editor over an
    * empty document and surfaces via `oncontenterror` (never throws); the next one that loads
    * unlocks it. Empty/whitespace-only input clears to an empty doc silently (the
-   * symmetric inverse of `getJSON() === ''`) — it is not corruption.
+   * symmetric inverse of `getValue() === ''`) — it is not corruption.
    * The replacement applies with `emitUpdate: false`, so `onchange` does
    * NOT fire for it: a programmatic restore never flips the host's dirty
    * flag. A pending `onchange` for the OUTGOING document runs first, from inside this
-   * call, so change the record it saves to after `setJSON` returns. It also cancels uploads in
+   * call, so change the record it saves to after `setValue` returns. It also cancels uploads in
    * progress and drops a pending Retry. Undo still returns to the previous document (it is a normal
    * undoable transaction, just without the update event). */
-  setJSON: (json: string | null) => void;
-  /** `true` when `getJSON()` is `''`, without serializing the document. */
+  setValue: (json: string | null) => void;
+  /** `true` when `getValue()` is `''`, without serializing the document. */
   isEmpty: () => boolean;
   /** Move focus to the document. No-op while disabled. */
   focus: () => void;
@@ -184,7 +184,7 @@ export type EditorLabels = {
  * not expressible here without replacing that mechanism. */
 export type EditorProps = {
   /** Read once at mount: later changes are ignored — drive post-mount updates via
-   * `EditorHandle.setJSON`. `null` is an empty document. */
+   * `EditorHandle.setValue`. `null` is an empty document. */
   initialValue?: string | null;
   /** A view of the document: no toolbar or table handles, links open or copy, find still
    * works. Switching delivers a pending `onchange` and cancels uploads; undo and caret stay. */
@@ -194,7 +194,7 @@ export type EditorProps = {
   disabled?: boolean;
   /** `id` of the editing surface. */
   id?: string;
-  /** Adds `getJSON()` under this name to the surrounding form's data, when that is collected.
+  /** Adds `getValue()` under this name to the surrounding form's data, when that is collected.
    * Until the editor has loaded it adds `initialValue` unchanged. An image still uploading is
    * not in it: block the submit while `onuploadingchange` says `true`. */
   name?: string;
@@ -210,13 +210,13 @@ export type EditorProps = {
   "aria-labelledby"?: string;
   /** The editor is wired: hands over the read/write surface for its document.
    * **A throw from this handler is CONTAINED** like every other host callback —
-   * reported through `onerror` plus the DEV console, and the editor stays mounted:
+   * reported through `onEditorError` plus the DEV console, and the editor stays mounted:
    * it is a host coding error, not a failed mount. */
   onready?: (editor: EditorHandle) => void;
   /** Fires on doc-change transactions (not selection-only), at most once per frame. Nothing is
    * serialized unless the handler asks the handle for it. Read live, and NOT fired for
-   * programmatic `setJSON` restores, so a dirty flag tracks user edits only. A pending call runs
-   * at once on unmount, before `setJSON` and when the page is hidden or closed, so a save must
+   * programmatic `setValue` restores, so a dirty flag tracks user edits only. A pending call runs
+   * at once on unmount, before `setValue` and when the page is hidden or closed, so a save must
    * be able to outlive the page (`keepalive`). */
   onchange?: (editor: EditorHandle) => void;
   /** Quiet period before `onchange`, in ms. `0` (default) keeps the per-frame
@@ -225,18 +225,11 @@ export type EditorProps = {
   changeDebounceMs?: number;
   /** The find bar opened or closed while `readonly`. */
   onfindopenchange?: (open: boolean) => void;
-  /** The module's non-user-facing failures — the class that degrades silently and
-   * forever (a detached anchor, a thrown band command or host callback). `message`
-   * is unprefixed; `error` is the caught value when there was one. Read LIVE and
-   * delivered to EVERY mounted editor's handler, so two editors sharing one hear a
-   * fault twice; a throw from it is swallowed. Not `oncontenterror`, which is about
-   * the DOCUMENT. See docs/details/editor-public-surface.md §`onerror`. */
-  onerror?: (message: string, error?: unknown) => void;
-  /** A refused `initialValue` or `setJSON` string: the editor shows an empty, locked
+  /** A refused `initialValue` or `setValue` string: the editor shows an empty, locked
    * document and hands the message here; omit to fall back to a console.warn
    * breadcrumb. `getMarkdown()` is `''` while locked, so do not save it then. */
   oncontenterror?: (message: string) => void;
-  /** An image upload started (`true`) or ended, the file dialog excluded. `getJSON()` lacks
+  /** An image upload started (`true`) or ended, the file dialog excluded. `getValue()` lacks
    * the image until it ends, so hold a save while `true`. Also `false` on unmount. */
   onuploadingchange?: (uploading: boolean) => void;
   /** Override image upload. Receives the upload-session signal (the built-in fetch

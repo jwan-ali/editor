@@ -672,6 +672,8 @@ type ClientExtensionOpts = {
   getSlashCommands?: () => EditorProps["slashCommands"];
   /** One of them failed. */
   onSlashCommandFailed?: () => void;
+  /** Whether the palette offers Image, read with the commands. */
+  canUploadImage?: () => boolean;
 };
 
 /**
@@ -802,6 +804,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
       slashMod.SlashCommand.configure({
         getHostCommands: opts.getSlashCommands,
         onHostCommandFailed: opts.onSlashCommandFailed,
+        canUploadImage: opts.canUploadImage,
       }),
     );
   }

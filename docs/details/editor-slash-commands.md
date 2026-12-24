@@ -57,6 +57,8 @@ shared between editors and a new array shows on the next keystroke.
 - **The list is rebuilt only for a new array,** because rows are keyed by identity
   and the filter's cache by the list's. It is held per editor, not per array: two
   editors may share one array, and each row reports its failure to its own editor.
+- **The Image row is left out while there is no uploader** (`canUploadImage`, read with the
+  commands), and comes back when `uploadImage` or `uploadUrl` is set.
 - **A row without an icon keeps the icon's place, and one without a description
   renders no description span** and no `aria-describedby`.
 

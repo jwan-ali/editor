@@ -99,7 +99,7 @@ export function createStoredDocument(host: DocumentHost) {
   let replacing = false;
 
   return {
-    /** What `getJSON` must hand back instead of the document, or `null`. */
+    /** What `getValue` must hand back instead of the document, or `null`. */
     get held() {
       return held;
     },

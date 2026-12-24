@@ -134,7 +134,8 @@
 }
 .tiptap-wrap .tbl-handle:is(:hover, :focus-visible, .is-open, .is-dragging)::before {
   border-radius: var(--ed-radius-sm);
-  background: var(--ed-accent-bg);
+  /* Solid, not the hover wash: the handle floats over the document. */
+  background: var(--ed-muted-bg);
   border-color: var(--ed-ring);
   box-shadow: var(--ed-shadow-sm);
 }

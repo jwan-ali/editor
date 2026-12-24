@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Editor } from "@tiptap/core";
 import { createBandDrag } from "./band-drag.svelte";
-import { installDegradationSink } from "./defer";
+import { onEditorError } from "./defer";
 import { ACTION_FAILED_MESSAGE, bandEdgeMessage, bandMovedMessage } from "../constants";
 import type { HandlePosition } from "../table-handles";
 
@@ -172,7 +172,7 @@ describe("a committed move", () => {
     const s = setup();
     vi.spyOn(console, "error").mockImplementation(() => {});
     const sink = vi.fn();
-    const release = installDegradationSink(sink);
+    const release = onEditorError(sink);
     try {
       tables.dropTargetIndex.mockReturnValue(2);
       tables.moveBandTo.mockRejectedValue(new Error("chunk"));

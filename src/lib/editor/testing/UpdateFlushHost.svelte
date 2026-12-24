@@ -16,7 +16,7 @@
 		shown = false;
 	}
 
-	onDestroy(() => (log.onDestroyJSON = fns?.getJSON()));
+	onDestroy(() => (log.onDestroyJSON = fns?.getValue()));
 </script>
 
 {#if shown}

@@ -37,7 +37,7 @@ describe("editorMenus config", () => {
   });
 
   it("the built-ins carry the flags their rows need", () => {
-    const flagged = (flag: "pressed" | "needsSafeHref" | "copies" | "readonly") =>
+    const flagged = (flag: "pressed" | "needsSafeHref" | "copies" | "showInReadonly") =>
       Object.values(contextMenuRegistry)
         .filter((action) => action[flag])
         .map((action) => action.id)
@@ -49,11 +49,11 @@ describe("editorMenus config", () => {
     );
     expect(flagged("needsSafeHref")).toEqual(["copy", "open"]);
     expect(flagged("copies")).toEqual(["copy", "copyText"]);
-    expect(flagged("readonly")).toEqual(["copy", "copyText", "open"]);
+    expect(flagged("showInReadonly")).toEqual(["copy", "copyText", "open"]);
     // A readonly list offering a mutating action would be dropped at render.
     for (const type of ["link", "image", "text"] as const) {
       for (const id of editorMenus[type].readonly) {
-        expect(contextMenuRegistry[id]?.readonly, `${type}.${id}`).toBe(true);
+        expect(contextMenuRegistry[id]?.showInReadonly, `${type}.${id}`).toBe(true);
       }
     }
   });
@@ -298,9 +298,9 @@ describe("withHostActions", () => {
     expect(contextMenuRegistry.translate).toBeUndefined();
   });
 
-  it("offers it in readonly only with `readonly: true`", () => {
+  it("offers it in readonly only with `showInReadonly: true`", () => {
     expect(ids(withHostActions(editorMenus, [own()]), "text", true)).not.toContain("translate");
-    const flagged = withHostActions(editorMenus, [own({ readonly: true })]);
+    const flagged = withHostActions(editorMenus, [own({ showInReadonly: true })]);
     expect(ids(flagged, "text", true)).toContain("translate");
   });
 

@@ -19,7 +19,8 @@ async function open(initial: EditorProps) {
   document.body.appendChild(target);
   const host = mount(ModeHost, {
     target,
-    props: { initial: { ...initial, onready: () => (ready = true) } },
+    // With an uploader, so the menu has all its rows.
+    props: { initial: { uploadUrl: "/upload", ...initial, onready: () => (ready = true) } },
   });
   await vi.waitFor(() => expect(ready).toBe(true), { timeout: 20_000 });
   flushSync();

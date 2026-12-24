@@ -37,7 +37,7 @@ describe("a pending onUpdate", () => {
     await m.close();
     expect(m.log.saves).toEqual([["a", "last words"]]);
     expect(m.log.onDestroyJSON).toContain("last words");
-    expect(m.log.fns!.getJSON()).toContain("last words");
+    expect(m.log.fns!.getValue()).toContain("last words");
     expect(m.log.fns!.getMarkdown()).toBe("last words");
   });
 
@@ -74,10 +74,10 @@ describe("a pending onUpdate", () => {
     expect(m.log.saves).toHaveLength(1);
   });
 
-  it("reports the outgoing document before setJSON replaces it", async () => {
+  it("reports the outgoing document before setValue replaces it", async () => {
     const m = await open();
     m.editor.commands.insertContent("document A");
-    m.log.fns!.setJSON(doc("document B"));
+    m.log.fns!.setValue(doc("document B"));
     expect(m.log.saves).toEqual([["a", "document A"]]);
     expect(m.log.fns!.getMarkdown()).toBe("document B");
     await m.close();

@@ -795,7 +795,7 @@ an open bubble — and that is this path's **documented normal answer**, not an 
 So the decline is a user-facing outcome and is handled like one: it is ANNOUNCED ("Action could not
 be completed", the same wording `ContextBubble` uses for its own declines, so the two dispatch
 surfaces cannot each invent a phrasing for one failure), it is REPORTED through the module's one
-reporting seam (a DEV console line, plus the host's `onError` in production — the seam gates its
+reporting seam (a DEV console line, plus `onEditorError` handlers in production — the seam gates its
 own console, so the call site is not gated), and it runs the same teardown the success path runs.
 
 **The teardown is three calls, and the decline runs all three.** `teardownBandBubble` closes the
@@ -826,9 +826,9 @@ registry arm below has always been guarded; the band arm is now the same shape.
 **The band decline is ALSO reported, because it returns before the shared settle ladder
 exists.** Nothing else would report it: the band arm is the one path that never reaches the
 ladder, so a stale band would otherwise leave no diagnostic trace at all. The report is UNGATED at
-the call — the seam keeps the console DEV-only and forwards to a host's `onError` in production, so
+the call — the seam keeps the console DEV-only and forwards to `onEditorError` in production, so
 an `if (DEV)` wrapper there silenced exactly the breadcrumb
-`installDegradationSink` exists for. The user-facing half is the shared announcement, which is not
+`onEditorError` exists for. The user-facing half is the shared announcement, which is not
 a diagnostic.
 
 **An ASYNC band action hands the surface back BEFORE it awaits.** `act`'s move arm waits on

@@ -17,8 +17,8 @@
 <style>
   :global(body) {
     margin: 0;
-    background: var(--bg-page);
-    color: var(--text-primary);
+    background: var(--color-background);
+    color: var(--color-text);
     font-family: var(--font-sans);
   }
   .page {
