@@ -100,8 +100,7 @@ Fixed:
   layers come from kit tokens.
 - The upload progress bar is the kit's `Progress`, so it takes the kit's `--accent` and no longer
   follows `--ed-primary`. The `.ed-imgbar-fill` and `.ed-imgbar--indeterminate` classes and the
-  `--ed-dur-sheen` token are gone. Needs a kit whose `Progress` takes `ariaLabel` and
-  `valueText`, not yet released (newer than 0.1.2).
+  `--ed-dur-sheen` token are gone.
 
 ### Fixed
 
@@ -150,8 +149,7 @@ Fixed:
 - Escape with the caret in the text closes the selection bubble and link card. It used to do
   nothing there.
 - Inside a `@ja/ui` `Dialog` or `Drawer`, Escape that closes something in the editor no longer
-  closes the dialog too. Needs a kit that exports `claimEscape`, which is not yet released
-  (newer than 0.1.2).
+  closes the dialog too.
 - Closing the find bar with Escape no longer throws.
 - Removing a focused control that shows a tooltip no longer throws `state_unsafe_mutation`.
 - Escape closes the menu of a clicked table handle, and cancels a row or column drag. In a kit

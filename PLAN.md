@@ -3,12 +3,12 @@
 A standalone Svelte 5 rich-text editor package in this folder, built like `@ja/ui`, using it
 as its component library, and seeded from `weblars/src/lib/editor`.
 
-Status (2026-12-22): **done apart from the open items below; nothing is committed.** Written
-2026-12-21 against weblars `167ae777` (clean tree).
+Status (2026-12-24): **done apart from the open items below.** Written 2026-12-21 against
+weblars `167ae777` (clean tree).
 
 ## Where it stands
 
-`pnpm check` has 0 errors (with `noUncheckedIndexedAccess` on), `pnpm test` passes 1,969 tests,
+`pnpm check` has 0 errors (with `noUncheckedIndexedAccess` on), `pnpm test` passes 2,254 tests,
 `pnpm package` passes `publint` and `vp fmt --check` is clean.
 
 | Phase                       | Outcome                                                                            |
@@ -28,14 +28,15 @@ Status (2026-12-22): **done apart from the open items below; nothing is committe
 
 ### Test caveats
 
-- Six suites still run under jsdom because they fail under happy-dom: `TableHandles`,
-  `table-handles`, `menu-dom`, `hover`, `mount-editor` and `doc-listeners`.
+- Seven suites still run under jsdom. Six of them fail under happy-dom: `TableHandles`,
+  `table-handles`, `menu-dom`, `hover`, `mount-editor` and `doc-listeners`. The seventh is
+  `stored-document`.
 - happy-dom is further from a browser than jsdom, so a passing "this is absent" assertion is
   weaker evidence there.
 
 ### Escape in a kit `Dialog` or `Drawer`
 
-Fixed with `claimEscape`, added to `ja-ui` on 2026-12-22 (unreleased there). Each press closes one
+Fixed with `claimEscape`, released in `@ja/ui` 0.4.0. Each press closes one
 thing, and an idle press closes the host. Checked in Chromium. See
 `docs/details/editor-keyboard.md`.
 
