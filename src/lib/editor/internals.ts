@@ -525,10 +525,8 @@ export { COPY_FLASH_MS } from "./clipboard";
  * exists so a test asserting "warns exactly once" can clear the ledger between
  * cases, and exposing it lets a host suppress every config-typo warning.
  *
- * Deliberately NOT re-listed here either: `editorMenus`, `registerContextAction`,
- * `unregisterContextAction`, the three id lists and their `is*Action` predicates
- * are all on the PUBLIC barrel already, and this file's job is the names a host
- * cannot get there.
+ * Deliberately NOT re-listed here either: `editorMenus` is on the PUBLIC barrel
+ * already, and this file's job is the names a host cannot get there.
  */
 export {
   actionAllowedInReadonly,
@@ -538,13 +536,6 @@ export {
   lookupOrWarn,
   menusEnableTableHandles,
   missingContextTypeWarning,
-  // The reactive edge for a host REGISTRATION, and the peer of
-  // `resolveMenuActionsMemo` for the reason that name is here: a host rendering
-  // its own action row derives it inside a `$derived`, and the memo's
-  // `registryVersion` is a plain module counter — invisible to a rune — so a
-  // registration or unregister made while that row is open would render the
-  // previous set, or keep rendering a row that is gone.
-  onRegistryChange,
   resolveMenuActionsMemo,
   // The guarded "which ids does this section carry" answer. Carried because
   // `table-handle-actions.svelte.ts` had NO shape guard of its own and asked
@@ -585,4 +576,6 @@ export {
   // The same rule for a code-block selection: the formatting rows cannot
   // apply there, so the bubble carries only the copy actions.
   resolveCodeBlockSelectionActions,
+  resolveMenuActions,
+  withHostActions,
 } from "./editor-menus";

@@ -71,6 +71,8 @@ export function createUploadState(opts: {
     signal?: AbortSignal,
     onProgress?: (p: UploadProgress) => void,
   ) => Promise<UploadResult>;
+  /** The host's size cap; the default is `MAX_IMAGE_BYTES`. */
+  getMaxBytes?: () => number | undefined;
   /** Where the transient file input mounts (shadow-root-safe anchor). */
   getWrapEl: () => HTMLElement | null | undefined;
 }) {
@@ -262,7 +264,7 @@ export function createUploadState(opts: {
    * A CANCEL is not a failure, so the row says so rather than reporting an
    * error, and the file is NOT added to the retry set — the user asked to stop,
    * and offering "Retry" for something they deliberately abandoned is a second
-   * question. The uploader's own abort path settles `{ error: '' }`, which
+   * question. The uploader's own abort path settles `{ aborted: true }`, which
    * `uploadAndInsertImage` treats as silent, so nothing overwrites this.
    */
   function cancelUpload() {
@@ -671,7 +673,7 @@ export function createUploadState(opts: {
     if (!controller) return "refused";
     const signal = controller.signal;
     // Did the attempt REPORT anything? `uploadAndInsertImage` has exactly one
-    // silent failure — the `{ error: '' }` abort sentinel — and it returns the
+    // silent failure — the `{ aborted: true }` result — and it returns the
     // same `false` a reported failure returns, so `ok` alone cannot tell a
     // retryable row from an unreported one. The store already OWNS the
     // callback it hands in, so it records the call here rather than growing
@@ -695,6 +697,7 @@ export function createUploadState(opts: {
         signal,
         progressChannel(signal),
         anchor,
+        opts.getMaxBytes?.(),
       );
       // `liveEditor(editor)`, not a raw `!editor.isDestroyed`: the await
       // above can land after teardown, and
@@ -711,7 +714,7 @@ export function createUploadState(opts: {
       if (!latch.guard()) return "abandoned";
       if (!ok && reported && !signal.aborted && liveEditor(editor)) {
         // No Retry for a file the client gate will refuse every time.
-        failedFiles = uploadRefusalFor(file) ? [] : [file];
+        failedFiles = uploadRefusalFor(file, opts.getMaxBytes?.()) ? [] : [file];
         // Retryable row: the fade never runs while a failed set is
         // pending, and the budget it would have spent starts over.
         markStatusRetryable();
@@ -796,6 +799,7 @@ export function createUploadState(opts: {
           signal,
           report,
           anchor,
+          opts.getMaxBytes?.(),
         );
         // The file is DONE either way — a failure consumed the same time a
         // success did, and the batch moves on. Counting only the
@@ -826,7 +830,7 @@ export function createUploadState(opts: {
       if (signal.aborted) return "done";
       if (failed.length > 0) {
         const error = firstError ?? IMAGE_INSERT_FAILED_MESSAGE;
-        failedFiles = failed.filter((file) => !uploadRefusalFor(file));
+        failedFiles = failed.filter((f) => !uploadRefusalFor(f, opts.getMaxBytes?.()));
         showImageStatus(
           inserted > 0 ? partialImagesInsertedMessage(inserted, files.length, error) : error,
         );
@@ -853,7 +857,8 @@ export function createUploadState(opts: {
       // because the user's question after a mid-batch throw is the same one.
       reportDegradation("The upload batch failed.", error);
       if (latch.guard() && !signal.aborted) {
-        failedFiles = [...failed, ...files.slice(inFlight)].filter((f) => !uploadRefusalFor(f));
+        const left = [...failed, ...files.slice(inFlight)];
+        failedFiles = left.filter((f) => !uploadRefusalFor(f, opts.getMaxBytes?.()));
         showImageStatus(
           inserted > 0
             ? partialImagesInsertedMessage(inserted, files.length, IMAGE_INSERT_FAILED_MESSAGE)

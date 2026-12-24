@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Button } from '@ja/ui';
 	import type { Component } from 'svelte';
-	import type { ContextMenuAction } from '../editor-menus';
+	import type { MenuAction } from '../editor-menus';
 
 	// The `.ed-cmb` toggle button shared by BOTH floating surfaces — the
 	// selection/link/image bubble (`ContextBubble`) and the table handle bubble
@@ -38,7 +38,7 @@
 		class: className = 'ed-cmb',
 		onclick
 	}: {
-		action: Pick<ContextMenuAction, 'id' | 'label' | 'danger' | 'icon'>;
+		action: Pick<MenuAction, 'id' | 'label' | 'danger' | 'icon'>;
 		/**
 		 * Accessible name. Both callers pass `action.label`, but it stays a
 		 * separate prop because the copy-confirmation contract needs the name to
@@ -107,5 +107,7 @@
 		<action.icon class="ed-ic {iconClass}" aria-hidden="true"></action.icon>
 	{:else if FallbackIcon}
 		<FallbackIcon class="ed-ic {iconClass}" aria-hidden="true" />
+	{:else}
+		<span class="ed-cmb-text">{label}</span>
 	{/if}
 </Button>

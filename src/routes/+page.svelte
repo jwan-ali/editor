@@ -54,14 +54,14 @@
 
 <Card>
   {#key readonly}
-    <Editor initialValue={content} {readonly} {uploadUrl} ariaLabel="Document" />
+    <Editor initialValue={content} {readonly} {uploadUrl} aria-label="Document" />
   {/key}
 </Card>
 
 <Dialog bind:open={dialogOpen} title="Editor in a dialog">
-  <Editor initialValue={content} {uploadUrl} ariaLabel="Dialog document" />
+  <Editor initialValue={content} {uploadUrl} aria-label="Dialog document" />
 </Dialog>
 
 <Drawer bind:open={drawerOpen} title="Editor in a drawer" size="lg">
-  <Editor initialValue={content} {uploadUrl} ariaLabel="Drawer document" />
+  <Editor initialValue={content} {uploadUrl} aria-label="Drawer document" />
 </Drawer>

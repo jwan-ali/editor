@@ -14,14 +14,19 @@ import {
 } from "./actions";
 import {
   contextActionFailedMessage,
+  contextMenuRegistry,
   missingContextTypeWarning,
-  registerContextAction,
   resetWarnOnceLedger,
   unknownContextActionWarning,
-  unregisterContextAction,
   warnOnce,
 } from "./editor-menus";
 import { readSource } from "./testing/read-source";
+
+/** A registry entry for one test: `runContextAction` dispatches the built-ins only. */
+function probe(action: (typeof contextMenuRegistry)[string]) {
+  contextMenuRegistry[action.id] = action;
+  return () => void delete contextMenuRegistry[action.id];
+}
 
 /**
  * The string a report actually reaches the console as.
@@ -166,9 +171,8 @@ describe("runContextAction", () => {
   });
 
   it("derives the fallback type from the anchor (href → link, src → image)", async () => {
-    const { registerContextAction, unregisterContextAction } = await import("./editor-menus");
     const seen: (string | undefined)[] = [];
-    registerContextAction({
+    const release = probe({
       id: "__typeProbe",
       label: "Probe",
       run: (ctx) => void seen.push(ctx.type),
@@ -181,7 +185,7 @@ describe("runContextAction", () => {
       runContextAction(editor, "__typeProbe", { el } as never);
       expect(seen).toEqual(["link", "image", "table"]);
     } finally {
-      unregisterContextAction("__typeProbe");
+      release();
     }
   });
 
@@ -192,14 +196,14 @@ describe("runContextAction", () => {
   });
 
   // The readonly gate must have ONE spelling: a STRICT `=== true` beside a
-  // truthiness test gives a host registering `readonlySafe: 1` from plain JS
-  // (which `registerContextAction` does not validate) three answers to one
+  // truthiness test gives a host passing `readonly: 1` from plain JS
+  // (which nothing validates) three answers to one
   // question — dispatched by the bubble, refused by `runContextAction`, and
   // dropped at render by `resolveMenuActions`.
   //
   // This walks the module so a FIFTH spelling cannot arrive, the same
   // derive-don't-enumerate shape as the `clearTimeout` and `isDetached` fences.
-  it("reads readonlySafe in exactly one place, and that place is the definition", () => {
+  it("reads an action's readonly flag in exactly one place, the definition", () => {
     const readers: string[] = [];
     for (const { rel, source } of walkModule([".ts", ".svelte"], { includeServer: true })) {
       if (rel === "editor-menus.ts") continue;
@@ -207,8 +211,7 @@ describe("runContextAction", () => {
         .split("\n")
         .forEach((line, i) => {
           // The TYPE declaration is the definition's own neighbour.
-          if (!/readonlySafe/.test(line)) return;
-          if (/readonlySafe\??\s*[:?]/.test(line)) return;
+          if (!/\baction\??\.readonly\b/.test(line)) return;
           readers.push(`${rel}:${i + 1}  ${line.trim()}`);
         });
     }
@@ -217,16 +220,15 @@ describe("runContextAction", () => {
     // the field having been renamed out of existence.
     const menus = readSource(resolve(process.cwd(), "src/lib/editor/editor-menus.ts"));
     expect(menus).toMatch(/function actionAllowedInReadonly\s*\(/);
-    expect(menus).toMatch(/readonlySafe === true/);
+    expect(menus).toMatch(/action\.readonly === true/);
   });
 
-  it("blocks mutating actions on a readonly editor but keeps readonlySafe ones", async () => {
-    const { registerContextAction, unregisterContextAction } = await import("./editor-menus");
+  it("blocks mutating actions on a readonly editor but keeps readonly ones", async () => {
     const run = vi.fn(() => true);
-    registerContextAction({
-      id: "__readonlySafeProbe",
+    const release = probe({
+      id: "__readonlyProbe",
       label: "Probe",
-      readonlySafe: true,
+      readonly: true,
       run,
     });
     try {
@@ -268,10 +270,10 @@ describe("runContextAction", () => {
       // …mutating ones do not…
       expect(runContextAction(editor, "deleteTable", { type: "table" })).toBe(false);
       // …and a custom host action carrying the flag dispatches too.
-      expect(runContextAction(editor, "__readonlySafeProbe", { type: "text" })).toBe(true);
+      expect(runContextAction(editor, "__readonlyProbe", { type: "text" })).toBe(true);
       expect(run).toHaveBeenCalledTimes(1);
     } finally {
-      unregisterContextAction("__readonlySafeProbe");
+      release();
     }
   });
 
@@ -359,7 +361,7 @@ describe("runContextAction", () => {
     // value a DECLINED action returns, so the failure looked deliberate. The
     // synchronous throw on the same path was already logged.
     const boom = new Error("host upload failed");
-    registerContextAction({
+    const release = probe({
       id: "__rejecting",
       label: "Rejecting",
       run: () => Promise.reject(boom),
@@ -371,7 +373,7 @@ describe("runContextAction", () => {
       expect(error).toHaveBeenCalledWith(loggedFailure("__rejecting"), boom);
     } finally {
       error.mockRestore();
-      unregisterContextAction("__rejecting");
+      release();
     }
   });
 
@@ -379,7 +381,7 @@ describe("runContextAction", () => {
     // The other direction, so the test above is not passing for the wrong
     // reason: `false` is a decline, not a fault, and logging it would make the
     // real faults unfindable.
-    registerContextAction({
+    const release = probe({
       id: "__declining",
       label: "Declining",
       run: () => Promise.resolve(false),
@@ -391,13 +393,23 @@ describe("runContextAction", () => {
       expect(error).not.toHaveBeenCalled();
     } finally {
       error.mockRestore();
-      unregisterContextAction("__declining");
+      release();
+    }
+  });
+
+  it("counts an async action that resolves to nothing as done", async () => {
+    const release = probe({ id: "__asyncVoid", label: "Async", run: async () => {} });
+    const { editor } = stubEditor();
+    try {
+      await expect(runContextAction(editor, "__asyncVoid")).resolves.toBe(true);
+    } finally {
+      release();
     }
   });
 
   it("logs a SYNCHRONOUS throw with the same shared string", () => {
     const boom = new Error("host action threw");
-    registerContextAction({
+    const release = probe({
       id: "__throwing",
       label: "Throwing",
       run: () => {
@@ -411,7 +423,7 @@ describe("runContextAction", () => {
       expect(error).toHaveBeenCalledWith(loggedFailure("__throwing"), boom);
     } finally {
       error.mockRestore();
-      unregisterContextAction("__throwing");
+      release();
     }
   });
 });
@@ -715,7 +727,7 @@ describe("createEditorActions", () => {
 
   it("gates both URL-consuming readonly actions on isSafeHref", () => {
     // `open` and `copy` are the only two actions that act on an anchor
-    // destination. Both are `readonlySafe`, so they dispatch over legacy
+    // destination. Both are `readonly`, so they dispatch over legacy
     // stored content that predates `hasSafeContentAttributes` — a
     // `javascript:` href that renders as inert text in the bubble still
     // reached the clipboard.

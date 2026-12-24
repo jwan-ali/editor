@@ -2,21 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import { resolve } from "node:path";
 import { blankSourceComments } from "./testing/fence-blank";
 import {
-  COPY_ACTION_IDS,
   contextMenuRegistry,
   DEFAULT_SHOW_DELAY_MS,
   editorMenus,
   hoverShowDelayMs,
-  HREF_GATED_ACTION_IDS,
-  TOGGLE_ACTION_IDS,
-  isHrefGatedAction,
-  registerContextAction,
   resetWarnOnceLedger,
   resolveCodeBlockSelectionActions,
   resolveMenuActions,
   resolveMenuActionsMemo,
   resolveSelectionTableActions,
-  unregisterContextAction,
+  withHostActions,
+  type ContextMenuAction,
+  type EditorMenusConfig,
   warnUnreachableMenus,
 } from "./editor-menus";
 import { DELETE_TABLE_BAND_ID, TABLE_BAND } from "./table-handles";
@@ -39,25 +36,26 @@ describe("editorMenus config", () => {
     }
   });
 
-  it("the shipped config references the id sets rather than re-spelling them", () => {
-    // The duplication this module's whole architecture exists to prevent, found
-    // in the module's own DEFAULT CONFIG: `link.readonly` and `image.readonly`
-    // each spelled `['open','copy']` (which IS `HREF_GATED_ACTION_IDS`) and
-    // `text.edit` spelled the four toggle literals (which IS
-    // `TOGGLE_ACTION_IDS`).
-    //
-    // Asserted as IDENTITY, not equality. Equality would keep passing if someone
-    // edited one copy, which is the failure being fenced; identity passes only
-    // while the config reads the same array.
-    expect(editorMenus.link.readonly).toBe(HREF_GATED_ACTION_IDS);
-    expect(editorMenus.image.readonly).toBe(HREF_GATED_ACTION_IDS);
-    // The toggle half is a PREFIX rather than the whole list — `text.edit` also
-    // carries bubbleLink/color/highlight/clear/copyText — so the check is
-    // "the set leads, in order", which is what the spread guarantees and what a
-    // hand-typed copy would not survive a reordering of.
-    expect(editorMenus.text.edit.slice(0, TOGGLE_ACTION_IDS.length)).toEqual([
-      ...TOGGLE_ACTION_IDS,
-    ]);
+  it("the built-ins carry the flags their rows need", () => {
+    const flagged = (flag: "pressed" | "needsSafeHref" | "copies" | "readonly") =>
+      Object.values(contextMenuRegistry)
+        .filter((action) => action[flag])
+        .map((action) => action.id)
+        .sort();
+    expect(flagged("pressed")).toEqual(
+      ["bold", "code", "italic", "strike", "toggleHeaderColumn", "toggleHeaderRow"].filter(
+        (id) => contextMenuRegistry[id]?.pressed,
+      ),
+    );
+    expect(flagged("needsSafeHref")).toEqual(["copy", "open"]);
+    expect(flagged("copies")).toEqual(["copy", "copyText"]);
+    expect(flagged("readonly")).toEqual(["copy", "copyText", "open"]);
+    // A readonly list offering a mutating action would be dropped at render.
+    for (const type of ["link", "image", "text"] as const) {
+      for (const id of editorMenus[type].readonly) {
+        expect(contextMenuRegistry[id]?.readonly, `${type}.${id}`).toBe(true);
+      }
+    }
   });
 
   it("a NON-ITERABLE mode list degrades to an empty menu instead of throwing", () => {
@@ -120,7 +118,7 @@ describe("editorMenus config", () => {
     ]);
 
     // A host list keeps only its copy ids — `copy` included, since it is one of
-    // the two ids `isCopyAction` defines, and the filter is that predicate.
+    // the two built-ins that copy, and the filter reads that flag.
     const mine = {
       ...editorMenus,
       text: { ...editorMenus.text, edit: ["bold", "copy", "copyText"] },
@@ -227,24 +225,6 @@ describe("editorMenus config", () => {
     expect(() => (editorMenus.text.edit as unknown as string[]).push("x")).toThrow();
   });
 
-  it("freezes ALL THREE id-list extension points, not the one deepFreeze reaches", () => {
-    // All three are documented extension points on the same surface, so a host
-    // following the documented step got `TypeError: Cannot add property` on one
-    // and silent success on the others, for no stated reason.
-    //
-    // Asserted over the LISTS rather than over the config's own arrays, because
-    // the config's arrays are reachable only where they are aliased; a host
-    // imports the constants themselves.
-    for (const [name, ids] of [
-      ["HREF_GATED_ACTION_IDS", HREF_GATED_ACTION_IDS],
-      ["TOGGLE_ACTION_IDS", TOGGLE_ACTION_IDS],
-      ["COPY_ACTION_IDS", COPY_ACTION_IDS],
-    ] as const) {
-      expect(Object.isFrozen(ids), `${name} is frozen`).toBe(true);
-      expect(() => (ids as unknown as string[]).push("host-action"), name).toThrow();
-    }
-  });
-
   it("drops unknown action ids with a dev warning instead of crashing", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
@@ -281,16 +261,8 @@ describe("editorMenus config", () => {
     ).toEqual(["color", "highlight"]);
   });
 
-  it("built-in actions are frozen; custom actions register/unregister frozen", () => {
+  it("freezes the built-in actions", () => {
     expect(Object.isFrozen(contextMenuRegistry.open)).toBe(true);
-    registerContextAction({ id: "__probe", label: "Probe", run: () => true });
-    try {
-      expect(contextMenuRegistry.__probe).toBeDefined();
-      expect(Object.isFrozen(contextMenuRegistry.__probe)).toBe(true);
-    } finally {
-      unregisterContextAction("__probe");
-    }
-    expect(contextMenuRegistry.__probe).toBeUndefined();
   });
 
   it("deduplicates configured action ids", () => {
@@ -304,71 +276,59 @@ describe("editorMenus config", () => {
     };
     expect(resolveMenuActions("text", false, menus).map((action) => action.id)).toEqual(["bold"]);
   });
+});
 
-  it("validates custom implementations and restores overridden built-ins", () => {
-    expect(() => registerContextAction({ id: "__empty", label: "Empty" })).toThrow();
-    expect(() =>
-      registerContextAction({ id: "__bad-run", label: "Bad run", run: 1 as never }),
-    ).toThrow("run must be a function");
-    expect(() =>
-      registerContextAction({ id: "__bad-hook", label: "Bad hook", hook: "nope" as never }),
-    ).toThrow("unknown hook");
-    expect(() =>
-      registerContextAction({ id: "__proto__", label: "Proto", run: () => true }),
-    ).not.toThrow();
-    unregisterContextAction("__proto__");
-    const original = contextMenuRegistry.open;
-    const dispose = registerContextAction({ id: "open", label: "Custom open", run: () => true });
-    expect(contextMenuRegistry.open?.label).toBe("Custom open");
-    dispose();
-    expect(contextMenuRegistry.open).toBe(original);
-    registerContextAction({ id: "open", label: "Another open", run: () => true });
-    unregisterContextAction("open");
-    expect(contextMenuRegistry.open).toBe(original);
+describe("withHostActions", () => {
+  const own = (over: Partial<ContextMenuAction> = {}): ContextMenuAction => ({
+    id: "translate",
+    label: "Translate",
+    menu: "text",
+    run: () => true,
+    ...over,
+  });
+  const ids = (menus: EditorMenusConfig, type: "text" | "link", isReadonly = false) =>
+    resolveMenuActions(type, isReadonly, menus).map((action) => action.id);
+
+  it("adds an action after the built-ins of its own menu only", () => {
+    const menus = withHostActions(editorMenus, [own()]);
+    expect(ids(menus, "text")).toEqual([...ids(editorMenus, "text"), "translate"]);
+    expect(ids(menus, "link")).toEqual(ids(editorMenus, "link"));
+    // Nothing is shared: the config it was built from and the registry are untouched.
+    expect(ids(editorMenus, "text")).not.toContain("translate");
+    expect(contextMenuRegistry.translate).toBeUndefined();
   });
 
-  it("restores the built-in after two registrations of one id, in EITHER disposal order", () => {
-    // Two registrations of one id, disposed in REGISTRATION order, must still
-    // leave the BUILT-IN installed: the first disposer sees an entry that is
-    // not its own and must not take the built-in with it.
-    //
-    // Both orders are asserted because a stack makes them equivalent, and an
-    // implementation that only fixed LIFO would pass half of this.
-    const original = contextMenuRegistry.open;
-    for (const order of ["fifo", "lifo"] as const) {
-      const disposeA = registerContextAction({ id: "open", label: "A", run: () => true });
-      const disposeB = registerContextAction({ id: "open", label: "B", run: () => true });
-      expect(contextMenuRegistry.open?.label, order).toBe("B");
-      // Removing the MIDDLE entry must not disturb the live top.
-      if (order === "fifo") {
-        disposeA();
-        expect(contextMenuRegistry.open?.label, order).toBe("B");
-        disposeB();
-      } else {
-        disposeB();
-        expect(contextMenuRegistry.open?.label, order).toBe("A");
-        disposeA();
-      }
-      // Both hosts gone, so the BUILT-IN is what must be left.
-      expect(contextMenuRegistry.open, order).toBe(original);
-      // A second dispose is a no-op, not a second restore.
-      disposeA();
-      disposeB();
-      expect(contextMenuRegistry.open, order).toBe(original);
+  it("offers it in readonly only with `readonly: true`", () => {
+    expect(ids(withHostActions(editorMenus, [own()]), "text", true)).not.toContain("translate");
+    const flagged = withHostActions(editorMenus, [own({ readonly: true })]);
+    expect(ids(flagged, "text", true)).toContain("translate");
+  });
+
+  it("puts an action with a built-in id in the built-in's place", () => {
+    const mine = own({ id: "bold", label: "Strong" });
+    const row = resolveMenuActions("text", false, withHostActions(editorMenus, [mine]));
+    expect(row.map((action) => action.id)).toEqual(ids(editorMenus, "text"));
+    expect(row[0]).toBe(mine);
+  });
+
+  it("drops what a plain-JS host could get wrong, with a warning", () => {
+    resetWarnOnceLedger();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const menus = withHostActions(editorMenus, [
+        own({ id: "no-run", run: undefined as never }),
+        own({ id: "no-label", label: " " }),
+        own({ id: "no-menu", menu: "table" as never }),
+        null as never,
+        own(),
+        own({ label: "Again" }),
+      ]);
+      expect(ids(menus, "text")).toEqual([...ids(editorMenus, "text"), "translate"]);
+      expect(warn).toHaveBeenCalledTimes(5);
+    } finally {
+      warn.mockRestore();
+      resetWarnOnceLedger();
     }
-  });
-
-  it("a disposer left pending by unregisterContextAction does not resurrect its entry", () => {
-    // `unregisterContextAction` resets the stack, so a disposer issued before
-    // it finds itself off the stack and does nothing — rather than putting a
-    // superseded registration back on top of the built-in.
-    const original = contextMenuRegistry.open;
-    const stale = registerContextAction({ id: "open", label: "Stale", run: () => true });
-    registerContextAction({ id: "open", label: "Newer", run: () => true });
-    unregisterContextAction("open");
-    expect(contextMenuRegistry.open).toBe(original);
-    stale();
-    expect(contextMenuRegistry.open).toBe(original);
   });
 });
 
@@ -400,38 +360,15 @@ describe("hoverShowDelayMs", () => {
   });
 });
 
-describe("HREF_GATED_ACTION_IDS agrees with the registry that gates on isRenderableHref", () => {
-  it("every built-in that consults isRenderableHref is in the set", () => {
+describe("needsSafeHref agrees with the built-ins that gate on isRenderableHref", () => {
+  it("is set exactly where `run` consults the gate", () => {
     for (const [id, action] of Object.entries(contextMenuRegistry)) {
-      // `String(action.run)` rather than calling it: the question is which
-      // ids CONTAIN the gate, and invoking a registry action to find out
+      // `String(action.run)` rather than calling it: invoking a built-in to find out
       // would open tabs and write to the clipboard.
-      if (!String(action.run).includes("isRenderableHref")) continue;
-      expect(HREF_GATED_ACTION_IDS, `${id} gates on isRenderableHref`).toContain(id);
+      expect(action.needsSafeHref === true, id).toBe(
+        String(action.run).includes("isRenderableHref"),
+      );
     }
-  });
-
-  it("every id in the set really does consult isRenderableHref", () => {
-    // The converse, so the set cannot rot into a list of ids that merely
-    // LOOK like they need gating — which would disable a working action.
-    for (const id of HREF_GATED_ACTION_IDS) {
-      const action = contextMenuRegistry[id]!;
-      expect(action, `${id} is a registry entry`).toBeDefined();
-      expect(String(action.run), `${id} consults isRenderableHref`).toContain("isRenderableHref");
-    }
-  });
-
-  it("the two built-ins it currently holds are the ones that gate", () => {
-    expect([...HREF_GATED_ACTION_IDS].sort()).toEqual(["copy", "open"]);
-  });
-
-  it("isHrefGatedAction agrees with the set", () => {
-    expect(isHrefGatedAction("open")).toBe(true);
-    expect(isHrefGatedAction("copy")).toBe(true);
-    // The recovery routes, which must never be gated — they are how a user
-    // fixes or deletes an unsafe link.
-    expect(isHrefGatedAction("editLink")).toBe(false);
-    expect(isHrefGatedAction("removeLink")).toBe(false);
   });
 });
 
@@ -596,54 +533,23 @@ describe("resolveMenuActionsMemo", () => {
     );
   });
 
-  it("re-derives after the REGISTRY changes, even with the triple unchanged", () => {
-    // The answer is read out of `contextMenuRegistry`, which
-    // `registerContextAction` mutates at RUNTIME, so a key built from
-    // arguments alone hands back the pre-registration array — and
-    // `runMenuAction`'s identity check then runs the STALE `action.run`, so
-    // the override is unreachable.
-    const before = resolveMenuActionsMemo("text", false, editorMenus);
-    const boldBefore = before.find((a) => a.id === "bold");
-    expect(boldBefore?.label).not.toBe("Probe bold");
-
-    const dispose = registerContextAction({
-      id: "bold",
-      label: "Probe bold",
-      run: () => {},
+  it("answers per config, so two editors' actions cannot cross", () => {
+    const action = (id: string): ContextMenuAction => ({
+      id,
+      label: id,
+      menu: "text",
+      run: () => true,
     });
-    try {
-      const after = resolveMenuActionsMemo("text", false, editorMenus);
-      expect(after).not.toBe(before);
-      expect(after.find((a) => a.id === "bold")?.label).toBe("Probe bold");
-      // …and it caches again until the next registry write, or the whole point
-      // would be lost.
-      expect(resolveMenuActionsMemo("text", false, editorMenus)).toBe(after);
-    } finally {
-      dispose();
-    }
-    // Restoring the built-in is a registry write too, and must invalidate just the
-    // same — otherwise the probe label outlives the probe.
-    const restored = resolveMenuActionsMemo("text", false, editorMenus);
-    expect(restored.find((a) => a.id === "bold")?.label).not.toBe("Probe bold");
-    expect(resolveMenuActionsMemo("text", false, editorMenus)).toBe(restored);
-  });
-
-  it("overwrites a stale entry rather than growing a key per registry version", () => {
-    // A host that registers and unregisters in a loop must not grow the inner map.
-    // If invalidation appended a versioned key instead of overwriting, the entry
-    // count would climb with every write and the map would be a slow leak.
-    const config = { ...editorMenus, text: { ...editorMenus.text, edit: ["bold"] } };
-    const first = resolveMenuActionsMemo("text", false, config);
-    for (let i = 0; i < 50; i++) {
-      const dispose = registerContextAction({ id: "bold", label: `B${i}`, run: () => {} });
-      resolveMenuActionsMemo("text", false, config);
-      dispose();
-      resolveMenuActionsMemo("text", false, config);
-    }
-    // Bounded by the (type × readonly) pairs: 100 writes in, 100 writes out, and
-    // the entry is still there rather than being one of a growing pile.
-    expect(resolveMenuActionsMemo("text", false, config)).toBeDefined();
-    expect(resolveMenuActionsMemo("text", false, config)).not.toBe(first);
+    const first = withHostActions(editorMenus, [action("one")]);
+    const second = withHostActions(editorMenus, [action("two")]);
+    const ids = (menus: EditorMenusConfig) =>
+      resolveMenuActionsMemo("text", false, menus).map((a) => a.id);
+    expect(ids(first)).toContain("one");
+    expect(ids(first)).not.toContain("two");
+    expect(ids(second)).toContain("two");
+    expect(resolveMenuActionsMemo("text", false, first)).toBe(
+      resolveMenuActionsMemo("text", false, first),
+    );
   });
 
   it("agrees with the uncached resolver it wraps", () => {

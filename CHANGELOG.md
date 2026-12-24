@@ -6,23 +6,65 @@ What an app needs to know before upgrading `@ja/editor`. Newest first.
 
 First package version, moved from WebLARS `src/lib/editor`. For code coming from there:
 
+### Added
+
+- Props `disabled`, `id`, `name` (submits the JSON with the surrounding form), `required`,
+  `aria-describedby`, `aria-invalid` and `class`.
+- `EditorHandle.isEmpty()` and `focus()`. `setJSON` also accepts `null`.
+- Types `UploadProgress` and `ContextMenuActionCtx` are exported.
+- `initialValue={null}` is accepted and means an empty document.
+- `actions`: your own buttons for one editor's text, link or image menu, with optional
+  `pressed`, `copies`, `needsSafeHref` and `readonly`.
+- Props `placeholder` and `maxImageBytes`. `uploadImageFile` and `uploadAndInsertImage` take the
+  limit as a new last argument.
+- `labels` also translates `loading`, `loadFailed`, `retry`, `moreBelow` and `emptyDocument`.
+
 ### Breaking
 
+- Types: `EditorFns` is now `EditorHandle`, `HostProps` is now `EditorProps`.
+- `registerContextAction` and `unregisterContextAction` are gone. Pass `actions` to the editor;
+  an action now needs `menu` and `run`, and needs no entry in `menus`.
+- `COPY_ACTION_IDS`, `TOGGLE_ACTION_IDS`, `HREF_GATED_ACTION_IDS`, `isCopyAction`,
+  `isToggleAction` and `isHrefGatedAction` are gone. Set `copies`, `pressed` or `needsSafeHref`
+  on the action.
+- `ContextMenuAction.readonlySafe` is now `readonly`. `hook` and `palette` are gone from the
+  type.
+- `UploadResult`: a cancelled upload is `{ aborted: true }`, no longer `{ error: "" }`. An empty
+  `error` without a `url` now shows the upload-failed message.
+- `@ja/editor` exports less. Gone, with no replacement: `resolveMenuActions`, the message strings
+  and message functions, the timing constants, `PLAIN_TEXT_INPUT_ATTRS`, `PROSE_INPUT_ATTRS`,
+  the colour tables and `isSafeCssColor`, `SwatchHex`, `MAX_IMAGE_MB`,
+  `MAX_SHAPE_TEST_LENGTH`, the language catalog (`buildLanguageOptions`,
+  `compareLanguageLabels`, `GROUP_ORDER` and their types) and `createClientExtensions` with
+  `ClientExtensionOpts`. `createImportExtensions` and `createExportExtensions` are on
+  `@ja/editor/content`; `REVOKE_OBJECT_URL_MS` and `COPY_FLASH_MS` are on `@ja/editor/pure`.
+- Callback props are lowercase: `onReady` → `onready`, `onUpdate` → `onchange`, `onError` →
+  `onerror`, `onContentError` → `oncontenterror`, `onUploadingChange` → `onuploadingchange`,
+  `onFindOpen` → `onfindopenchange`, `onUpdateDebounceMs` → `changeDebounceMs`.
+- `ariaLabel` is now `aria-label` and `ariaLabelledby` is now `aria-labelledby`.
+- `onUpdate(markdown)` is now `onchange(editor)`: call `editor.getMarkdown()` or
+  `editor.getJSON()` for what you save. Nothing is serialized unless you ask, so the DEV warning
+  about `onUpdate` on a large document is gone.
+- `readonly`, `aria-label` and `aria-labelledby` take effect when they change. Remove a
+  `{#key readonly}` around the editor: it throws away the undo history.
+- `internals`: `wireEditorInstance` takes getters (`getReadonly`, `getDisabled`, `getSurface`,
+  `getOnChange`, `getChangeDebounceMs`) instead of `readonly`, `ariaLabel`, `ariaLabelledby`,
+  `getOnUpdate` and `getUpdateDebounceMs`. The returned instance also has `handle` and `sync`.
 - Import from `@ja/editor` (see README for the entry points) and import `@ja/ui/tokens.css`.
 - Needs `@ja/ui` 0.4.0 or later.
 - A stored string the editor cannot load unchanged now locks it: it shows an empty, read-only
-  document, `onContentError` fires, and `getJSON()` returns the string as it was. This covers
+  document, `oncontenterror` fires, and `getJSON()` returns the string as it was. This covers
   invalid JSON, broken structure and unknown nodes, marks, attributes or keys. Unknown
   attributes and keys used to be dropped without a word, so check stored documents before
-  upgrading. The `onContentError` messages changed, and it no longer fires for an insert
-  refused after mount (`onError` does).
+  upgrading. The `oncontenterror` messages changed, and it no longer fires for an insert
+  refused after mount (`onerror` does).
 - `getJSON()` returns `''` only for one blank paragraph. An empty table, heading, list, quote,
   code block, centred paragraph or several blank lines are now saved; they used to be `''`.
-- A pending `onUpdate` is no longer dropped. It runs at once on unmount, before `setJSON`
-  replaces the document, and when the page is hidden or closed. If `onUpdate` saves to a record
+- A pending `onchange` is no longer dropped. It runs at once on unmount, before `setJSON`
+  replaces the document, and when the page is hidden or closed. If `onchange` saves to a record
   id, change the id after `setJSON` returns. A save made while the page closes needs `keepalive`
   or `sendBeacon` to get through.
-- After unmount, `EditorFns.getJSON()` and `getMarkdown()` return the final document. They used
+- After unmount, `EditorHandle.getJSON()` and `getMarkdown()` return the final document. They used
   to return `''`, so a save from `onDestroy` could overwrite a stored document with nothing.
 - `DEFAULT_WEBLARS_UPLOAD_URL` is gone. Pass `uploadUrl` or `uploadImage`.
 - Dark mode is `data-theme="dark"`. The `.dark` class and `data-ed-theme` are no longer read.
@@ -36,6 +78,9 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   `pickImage` from `createUploadState`. Its `reportProgress` is gone too.
 - `internals`: `wireEditorInstance` no longer takes `uploadImage` or `uploadProgress`. Pass
   `pickImage`.
+- `ContextMenuAction.run` may return a promise that resolves to nothing. Code that calls `run`
+  itself and types the result `Promise<boolean>` must accept `Promise<boolean | void>`; only
+  `false` means the action failed.
 
 ### Security
 
@@ -80,6 +125,9 @@ Fixed:
 
 - `onUploadingChange`, called when an image upload starts or ends. Hold a save while it is
   `true`, or the saved document lacks the image.
+- The `UploadProgress` and `ContextMenuActionCtx` types are exported from `@ja/editor`.
+- `initialValue` accepts `null`, as an empty document.
+- A custom action's `run` can be `async` without returning a value.
 
 ### Changed
 

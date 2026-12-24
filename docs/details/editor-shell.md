@@ -26,7 +26,7 @@ lives in **domain states**, registered onto the panel via
   `panel-focus.ts`, shared with the toolbar link form's close): an outside press that
   closed the bar lets the browser focus the click target first, so the editor never
   yanks focus off a host control. `Editor.svelte` mirrors the transitions to the
-  host's `onFindOpen` callback (readonly only) — TRANSITIONS literally: the shell
+  host's `onfindopenchange` callback (opens in readonly only; a close in any mode) — TRANSITIONS literally: the shell
   latches the last mirrored value, because the hooks fire per OPEN and
   `openMenuForced` re-enters `onOpen` for an already-open slot, so without the
   latch a host would see two `true`s for one open.
@@ -36,7 +36,7 @@ lives in **domain states**, registered onto the panel via
   forever) but refocuses the document on explicit close only.
 - **table grid** — resets its hover state on open.
 
-The three reactions with no owning state module — the `onFindOpen` mirror, the table
+The three reactions with no owning state module — the `onfindopenchange` mirror, the table
 grid's hover reset and the ctx-palette guard — are ONE inline registration at that call
 site, in the order they run there. They used to be three separate `setPanelHooks` calls
 with their own inline predicates, which made "what happens when a panel opens" something
@@ -311,19 +311,19 @@ log, and a log in DEV only.**
 
 **Only the SECOND kind earns a log, because the first is already reported where the user can
 see it.** A failed mount renders the `role="alert"` Retry row, a failed upload writes the status
-row, and a refused document goes out through `onContentError`. Logging those again here would
+row, and a refused document goes out through `oncontenterror`. Logging those again here would
 be a SECOND report of a thing that was reported — and a second report of the same fault is
 exactly the noise that buries the first occurrence.
 
 **DEV only, because a failure on a hot path is a failure per keystroke.** `callHostCallback`
-wraps `onUpdate`, which runs at most once per frame while the user types, so a host handler that
+wraps `onchange`, which runs at most once per frame while the user types, so a host handler that
 throws emits one unguarded `console.error` per keystroke in production. That is not diagnostics; it is console
 spam that trains every reader to ignore the console, and it buries the first occurrence of the
 config mistake that caused it.
 
 **Every host callback is CONTAINED, and the containment is what decides what a failure MEANS.**
-`onUpdate`, `onImageFiles`, `onContentError`, both upload error handlers and the panel hooks all
-route through `callHostCallback`. `onReady` is the member where the distinction is sharpest: the
+`onchange`, `onImageFiles`, `oncontenterror`, both upload error handlers and the panel hooks all
+route through `callHostCallback`. `onready` is the member where the distinction is sharpest: the
 handoff runs at the end of `wireEditorInstance`, so a throw there is indistinguishable from a
 failed mount unless it is contained — and it used to be rethrown after a teardown, which made
 `Editor.svelte` report "the editor failed to load" and render the Retry row over an editor that
@@ -344,12 +344,12 @@ suppressing it leaves a report with no diagnosis:
   document could not be read, and the validation error is the only explanation of WHY;
 - the Word exporter answering 200 with an empty document (`server/word/export.ts`) — a server
   has no status row at all;
-- a slash-command upload failure with no host `onError` wired (`slash-command.svelte.ts`) —
+- a slash-command upload failure with no host `onerror` wired (`slash-command.svelte.ts`) —
   `if (onError) onError(message); else console.error(message)` is that tier as one line.
 
 Two consequences worth stating, because both are load-bearing rather than incidental. A site in
 this tier must log **once per occurrence**, never per frame or per keystroke — which is why the
-`onUpdate` path above cannot use it. And it may not invent a second sentence: it logs the
+`onchange` path above cannot use it. And it may not invent a second sentence: it logs the
 `Error` or the shared message helper, so the console and the surface say the same thing about
 the same event.
 
@@ -358,7 +358,7 @@ DEV-gated too** — hence this seam rather than a fourth spelling. The two diffe
 report: `warnOnce` is a CONFIG fault (an unknown action id, a missing `ctx.type`), repeated
 once per fault; `reportDegradation` is a RUNTIME fault (an action threw, an upload failed).
 
-**A host can take the same events in PRODUCTION through `HostProps.onError`.**
+**A host can take the same events in PRODUCTION through `EditorProps.onerror`.**
 `installDegradationSink` (`state/defer.ts`) installs the host's channel, and `reportDegradation`
 calls it **before** the `DEV` (from `esm-env`) gate — the ordering is the property, because a call
 below the gate would only ever fire under Vitest. Without it the DEV-only console meant exactly
@@ -372,7 +372,7 @@ Three constraints on that channel, all stated where it is installed:
   (`menu-dom.ts`, `bubble-actions.ts`, `table-handles.ts`), and threading a host parameter through
   every one of them would put an argument on functions whose design is that they take none. A
   single "the newest mount owns the channel" pointer was the first model and it lied about two
-  editors: editor A's failure reached B's `onError`, and B's unmount emptied the slot so A had no
+  editors: editor A's failure reached B's `onerror`, and B's unmount emptied the slot so A had no
   channel afterwards. Broadcasting cannot misroute or silence, at the cost of a duplicate delivery
   when two editors are given the SAME handler — a host that wants one report per fault shares one
   handler.
@@ -382,7 +382,7 @@ Three constraints on that channel, all stated where it is installed:
 - **the sink is called inside a `try`**, and the host hook's own throw is dropped — reporting a
   broken error channel through the error channel is a loop.
 
-The console half is unchanged and is what a host with no `onError` still gets in DEV.
+The console half is unchanged and is what a host with no `onerror` still gets in DEV.
 
 **A bare `if (DEV) console.warn(…)` is NOT one of the three, and the sites
 that still spell it are the STARTUP FENCES rather than reports.** `constants.ts` (the two
@@ -587,8 +587,9 @@ matches it now, and `upload.dom.test.ts` asserts the property rather than the ab
 Two bundles of window/document listeners exist, and they are deliberately
 separate. `doc-listeners.ts` owns the editor-WIDE bundle — pointer, scroll,
 resize and focus handlers, all of them delegating to the state stores — and
-`mount-editor.ts` owns the four listeners that belong to the tiptap INSTANCE:
-the keydown pair, the two readonly owner-rememberers, and the portal keydown.
+`mount-editor.ts` owns the listeners that belong to the tiptap INSTANCE:
+keydown, file drag, page hide, the readonly owner-rememberers and the portal keydown. That set
+depends on the mode, so a change of mode aborts it and binds a new one.
 
 **Each bundle has ONE `AbortController`, so the add and the remove are the same
 statement.** The hazard a hand-written pair has is not brevity, it is that
@@ -877,12 +878,9 @@ would double-step because the event still bubbles. Keep it that way.
 
 ## Mount-only props
 
-`readonly`, `initialValue`, `ariaLabel` and `ariaLabelledby` are read once at mount, so a
-post-mount change is a silent no-op. `state/mount-props.ts` reports it once per prop, on
-the DEV console and through `reportDegradation` — a production host has no console
-channel, so `onError` is the only place the mistake can be seen. One row per prop owns
-its snapshot, its live getter and its message: a parallel snapshot record plus a
-`warned` set would need three edits per new mount-read prop, with nothing checking that
-the three agreed. The snapshot read is UNCONDITIONAL, because a read inside an
-`DEV` (from `esm-env`) guard folds away in production and leaves the caller's `$effect`
-with no sources — it would run once and never again.
+`initialValue` is read once at mount, so a post-mount change is a silent no-op.
+`state/mount-props.ts` reports it, once, on the DEV console and through `reportDegradation` — a
+production host has no console channel, so `onerror` is the only place the mistake can be seen.
+One row per prop owns its snapshot, its live getter and its message. The snapshot read is
+UNCONDITIONAL, because a read inside an `DEV` (from `esm-env`) guard folds away in production and
+leaves the caller's `$effect` with no sources — it would run once and never again.

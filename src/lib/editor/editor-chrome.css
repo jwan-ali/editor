@@ -204,6 +204,12 @@ button.ed-cmb {
   color: var(--ed-fg);
   transition: var(--ed-transition-quick);
 }
+/* A host action without an icon shows its label. */
+button.ed-cmb:has(.ed-cmb-text) {
+  width: auto;
+  min-width: var(--ed-target-touch);
+  padding: 0 var(--ed-pad-xs, 0.375rem);
+}
 button.ed-trig--lbl {
   width: auto;
   gap: var(--ed-pad-2xs);
@@ -215,14 +221,16 @@ button.ed-trig--lbl {
 .ed-trig.is-on,
 .ed-form-open:hover,
 .ed-cmb:hover,
-.ed-cmb.is-on {
+.ed-cmb.is-on,
+button.ed-linkcard-act.is-on {
   background: var(--ed-accent-bg);
   color: var(--ed-accent-fg);
 }
 /* The fill alone is near the bar's own colour, so a ring carries the state (1.4.11). */
 .ed-tbb.is-on,
 .ed-trig.is-on,
-.ed-cmb.is-on {
+.ed-cmb.is-on,
+button.ed-linkcard-act.is-on {
   box-shadow: inset 0 0 0 1px var(--ed-ctl-border);
 }
 /* ONE disabled dimming rule for every control that can be disabled. The same
@@ -444,6 +452,13 @@ button.ed-linkcard-act.ed-danger {
    the click does not fall through to the page behind it. */
 .ed-tb[aria-disabled="true"] > * {
   pointer-events: none;
+}
+/* The `disabled` editor. The controls dim rather than the bar, which is sticky and has to
+   stay opaque over the document. */
+.tiptap-wrap.ed-disabled > .ed-tb > *,
+.tiptap-wrap.ed-disabled > .tiptap-editor {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
 }
 .ed-sep {
   flex-shrink: 0;

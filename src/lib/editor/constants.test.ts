@@ -40,10 +40,9 @@ describe("palette ramp invariant", () => {
  * Every VOCABULARY list is frozen, not merely `as const`.
  *
  * `as const` is a compile-time claim: at runtime the array is ordinary, so the
- * very cast `as const` invites bypasses the type-level fence, and both runtime
- * gates that read the tuple as DATA (`editor-menus.ts#registerContextAction` and
- * `state/panel.svelte.ts#isPaletteMenu`) would accept an id the type system
- * rejects.
+ * very cast `as const` invites bypasses the type-level fence, and the runtime
+ * gate that reads the tuple as DATA (`state/panel.svelte.ts#isPaletteMenu`)
+ * would accept an id the type system rejects.
  *
  * Pinned as a CLASS rather than as the one list that was missing the freeze, so
  * the next vocabulary added here is caught the day it is written.
@@ -65,7 +64,7 @@ describe("vocabulary lists are frozen at runtime", () => {
     });
   }
 
-  it("PALETTE_IDS refuses a push, and is the non-empty list both gates read", () => {
+  it("PALETTE_IDS refuses a push, and is the non-empty list the gate reads", () => {
     // `as unknown as string[]` because the readonly tuple is deliberately not
     // assignable to a mutable array — the cast that reaches the runtime hole.
     expect(() => (PALETTE_IDS as unknown as string[]).push("evil")).toThrow(TypeError);

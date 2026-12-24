@@ -169,9 +169,9 @@ export function settleActionResult(
  */
 export function runSettled(
   id: string,
-  run: () => void | boolean | Promise<boolean>,
+  run: () => void | boolean | Promise<void | boolean>,
 ): boolean | Promise<boolean> {
-  let result: void | boolean | Promise<boolean>;
+  let result: void | boolean | Promise<void | boolean>;
   try {
     result = run();
   } catch (error) {
@@ -194,8 +194,8 @@ export function runSettled(
  * should be explicit about `type: 'table'` when no anchor is involved.
  *
  * Readonly guard: mutating actions no-op on a non-editable editor. Actions
- * flagged `readonlySafe` (the built-in `open`/`copy`/`copyText`, plus any
- * custom non-mutating host action carrying the flag) still dispatch so
+ * flagged `readonly` (the built-in `open`/`copy`/`copyText`, plus any
+ * host action carrying the flag) still dispatch so
  * readonly bubbles keep working; programmatic callers must not use this to
  * mutate a readonly doc.
  */

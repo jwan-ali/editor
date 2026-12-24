@@ -73,7 +73,7 @@ Public entries, derived from what weblars imports today:
 
 | Export                       | Contents                                                                         |
 | ---------------------------- | -------------------------------------------------------------------------------- |
-| `@ja/editor`                 | `Editor`, `EditorFns`, `HostProps`, `EditorLabels`, menus, constants             |
+| `@ja/editor`                 | `Editor`, its types, `editorMenus`, link/copy/download/upload helpers            |
 | `@ja/editor/pure`            | tiptap-free helpers                                                              |
 | `@ja/editor/content`         | import/export extension sets, stored-content checks (server-safe, new)           |
 | `@ja/editor/server/markdown` | Markdown to JSON                                                                 |

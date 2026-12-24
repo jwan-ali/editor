@@ -9,7 +9,7 @@
 // `getOpenMenu` handle on the panel, and both domain states register their
 // choreography onto the panel via setPanelHooks once both exist. The panel hooks
 // then carry ALL open/close choreography — find (seed/focus/clear), the toolbar
-// link form, the host's onFindOpen mirror — with no $effect watching `openMenu`.
+// link form, the host's onfindopenchange mirror — with no $effect watching `openMenu`.
 //
 // Hook registrations are shell-lifetime: the panel is created inside the
 // shell and dies with it, and `panel.destroy()` drains the registrations. The
@@ -116,19 +116,16 @@ export function createEditorShellState(opts: EditorShellOpts) {
   // panelHooks; the shell is the only wiring site.
   panel.setPanelHooks(bubble.panelHooks);
 
-  // Readonly host mirror: onFindOpen fires on find-bar transitions only while
-  // readonly (the view page blurs surrounding chrome while the bar is up;
-  // edit pages keep chrome interactive). `readonly` is read inside the
-  // closures so a prop change is honored, not just the initial value.
-  // This is the only reaction with an `onClose`, so the applicability
-  // predicate is shared rather than spelled in both halves.
-  const findMirrorApplies = (id: MenuId) => id === "find" && getReadonly();
+  // Readonly host mirror: onfindopenchange reports an open only while readonly (the
+  // view page blurs surrounding chrome while the bar is up; edit pages keep
+  // chrome interactive). A close is reported in any mode, so leaving readonly
+  // with the bar open cannot strand the host at `true`.
 
   // The mirror is a TRANSITION for the host (it blurs surrounding chrome), but
   // the hooks fire per OPEN — and `openMenuForced` re-enters `openHooks` for a
-  // slot that is already open, which is exactly its purpose. Without the latch
-  // the host saw `onFindOpen(true)` twice for one open and, on a host that
-  // toggles a flag rather than setting it, blurred-then-unblurred.
+  // slot that is already open, which is exactly its purpose. The latch keeps the
+  // host from seeing `true` twice for one open, and from a `false` it never had a
+  // `true` for.
   let findMirrorOpen = false;
   const mirrorFindOpen = (open: boolean) => {
     if (findMirrorOpen === open) return;
@@ -161,7 +158,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
   // (this still registers last), and so is the order within `onOpen`.
   panel.setPanelHooks({
     onOpen: (id) => {
-      if (findMirrorApplies(id)) mirrorFindOpen(true);
+      if (id === "find" && getReadonly()) mirrorFindOpen(true);
       // Re-opening the grid starts with a fresh hover: the hover survives
       // the panel being closed (Escape mid-hover), so the hook — not the
       // state — is what resets it on open.
@@ -174,7 +171,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
       if (isCtxPaletteMenu(id) && !getMenus().enabled) panel.closeMenu();
     },
     onClose: (id) => {
-      if (findMirrorApplies(id)) mirrorFindOpen(false);
+      if (id === "find") mirrorFindOpen(false);
     },
   });
 

@@ -1,7 +1,7 @@
-import type { EditorFns } from "../types";
+import type { EditorHandle } from "../types";
 
 export type FlushLog = {
-  fns?: EditorFns;
+  fns?: EditorHandle;
   onDestroyJSON?: string;
   saves: [recordId: string, markdown: string][];
 };

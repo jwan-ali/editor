@@ -92,7 +92,7 @@ export function deferOnce(ms: number, fn: () => void): void {
  * kind, and anything that needs REPORTING belongs in a status row. PRODUCTION
  * stays silent; DEV warns, because a rejection here is also how a BROKEN
  * continuation (a throw inside `pickImage`) shows up once. Deliberately not
- * `reportDegradation`: that channel reaches the host's `onError` in production.
+ * `reportDegradation`: that channel reaches the host's `onerror` in production.
  *
  * See docs/editor.md §"Repairs and degradation".
  */
@@ -111,7 +111,7 @@ export function fireAndForget(promise: Promise<unknown>): void {
  * {@link installDegradationSink}.
  *
  * DEV-only on the console because a failure on a hot path is a failure per
- * keystroke: `callHostCallback` wraps `onUpdate`, which runs on every commit, so
+ * keystroke: `callHostCallback` wraps `onchange`, which runs on every commit, so
  * a throwing host handler would emit one unguarded `console.error` per keystroke
  * in production — console spam that trains every reader to ignore the console
  * and buries the first occurrence of the config mistake that caused it.
@@ -134,7 +134,7 @@ export function reportDegradation(label: string, error?: unknown): void {
 }
 
 /** The host-facing half of {@link reportDegradation}. NOT exported: the only
- * name a host needs is `HostProps.onError`, and `dead-exports.test.ts` treats an
+ * name a host needs is `EditorProps.onerror`, and `dead-exports.test.ts` treats an
  * export nothing else references as dead weight. */
 type DegradationSink = (label: string, error?: unknown) => void;
 
@@ -146,7 +146,7 @@ type DegradationSink = (label: string, error?: unknown) => void;
  * A REGISTRY, not a single pointer, and reports broadcast to every live entry.
  * "The most recently mounted editor owns it" was the earlier model and it made
  * two mounted editors lie about each other: a report raised from editor A was
- * delivered to B's `onError` (the newest one), and B's unmount cleared the slot
+ * delivered to B's `onerror` (the newest one), and B's unmount cleared the slot
  * outright — so A's own failures had no channel at all afterwards. Neither is
  * observable from a single-editor test, and both are reachable in this repo
  * (`KbPageForm` mounts the edit editor and then a readonly preview one).
@@ -154,7 +154,7 @@ type DegradationSink = (label: string, error?: unknown) => void;
  * Broadcasting is the honest repair given that the reporting call sites have no
  * owner to name: every mounted host hears the failure, and unmounting one
  * removes exactly its own entry. The cost is a duplicate delivery when two
- * editors are given the SAME `onError` — a host that wants one report per fault
+ * editors are given the SAME `onerror` — a host that wants one report per fault
  * should share one handler and dedupe by `label`.
  */
 const degradationSinks: DegradationSink[] = [];
@@ -200,15 +200,15 @@ function reportToHost(label: string, error?: unknown): void {
  * Call a HOST callback, containing whatever it throws.
  *
  * A host-supplied handler is the one place the module calls out of its own
- * control, and a throw from it must not take down the editor: `onUpdate` is
- * called on every commit, `onContentError` on every rejected document, and the
+ * control, and a throw from it must not take down the editor: `onchange` is
+ * called on every commit, `oncontenterror` on every rejected document, and the
  * upload status writer on every refused or failed file.
  *
- * `HostProps.onError` is NOT in that list: it is the sink
+ * `EditorProps.onerror` is NOT in that list: it is the sink
  * {@link reportDegradation} calls, and a throw from it is swallowed at the
  * install seam, so a failed upload is reported to the console's production tier
  * (`uploadFailedMessage`) rather than through the host channel. The two are
- * different classes — see `types.ts#onError`.
+ * different classes — see `types.ts#onerror`.
  *
  * So the containment lives here once, and each site names its own failure in
  * `label` — which is the part that genuinely differs, and the part a reader needs

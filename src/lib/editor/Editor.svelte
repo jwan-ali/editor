@@ -3,7 +3,7 @@
 	import { DEV } from 'esm-env';
 	import { onMount, untrack } from 'svelte';
 	import { CircleAlert } from '@lucide/svelte';
-	import { editorMenus, menusEnableTableHandles } from './editor-menus';
+	import { editorMenus, menusEnableTableHandles, withHostActions } from './editor-menus';
 	import { uploadImageFile, type UploadProgress } from './upload';
 	import {
 		BUTTON_PROPS,
@@ -22,8 +22,7 @@
 	import { createEditorShellState } from './state/shell.svelte';
 	import {
 		assertPropsCovered,
-		createMountOnlyGuard,
-		createUpdateCostGuard
+		createMountOnlyGuard
 	} from './state/mount-props';
 	import { chromeHeightPx, resolveContentCap } from './placement';
 	import { observeSize } from './menu-dom';
@@ -56,11 +55,11 @@
 	// emitted once and stays first.
 	import './tokens.css';
 	import './editor.css';
-	import type { HostProps } from './types';
+	import type { EditorProps } from './types';
 
-	// The `: HostProps` annotation below is HALF a structural sync with types.ts:
+	// The `: EditorProps` annotation below is HALF a structural sync with types.ts:
 	// it checks that every name destructured here exists on the type, not that
-	// every prop on the type is destructured here. `HostProps` is all-optional, so
+	// every prop on the type is destructured here. `EditorProps` is all-optional, so
 	// the reverse direction needs the explicit check under the destructure.
 	// There is deliberately no `<script module>` re-exporting the two types:
 	// every consumer reads them from the barrel. See
@@ -68,60 +67,71 @@
 	let {
 		initialValue = '',
 		readonly = false,
-		ariaLabel,
-		ariaLabelledby,
-		onReady,
-		onUpdate,
-		onUpdateDebounceMs = 0,
-		onFindOpen,
-		onError,
-		onContentError,
-		onUploadingChange,
+		disabled = false,
+		id,
+		name,
+		required = false,
+		'aria-describedby': ariaDescribedby,
+		'aria-invalid': ariaInvalid,
+		class: className,
+		'aria-label': ariaLabel,
+		'aria-labelledby': ariaLabelledby,
+		onready,
+		onchange,
+		changeDebounceMs = 0,
+		onfindopenchange,
+		onerror,
+		oncontenterror,
+		onuploadingchange,
 		uploadImage,
 		uploadUrl,
 		labels,
 		menus = editorMenus,
+		actions: hostActions,
+		placeholder,
+		maxImageBytes,
 		headerHeight,
 		contentMaxHeight
-	}: HostProps = $props();
+	}: EditorProps = $props();
 
-	// The other half of the `HostProps` sync: every prop the type declares must be
+	// The other half of the `EditorProps` sync: every prop the type declares must be
 	// named here. `untrack` because this is a list of NAMES — reading a prop in
 	// the component body would otherwise be the `state_referenced_locally` shape.
 	// `assertPropsCovered` is the check: a prop added to the type and not named in
 	// this object is a compile error at this call.
-	assertPropsCovered<HostProps>(
+	assertPropsCovered<EditorProps>(
 		untrack(() => ({
 			initialValue,
 			readonly,
-			ariaLabel,
-			ariaLabelledby,
-			onReady,
-			onUpdate,
-			onUpdateDebounceMs,
-			onFindOpen,
-			onError,
-			onContentError,
-			onUploadingChange,
+			disabled,
+			id,
+			name,
+			required,
+			'aria-describedby': ariaDescribedby,
+			'aria-invalid': ariaInvalid,
+			class: className,
+			'aria-label': ariaLabel,
+			'aria-labelledby': ariaLabelledby,
+			onready,
+			onchange,
+			changeDebounceMs,
+			onfindopenchange,
+			onerror,
+			oncontenterror,
+			onuploadingchange,
 			uploadImage,
 			uploadUrl,
 			labels,
 			menus,
+			actions: hostActions,
+			placeholder,
+			maxImageBytes,
 			headerHeight,
 			contentMaxHeight
 		}))
 	);
 
-	const mountReadonly = untrack(() => readonly);
-	const mountInitialValue = untrack(() => initialValue);
-	// The same mount-only contract as the two props above, for the pair that
-	// NAMES the editor surface: `buildEditorOptions` reads both once, when it
-	// builds `editorProps.attributes`, so a post-mount change leaves the
-	// accessible name stale. `?? null` rather than `?? ''` so "passed as an empty
-	// string" and "not passed" stay distinguishable in the snapshot, exactly as
-	// `buildEditorOptions`' own `||` test treats them.
-	const mountAriaLabel = untrack(() => ariaLabel ?? null);
-	const mountAriaLabelledby = untrack(() => ariaLabelledby ?? null);
+	const mountInitialValue = untrack(() => initialValue ?? '');
 
 	// Typed optional so the mount wiring's null path (`!containerEl`) is honest
 	// instead of hidden; `bind:this` fills them.
@@ -154,7 +164,7 @@
 	const doUpload = $derived(
 		uploadImage ??
 			((file: File, signal?: AbortSignal, onProgress?: (p: UploadProgress) => void) =>
-				uploadImageFile(file, uploadUrl ?? '', signal, onProgress))
+				uploadImageFile(file, uploadUrl ?? '', signal, onProgress, maxImageBytes))
 	);
 
 	// The mount's failure as ONE value: `null` is "no failure", and the object
@@ -190,7 +200,12 @@
 	let instance: EditorInstance | null = $state.raw(null);
 	// A refused document: the editing controls go, as in readonly.
 	let contentLocked = $state(false);
-	const viewOnly = $derived(mountReadonly || contentLocked);
+	const viewOnly = $derived(readonly || contentLocked);
+	// Disabled opens nothing: hover, press, context key and table handles all gate on this.
+	const activeMenus = $derived.by(() => {
+		const own = hostActions?.length ? withHostActions(menus, hostActions) : menus;
+		return disabled ? { ...own, enabled: false } : own;
+	});
 	let toolbarEl: HTMLDivElement | null = $state(null);
 	let toolbarHeight = $state(0);
 	// One rAF per resize burst rather than one layout read per ResizeObserver
@@ -228,15 +243,15 @@
 	const getWrapEl = () => wrapEl;
 	const shell = createEditorShellState({
 		getEditor,
-		getReadonly: () => mountReadonly,
-		getMenus: () => menus,
+		getReadonly: () => readonly,
+		getMenus: () => activeMenus,
 		// The RAW prop: `chromeHeightPx` runs once, in the panel's `headerH`.
 		// `?? 0` only satisfies the getter's number type — an invalid value still
 		// reaches the clamp, which is what refuses it.
 		getHeaderHeight: () => headerHeight ?? 0,
 		getContainerEl,
 		getWrapEl,
-		onFindOpen: (open) => onFindOpen?.(open)
+		onFindOpen: (open) => onfindopenchange?.(open)
 	});
 
 	// Keep short local names used by the mount wiring + template (no API change).
@@ -257,20 +272,9 @@
 		// AFTER an upload started does not retarget the in-flight one, because the
 		// progress closure is bound per attempt inside the state.
 		doUpload: (file, signal, onProgress) => doUpload(file, signal, onProgress),
+		getMaxBytes: () => maxImageBytes,
 		getWrapEl
 	});
-	/** DEV guardrail for the default `onUpdate` cost — see
-	 * docs/details/editor-audit-lessons.md §15. */
-	const updateCostGuard = createUpdateCostGuard({ hasOnUpdate: () => !!onUpdate });
-	// The GROWTH edge: `caretTick` is the module's "the document moved" signal (one
-	// bump per coalesced transaction) and `instance` is tracked so a retry re-arms
-	// the guard.
-	$effect(() => {
-		if (!DEV) return;
-		track(caretTick.tick);
-		updateCostGuard.check(instance);
-	});
-
 	// The ONE liveness fact for the async mount, at COMPONENT scope so the mount
 	// wiring and `focusReclaim` (which lives outside `onMount`) read the
 	// same value. Every teardown bumps it and every retry takes a new ticket, so a
@@ -311,7 +315,7 @@
 		// only works because the binding is `$state`.
 		getContainer: () => containerEl,
 		isReady: () => ready,
-		isReadonly: () => mountReadonly,
+		isReadonly: () => readonly,
 		getCap: () => contentCap,
 		// From the SHELL, not through `bubble`: the counter is the editor-wide signal.
 		getTick: () => caretTick.tick,
@@ -330,7 +334,7 @@
 	const bubbleOpen = $derived(bubble.contextMenu !== null);
 
 	$effect(() => {
-		if (!menus.enabled && bubbleOpen) bubble.close();
+		if (!activeMenus.enabled && bubbleOpen) bubble.close();
 	});
 
 	$effect(() => {
@@ -355,7 +359,7 @@
 	const reportUploading = (uploading: boolean) => {
 		if (uploading === reportedUploading) return;
 		reportedUploading = uploading;
-		callHostCallback('onUploadingChange handler', () => onUploadingChange?.(uploading));
+		callHostCallback('onuploadingchange handler', () => onuploadingchange?.(uploading));
 	};
 	$effect(() => {
 		const uploading = uploadState.imageUploading;
@@ -393,54 +397,56 @@
 		fireAndForget(focusReclaim.focus(true));
 	}
 
-	/**
-	 * The DEV guard for the four mount-read props, as ONE table.
-	 *
-	 * `readonly`/`initialValue` are read once at mount (editable flag, keydown
-	 * target, edit-only wiring; initial document), and `ariaLabel`/
-	 * `ariaLabelledby` are read once when `editorProps.attributes` is built
-	 * (see `mount-editor.ts#buildEditorOptions`). The guard is dev-only — in
-	 * production the prop change stays a silent no-op, documented on
-	 * `HostProps`.
-	 *
-	 * The table IS the whole story about each prop — its snapshot, its live
-	 * value and its message — and the once-only latch lives inside the guard
-	 * rather than in a second record beside it. The shape this replaces kept
-	 * three parallel structures for one fact (a snapshot record, a `warned`
-	 * record and a rows table), and a fifth mount-read prop had to be added to
-	 * all three with nothing checking that they agreed.
-	 *
-	 * The two properties that make it work are in `state/mount-props.ts`,
-	 * beside the mechanism: the read is UNCONDITIONAL (it is what registers
-	 * this effect's dependency) and the latch is per prop.
-	 */
+	// The DEV guard for the one mount-read prop. In production a change stays a
+	// silent no-op, documented on `EditorProps`. The latch and the unconditional
+	// read are in `state/mount-props.ts`.
 	const mountOnlyGuard = createMountOnlyGuard({
-		readonly: {
-			snapshot: mountReadonly,
-			live: () => readonly,
-			message:
-				'`readonly` is read once at mount (instance, keydown target, shell state). Changing it after mount has no effect — remount with `{#key readonly}` instead. See docs/details/editor-public-surface.md.'
-		},
 		initialValue: {
 			snapshot: mountInitialValue,
-			live: () => initialValue,
+			live: () => initialValue ?? '',
 			message:
-				'`initialValue` is read once at mount. Changing it after mount has no effect — drive updates via `EditorFns.setJSON` instead.'
-		},
-		ariaLabel: {
-			snapshot: mountAriaLabel,
-			live: () => ariaLabel ?? null,
-			message:
-				"`ariaLabel` is read once at mount (it becomes the surface's aria-label). Changing it after mount has no effect — remount, or set the attribute on the surface yourself."
-		},
-		ariaLabelledby: {
-			snapshot: mountAriaLabelledby,
-			live: () => ariaLabelledby ?? null,
-			message:
-				"`ariaLabelledby` is read once at mount (it becomes the surface's aria-labelledby). Changing it after mount has no effect — remount, or set the attribute on the surface yourself."
+				'`initialValue` is read once at mount. Changing it after mount has no effect — drive updates via `EditorHandle.setJSON` instead.'
 		}
 	});
 	$effect(() => mountOnlyGuard.check());
+
+	// The mode and the surface's attributes, applied to the live instance.
+	$effect(() => {
+		track(readonly);
+		track(disabled);
+		track(id);
+		track(required);
+		track(ariaDescribedby);
+		track(ariaInvalid);
+		track(ariaLabel);
+		track(ariaLabelledby);
+		track(placeholder);
+		track(labels?.emptyDocument);
+		const current = instance;
+		untrack(() => current?.sync());
+	});
+
+	// `name`: the document joins the form's data when the browser collects it
+	// (submit, or `new FormData(form)`), so nothing is serialized while typing.
+	// Listening on the root, not the form, follows an editor that is moved.
+	$effect(() => {
+		const el = wrapEl;
+		if (!el || !name) return;
+		const listeners = new AbortController();
+		el.getRootNode().addEventListener(
+			'formdata',
+			(event) => {
+				if (disabled || !name || event.target !== el.closest('form')) return;
+				// Before the editor exists there is only what the host passed in, unchanged.
+				(event as FormDataEvent).formData.append(
+					name,
+					instance ? instance.handle.getJSON() : mountInitialValue
+				);
+			},
+			{ signal: listeners.signal }
+		);
+		return () => listeners.abort();
+	});
 
 	// The DEV guard for the SIZE CAP, and a separate one from the table above
 	// because `contentMaxHeight` is NOT mount-only — the template reads it live,
@@ -485,7 +491,7 @@
 		// keeps ONE entry per mounted editor and the release is ownership-checked,
 		// so neither a second editor's mount nor its unmount can mute this one.
 		const releaseDegradationSink = installDegradationSink((message, error) =>
-			onError?.(message, error)
+			onerror?.(message, error)
 		);
 		// Synchronous part first: the pointer handlers must be live even while
 		// the editor's dynamic imports are still loading (teardown unmounts them).
@@ -504,17 +510,18 @@
 			}
 			wireEditorInstance({
 				initialValue: mountInitialValue,
-				readonly: mountReadonly,
-				// The MOUNT SNAPSHOTS, not the live props. `startMount` re-runs on
-				// retry (`retryEditorLoad`), so reading the props here would make the
-				// retry path the one place the mount-only contract leaked: change
-				// `ariaLabel` after mount and a retry silently applied it, while the
-				// DEV warning above insists the prop is read once and a change is a
-				// no-op. `mountReadonly` and `mountInitialValue` are already read
-				// this way, so the four are one decision rather than two.
-				ariaLabel: mountAriaLabel ?? undefined,
-				ariaLabelledby: mountAriaLabelledby ?? undefined,
-				getMenus: () => menus,
+				getReadonly: () => readonly,
+				getDisabled: () => disabled,
+				getHints: () => ({ placeholder, emptyDocument: labels?.emptyDocument }),
+				getSurface: () => ({
+					id,
+					ariaLabel,
+					ariaLabelledby,
+					ariaDescribedby,
+					ariaInvalid,
+					required
+				}),
+				getMenus: () => activeMenus,
 				containerEl,
 				wrapEl,
 				focusTableHandle: () => tableHandles?.focusCaretHandle() ?? false,
@@ -523,11 +530,8 @@
 				toolbar,
 				find,
 				// Live wrappers (not captured values): a host swapping callbacks
-				// post-mount takes effect without remounting. onUpdate goes one
-				// step further as a getter: presence is evaluated per
-				// transaction, so adding a handler from `undefined` later starts
-				// serialization without a remount, while an absent handler keeps
-				// skipping it entirely.
+				// post-mount takes effect without remounting. onchange goes one
+				// step further as a getter: presence is evaluated per delivery.
 				onImageFiles: (files, at) => {
 					// `.catch` here rather than inside `uploadAndInsertFiles`: this is
 					// the paste/drop path, and a `void promise` with no handler is an
@@ -538,17 +542,18 @@
 				onDocumentReplace: () => uploadState.abandonUploads(),
 				pickImage: (beforeUpload) => uploadState.pickImage(beforeUpload),
 				isAlive: () => epoch === mountEpoch,
-				getOnUpdate: () => (onUpdate ? (markdown) => onUpdate?.(markdown) : undefined),
+				getOnChange: () => (onchange ? (handle) => onchange?.(handle) : undefined),
+				onLeaveEdit: () => uploadState.abandonUploads(),
 				// LIVE, like every other optional prop the instance reads per event:
 				// a host that raises the debounce while the editor is mounted gets it
 				// on the next transaction, and the default 0 keeps the existing
 				// per-frame behaviour byte-for-byte.
-				getUpdateDebounceMs: () => onUpdateDebounceMs,
-				onReady: (fns) => {
-					onReady?.(fns);
+				getChangeDebounceMs: () => changeDebounceMs,
+				onReady: (handle) => {
+					onready?.(handle);
 				},
 				showImageStatus: (message) => showImageStatus(message),
-				getOnContentError: () => onContentError,
+				getOnContentError: () => oncontenterror,
 				onLockChange: (locked) => (contentLocked = locked)
 			})
 				.then((inst) => {
@@ -586,7 +591,7 @@
 			detachListeners();
 			instance?.teardown();
 			instance = null;
-			// After the teardown: it delivers a last `onUpdate`, whose throw must reach `onError`.
+			// After the teardown: it delivers a last `onchange`, whose throw must reach `onerror`.
 			releaseDegradationSink();
 			moreBelow.destroy();
 			toolbarSize.destroy();
@@ -604,10 +609,11 @@
      honest subject: it is the element whose content is loading. -->
 <div
 	bind:this={wrapEl}
-	class="tiptap-wrap {mountReadonly ? 'tiptap-view' : 'tiptap-edit'}"
+	class="tiptap-wrap {readonly ? 'tiptap-view' : 'tiptap-edit'} {className ?? ''}"
+	class:ed-disabled={disabled}
 	tabindex="-1"
 	style:--ed-header-h={chromeHeight + 'px'}
-	style:--ed-toolbar-h={toolbarHeight ? `${toolbarHeight}px` : undefined}
+	style:--ed-toolbar-h={toolbarHeight && !viewOnly ? `${toolbarHeight}px` : undefined}
 >
 	{#if !viewOnly}
 		<!--
@@ -625,6 +631,7 @@
 			{pickImage}
 			imageUploading={uploadState.imageUploading}
 			{ready}
+			{disabled}
 			label={labels?.toolbar}
 			{labels}
 			bind:element={toolbarEl}
@@ -651,7 +658,7 @@
 			readonly={viewOnly}
 			{withEditor}
 			editor={instance?.editor ?? null}
-			{menus}
+			menus={activeMenus}
 			{labels}
 			{palettes}
 		/>
@@ -691,7 +698,7 @@
 	<div
 		bind:this={containerEl}
 		class="tiptap-editor"
-		class:is-loading={!ready && !mountReadonly}
+		class:is-loading={!ready && !readonly}
 		aria-busy={mountState === 'loading'}
 		style:--ed-editor-min-height={contentCap && contentCap !== 'none'
 			? // No `, 400px` fallback. This inline style lands on a node INSIDE
@@ -702,7 +709,7 @@
 				// how changing the token's default starts requiring a find.
 				`min(var(--ed-doc-min-h), ${contentCap})`
 			: undefined}
-		style:max-height={mountReadonly || contentCap === undefined
+		style:max-height={readonly || contentCap === undefined
 			? undefined
 			: (contentCap ?? 'none')}
 	></div>
@@ -713,12 +720,12 @@
 	     space and is not painted by DOM order among z-indexed siblings — and it
 	     fixes the one thing the group label could not: a keyboard user no longer
 	     meets eight "Row N actions" buttons before the article. -->
-	{#if !viewOnly && menusEnableTableHandles(menus)}
+	{#if !viewOnly && menusEnableTableHandles(activeMenus)}
 		<TableHandles
 			bind:this={tableHandles}
 			editor={instance?.editor ?? null}
 			runAction={runContextAction}
-			{menus}
+			menus={activeMenus}
 			{labels}
 			{getContainerEl}
 			announce={shell.announceBand}
@@ -728,7 +735,7 @@
 		<TableCellHandle
 			editor={instance?.editor ?? null}
 			runAction={runContextAction}
-			{menus}
+			menus={activeMenus}
 			{labels}
 			{getContainerEl}
 			announce={shell.announceBand}
@@ -758,7 +765,7 @@
 		     focusable, so the same string reaches AT through the one control. -->
 		<div class="ed-loadfail" title={loadErrorDetail || undefined}>
 			<CircleAlert class="ed-ic" aria-hidden="true"></CircleAlert>
-			<span>{EDITOR_LOAD_FAILED_MESSAGE}</span>
+			<span>{labels?.loadFailed ?? EDITOR_LOAD_FAILED_MESSAGE}</span>
 			{#if loadErrorDetail}
 				<span id={loadErrorId} class="ed-sr-only">{loadErrorDetail}</span>
 			{/if}
@@ -768,7 +775,7 @@
 				aria-describedby={loadErrorDetail ? loadErrorId : undefined}
 				onclick={retryEditorLoad}
 			>
-				{EDITOR_RETRY_LABEL}
+				{labels?.retry ?? EDITOR_RETRY_LABEL}
 			</Button>
 		</div>
 	{:else if mountState === 'loading'}
@@ -789,7 +796,7 @@
 	     more below, which is what makes it informative rather than decorative. -->
 	{#if moreBelow.visible}
 		<div class="ed-scrollmore" aria-hidden="true">
-			<span class="ed-scrollmore-label">{EDITOR_MORE_BELOW_LABEL}</span>
+			<span class="ed-scrollmore-label">{labels?.moreBelow ?? EDITOR_MORE_BELOW_LABEL}</span>
 		</div>
 	{/if}
 
@@ -800,7 +807,7 @@
 	     (not `&nbsp;`) when ready — the span is `ed-sr-only`, so there is no
 	     layout to hold. See docs/details/editor-accessibility.md. -->
 	<span class="ed-sr-only" role="status" aria-atomic="true"
-		>{#if mountState === 'loading'}{EDITOR_LOADING_MESSAGE}{/if}</span
+		>{#if mountState === 'loading'}{labels?.loading ?? EDITOR_LOADING_MESSAGE}{/if}</span
 	>
 
 	<!-- The failure message's ANNOUNCER. Always mounted, for the reason the
@@ -808,7 +815,7 @@
 	     the same frame announce nothing reliably. The visible row is content;
 	     this span is the channel. -->
 	<span class="ed-sr-only" role="alert" aria-atomic="true"
-		>{#if mountState === 'failed'}{EDITOR_LOAD_FAILED_MESSAGE}{/if}</span
+		>{#if mountState === 'failed'}{labels?.loadFailed ?? EDITOR_LOAD_FAILED_MESSAGE}{/if}</span
 	>
 
 	<TooltipOverlay {tooltip} />

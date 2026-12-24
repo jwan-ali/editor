@@ -10,7 +10,7 @@ import {
   lookupOrWarn,
   menusEnableTableHandles,
   sectionActionIds,
-  type ContextMenuAction,
+  type MenuAction,
   type EditorMenusConfig,
 } from "./editor-menus";
 import { bandSideOf, DELETE_TABLE_BAND_ID, type HandlePosition } from "./table-handles";
@@ -23,8 +23,8 @@ import { bandSideOf, DELETE_TABLE_BAND_ID, type HandlePosition } from "./table-h
 // either dead weight or a name a rewire host reaches for a shape they did not ask
 // for.
 type TableBubbleButtons = {
-  band: ContextMenuAction[];
-  deleteTable: ContextMenuAction | null;
+  band: MenuAction[];
+  deleteTable: MenuAction | null;
 };
 
 /**
@@ -58,7 +58,7 @@ export function createTableHandleActions(menus: () => EditorMenusConfig) {
    * same source the write moves, so registering the read as a dependency would
    * make the derived self-invalidating. A plain set has neither issue.
    */
-  function resolveTableAction(id: string): ContextMenuAction | null {
+  function resolveTableAction(id: string): MenuAction | null {
     // `lookupOrWarn`, the shared resolver: the lookup, the
     // `unknown-action:${id}` ledger key and the `null` miss are ONE definition,
     // so "warn once" means once rather than once per site.
@@ -107,12 +107,12 @@ export function createTableHandleActions(menus: () => EditorMenusConfig) {
   function resolveBandActions(
     handle: HandlePosition | null,
     config: EditorMenusConfig = menus(),
-  ): ContextMenuAction[] {
+  ): MenuAction[] {
     if (!handle) return [];
     if (!handlesEnabled(config)) return [];
     const editIds = tableEditIds(config);
     if (!editIds) return [];
-    const actions: ContextMenuAction[] = [];
+    const actions: MenuAction[] = [];
     for (const id of editIds) {
       // `bandSideOf`, the ONE band answer. A two-list form has to keep
       // `ROW_BAND_IDS` and `COLUMN_BAND_IDS` in step with each other and with

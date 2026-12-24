@@ -88,19 +88,25 @@ describe("extensions factories", () => {
     expect(names(e as { name: string }[])).not.toContain("edTaskListKeymap");
   });
 
-  it("placeholder advertises slash only when the palette exists", async () => {
+  it("placeholder advertises slash only where the palette works", async () => {
+    type Hint = (props: { editor: { isEditable: boolean } }) => string;
+    const placeholderOf = async (withSlash: boolean) =>
+      (
+        (await createClientExtensions({ withSlash })) as {
+          name: string;
+          options: { placeholder?: unknown };
+        }[]
+      ).find((e) => e.name === "placeholder")?.options.placeholder as Hint;
+    const hint = await placeholderOf(true);
+    const editable = { editor: { isEditable: true } };
+    const locked = { editor: { isEditable: false } };
+    expect(hint(editable)).toContain("/");
+    expect(hint(locked)).not.toContain("/");
+    expect((await placeholderOf(false))(editable)).not.toContain("/");
     const withSlash = (await createClientExtensions({ withSlash: true })) as {
       name: string;
-      options: { placeholder?: string };
+      options: object;
     }[];
-    const without = (await createClientExtensions({ withSlash: false })) as {
-      name: string;
-      options: { placeholder?: string };
-    }[];
-    const editHint = withSlash.find((e) => e.name === "placeholder")?.options.placeholder;
-    const viewHint = without.find((e) => e.name === "placeholder")?.options.placeholder;
-    expect(editHint).toContain("/");
-    expect(viewHint).not.toContain("/");
     expect(
       (
         withSlash.find((e) => e.name === "placeholder")?.options as {

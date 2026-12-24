@@ -15,28 +15,132 @@ A tiptap rich-text editor for Svelte 5, built on the `@ja/ui` kit.
   import { Editor } from "@ja/editor";
 </script>
 
-<Editor initialValue={json} {uploadImage} ariaLabel="Document" onUpdate={(markdown) => save(markdown)} />
+<Editor
+  initialValue={json}
+  {uploadImage}
+  aria-label="Document"
+  onchange={(editor) => save(editor.getJSON())}
+/>
 ```
 
 Peer dependencies: `svelte` ^5, `@lucide/svelte` ^1, `@ja/ui` ^0.4.0. The
-editor renders in the browser. Images need `uploadImage` or `uploadUrl`; no endpoint is built in.
+editor renders in the browser.
 
 ## Saving and loading
 
-Store `EditorFns.getJSON()` and pass it back as `initialValue` or to `setJSON`. It is `''` only
-for a blank document. Markdown is a one-way export.
+`onready(editor)` and `onchange(editor)` hand you an `EditorHandle`:
 
-An `onUpdate` still waiting (next frame, or `onUpdateDebounceMs`) runs at once on unmount, before
-`setJSON`, and when the page is hidden or closed. Change the record it saves to only after
-`setJSON` returns. While an image uploads, `getJSON()` does not have it yet, so hold the save until
-`onUploadingChange` reports `false`. `setJSON` also cancels uploads in progress, so do not echo a saved document back
-through it. A request made while the page closes is cancelled unless it can outlive the
-page: use `fetch` with `keepalive: true` (body limit 64 KiB) or `navigator.sendBeacon`. After
-unmount the getters still return the final document.
+| Method          | What it does                                                         |
+| --------------- | -------------------------------------------------------------------- |
+| `getJSON()`     | The document as a string, `''` when blank. This is what you store.   |
+| `getMarkdown()` | A one-way export.                                                    |
+| `setJSON(json)` | Loads a stored string; `''` or `null` clears. No `onchange`.         |
+| `isEmpty()`     | `true` for a blank document.                                         |
+| `focus()`       | Focuses the document, readonly included. Does nothing when disabled. |
+
+An `onchange` still waiting (next frame, or `changeDebounceMs`) runs at once on unmount, before
+`setJSON`, before `readonly` or `disabled` takes effect, and when the page is hidden or closed.
+Change the record it saves to only after `setJSON` returns. While an image uploads, `getJSON()`
+does not have it yet, so hold the save until `onuploadingchange` reports `false`. `setJSON` also
+cancels uploads in progress, so do not echo a saved document back through it. A request made
+while the page closes is cancelled unless it can outlive the page: use `fetch` with
+`keepalive: true` (body limit 64 KiB) or `navigator.sendBeacon`. After unmount the getters still
+return the final document.
 
 A string the editor cannot load unchanged (unknown node, mark or attribute, broken structure, not
-JSON) is not edited: the editor shows an empty, locked document, `onContentError` fires, and
+JSON) is not edited: the editor shows an empty, locked document, `oncontenterror` fires, and
 `getJSON()` returns the string as it was.
+
+## Images
+
+Pass `uploadUrl` or `uploadImage`; no endpoint is built in. Images over `maxImageBytes` (default
+5 MB) are refused before anything is sent.
+
+`uploadUrl` gets a `POST` of `multipart/form-data` with the file in the field `image`. Answer
+with JSON `{ "url": "…" }`: an `http(s)` URL or a root-relative path.
+
+`uploadImage(file, signal, onProgress)` replaces that request. It resolves to `{ url }`,
+`{ error: "message" }`, or `{ aborted: true }` once `signal` has aborted.
+
+## Your own menu buttons
+
+`actions` adds buttons to this editor's text, link or image menu, after the built-in ones. Pass a
+new array to change them.
+
+```svelte
+<script lang="ts">
+  import type { ContextMenuAction } from "@ja/editor";
+
+  const actions: ContextMenuAction[] = [
+    {
+      id: "translate",
+      label: "Translate",
+      menu: "text",
+      run: ({ editor }) => translate(editor),
+    },
+  ];
+</script>
+
+<Editor {actions} />
+```
+
+| Field           | Effect                                                               |
+| --------------- | -------------------------------------------------------------------- |
+| `icon`          | A Svelte component; without one the button shows the label.          |
+| `pressed(ctx)`  | Makes it a toggle; read again as the selection moves.                |
+| `copies`        | Keeps the menu open and shows the "Copied" confirmation.             |
+| `needsSafeHref` | Disabled on a link with an unsafe URL.                               |
+| `readonly`      | Also offered when the editor is readonly. Do not change it in `run`. |
+| `danger`        | Destructive styling.                                                 |
+
+`run` may return `false`, or a promise of it, to report failure. It receives the raw Tiptap
+`editor` as `ctx.editor`: the one place the API hands it out, so it follows Tiptap's versions.
+An action with a built-in's `id` takes its place. `menus` reorders or removes the built-ins.
+
+## Wording
+
+`placeholder` is the empty editor's hint. `labels` translates the toolbar, menu and status
+wording it lists, including `loading`, `loadFailed`, `retry`, `moreBelow` and `emptyDocument`.
+Messages outside that type are English.
+
+## In a form
+
+`name` adds the editor's JSON to the data of the surrounding `<form>`, when the browser collects
+it (a submit, or `new FormData(form)`). With the kit's `Field`:
+
+```svelte
+<script lang="ts">
+  import { Field, fieldIds } from "@ja/ui"; // `fieldIds` needs the `@ja/ui` release after 0.4.0
+  import { Editor } from "@ja/editor";
+</script>
+
+<Field group controlId="body" label="Body" {error} required>
+  {#snippet field(aria)}
+    <Editor id="body" name="body" aria-labelledby={fieldIds("body").labelId} {...aria} />
+  {/snippet}
+</Field>
+```
+
+- A `<label for>` cannot name a rich-text surface, so pass `aria-labelledby` (under `group`) or
+  `aria-label`.
+- `required` only announces the field. There is no browser validation popup: check
+  `editor.isEmpty()` or validate on the server.
+- While the editor loads, or if it fails to, `initialValue` is submitted unchanged. So is a
+  refused document. An image still uploading is not in it: block the submit through
+  `onuploadingchange`.
+- A form reset does not reset the document, and the `form="id"` attribute is not supported.
+
+## `readonly` and `disabled`
+
+Both can change at any time, and the document and its undo history stay.
+
+|                                 | `readonly` | `disabled`        |
+| ------------------------------- | ---------- | ----------------- |
+| Toolbar                         | hidden     | shown, greyed out |
+| Focus, find, open or copy links | yes        | no                |
+| Submitted with the form         | yes        | no                |
+
+Switching either on cancels uploads in progress.
 
 ### Markdown limits
 
@@ -56,14 +160,14 @@ these exceptions:
 
 ## Entry points
 
-| Import                          | Contents                                                |
-| ------------------------------- | ------------------------------------------------------- |
-| `@ja/editor`                    | `Editor`, its prop and function types, menus, constants |
-| `@ja/editor/pure`               | Helpers that do not load tiptap                         |
-| `@ja/editor/content`            | Import/export extension sets and stored-content checks  |
-| `@ja/editor/server/markdown`    | Markdown to JSON                                        |
-| `@ja/editor/server/word/import` | `.docx` import (needs `jszip`, `mammoth`)               |
-| `@ja/editor/server/word/export` | `.docx` export (needs `jszip`, `html-to-docx`)          |
+| Import                          | Contents                                               |
+| ------------------------------- | ------------------------------------------------------ |
+| `@ja/editor`                    | `Editor`, its types, `editorMenus`, helpers            |
+| `@ja/editor/pure`               | Helpers that do not load tiptap                        |
+| `@ja/editor/content`            | Import/export extension sets and stored-content checks |
+| `@ja/editor/server/markdown`    | Markdown to JSON                                       |
+| `@ja/editor/server/word/import` | `.docx` import (needs `jszip`, `mammoth`)              |
+| `@ja/editor/server/word/export` | `.docx` export (needs `jszip`, `html-to-docx`)         |
 
 ## Theming
 

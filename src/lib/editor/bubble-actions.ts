@@ -16,11 +16,14 @@
 // docs/details/editor-accessibility.md for the name/tip split they exist to keep.
 
 import type { Editor } from "@tiptap/core";
-import { isHrefGatedAction, isToggleAction } from "./editor-menus";
+import type { MenuAction } from "./editor-menus";
 import { isRenderableHref } from "./link-url";
 import { makeEditorSeam } from "./panel-focus";
 import { headerAxisFor, mergeOrSplitEnabled } from "./table-handles";
 import type { ContextMenuTarget } from "./state/context-menu.svelte";
+
+/** The fields of a menu action these predicates read. */
+type ActionFacts = Pick<MenuAction, "id" | "pressed" | "needsSafeHref">;
 
 /** The two axes a header toggle can report on — `headerAxisFor`'s answer. */
 type HeaderAxis = "row" | "column";
@@ -51,24 +54,25 @@ export const MERGE_SPLIT_REASON = "Select several cells to merge, or one merged 
  * Does this action's answer come from the EDITOR rather than from Svelte state?
  *
  * The three kinds: a header toggle (`headerAxisFor`, which reads the table's
- * DOM), a mark toggle (`isToggleAction`, which asks `editor.isActive`), and
+ * DOM), an action with its own `pressed` (the mark toggles ask `editor.isActive`), and
  * `mergeOrSplit` (which walks the selection). Their `aria-pressed` and their
  * disabled state change when the CARET moves, and nothing in Svelte's graph
  * changes with it — which is what `caret-tick.svelte.ts` exists to signal.
  *
  * A CALLER needs this to know whether to subscribe to that signal at all, and
- * the subscription must be gated on the ACTION rather than on the target: `pressed`
- * answers for any id in `TOGGLE_ACTION_IDS`, and both the registry and that list
- * are host extension points, so a host registering `bold` in `menus.link.edit`
- * gets an `aria-pressed` that re-derives on a transaction even though the
- * bubble's target is an anchor. Gating on `type === 'text'` left exactly that
- * case stale for as long as the bubble was open.
+ * the subscription must be gated on the ACTION rather than on the target: a
+ * `menus` config can put `bold` in the link menu, whose `aria-pressed` then has
+ * to re-derive on a transaction even though the bubble's target is an anchor.
  *
  * Lives beside `pressed` so the two definitions of "this row reads the editor"
- * cannot drift: a fourth editor-reading id has one place to be declared.
+ * cannot drift.
  */
-export function isEditorReadingAction(id: string): boolean {
-  return headerAxisFor(id) !== null || isToggleAction(id) || id === "mergeOrSplit";
+export function isEditorReadingAction(action: ActionFacts): boolean {
+  return (
+    headerAxisFor(action.id) !== null ||
+    typeof action.pressed === "function" ||
+    action.id === "mergeOrSplit"
+  );
 }
 
 export function createBubbleActionPredicates(opts: {
@@ -127,14 +131,20 @@ export function createBubbleActionPredicates(opts: {
    * `TableHandles` already gets from `headerAxisFor`, and the reason this is a
    * call rather than a second hand-written axis chain.
    */
-  function pressed(id: string): boolean | undefined {
-    const axis = headerAxisFor(id);
+  function pressed(action: ActionFacts): boolean | undefined {
+    const axis = headerAxisFor(action.id);
     if (axis) return opts.getHeaderState()?.[axis];
-    if (!isToggleAction(id)) return undefined;
+    if (typeof action.pressed !== "function") return undefined;
     // A dead editor reads as unpressed: `isActive` throws on a destroyed
-    // instance, and a transaction or rAF can land in that window.
+    // instance, and a transaction or rAF can land in that window. A host's own
+    // predicate that throws reads the same way.
     try {
-      return activeEditor()?.isActive(id) ?? false;
+      const editor = activeEditor();
+      const { menu, linkHref } = opts.getAnchor();
+      if (!editor) return false;
+      const type = menu?.type ?? "text";
+      const href = type === "link" ? linkHref || menu?.href : menu?.href;
+      return action.pressed({ editor, type, el: menu?.el, href, src: menu?.src }) === true;
     } catch {
       return false;
     }
@@ -146,7 +156,7 @@ export function createBubbleActionPredicates(opts: {
    * ONE predicate, because the answer is needed in three places that must agree
    * — the `disabled` attribute, the tip that explains WHY, and the click guard —
    * and disagreement is silent: the guard refuses and the button sits there
-   * looking live. `HREF_GATED_ACTION_IDS` rather than an `id === 'open'` test,
+   * looking live. The action's `needsSafeHref` rather than an `id === 'open'` test,
    * because `copy` gates on `isRenderableHref` in the registry too (an unsafe href on
    * the clipboard executes elsewhere) and is exactly the id a one-off equality
    * would miss.
@@ -156,10 +166,10 @@ export function createBubbleActionPredicates(opts: {
    * cell, so the button disables there rather than swallowing the click. Live,
    * because the bubble re-renders per selection refresh.
    */
-  function disabled(id: string): boolean {
+  function disabled(action: ActionFacts): boolean {
     const url = opts.getTargetUrl();
-    if (isHrefGatedAction(id)) return !hrefSafe(url);
-    if (id !== "mergeOrSplit") return false;
+    if (action.needsSafeHref) return !hrefSafe(url);
+    if (action.id !== "mergeOrSplit") return false;
     try {
       const editor = activeEditor();
       return !editor || !mergeOrSplitEnabled(editor);
@@ -181,10 +191,10 @@ export function createBubbleActionPredicates(opts: {
    * `url === ''` answers `null` on purpose: a gated id with no url at all was
    * never gated, so there is nothing to explain.
    */
-  function reasonWhenDisabled(id: string): string | null {
+  function reasonWhenDisabled(action: ActionFacts): string | null {
     const url = opts.getTargetUrl();
-    if (isHrefGatedAction(id)) return url === "" ? null : UNSAFE_TARGET_REASON;
-    if (id === "mergeOrSplit") return MERGE_SPLIT_REASON;
+    if (action.needsSafeHref) return url === "" ? null : UNSAFE_TARGET_REASON;
+    if (action.id === "mergeOrSplit") return MERGE_SPLIT_REASON;
     // A disabled action with no named reason: the state alone is the
     // information, and inventing a sentence for it would be noise.
     return null;
@@ -204,8 +214,8 @@ export function createBubbleActionPredicates(opts: {
    * visible counterpart. The visible label stays the action's own. See
    * docs/details/editor-accessibility.md.
    */
-  function disabledReason(id: string): string | null {
-    return disabled(id) ? reasonWhenDisabled(id) : null;
+  function disabledReason(action: ActionFacts): string | null {
+    return disabled(action) ? reasonWhenDisabled(action) : null;
   }
 
   /**
@@ -269,12 +279,12 @@ export function createBubbleActionPredicates(opts: {
    * instead; the individual predicates stay for the card and the click guard,
    * which ask about a single id.
    */
-  function state(id: string) {
-    const off = disabled(id);
+  function state(action: ActionFacts) {
+    const off = disabled(action);
     return {
-      pressed: pressed(id),
+      pressed: pressed(action),
       disabled: off,
-      reason: off ? reasonWhenDisabled(id) : null,
+      reason: off ? reasonWhenDisabled(action) : null,
     };
   }
 

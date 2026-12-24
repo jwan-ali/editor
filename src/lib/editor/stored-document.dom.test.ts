@@ -7,7 +7,7 @@ import { createClientExtensions, createImportExtensions } from "./extensions";
 import { wireEditorInstance } from "./mount-editor";
 import { markdownToPageContent } from "./server/to-json";
 import { schemaFault } from "./stored-document";
-import type { EditorFns } from "./types";
+import type { EditorHandle } from "./types";
 
 // A real editor through the real mount: what a host saves after it loads.
 
@@ -31,10 +31,12 @@ async function mount(initialValue = "", readonly = false) {
   const onContentError = vi.fn<(message: string) => void>();
   const onUpdate = vi.fn<(markdown: string) => void>();
   const onLockChange = vi.fn<(locked: boolean) => void>();
-  let fns!: EditorFns;
+  let fns!: EditorHandle;
   const instance = await wireEditorInstance({
     initialValue,
-    readonly,
+    getSurface: () => ({}),
+    getReadonly: () => readonly,
+    getDisabled: () => false,
     getMenus: () => ({ enabled: false }) as never,
     containerEl,
     wrapEl: containerEl,
@@ -44,7 +46,7 @@ async function mount(initialValue = "", readonly = false) {
     find: quiet(),
     onImageFiles: noop,
     isAlive: () => true,
-    getOnUpdate: () => onUpdate,
+    getOnChange: () => () => onUpdate(fns.getMarkdown()),
     getOnContentError: () => onContentError,
     onLockChange,
     onReady: (ready) => (fns = ready),

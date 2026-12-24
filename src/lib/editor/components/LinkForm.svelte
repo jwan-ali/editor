@@ -58,7 +58,7 @@
 		 */
 		variant: 'panel' | 'bubble';
 		/** The field labels, placeholders and verbs
-		 * (`HostProps.labels.linkFormControls`). */
+		 * (`EditorProps.labels.linkFormControls`). */
 		labels?: EditorLabels;
 		/**
 		 * REQUIRED, and there is no `panel.closeMenu()` fallback.

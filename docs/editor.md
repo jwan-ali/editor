@@ -58,7 +58,7 @@ lowlight grammar set; its header says so, and `pure` is the light entry point.
 
 **The fence is graph-level because a file-level allow-list cannot see the failure.** A fourth
 exception existed — `code-block-language.ts`, which imported `mergeAttributes` as a value and
-was imported STATICALLY by `extensions.ts`, which `index.ts` re-exports the factories of. The
+was imported STATICALLY by `extensions.ts`, which `index.ts` re-exported the factories of then. The
 allow-list was green the whole time, because the file was ON the list, and the list was exactly
 what the fence consulted. The built client carried the 305 kB chunk (91.6 kB gzip) in the
 eager graph of the KB page again, and the merge is now INJECTED (`withGatedCodeLanguage(extension,
@@ -226,7 +226,7 @@ last fourteen cost a defect each in the passes that produced this revision).
   or DEGRADES-SILENTLY-AND-FOREVER (a panel that never focuses, a node stranded in the DOM,
   a listener never released). Only the second earns a log, and a log in DEV only.
   `state/defer.ts#reportDegradation` is that rule as code: it is DEV-only because a failure on a
-  hot path is a failure per keystroke (`callHostCallback` wraps `onUpdate`, called at most once
+  hot path is a failure per keystroke (`callHostCallback` wraps `onchange`, called at most once
   per frame — a host handler that throws used to emit one unguarded `console.error` per keystroke in
   production, which is not diagnostics but noise that buries the first occurrence). `state/`'s
   stores route through it, and a source-walking fence enforces that they all do. That is the rule
@@ -298,8 +298,8 @@ last fourteen cost a defect each in the passes that produced this revision).
 `Editor.svelte` keeps two reactive contracts on top of the mount contract: `uploadUrl` /
 `uploadImage` are reactive (every surface, the slash palette included, uploads through the
 component's `doUpload`, so a changed prop takes effect without remounting), and
-`HostProps` drift is caught at `svelte-check` time by the structural annotation
-`: HostProps = $props()` on the destructure.
+`EditorProps` drift is caught at `svelte-check` time by the structural annotation
+`: EditorProps = $props()` on the destructure.
 
 Every store the shell owns — `panel`, `toolbar`, `find`, `bubble`, `caretTick`, `tooltip`,
 `tableGrid`, and the band's live-message channel — has a `destroy()`, and the shell calls all of them from one fan-out so Editor
@@ -333,6 +333,6 @@ reachable (`createContextMenuState` is an `internals` seam).
 | [details/editor-styling-chrome.md](details/editor-styling-chrome.md)     | The per-stylesheet scope contracts, the sticky rows, the unscoped utilities, the popover surface's names, and the focus ring.                                                                                                                                 |
 | [details/editor-styling-motion.md](details/editor-styling-motion.md)     | The forced-colors blocks, the reduced-motion block, the loading skeleton, and the contrast gap.                                                                                                                                                               |
 | [details/editor-context-menus.md](details/editor-context-menus.md)       | `editorMenus` config, the action registry, trigger mechanics, the renderer, and how to add a menu.                                                                                                                                                            |
-| [details/editor-public-surface.md](details/editor-public-surface.md)     | The three import surfaces, what belongs on each, and the registry / id-list extension points.                                                                                                                                                                 |
+| [details/editor-public-surface.md](details/editor-public-surface.md)     | The three import surfaces, what belongs on each, and the extension points.                                                                                                                                                                                    |
 | [details/editor-testing.md](details/editor-testing.md)                   | How the fences work: the module walker, the readers, the mutation obligation, and the per-area coverage.                                                                                                                                                      |
 | [details/editor-audit-lessons.md](details/editor-audit-lessons.md)       | The thirty-eight lessons that cost a real defect each, and that no test file can record because they are claims about the assertion.                                                                                                                          |

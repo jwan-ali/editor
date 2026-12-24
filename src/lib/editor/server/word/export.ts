@@ -252,7 +252,7 @@ export function sanitizeExportImages(
 
 /** Parse stored content defensively: invalid JSON or a valid-JSON non-doc
  * (e.g. a persisted `{}`) falls back to an empty document instead of
- * throwing into a 500 — mirroring the editor's own `onContentError`
+ * throwing into a 500 — mirroring the editor's own `oncontenterror`
  * contract on the mount path (see `mount-editor.ts`). Uses console.warn as
  * the server breadcrumb (no app logger inside the portable module); callers
  * seeing repeated warnings should surface their own signal. */

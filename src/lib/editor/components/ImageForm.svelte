@@ -26,7 +26,7 @@
 		input: HTMLInputElement | null;
 		withEditor: WithEditor;
 		/** The field label, placeholder, empty-alt hint and verbs
-		 * (`HostProps.labels.imageFormControls`). */
+		 * (`EditorProps.labels.imageFormControls`). */
 		labels?: EditorLabels;
 		onclose: () => void;
 	} = $props();

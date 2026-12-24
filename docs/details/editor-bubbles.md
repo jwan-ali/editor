@@ -465,9 +465,8 @@ only when some row's answer can move with the caret, and that is a property of t
 than of what the bubble is anchored to: `isEditorReadingAction` (`bubble-actions.ts`) is the one
 definition — a header toggle, a mark toggle, or `mergeOrSplit`. The earlier gate tested
 `type === 'text'` on the reasoning that an anchor bubble carries no selection for a transaction to
-move, which holds for the built-in sections but not for a host's: `pressed` answers for any id in
-`TOGGLE_ACTION_IDS`, and both the registry and that list are documented extension points, so a host
-registering `bold` in `menus.link.edit` got an `aria-pressed` computed once and never recomputed
+move, which holds for the built-in sections but not for a host's: any action may carry `pressed`,
+so a host's toggle on the link menu would get an `aria-pressed` computed once and never recomputed
 while the anchor bubble was open. One row that reads the editor keeps the tick; a bubble whose rows
 are anchor facts (open/copy/editLink) pays nothing per keystroke.
 
@@ -589,13 +588,10 @@ the action row, where the tip _is_ the name, three times). The visual confirmati
 Check icon plus the label's styling — flipping the visible label to bare "Copied" would
 lose which action confirmed.
 
-Which ids get a confirmation at all is single-sourced in `COPY_ACTION_IDS` /
-`isCopyAction`, because two sites have to agree: the state store's `runMenuAction` keeps
-the bubble OPEN for exactly those ids, and the component's flash predicate is what draws
-the Check icon. They were two `=== 'copy' || === 'copyText'` tests, and the failure mode
-is silent rather than loud — a third copy id added to one file only makes the bubble close
-with no visual confirmation while `announce('Copied')` still speaks. A host registering its
-own copy-ish action adds its id to that list.
+Which actions get a confirmation is the action's `copies` flag, because two sites have to agree:
+the state store's `runMenuAction` keeps the bubble OPEN for exactly those, and the component's
+flash predicate is what draws the Check icon. As two separate id tests, a third copy action added
+to one only closed the bubble with no visual confirmation while `announce('Copied')` still spoke.
 
 ## The bubble's action predicates (`bubble-actions.ts`)
 
@@ -724,25 +720,6 @@ accept a bubble the row does not have. The rule lives in the resolver rather tha
 each caller for the same reason the visible gate does: two spellings is how the row and
 the gate came to disagree before.
 
-## A registry write is a reactive edge
-
-`registerContextAction` / `unregisterContextAction` change what the bubble should
-render, and until recently **they did not invalidate the `$derived`s that render it**.
-The resolver's memo is keyed on `registryVersion` — a plain module counter — so it was
-correct on its next CALL while nothing re-ran the call: a text bubble self-healed because
-the caret rewrites `contextMenu` on every transaction, but a link or image bubble has no
-such invalidation, so a registration made while one was open rendered the previous row
-set and an unregister left the row on screen.
-
-`editor-menus.ts` now PUBLISHES the change (`onRegistryChange`), and the two surfaces
-that render registry rows subscribe in `onMount` and `void` a `$state` tick inside
-their `$derived`s (`ContextBubble`'s `actions` / `tableActions`, `TableHandles`'
-`bubbleButtons`). The publish/subscribe split rather than a `$state` in the menus module
-is the same boundary `panel.svelte.ts` states for its hooks: a rune belongs to the
-component that renders, and a plain `.ts` module is not one. It is deliberately NOT on
-the public barrel — a host that builds its own action row gets the same reactivity from
-`resolveMenuActionsMemo`'s own invalidation on its next recompute.
-
 ## The bubble's role is a KEY, not an attribute rewrite
 
 The shared shell's role is the SURFACE's: an action row is a `toolbar`, a form is a
@@ -844,8 +821,8 @@ owners cannot disagree.
 
 `Editor.svelte` renders `ContextBubble` behind `{#if bubbleOpen}`, so each selection that opens
 the bubble constructs its stores: `createViewportWatch` (a `window` `resize` listener plus the
-visual-viewport pair), `createRegistryVersion` (an `$effect.root` on the registry), a rAF
-coalescer and the copy-flash timer. Teardown releases all four, so nothing leaks; the cost is a
+visual-viewport pair), a rAF
+coalescer and the copy-flash timer. Teardown releases all three, so nothing leaks; the cost is a
 handful of listener add/removes per open, paid against the tiptap transaction that opened the
 bubble in the first place. Rendering the component unconditionally was considered and rejected:
 its `{#key isDialogSurface}` remount, focus latch, `observeSize` and the `contextMenuEl` adoption

@@ -34,8 +34,8 @@ import {
  * it, so a fifth palette would compile and then never render, with no test
  * failure.
  */
-// Re-exported, not declared: `editor-menus.ts` types and validates a
-// `ContextMenuAction.palette` against the same four names, and importing a
+// Re-exported, not declared: `editor-menus.ts` types a built-in's
+// `palette` with the same four names, and importing a
 // `.svelte.ts` from there would put runes in a module that has none. The tuple
 // lives in `constants.ts`; this is the same binding, so the two files cannot
 // disagree and `internals.ts` needs no change.
@@ -228,7 +228,7 @@ export function createPanelState(opts: {
   // `toggleMenu` / `openMenuForced` / `panelAction` live, so a host on the
   // `internals` seam could drive a trigger post-teardown and repopulate the slot
   // with both hook arrays empty: find's `afterClosed`, the bubble's link-form
-  // reset and the host's `onFindOpen` mirror all stopped firing SILENTLY.
+  // reset and the host's `onfindopenchange` mirror all stopped firing SILENTLY.
   const latch = createLatch();
 
   /** The panel family's announcement channel, read by ONE always-mounted region

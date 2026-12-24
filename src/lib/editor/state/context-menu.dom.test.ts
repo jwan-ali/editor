@@ -838,15 +838,13 @@ describe("context-menu state", () => {
     const el = document.createElement("a");
     el.setAttribute("href", "https://example.com");
     s.openContextMenu("link", el);
-    s.runMenuAction({ id: "copy", label: "Copy URL", run: () => {} });
+    s.runMenuAction({ id: "copy", label: "Copy URL", copies: true, run: () => {} });
     expect(s.contextMenu?.type).toBe("link");
   });
 
   it("an action with no implementation declines instead of reporting success", () => {
-    // `run` is OPTIONAL in `ContextMenuAction`, and `registerContextAction`
-    // rejects a registry entry with no run/hook/palette — but a host `menus`
-    // config is plain JS that nothing type-checks, so this store is where the
-    // two meet.
+    // `run` is OPTIONAL in `MenuAction`, for the built-ins that use a hook or a
+    // palette, so this store is where an entry with none of the three is caught.
     //
     // `action.run?.()` yielded `undefined`, and `settleActionResult` folds
     // that as `raw !== false`, i.e. SUCCESS: the bubble closed as if the

@@ -2,7 +2,7 @@
 	import { Table2 } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
 	import { onDestroy, tick, untrack, type Component } from 'svelte';
-	import { editorMenus, type ContextMenuAction, type EditorMenusConfig } from '../editor-menus';
+	import { editorMenus, type MenuAction, type EditorMenusConfig } from '../editor-menus';
 	import {
 		asElement,
 		composedElementFromEvent,
@@ -25,7 +25,6 @@
 		TABLE_CONTROLS_LABEL
 	} from '../constants';
 	import type { EditorLabels } from '../types';
-	import { createRegistryVersion } from '../state/registry-version.svelte';
 	import { createBandDrag } from '../state/band-drag.svelte';
 	import { createTableBubble } from '../state/table-bubble.svelte';
 	import { track } from '../state/track';
@@ -80,7 +79,7 @@
 		runAction: (id: string) => void | boolean | Promise<boolean>;
 		/** Menu config — the bubble lists the band's actions from menus.table.edit. */
 		menus?: EditorMenusConfig;
-		/** Accessible-name overrides (`HostProps.labels`): the band's `role="group"`
+		/** Accessible-name overrides (`EditorProps.labels`): the band's `role="group"`
 		 * name and its action bubble's label. */
 		labels?: EditorLabels;
 		/** The editor's scroll container. When supplied, pointer moves outside it
@@ -224,14 +223,8 @@
 	// reading state it does not own through a getter goes STALE — the bubble would
 	// render its `deleteTable` button and none of its row actions, with nothing
 	// logged. `onHandleClick` deliberately bypasses it before its own write (this
-	// still holds the previous handle's answer); `createRegistryVersion` owns the
-	// host-registration bridge. See docs/details/editor-tables.md.
-	const registry = createRegistryVersion();
-	const bubbleButtons = $derived.by(() => {
-		// Read inside the body (an eager read registers no dependency).
-		track(registry.version);
-		return resolveBubbleButtons(menus, openHandle);
-	});
+	// still holds the previous handle's answer). See docs/details/editor-tables.md.
+	const bubbleButtons = $derived(resolveBubbleButtons(menus, openHandle));
 
 	// The bubble's placement and focus lifecycle, shared with `TableCellHandle`
 	// (`state/table-bubble.svelte.ts`). `contentKey` is what re-measures it when a
@@ -1113,8 +1106,6 @@
 		};
 	});
 
-	// The registry subscription's own root scope — see `createRegistryVersion`.
-	onDestroy(registry.destroy);
 	// A pending hover frame must not repaint a band on a surface that is gone.
 	// (The bubble's own frame, viewport watch and `aria-controls` release go with
 	// `bubble.destroy`, registered where it is created.)
@@ -1137,7 +1128,7 @@
 	pressed,
 	fallbackIcon
 }: {
-	action: ContextMenuAction;
+	action: MenuAction;
 	pressed?: boolean;
 	fallbackIcon?: Component;
 })}

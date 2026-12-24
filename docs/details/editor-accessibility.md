@@ -951,9 +951,9 @@ same Escape. It also leaves focus where it was — and because hiding does not r
 ## Two editors on one page: the chrome's names are props
 
 **A surface's name comes in from outside, because a page can hold two of it.** The editor surface
-already took `ariaLabel` / `ariaLabelledby`; the CHROME did not, so two mounted editors shipped
+already took `aria-label` / `aria-labelledby`; the CHROME did not, so two mounted editors shipped
 two toolbars both named `"Editor toolbar"`, and a screen-reader user rotating through the page's
-landmarks/dialogs could not tell them apart. `HostProps.labels` is that seam for the surfaces a
+landmarks/dialogs could not tell them apart. `EditorProps.labels` is that seam for the surfaces a
 reader navigates BY — `toolbar`, `find`, `table`, `tableSize`, `tableSizeForm`, `link`, `tableControls`,
 `tableActions`, plus the FUNCTION fields for names that vary per control — `rowHandle`,
 `columnHandle`, `tableCell`, `tablePreview` (the size grid's visible strip, the twin of the

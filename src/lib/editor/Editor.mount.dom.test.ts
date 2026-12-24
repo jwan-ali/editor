@@ -74,6 +74,8 @@ function makeInstance(): EditorInstance {
   } as unknown as TiptapEditor;
   return {
     editor,
+    handle: { getJSON: () => "" } as EditorInstance["handle"],
+    sync: vi.fn(),
     teardown: vi.fn(() => h.calls.push("inst.teardown")),
   };
 }
@@ -141,7 +143,7 @@ describe("Editor.svelte mount lifecycle", () => {
     const m = await mountEditor({ readonly: true });
     expect(document.querySelector(".tiptap-wrap")!.classList.contains("tiptap-view")).toBe(true);
     // No toolbar while loading (and none ever, in readonly).
-    expect(h.capturedDeps!.readonly).toBe(true);
+    expect((h.capturedDeps!.getReadonly as () => boolean)()).toBe(true);
     resolveWire(makeInstance());
     await vi.waitFor(() => expect(skeleton()).toBeNull());
     // Readonly host is not hidden while loading (view mode has no height to mask).
@@ -208,11 +210,11 @@ describe("Editor.svelte mount lifecycle", () => {
     expect(h.calls.filter((c) => c === "inst.teardown")).toHaveLength(1);
   });
 
-  it("absent onUpdate still wires a live getter that reads undefined (skips serialization)", async () => {
+  it("an absent onchange still wires a live getter, which reads undefined", async () => {
     const m = await mountEditor();
-    const getOnUpdate = h.capturedDeps!.getOnUpdate as () => unknown;
-    expect(typeof getOnUpdate).toBe("function");
-    expect(getOnUpdate()).toBeUndefined();
+    const getOnChange = h.capturedDeps!.getOnChange as () => unknown;
+    expect(typeof getOnChange).toBe("function");
+    expect(getOnChange()).toBeUndefined();
     resolveWire(makeInstance());
     await vi.waitFor(() => expect(skeleton()).toBeNull());
     await m.unmount();
@@ -227,12 +229,23 @@ describe("Editor.svelte mount lifecycle", () => {
     await m.unmount();
   });
 
-  it("present onUpdate is wired through the live getter", async () => {
-    const onUpdate = vi.fn();
-    const m = await mountEditor({ onUpdate });
-    const getOnUpdate = h.capturedDeps!.getOnUpdate as () => unknown;
-    expect(typeof getOnUpdate).toBe("function");
-    expect(typeof getOnUpdate()).toBe("function");
+  it("mounts a null initialValue as an empty document, without a mount-only warning", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const m = await mountEditor({ initialValue: null });
+      expect(h.capturedDeps!.initialValue).toBe("");
+      expect(error).not.toHaveBeenCalled();
+      await m.unmount();
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("a present onchange is wired through the live getter", async () => {
+    const onchange = vi.fn();
+    const m = await mountEditor({ onchange });
+    const getOnChange = h.capturedDeps!.getOnChange as () => unknown;
+    expect(typeof getOnChange()).toBe("function");
     resolveWire(makeInstance());
     await vi.waitFor(() => expect(skeleton()).toBeNull());
     await m.unmount();
@@ -359,46 +372,5 @@ describe('the "more below" hint follows CONTENT, not just the box', () => {
     host.dispatchEvent(new Event("load"));
     await vi.waitFor(() => expect(document.querySelector(".ed-scrollmore")).not.toBeNull());
     await m.unmount();
-  });
-});
-
-describe("the four mount-only props are read the SAME way", () => {
-  // The inconsistency: `initialValue` and `readonly` were passed to
-  // `wireEditorInstance` as their `untrack`ed mount snapshots, while `ariaLabel`
-  // and `ariaLabelledby` were passed as the LIVE props — even though all four
-  // are documented mount-only and each has a DEV warning saying a later change is
-  // a no-op.
-  //
-  // A SHAPE fence, and necessarily so: the props are read inside `onMount`, and
-  // this file's harness cannot change a prop after mount and observe the
-  // attributes tiptap built from them.
-  const src = readSource(resolve(import.meta.dirname, "Editor.svelte"));
-  const wiring = src.slice(
-    src.indexOf("wireEditorInstance({"),
-    src.indexOf("}).then(", src.indexOf("wireEditorInstance({")),
-  );
-
-  it("passes every mount-only prop as its snapshot, never as the prop", () => {
-    for (const [prop, snapshot] of [
-      ["initialValue", "mountInitialValue"],
-      ["readonly", "mountReadonly"],
-      ["ariaLabel", "mountAriaLabel"],
-      ["ariaLabelledby", "mountAriaLabelledby"],
-    ] as const) {
-      expect(wiring, prop).toContain(`${prop}: ${snapshot}`);
-      // The bare prop would satisfy the check above on its own, so the negative
-      // is what makes it load-bearing: `readonly: mountReadonly` must not also
-      // permit `readonly,`.
-      expect(wiring, prop).not.toMatch(new RegExp(`${prop},|${prop}: ${prop}\\b`));
-    }
-  });
-
-  it("maps the snapshots back to undefined, which is what buildEditorOptions reads", () => {
-    // The snapshots are `?? null` so "passed as an empty string" and "not passed"
-    // stay distinguishable, and `buildEditorOptions`' own `||` test reads that as
-    // a falsy value. `undefined` is the prop type's own absent spelling, so the
-    // two must not meet as `null` and rely on the optional param accepting it.
-    expect(wiring).toContain("ariaLabel: mountAriaLabel ?? undefined");
-    expect(wiring).toContain("ariaLabelledby: mountAriaLabelledby ?? undefined");
   });
 });

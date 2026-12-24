@@ -61,9 +61,9 @@
 	}: {
 		panel: PanelState;
 		grid: TableGridState;
-		/** The dialog's accessible name (`HostProps.labels.table`). */
+		/** The dialog's accessible name (`EditorProps.labels.table`). */
 		label?: string;
-		/** A cell's accessible name (`HostProps.labels.tableCell`). Defaults to the
+		/** A cell's accessible name (`EditorProps.labels.tableCell`). Defaults to the
 		 * English `Insert R by C table` sentence built at module scope. */
 		cellLabel?: (rows: number, cols: number) => string;
 		/** The pointer strip's sentence (`labels.tablePreview`) — the visible twin of
@@ -77,11 +77,11 @@
 		insertLabel?: (rows: number, cols: number) => string;
 		/** The strip's text while nothing is hovered (`labels.tableSizeHint`). */
 		sizeHint?: string;
-		/** The grid's `role="group"` name (`HostProps.labels.tableSize`). The
+		/** The grid's `role="group"` name (`EditorProps.labels.tableSize`). The
 		 * dialog and the group a reader steps into are two names, so a host
 		 * translating the panel names both. */
 		groupLabel?: string;
-		/** The typed form's name (`HostProps.labels.tableSizeForm`). */
+		/** The typed form's name (`EditorProps.labels.tableSizeForm`). */
 		formLabel?: string;
 	} = $props();
 

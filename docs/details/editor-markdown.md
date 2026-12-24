@@ -14,7 +14,7 @@ escapes whatever a text node holds. So `prepareTextForMarkdown`
 (`markdown-text.ts`) puts noncharacter placeholders into a copy of the document,
 and `restoreMarkdownEscapes` turns them into a backslash, a numeric reference or
 `<br>` afterwards. It records only the positions it changes, because
-`getMarkdown()` runs on every `onUpdate`.
+A host may call `getMarkdown()` on every `onchange`.
 
 ## What it escapes
 

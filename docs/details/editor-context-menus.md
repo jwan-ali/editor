@@ -20,8 +20,7 @@ popover in `Editor.svelte`.
   readonly only consuming ones (`open`, `copy`, plus `copyText` for selected
   text). The dispatch guard is per-action, not per-list: `runContextAction`
   no-ops mutating actions on a non-editable editor unless the action carries
-  `readonlySafe`, so a host registering custom read-only actions sets the flag
-  instead of relying on the list alone. The readonly view has no toolbar: the click fallback (see below) makes
+  `readonly`, so a host's own read-only action sets the flag; it needs no list. The readonly view has no toolbar: the click fallback (see below) makes
   this menu the only link/image affordance there, and its text bubble (just
   Copy) the only way to copy a selection. ProseMirror syncs DOM selections and
   fires `selectionUpdate` in non-editable views too, so the bubble works
@@ -82,40 +81,36 @@ carry its own `seen` Set; the band's resolver did not. `TableHandles.svelte` key
 rather than a malformed type: the same class of input the `Array.isArray` guard exists for, reached
 by a typo instead of a missing field. Both resolvers now read the one answer, so they cannot
 disagree about whether a repeat is legal.
-The registry
-has a null prototype, and `registerContextAction` validates the id, label, and
-single implementation before freezing the entry; unregistering restores an
-overridden built-in or removes a custom action.
+The registry has
+a null prototype and its entries are frozen. It holds the BUILT-INS only: nothing writes to it at
+run time, so one editor cannot change another's menus.
 
 **The registry map is exported, and the export is on no barrel.** `contextMenuRegistry` is
-exported for the module's own tests, which need an observation point — they assert what a
-built-in id resolves to, that an entry is frozen, and that a registration stack unwinds in
-order, none of which is reachable through `lookupContextAction` alone. Only the ENTRIES are
-sealed; the map itself stays extensible so registration keeps working, and a host that
-reached it could assign over it and change every later instance. `surface.dom.test.ts` fences the
-map off both barrels, so "not on any barrel" is checked rather than asserted.
+exported for the module's own tests, which need to see what a built-in id resolves to and that an
+entry is frozen. `surface.dom.test.ts` fences the map off both barrels.
 
-**The disposer `registerContextAction` returns is ORDER-INDEPENDENT**, because the registry
-entry is always the TOP of a per-id stack and emptying the stack falls back to the built-in.
-Two registrations of one id disposed in registration order otherwise leave the first host's
-action installed forever, silently. See
-[editor-public-surface.md](editor-public-surface.md).
+## A host's own actions
 
-**The memo has FOUR inputs, and two of them are not arguments.**
-`resolveMenuActionsMemo` is keyed on `(menus, type, isReadonly, registryVersion)` plus the
-CONTENTS of `menus[type][mode]`. The
-answer is read out of `contextMenuRegistry`, which `registerContextAction` mutates at
-RUNTIME, so an argument-only key served a pre-registration array to a host that overrode
-`editLink` or `open` after a bubble had already rendered — and then `runMenuAction`'s
-identity check failed and ran the STALE `action.run`, so the override was not merely
-unrendered but unreachable. `writeRegistryEntry` is the only writer, so the version bump is a
-fact rather than a promise. The outer key is a `WeakMap` on the config: the previous single
-shared slot retained a host config for the module's lifetime _and_ missed on every call when
-two editors used different configs, so the saving only materialised with exactly one caller.
-The inner map is bounded by the `(type × isReadonly)` pairs — a stale entry is overwritten,
-not left beside a new versioned key.
+`<Editor actions={[…]} />` takes `ContextMenuAction[]`: `id`, `label`, `menu` (`text`, `link` or
+`image`), `run`, and the optional flags `icon`, `pressed`, `copies`, `needsSafeHref`, `readonly`
+and `danger`. An action without an `icon` shows its label (the built-in rows are icon-only), and
+the link card and bubble rows wrap. `Editor.svelte` puts them on the menus config with `withHostActions`, so every
+resolver that already takes `menus` sees them and nothing is shared between editors. They render
+after the built-ins of their menu; an action with a built-in's id takes its place in the row. The
+table bubbles and the code-block selection keep the built-ins (the latter still shows an action
+with `copies`). `hostActionsFor` drops an action without an id, a label, a `run` and a known menu,
+and a repeated id, with a warning: a repeated key would throw in the menu's `{#each}`.
 
-**And the fourth input is the one a key built from arguments cannot see.** `resolveMenuActions`
+The array is read as a value: a change inside it is not seen, so pass a new one.
+
+**The memo is keyed on the config and the list's CONTENTS.**
+`resolveMenuActionsMemo` is keyed on `(menus, type, isReadonly)` plus the contents of
+`menus[type][mode]`. A host's `actions` are part of the config object, so a new array is a new
+key. The outer key is a `WeakMap` on the config: a single shared slot retained a host config for
+the module's lifetime _and_ missed on every call when two editors used different configs. The inner
+map is bounded by the `(type × isReadonly)` pairs.
+
+**The contents are what a key built from arguments cannot see.** `resolveMenuActions`
 reads `menus[type][mode]`, and the outer key compared only the container's **identity** — so a
 host whose config object is stable while it mutates that list in place (`push` an action when a
 feature is enabled, the ordinary thing to do from plain JS) got a permanently stale array.
@@ -133,17 +128,6 @@ it guards. `configuredIdList` is the one place that knows which key holds the li
 `sectionActionIds` — a second spelling of "where do the ids live" is how the memo's key came to
 cover the container and not its contents. It is deliberately NOT exported: a name on a barrel
 is a second way to spell an answer, and `sectionActionIds` is the public one.
-
-**`registryVersion` makes the memo CORRECT; it does not make the SURFACES re-render, and that
-was a separate bug.** A plain module `let` is not a rune, so a `$derived` that calls the memo
-tracks nothing about a later registration: a text bubble survived it (the caret rewrites
-`contextMenu` every transaction, dragging the derived along), but a link or image bubble has no
-such invalidation and kept rendering the row set from before the write — with the same
-second-half as above, the row that stayed on screen after `unregisterContextAction` being one
-whose `runMenuAction` identity check then fails. `editor-menus.ts` publishes the change
-(`onRegistryChange`) and the surfaces that render registry rows subscribe and `void` a tick
-inside their deriveds; see
-[editor-bubbles.md](editor-bubbles.md#a-registry-write-is-a-reactive-edge).
 
 **A host should hand this memo a STABLE `menus` object, and `types.ts` says so on the prop.**
 The outer key is the config's identity, so an inline literal rebuilt per render is a new key
@@ -186,8 +170,8 @@ enabled.
 Each action is `{ id, label, icon, run | hook | palette, danger? }`. **Exactly one of `run`,
 `hook` and `palette` is required** — `run` and `hook` are optional in the TYPE, because
 `palette` is an alternative to them rather than an addition, and a host action list is plain
-JS that nothing type-checks. `registerContextAction` enforces it by throwing; the other
-validator, `state/context-menu.svelte.ts#runMenuAction`, now enforces it by DECLINING.
+JS that nothing type-checks. `state/context-menu.svelte.ts#runMenuAction` enforces it by
+DECLINING. A host's own action has `run` only.
 
 It used to dispatch such an action as a **success**: `action.run?.()` yields `undefined`, and
 `settleActionResult` folds that as `raw !== false`, so the bubble closed as if the command had
@@ -233,7 +217,7 @@ runs on every keystroke.
 
 **The readonly gate is ONE definition, and it has three call sites of two shapes.**
 `actionAllowedInReadonly` answers "may this action run on a non-editable editor", and it
-lives beside the `readonlySafe` field it reads — a predicate that has to be imported from a
+lives beside the `readonly` flag it reads — a predicate that has to be imported from a
 second module to check a second module's type is one refactor away from being wrong in one of
 them. `runContextAction` and `runMenuAction` test the live editor at DISPATCH time;
 `resolveMenuActions` filters a list at RENDER time and additionally warns per dropped id. All
@@ -250,20 +234,11 @@ href-gated.
 `PALETTE_IDS` carries `color` / `highlight` for the toolbar and `ctxColor` / `ctxHighlight`
 for a bubble: the `ctx*` ids exist because a bubble must not displace the panel-slot toolbar
 form, so an action rendered IN a bubble has to open the `ctx*` one. `PaletteId` is derived
-from the tuple, so a fifth palette fails to compile at the type, fails the runtime guard in
-`registerContextAction`, and is reported at render time rather than silently rendering no
-trigger.
+from the tuple, so a fifth palette fails to compile until it is handled.
 
-**The three id-lists are frozen EXPLICITLY, at their own declarations.**
-`COPY_ACTION_IDS`, `TOGGLE_ACTION_IDS` and `HREF_GATED_ACTION_IDS` are the module's only "a
-host adds its own id here" lists, and `freezeIdList` freezes each of them where it is
-declared — unconditionally, because the throw is the documented outcome (a host that mutates
-one of these learns immediately rather than leaking the change across instances) and a list
-that threw only in DEV would be a third answer. `deepFreeze` cannot do it: it reaches the
-config's arrays by ALIASING, so `link.readonly` and `image.readonly` (which ARE
-`HREF_GATED_ACTION_IDS`) are frozen while `text.edit` (a SPREAD COPY of `TOGGLE_ACTION_IDS`)
-is not — the policy would be an accident of which layout modifier the caller passed. These
-are flat string arrays, so `Object.freeze` is enough.
+**What a row does besides running is a flag on its action**, not a list of ids: `pressed`
+(toggle), `copies` (confirmation, bubble stays open), `needsSafeHref` (disabled on an unsafe link)
+and `readonly`.
 
 Every fault the resolution path can hit — an unknown id, a missing section, a
 non-array list, an action that ran without a `ctx.type` — reports through
@@ -476,16 +451,10 @@ replaces it.
 ## Adding a menu
 
 1. Add the target type + `event` + action lists to `editorMenus`.
-2. Register the actions with `registerContextAction` (remove with
-   `unregisterContextAction`). Built-in entries are frozen — direct
-   assignment to `contextMenuRegistry` is not the path; the helpers freeze
-   on add so a host extension cannot leak across instances.
-3. If the action behaves like a copy, a toggle or an href-gated action, add its
-   id to the matching list as well — `COPY_ACTION_IDS` / `TOGGLE_ACTION_IDS` /
-   `HREF_GATED_ACTION_IDS`. Those are the module's only "a host adds its own id
-   here" lists, and a host action left out of one renders without the state it
-   was supposed to carry. See
-   [editor-public-surface.md](editor-public-surface.md).
+2. Add the built-in actions to `contextMenuRegistry`, with their flags (`pressed`, `copies`,
+   `needsSafeHref`, `readonly`).
+3. If a host should be able to add to the new menu, add its type to `ContextMenuAction.menu` and
+   to the check in `hostActionsFor`.
 4. Wire the detection: selection-driven targets go into `refreshContextMenu`;
    pointer targets go into the hover handler / readonly `handleClick`.
 5. The renderer needs no change unless a new `palette` kind is added.

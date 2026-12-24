@@ -74,84 +74,26 @@ import { readSource } from "./testing/read-source";
 const PUBLIC_SURFACE = [
   "default",
   "Editor",
+  "editorMenus",
+  // Links, with the render/open gate that refuses `file:`, for a host's own anchors.
   "normalizeUrl",
   "openInNewTab",
   "isSafeHref",
-  // The render/open gate that refuses `file:` — the narrower half of the pair
-  // above, on the barrel because a host rendering its own anchor needs it.
   "isRenderableHref",
   "applyLink",
   "SAFE_PROTOCOLS",
   "FILE_PROTOCOL",
+  // Copy and download.
+  "copyText",
   "safeFilenameBase",
   "MAX_FILENAME_BYTES",
   "downloadMarkdownFile",
   "markdownFilename",
-  "REVOKE_OBJECT_URL_MS",
-  "copyText",
-  "COPY_FLASH_MS",
+  // Images.
   "pickImageFile",
   "uploadImageFile",
   "uploadAndInsertImage",
   "MAX_IMAGE_BYTES",
-  "MAX_IMAGE_MB",
-  // The shared superlinear-shape ceiling. On the barrel because two modules
-  // bound a regex with it (`link-url.ts`'s two URL shapes, `extensions.ts`'s
-  // markdown fence probe) and a host writing its own content probe needs the
-  // same number, not a third copy of it.
-  "MAX_SHAPE_TEST_LENGTH",
-  "UPLOAD_NOT_CONFIGURED_MESSAGE",
-  "UPLOAD_IN_FLIGHT_MESSAGE",
-  "PICKER_OPEN_MESSAGE",
-  "IMAGE_INSERTED_MESSAGE",
-  "IMAGE_INSERT_FAILED_MESSAGE",
-  "IMAGE_UPLOAD_TIMEOUT_MESSAGE",
-  "IMAGE_UPLOAD_FAILED_MESSAGE",
-  "IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE",
-  "imageTooLargeMessage",
-  "imageUploadHttpMessage",
-  "imagesInsertedMessage",
-  "NON_IMAGE_MESSAGE",
-  "SVG_NOT_SUPPORTED_MESSAGE",
-  "UNSUPPORTED_IMAGE_MESSAGE",
-  "UPLOADING_IMAGE_MESSAGE",
-  "UPLOADING_IMAGE_ROW_LABEL",
-  "IMAGE_COMMAND_TITLE",
-  "isSafeCssColor",
-  "IMAGE_STATUS_MS",
-  "TEXT_COLORS",
-  "HIGHLIGHT_COLORS",
-  "COLOR_NAMES",
-  // A host composing its own form surface needs the same no-autocorrect
-  // contract the module's own inputs use, and hand-copying the four
-  // attributes is exactly the drift `constants.ts` prevents. On the barrel
-  // because `constants.ts` is tiptap-free and these are too.
-  "PLAIN_TEXT_INPUT_ATTRS",
-  "PROSE_INPUT_ATTRS",
-  "createClientExtensions",
-  "createExportExtensions",
-  "createImportExtensions",
-  "editorMenus",
-  "resolveMenuActions",
-  "registerContextAction",
-  "unregisterContextAction",
-  "COPY_ACTION_IDS",
-  "isCopyAction",
-  // The toggle contract, and the same argument as the two above it: a host
-  // registering its own toggle action gets no pressed state until its id is
-  // here. Paired on the barrel so the pair is discoverable as a pair — the
-  // module's only "a host adds its own id" lists.
-  "TOGGLE_ACTION_IDS",
-  "isToggleAction",
-  // The third of the trio, same argument again: a host action that refuses an
-  // unsafe target URL renders a LIVE button that then silently does nothing
-  // until its id is here. `copy` is the built-in that proves it — it gates on
-  // `isSafeHref` exactly as `open` does.
-  "HREF_GATED_ACTION_IDS",
-  "isHrefGatedAction",
-  "buildLanguageOptions",
-  "compareLanguageLabels",
-  "GROUP_ORDER",
 ];
 
 /**
@@ -345,13 +287,12 @@ const ALSO_PINNED = [
   // The code-block half of that rule: a host rebuilding the selection bubble
   // would otherwise re-spell "only the copy actions apply inside a code block".
   "resolveCodeBlockSelectionActions",
+  // The resolver the memo wraps, and what puts a host's `actions` on a menus config.
+  "resolveMenuActions",
+  "withHostActions",
   // One rect comparison for the four surfaces that ask it — a host re-anchoring
   // its own overlay needs the same tolerance, not a fifth hand-written walk.
   "sameRectWithin",
-  // …and its reactive EDGE, which the memo cannot be for a `$derived`: the
-  // registry version the memo reads is a plain module counter, so a host
-  // registering an action while its own row is open has to be told.
-  "onRegistryChange",
   "sectionOpensOnHandle",
   "sectionOpensOnHover",
   "sectionActionIds",
@@ -1157,6 +1098,8 @@ describe("pure entry point", () => {
    * legitimate member of `pure` that has no business in a client chunk.
    */
   const PURE_SERVER_ONLY = new Set(["docxContentDisposition"]);
+  /** Timings the main entry dropped; an app's own copy button still reads one here. */
+  const PURE_TIMINGS = new Set(["COPY_FLASH_MS", "REVOKE_OBJECT_URL_MS"]);
 
   it("reaches every editor-facing helper from the barrel too", () => {
     // A consumer who lands on the wrong entry point should still succeed:
@@ -1164,7 +1107,7 @@ describe("pure entry point", () => {
     // server-only helpers above. (This is NOT a strict subset relationship —
     // asserting one is wrong.)
     for (const name of Object.keys(pure)) {
-      if (PURE_SERVER_ONLY.has(name)) continue;
+      if (PURE_SERVER_ONLY.has(name) || PURE_TIMINGS.has(name)) continue;
       expect(publicSurface, name).toHaveProperty(name);
     }
   });
@@ -1185,9 +1128,7 @@ describe("pure entry point", () => {
  * The module defers the whole tiptap graph behind dynamic `import()`s
  * (`mount-editor.ts`'s loader, `extensions.ts`'s factories) so the editor's
  * chrome can paint before ~300 kB of JS arrives. That deferral is only as good
- * as the absence of a static value import: `index.ts` re-exports the extension
- * factories, so it sits in the EAGER host barrel, and one static value import
- * puts the package one hop from it.
+ * as the absence of a static value import anywhere the EAGER host barrel reaches.
  *
  * `import type` is free (erased at build) and is the overwhelming majority of
  * the module's `@tiptap/*` imports, so the assertion is specifically about
@@ -1278,15 +1219,13 @@ describe("eager tiptap graph", () => {
     // `extensions.ts` — so the walk is reaching the module it needs to.
     const reachable = staticallyReachableFrom("index.ts");
     expect(reachable.size).toBeGreaterThan(10);
-    expect(reachable.has("extensions.ts")).toBe(true);
-    expect(reachable.has("code-block-language.ts")).toBe(true);
+    expect(reachable.has("mount-editor.ts")).toBe(true);
     // The second: the walk really does follow a STATIC edge and not a
-    // dynamic one. `code-block-highlight.ts` is reachable from
-    // `extensions.ts` only through `import('./code-block-highlight')` — a
-    // dynamic import — so it must NOT be in the barrel's static graph. If it
-    // were, the walk is treating dynamic imports as static and the fence
+    // dynamic one. `mount-editor.ts` reaches `extensions.ts` only through
+    // `import('./extensions')`, so it must NOT be in the barrel's static graph.
+    // If it were, the walk is treating dynamic imports as static and the fence
     // above is checking a graph the bundler never builds.
-    expect(reachable.has("code-block-highlight.ts")).toBe(false);
+    expect(reachable.has("extensions.ts")).toBe(false);
   });
 
   it("no file the eager barrel can reach is on the tiptap-value allow-list", () => {

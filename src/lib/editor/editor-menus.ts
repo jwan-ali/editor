@@ -5,7 +5,7 @@ import { mergeOrSplit, TABLE_BAND, tableHandleCommands } from "./table-handles";
 import { isRenderableHref, openInNewTab } from "./link-url";
 import { reportDegradation } from "./state/defer";
 import { copyText } from "./clipboard";
-import { PALETTE_IDS, PALETTE_LABELS, type PaletteId } from "./constants";
+import { PALETTE_LABELS, type PaletteId } from "./constants";
 import { deleteImageAtElement, editorMount, focusedChain, selectElement } from "./menu-dom";
 import {
   ArrowDown,
@@ -235,62 +235,6 @@ export function hoverShowDelayMs(menus: Pick<EditorMenusConfig, "showDelay">): n
   return Number.isFinite(ms) && ms >= 0 ? ms : DEFAULT_SHOW_DELAY_MS;
 }
 
-/**
- * The action ids that render as a TOGGLE — the ones whose button carries
- * `aria-pressed` and whose pressed state the surface must track.
- *
- * A rule spelled in two places fails SILENTLY, and `registerContextAction` is a
- * documented extension point, so a host registering its own toggle must not get
- * a button that renders and dispatches with no pressed state. This list decides
- * WHICH controls are in that set; `a11y.dom.test.ts` decides the attribute is
- * visible by fencing that every `aria-pressed` also renders `class:is-on` (no
- * stylesheet keys off the attribute).
- *
- * A host adds its id here **and** to `editorMenus.text.edit` — which SPREADS
- * this array, so the second half cannot be forgotten. Spell it a second time
- * there as four literals and the documented extension step produces a toggle
- * the selection bubble never renders.
- *
- * Declared ABOVE `editorMenus` for that reason: a set the default config
- * depends on has to exist before it.
- */
-export const TOGGLE_ACTION_IDS = freezeIdList(["bold", "italic", "strike", "code"]);
-
-export function isToggleAction(id: string): boolean {
-  return TOGGLE_ACTION_IDS.includes(id);
-}
-
-/**
- * The action ids whose `run` REFUSES an unsafe target URL, and which therefore
- * render disabled while the target's href/src is not `isRenderableHref`.
- *
- * A set of ids that THREE places must agree about (the bubble's `disabled`
- * attribute, its tip, and the click guard), where disagreement is silent — a
- * guard that refuses while the attribute stays live is a live button that
- * silently refuses. `copy` belongs here for the same reason as `open`: copying
- * a `javascript:` href to the clipboard executes nothing in-app but hands the
- * user something that will elsewhere.
- *
- * The ids NOT in here are the point of the list as much as the ones that are.
- * `editLink` and `removeLink` are NOT href-gated — they are how a user fixes or
- * deletes an unsafe link, so they must stay live while one is selected. **The
- * flag is per-action, never computed once from `isActionDisabled('open')` and
- * applied to every action in the loop** — a loop-invariant expression
- * over-gates everything, and here it disables exactly the two actions that
- * recover.
- *
- * **Declared above `editorMenus` and SPREAD into it**, rather than sitting far
- * below as documentation the default config happens to agree with. Spell it a
- * second time as `link.readonly` and `image.readonly` and a `readonly` bubble
- * renders a live Open on an unsafe href. `editor-menus.test.ts` asserts the
- * config and the set are the same array.
- */
-export const HREF_GATED_ACTION_IDS = freezeIdList(["open", "copy"]);
-
-export function isHrefGatedAction(id: string): boolean {
-  return HREF_GATED_ACTION_IDS.includes(id);
-}
-
 export const editorMenus = {
   enabled: true,
   /** Hover trigger delay, ms — hover is the default link/image trigger. */
@@ -298,13 +242,12 @@ export const editorMenus = {
   link: {
     event: "hover",
     edit: ["open", "copy", "editLink", "removeLink"],
-    // The SAME array, not a second spelling: see `HREF_GATED_ACTION_IDS`.
-    readonly: HREF_GATED_ACTION_IDS,
+    readonly: ["open", "copy"],
   },
   image: {
     event: "hover",
     edit: ["open", "copy", "editImage", "removeImage"],
-    readonly: HREF_GATED_ACTION_IDS,
+    readonly: ["open", "copy"],
   },
   table: {
     // `handle`: the Notion-style row/column handles (TableHandles.svelte)
@@ -338,9 +281,17 @@ export const editorMenus = {
     // (`resolveCodeBlockSelectionActions`): a code block holds no marks and
     // no link, so the formatting rows would be dead controls there.
     event: "selection",
-    // The four toggles are `TOGGLE_ACTION_IDS` SPREAD, not re-spelled, so
-    // adding one to the set adds it here.
-    edit: [...TOGGLE_ACTION_IDS, "bubbleLink", "color", "highlight", "clear", "copyText"],
+    edit: [
+      "bold",
+      "italic",
+      "strike",
+      "code",
+      "bubbleLink",
+      "color",
+      "highlight",
+      "clear",
+      "copyText",
+    ],
     readonly: ["copyText"],
   },
 } as const satisfies EditorMenusConfig;
@@ -364,37 +315,6 @@ function deepFreeze<T>(value: T): T {
 
 deepFreeze(editorMenus);
 
-/**
- * The three id-list extension points, frozen EXPLICITLY and at their own
- * declarations.
- *
- * `deepFreeze` reaches the lists by ALIASING, not by intent, so the policy
- * cannot be left to which layout modifier the caller passed: `link.readonly`
- * and `image.readonly` ARE the `HREF_GATED_ACTION_IDS` array, while
- * `text.edit` is a SPREAD COPY. All three are documented host extension points
- * on the same surface, so they get the same policy — `freezeIdList` at each
- * declaration.
- *
- * The freeze is unconditional, like `deepFreeze`: the throw is the documented,
- * desired outcome (a host that mutates one of these learns immediately rather
- * than leaking the change across instances), and a list that threw only in DEV
- * would be a third answer.
- *
- * `Object.freeze` and not `deepFreeze`: these are flat string arrays, so the
- * recursive walk has nothing to add.
- *
- * The RETURN TYPE is `Readonly<T>`, not `T`: `Object.freeze` returns a
- * readonly value, and a signature that says otherwise hands a host a MUTABLE
- * type for a frozen array. `HREF_GATED_ACTION_IDS.push('evil')` compiled
- * cleanly and then threw `TypeError: Cannot add property evil, object is not
- * extensible` at runtime — the "learn immediately" outcome the docstring
- * wants, reached through a compile-time hole instead of a compile error.
- */
-function freezeIdList<T extends readonly string[]>(ids: T): Readonly<T> {
-  Object.freeze(ids);
-  return ids;
-}
-
 export type MenuTargetType = "link" | "image" | "table" | "text";
 
 // An action either runs itself against the editor (`run`), needs component
@@ -412,11 +332,33 @@ export type ContextMenuActionCtx = {
   src?: string;
 };
 
+/** A host's own menu button, passed to one editor through its `actions` prop. */
 export type ContextMenuAction = {
   id: string;
   label: string;
   icon?: Component;
-  run?: (ctx: ContextMenuActionCtx) => void | boolean | Promise<boolean>;
+  /** The menu it joins, after the built-in buttons. Table menus take no host actions. */
+  menu: "text" | "link" | "image";
+  /** `false` means it failed. */
+  run: (ctx: ContextMenuActionCtx) => void | boolean | Promise<void | boolean>;
+  /** Makes it a toggle button. */
+  pressed?: (ctx: ContextMenuActionCtx) => boolean;
+  /** It copies to the clipboard: confirm it, keep the menu open, offer it in code blocks. */
+  copies?: boolean;
+  /** Disabled while the link or image URL is unsafe. */
+  needsSafeHref?: boolean;
+  /** It changes nothing, so it is also offered in readonly. */
+  readonly?: boolean;
+  /** Destructive action: renders with danger styling + a preceding divider. */
+  danger?: boolean;
+};
+
+/**
+ * A menu row as the surfaces render and dispatch it. The built-ins may act through component
+ * state (`hook`) or open a swatch palette (`palette`) instead of having a `run`.
+ */
+export type MenuAction = Omit<ContextMenuAction, "menu" | "run"> & {
+  run?: ContextMenuAction["run"];
   hook?: "editLink" | "bubbleLink" | "editImage";
   /**
    * Render this action as a trigger for one of the four palette panels.
@@ -425,20 +367,8 @@ export type ContextMenuAction = {
    * built from — also contains `ctxColor`/`ctxHighlight`: the `ctx*` ids exist
    * because a bubble must not displace the panel-slot toolbar form, so an action
    * rendered IN a bubble has to open the `ctx*` one.
-   *
-   * `PaletteId` is the derived type, so a fifth palette fails to compile here,
-   * fails the guard, and — because the bubble's ladder is keyed off the same
-   * record below — is reported at render time rather than silently rendering no
-   * trigger.
    */
   palette?: PaletteId;
-  /** Destructive action: renders with danger styling + a preceding divider. */
-  danger?: boolean;
-  /** Non-mutating action: still dispatches on a non-editable (readonly)
-   * editor. The built-in `open`/`copy`/`copyText` set this; a host
-   * registering custom read-only actions (e.g. its own copy variant) must
-   * set it too, or the readonly guard in actions.ts drops them. */
-  readonlySafe?: boolean;
 };
 
 /**
@@ -456,14 +386,14 @@ export type ContextMenuAction = {
  * a predicate that has to be imported from a second module to check a second
  * module's type is one refactor away from being wrong in one of them.
  */
-export function actionAllowedInReadonly(action: Pick<ContextMenuAction, "readonlySafe">): boolean {
-  return action.readonlySafe === true;
+export function actionAllowedInReadonly(action: Pick<MenuAction, "readonly">): boolean {
+  return action.readonly === true;
 }
 
 /**
  * The action registry. **Exported for this module's own tests, which need an
  * observation point** — they assert what a built-in id resolves to, that an
- * entry is frozen, and that a stack unwinds in registration order, none of which
+ * entry is frozen, neither of which
  * is reachable through `lookupContextAction` alone.
  *
  * The EXPOSURE is the thing to watch: the export is on no barrel, and only the
@@ -471,12 +401,13 @@ export function actionAllowedInReadonly(action: Pick<ContextMenuAction, "readonl
  * change every later instance. `surface.dom.test.ts` fences it off both barrels, so
  * "not on any barrel" is checked rather than asserted here.
  */
-export const contextMenuRegistry: Record<string, ContextMenuAction> = {
+export const contextMenuRegistry: Record<string, MenuAction> = {
   open: {
     id: "open",
     label: "Open",
     icon: ArrowUpRight,
-    readonlySafe: true,
+    readonly: true,
+    needsSafeHref: true,
     run: ({ editor, href, src }) => {
       const url = href ?? src;
       // Unsafe hrefs render disabled in the bubble — but a programmatic
@@ -491,7 +422,9 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
     id: "copy",
     label: "Copy URL",
     icon: Copy,
-    readonlySafe: true,
+    readonly: true,
+    needsSafeHref: true,
+    copies: true,
     run: ({ editor, href, src }) => {
       const url = href ?? src;
       // Same gate as `open` above: without it a `javascript:` or
@@ -505,7 +438,8 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
     id: "copyText",
     label: "Copy",
     icon: Copy,
-    readonlySafe: true,
+    readonly: true,
+    copies: true,
     run: ({ editor }) => {
       const { from, to, empty } = editor.state.selection;
       if (empty) return false;
@@ -635,24 +569,28 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
     id: "bold",
     label: "Bold",
     icon: Bold,
+    pressed: ({ editor }) => editor.isActive("bold"),
     run: ({ editor }) => focusedChain(editor).toggleBold().run(),
   },
   italic: {
     id: "italic",
     label: "Italic",
     icon: Italic,
+    pressed: ({ editor }) => editor.isActive("italic"),
     run: ({ editor }) => focusedChain(editor).toggleItalic().run(),
   },
   strike: {
     id: "strike",
     label: "Strikethrough",
     icon: Strikethrough,
+    pressed: ({ editor }) => editor.isActive("strike"),
     run: ({ editor }) => focusedChain(editor).toggleStrike().run(),
   },
   code: {
     id: "code",
     label: "Inline code",
     icon: Code,
+    pressed: ({ editor }) => editor.isActive("code"),
     run: ({ editor }) => focusedChain(editor).toggleCode().run(),
   },
   bubbleLink: { id: "bubbleLink", label: "Link", icon: LinkIcon, hook: "bubbleLink" },
@@ -680,8 +618,7 @@ Object.setPrototypeOf(contextMenuRegistry, null);
  * byte-identical array, on the one path the module documents as the only one
  * that runs on every keystroke.
  *
- * The key has FOUR inputs, and two of them are the ones a key built from
- * arguments misses: the registry's runtime version (`registryVersion`) and the
+ * The key has one input a key built from the arguments would miss: the
  * CONTENTS of `menus[type][mode]`. `menus` is the outer key, compared by
  * IDENTITY — the only correct comparison for a host config object, and no deep
  * compare. The inner map is bounded by the `(type × isReadonly)` pair count, so
@@ -693,10 +630,10 @@ export function resolveMenuActionsMemo(
   type: MenuTargetType,
   isReadonly: boolean,
   menus: EditorMenusConfig = editorMenus,
-): readonly ContextMenuAction[] {
+): readonly MenuAction[] {
   let byTarget = memoByMenus.get(menus);
   // A NEW identity, which is either a legitimate swap (a feature flag, a
-  // different surface) or the inline-literal mistake `HostProps.menus`
+  // different surface) or the inline-literal mistake `EditorProps.menus`
   // documents. Only the second keeps happening, and it is what the warning
   // below looks for.
   const newIdentity = !byTarget;
@@ -714,9 +651,7 @@ export function resolveMenuActionsMemo(
     isReadonly ? "readonly" : "edit",
   );
   const hit = byTarget.get(key);
-  if (hit && hit.version === registryVersion && sameIdList(hit.sourceIds, sourceIds)) {
-    return hit.actions;
-  }
+  if (hit && sameIdList(hit.sourceIds, sourceIds)) return hit.actions;
   // FROZEN before it enters the cache. The memo hands the SAME array to every
   // caller for a given `(menus, type, isReadonly)`, and a consumer that sorted
   // or pushed into it would corrupt the cache for every other surface on the
@@ -725,7 +660,6 @@ export function resolveMenuActionsMemo(
   // than silently rewriting another surface's menu.
   const actions = Object.freeze(resolveMenuActions(type, isReadonly, menus));
   byTarget.set(key, {
-    version: registryVersion,
     sourceIds: sourceIds ? [...sourceIds] : null,
     actions,
   });
@@ -746,7 +680,7 @@ let warnedMenusChurn = false;
  * several times in a row.
  *
  * That is the fingerprint of an inline literal in a host template — the mistake
- * `HostProps.menus` documents at length, and one whose failure is invisible: the
+ * `EditorProps.menus` documents at length, and one whose failure is invisible: the
  * memo misses on every call (allocating a fresh WeakMap entry each render too),
  * so the bubble re-derives an identical array per caret tick while everything
  * still LOOKS correct.
@@ -759,7 +693,7 @@ let warnedMenusChurn = false;
  */
 function noteMenusIdentity(
   key: string,
-  actions: readonly ContextMenuAction[],
+  actions: readonly MenuAction[],
   newIdentity: boolean,
 ): void {
   const ids = actions.map((action) => action.id).join("|");
@@ -788,66 +722,53 @@ function sameIdList(a: readonly string[] | null, b: readonly string[] | null): b
   return true;
 }
 
-type RegistryMemoEntry = {
-  version: number;
+type MemoEntry = {
   /** A COPY of the configured list this entry was resolved from — the host
    * keeps mutating the original, so the entry cannot hold a reference to it. */
   sourceIds: readonly string[] | null;
-  actions: readonly ContextMenuAction[];
+  actions: readonly MenuAction[];
 };
-const memoByMenus = new WeakMap<EditorMenusConfig, Map<string, RegistryMemoEntry>>();
+const memoByMenus = new WeakMap<EditorMenusConfig, Map<string, MemoEntry>>();
 
-/** Bumped by every {@link writeRegistryEntry}, so {@link resolveMenuActionsMemo}
- * cannot serve a resolution built against a superseded registry entry. */
-let registryVersion = 0;
+/** A config with one editor's own actions on it. They travel on the object every surface and
+ * open gate already resolves from, and the memos are keyed on its identity. */
+type MenusWithActions = EditorMenusConfig & { hostActions?: readonly ContextMenuAction[] };
 
-/** Subscribers told that the registry changed. See {@link onRegistryChange}. */
-const registryListeners = new Set<() => void>();
-
-/**
- * Be told when the context-menu registry changes, from inside a rune scope.
- *
- * `registryVersion` above is enough for the MEMO, which re-reads it on every
- * call — but not for the `$derived`s that call the memo. They track runes, and a
- * plain module `let` is not one, so a host registering (or unregistering) an
- * action while a bubble was open rendered the OLD row set: nothing re-ran the
- * derived, and for a link/image bubble nothing else invalidates it either (a
- * text bubble happened to self-heal because the caret rewrites `contextMenu`
- * every transaction).
- *
- * This module cannot own a `$state` — it is a plain `.ts`, and putting runes in
- * one is the shape `panel.svelte.ts` documents a refusal of. So the CHANGE is
- * published here and the reactive tick stays with the component that renders:
- * subscribe in an `onMount` and `void tick` inside the derived. The returned
- * disposer is the subscription's whole teardown.
- */
-export function onRegistryChange(listener: () => void): () => void {
-  registryListeners.add(listener);
-  return () => {
-    registryListeners.delete(listener);
-  };
+export function withHostActions(
+  menus: EditorMenusConfig,
+  hostActions: readonly ContextMenuAction[],
+): EditorMenusConfig {
+  return { ...menus, hostActions } as MenusWithActions;
 }
 
-/** The ONLY writer to `contextMenuRegistry` after the built-in table is sealed.
- *
- * Funnelling every assignment and delete through this ONE function is what makes
- * `registryVersion` a fact rather than a promise: a new write site is a new call
- * here, not a cache that silently forgets to invalidate. */
-function writeRegistryEntry(id: string, action: ContextMenuAction | undefined): void {
-  if (action) contextMenuRegistry[id] = action;
-  else delete contextMenuRegistry[id];
-  registryVersion++;
-  // Snapshot, for the reason `panel.svelte.ts#dispatchHooks` gives: a listener
-  // that (un)subscribes another would otherwise mutate the set mid-iteration.
-  for (const listener of [...registryListeners]) {
-    try {
-      listener();
-    } catch {
-      // A subscriber is a component's rune write. One that throws must not
-      // stop the rest, and this runs on a host-facing registration call with
-      // no status row to report into.
+/** This editor's usable actions for one menu, first of a repeated id winning. A plain-JS host
+ * can pass anything, and a repeated key would throw in the menu's `{#each}`. */
+function hostActionsFor(
+  menus: EditorMenusConfig,
+  type: MenuTargetType,
+): Map<string, ContextMenuAction> {
+  const found = new Map<string, ContextMenuAction>();
+  const list = (menus as MenusWithActions).hostActions;
+  if (!Array.isArray(list)) return found;
+  for (const action of list) {
+    const usable =
+      typeof action?.id === "string" &&
+      action.id !== "" &&
+      typeof action.label === "string" &&
+      action.label.trim() !== "" &&
+      typeof action.run === "function" &&
+      (action.menu === "text" || action.menu === "link" || action.menu === "image");
+    if (!usable) {
+      warnOnce(
+        `invalid-action:${action?.id}`,
+        `Editor: action "${action?.id}" needs an id, a label, a run and a menu — dropped.`,
+      );
+    } else if (action.menu === type) {
+      if (!found.has(action.id)) found.set(action.id, action);
+      else warnOnce(`duplicate-action:${action.id}`, `Editor: action "${action.id}" is repeated.`);
     }
   }
+  return found;
 }
 
 /**
@@ -938,22 +859,18 @@ export function uniqueActionIds(ids: readonly string[]): readonly string[] {
  * bubble used to hand-roll the same `{ menus, version }` cache, so a fix could
  * reach one path and miss the other). Frozen: the value is shared.
  */
-const selectionTableMemo = new WeakMap<EditorMenusConfig, RegistryMemoEntry>();
+const selectionTableMemo = new WeakMap<EditorMenusConfig, MemoEntry>();
 
 export function resolveSelectionTableActions(
   menus: EditorMenusConfig = editorMenus,
-): readonly ContextMenuAction[] {
+): readonly MenuAction[] {
   // The SAME contents fingerprint `resolveMenuActionsMemo` reads, for the same
   // reason: `menus` is the outer key and it is compared by IDENTITY, so a host
-  // that edits `menus.table.edit` IN PLACE keeps that key. Delegating to the
-  // memoized resolver was not enough on its own — the outer entry was a cache
-  // in front of it, keyed only on `version`, so it handed back the previous
-  // filtered array for the life of the config. `sourceIds` is stored as a COPY
-  // because the host keeps mutating the original.
+  // that edits `menus.table.edit` IN PLACE keeps that key. `sourceIds` is stored
+  // as a COPY because the host keeps mutating the original.
   const sourceIds = configuredIdList(menus.table as MenuSectionConfig | undefined, "edit");
   const hit = selectionTableMemo.get(menus);
-  if (hit && hit.version === registryVersion && sameIdList(hit.sourceIds, sourceIds))
-    return hit.actions;
+  if (hit && sameIdList(hit.sourceIds, sourceIds)) return hit.actions;
   // FROZEN: the value is shared by every consumer of the bubble, so a mutating
   // one would poison the cache silently.
   const actions = Object.freeze(
@@ -961,11 +878,7 @@ export function resolveSelectionTableActions(
       SELECTION_TABLE_ACTION_IDS.includes(action.id),
     ),
   );
-  selectionTableMemo.set(menus, {
-    version: registryVersion,
-    sourceIds: sourceIds ? [...sourceIds] : null,
-    actions,
-  });
+  selectionTableMemo.set(menus, { sourceIds: sourceIds ? [...sourceIds] : null, actions });
   return actions;
 }
 
@@ -975,21 +888,20 @@ export function resolveSelectionTableActions(
  *
  * A code block's text can carry neither marks nor a link, so Bold/Italic/…
  * would be dead controls there and `bubbleLink` would write a mark the node
- * cannot hold. Only the copy actions are meaningful over that selection, and
+ * cannot hold. Only the actions that copy are meaningful over that selection, and
  * this is the one rule both the render (`ContextBubble.actions`) and the open
  * gate (`bubbleActionRowVisible`) read.
  *
- * Keyed like `resolveSelectionTableActions`: `menus` by identity, the id list
- * by CONTENTS, and the registry by version. The inner map is keyed by mode
+ * Keyed like `resolveSelectionTableActions`. The inner map is keyed by mode
  * because one config can back an edit and a readonly editor on the same page.
  * Frozen, because the array is shared by every caller for that pair.
  */
-const codeBlockSelectionMemo = new WeakMap<EditorMenusConfig, Map<boolean, RegistryMemoEntry>>();
+const codeBlockSelectionMemo = new WeakMap<EditorMenusConfig, Map<boolean, MemoEntry>>();
 
 export function resolveCodeBlockSelectionActions(
   menus: EditorMenusConfig = editorMenus,
   isReadonly = false,
-): readonly ContextMenuAction[] {
+): readonly MenuAction[] {
   const sourceIds = configuredIdList(
     menus.text as MenuSectionConfig | undefined,
     isReadonly ? "readonly" : "edit",
@@ -1000,16 +912,11 @@ export function resolveCodeBlockSelectionActions(
     codeBlockSelectionMemo.set(menus, byMode);
   }
   const hit = byMode.get(isReadonly);
-  if (hit && hit.version === registryVersion && sameIdList(hit.sourceIds, sourceIds))
-    return hit.actions;
+  if (hit && sameIdList(hit.sourceIds, sourceIds)) return hit.actions;
   const actions = Object.freeze(
-    resolveMenuActionsMemo("text", isReadonly, menus).filter((action) => isCopyAction(action.id)),
+    resolveMenuActionsMemo("text", isReadonly, menus).filter((action) => action.copies === true),
   );
-  byMode.set(isReadonly, {
-    version: registryVersion,
-    sourceIds: sourceIds ? [...sourceIds] : null,
-    actions,
-  });
+  byMode.set(isReadonly, { sourceIds: sourceIds ? [...sourceIds] : null, actions });
   return actions;
 }
 
@@ -1017,8 +924,8 @@ export function resolveMenuActions(
   type: MenuTargetType,
   isReadonly: boolean,
   menus: EditorMenusConfig = editorMenus,
-): ContextMenuAction[] {
-  const actions: ContextMenuAction[] = [];
+): MenuAction[] {
+  const actions: MenuAction[] = [];
   // A host config missing a whole section (or a list) degrades to an empty
   // menu instead of throwing on `undefined[mode]` — DEV-warned so the gap
   // is findable.
@@ -1041,8 +948,10 @@ export function resolveMenuActions(
   // config — a rule stated once, not a second copy that can drift.
   const ids = sectionActionIds(section, mode, type);
   if (!ids) return actions;
+  const own = hostActionsFor(menus, type);
   for (const id of ids) {
-    const action = lookupContextAction(id);
+    // A host action with a built-in's id takes that button's place.
+    const action = own.get(id) ?? lookupContextAction(id);
     if (action && isReadonly && !actionAllowedInReadonly(action)) {
       warnOnce(`readonly-unsafe:${id}`, readonlyUnsafeActionWarning(id));
       continue;
@@ -1053,17 +962,16 @@ export function resolveMenuActions(
     // is the action id, so a config naming TWO bad ids still reports both.
     else warnOnce(`unknown-action:${id}`, unknownContextActionWarning(id));
   }
+  for (const action of own.values()) {
+    if (ids.includes(action.id)) continue;
+    if (!isReadonly || actionAllowedInReadonly(action)) actions.push(action);
+  }
   return actions;
 }
 
-// Built-in actions are frozen so a host cannot mutate them in place and leak
-// the change across instances (`contextMenuRegistry.open.label = '…'` throws
-// in strict mode instead of silently retitling every editor). Custom actions
-// go through `registerContextAction` below, which freezes on add; removal is
-// via `unregisterContextAction`. The registry map itself stays extensible so
-// registration keeps working — only the entries are sealed.
+// Built-in actions are frozen so they cannot be mutated in place and leak the
+// change across instances. A host's own go through the `actions` prop.
 for (const action of Object.values(contextMenuRegistry)) Object.freeze(action);
-const builtInActions = new Map(Object.entries(contextMenuRegistry));
 
 /**
  * Resolve a config action id against the registry.
@@ -1076,7 +984,7 @@ const builtInActions = new Map(Object.entries(contextMenuRegistry));
  * count beside a "these are all of them" claim has to be re-derived every time a
  * site moves. See docs/details/editor-audit-lessons.md.
  */
-export function lookupContextAction(id: string): ContextMenuAction | undefined {
+export function lookupContextAction(id: string): MenuAction | undefined {
   return Object.hasOwn(contextMenuRegistry, id) ? contextMenuRegistry[id] : undefined;
 }
 
@@ -1093,7 +1001,7 @@ export function lookupContextAction(id: string): ContextMenuAction | undefined {
  * readonly-unsafe action as well and so has its own branch). This is the
  * warned form.
  */
-export function lookupOrWarn(id: string): ContextMenuAction | null {
+export function lookupOrWarn(id: string): MenuAction | null {
   const action = lookupContextAction(id);
   if (action) return action;
   warnOnce(`unknown-action:${id}`, unknownContextActionWarning(id));
@@ -1233,131 +1141,4 @@ export function contextActionFailedMessage(id: string): string {
  */
 export function bandActionDeclinedMessage(id: string): string {
   return `table band action "${id}" declined — the band is stale; the bubble was torn down.`;
-}
-
-/**
- * The action ids that copy to the clipboard and flash a confirmation.
- *
- * SINGLE home, and it has to be: the bubble STAYS OPEN for exactly these ids
- * (`context-menu.svelte.ts#runMenuAction`), and `ContextBubble` flashes its
- * Check icon only for them. Spelling the rule in both places fails SILENTLY, not
- * loudly: add or rename a copy id in one file only and the bubble closes, the
- * flash never appears, and `announce('Copied')` still fires — the user hears a
- * confirmation for an action with no feedback and there is no log line.
- *
- * A host that registers its own copy-ish action adds its id here.
- */
-export const COPY_ACTION_IDS = freezeIdList(["copy", "copyText"]);
-
-export function isCopyAction(id: string): boolean {
-  return COPY_ACTION_IDS.includes(id);
-}
-
-/**
- * Register a custom context-menu action (host extension point). The entry is
- * frozen on add so later mutation cannot leak across instances. Re-registering
- * an id replaces it (the previous entry is dropped, not merged). Built-in ids
- * can be overridden the same way — prefer a new id unless replacing
- * deliberately. Throws when `action.id` is missing or the action has no
- * implementation.
- *
- * The returned disposer is safe to call in ANY order, any number of times, and
- * a disposer that has already been superseded still does its job — see
- * {@link registrationStack}.
- */
-export function registerContextAction(action: ContextMenuAction): () => void {
-  if (!action || typeof action.id !== "string" || !action.id) {
-    throw new Error("Editor: registerContextAction needs an action with a string id.");
-  }
-  if (typeof action.label !== "string" || !action.label.trim()) {
-    throw new Error("Editor: registerContextAction needs a non-empty label.");
-  }
-  const implementations = [action.run, action.hook, action.palette].filter(
-    (value) => value !== undefined,
-  );
-  if (implementations.length !== 1) {
-    throw new Error("Editor: registerContextAction needs exactly one run, hook, or palette.");
-  }
-  if (action.run !== undefined && typeof action.run !== "function") {
-    throw new Error("Editor: registerContextAction run must be a function.");
-  }
-  if (
-    action.hook !== undefined &&
-    action.hook !== "editLink" &&
-    action.hook !== "bubbleLink" &&
-    action.hook !== "editImage"
-  ) {
-    throw new Error("Editor: registerContextAction has an unknown hook.");
-  }
-  // Checked against the TUPLE, not a name list: a fifth palette is then one
-  // edit rather than three, and the list cannot name one the tuple does not
-  // have (which is what made a `Extract<…, 'color' | 'highlight'>` type plus a
-  // two-value guard the wrong shape — `Extract` silently excluded a new id
-  // without erroring while the predicate beside it still type-checked).
-  if (
-    action.palette !== undefined &&
-    !(PALETTE_IDS as readonly string[]).includes(action.palette)
-  ) {
-    throw new Error(`Editor: registerContextAction has an unknown palette "${action.palette}".`);
-  }
-  // ONE stack per id, and the registry entry is always its TOP.
-  //
-  // A single captured `previous` cannot be abandoned safely: two registrations
-  // of one id disposed in registration order leave the FIRST host's action
-  // installed forever, silently — the guard that stops A clobbering B is
-  // exactly what loses the built-in. A stack fixes it in the same shape:
-  // removing a superseded registration leaves the top (still B) in place, and
-  // emptying the stack falls back to `builtInActions`. Disposal order stops
-  // mattering — LIFO, FIFO and interleaved all converge, and a double-dispose
-  // is a no-op because the entry is no longer on the stack.
-  const stack = registrationStack(action.id);
-  const installed = Object.freeze({ ...action });
-  stack.push(installed);
-  writeRegistryEntry(action.id, installed);
-  return () => {
-    // Re-read the stack from the map rather than closing over the array. A
-    // captured reference survives `unregisterContextAction` deleting the
-    // entry, and a disposer would then splice a stack nothing owns any more
-    // and restore a top that the explicit call was asked to remove.
-    const live = registrationStacks.get(action.id);
-    if (!live) return;
-    const at = live.indexOf(installed);
-    if (at < 0) return;
-    live.splice(at, 1);
-    // The registry follows the new top, whoever that is. This is what keeps a
-    // MIDDLE removal from disturbing a newer registration, and what lets the
-    // last removal see an empty stack and reach the built-in.
-    const top = live[live.length - 1];
-    if (top) {
-      writeRegistryEntry(action.id, top);
-      return;
-    }
-    registrationStacks.delete(action.id);
-    writeRegistryEntry(action.id, builtInActions.get(action.id));
-  };
-}
-
-/** Live registrations per id, oldest first. Module-private bookkeeping for
- * `registerContextAction`'s disposer chain; the id's stack is created on demand
- * and deleted again when it empties, so it holds nothing for a module that never
- * registers anything. */
-const registrationStacks = new Map<string, ContextMenuAction[]>();
-
-function registrationStack(id: string): ContextMenuAction[] {
-  let stack = registrationStacks.get(id);
-  if (!stack) {
-    stack = [];
-    registrationStacks.set(id, stack);
-  }
-  return stack;
-}
-
-/** Remove a previously registered action. Built-in entries are restored.
- *
- * Resets the id's registration STACK as well as the entry: a pending disposer
- * for a superseded registration would otherwise find itself still on the stack
- * and restore a top that this call was asked to remove. */
-export function unregisterContextAction(id: string): void {
-  registrationStacks.delete(id);
-  writeRegistryEntry(id, builtInActions.get(id));
 }

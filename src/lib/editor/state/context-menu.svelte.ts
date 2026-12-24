@@ -4,11 +4,10 @@
 
 import { tick } from "svelte";
 import type { Editor } from "@tiptap/core";
-import type { ContextMenuAction, EditorMenusConfig, MenuTargetType } from "../editor-menus";
+import type { MenuAction, EditorMenusConfig, MenuTargetType } from "../editor-menus";
 import {
   actionAllowedInReadonly,
   editorMenus,
-  isCopyAction,
   lookupContextAction,
   resolveCodeBlockSelectionActions,
   resolveMenuActionsMemo,
@@ -1159,7 +1158,7 @@ export function createContextMenuState(opts: {
    * `settleActionResult` ladder.
    */
   function runMenuAction(
-    action: ContextMenuAction,
+    action: MenuAction,
     /** `MenuTargetType`, not a copy of it: this is the value handed to
      * `runContextAction`, so the two vocabularies must be the SAME type or a
      * new target type reaches one and is refused by the other. */
@@ -1172,11 +1171,11 @@ export function createContextMenuState(opts: {
     if (action.hook === "editImage") return runEditImageHook(editor, menu);
     if (action.hook === "bubbleLink" || action.hook === "editLink")
       return runLinkHook(editor, menu, action.hook);
-    // `isCopyAction`, not a local `=== 'copy' || === 'copyText'`: this
+    // The action's `copies`, not a local `=== 'copy' || === 'copyText'`: this
     // `keepOpen` and `ContextBubble`'s flash predicate are two halves of ONE
     // rule, and when they disagree the bubble closes with no Check icon
-    // while `announce('Copied')` still fires. See `COPY_ACTION_IDS`.
-    const keepOpen = isCopyAction(action.id);
+    // while `announce('Copied')` still fires.
+    const keepOpen = action.copies === true;
     // The ANCHOR writer's deepest chain, and the only site that needs all
     // three rungs: the element, the menu's copy, then the field itself. Passed
     // as the tail rather than spelled here so this stays the ONE place the
@@ -1192,7 +1191,7 @@ export function createContextMenuState(opts: {
       src: menu.src,
     };
     const registered = lookupContextAction(action.id);
-    let result: void | boolean | Promise<boolean>;
+    let result: void | boolean | Promise<void | boolean>;
     try {
       if (registered && action === registered) {
         result = runContextAction(editor, action.id, ctx);
@@ -1216,12 +1215,10 @@ export function createContextMenuState(opts: {
           );
           return false;
         }
-        // Through `actionAllowedInReadonly`, not `!action.readonlySafe`. The
-        // seam is a STRICT `=== true` and a truthiness test is not, so a
-        // host registering an action with `readonlySafe: 1` from plain JS
-        // has it dispatched HERE, refused by `runContextAction` on the
-        // registered path, and dropped at render by `resolveMenuActions` —
-        // three answers to one question, from one module.
+        // Through `actionAllowedInReadonly`, not `!action.readonly`. The seam
+        // is a STRICT `=== true` and a truthiness test is not, so a plain-JS
+        // host's `readonly: 1` would be dispatched here and dropped at render by
+        // `resolveMenuActions` — two answers to one question.
         if (editor.isEditable === false && !actionAllowedInReadonly(action)) return false;
         result = action.run?.({ editor, ...ctx });
       }

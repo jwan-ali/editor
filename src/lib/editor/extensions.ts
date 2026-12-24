@@ -657,14 +657,16 @@ function taskListKeymap(Extension: CoreExtension): AnyExtension {
 }
 
 /** Options for the client extension factory. */
-export type ClientExtensionOpts = {
-  /** Include / slash palette (edit mode only). */
+type ClientExtensionOpts = {
+  /** Include the / slash palette. It opens on an editable document only. */
   withSlash?: boolean;
   /**
    * The document about to be loaded, for `mayHaveCodeBlock`. Omitting it — or
    * passing anything falsy — answers YES, the expensive and safe direction.
    */
   initialContent?: string | null;
+  /** The host's wording for the two empty-document hints, read at render. */
+  getHints?: () => { placeholder?: string; emptyDocument?: string };
 };
 
 /**
@@ -774,10 +776,14 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
     withSafeMarkdown(Markdown, core.Mark),
     taskListKeymap(core.Extension),
     editorKeymap(core.Extension),
-    // Slash hint only when the palette exists (edit mode): a readonly
-    // empty doc must not advertise a command that does nothing.
+    // Slash hint only where the palette works: a locked empty doc must not
+    // advertise a command that does nothing.
     Placeholder.configure({
-      placeholder: withSlash ? "Type '/' for commands…" : "Empty document",
+      placeholder: ({ editor }) => {
+        const hints = opts.getHints?.();
+        if (!editor.isEditable) return hints?.emptyDocument ?? "Empty document";
+        return hints?.placeholder ?? (withSlash ? "Type '/' for commands…" : "Empty document");
+      },
       showOnlyWhenEditable: false,
     }),
     // JSON-only formatting — stored inline, dropped from markdown export.

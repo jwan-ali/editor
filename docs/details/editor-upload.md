@@ -71,7 +71,9 @@ behind Retry, and reports a cancel if a transfer was running.
 
 ## `state/upload.svelte.ts`
 
-**The host hears about uploads through `onUploadingChange`,** which mirrors `imageUploading`:
+**Leaving edit mode (`readonly` or `disabled`) abandons uploads**, as `setJSON` does.
+
+**The host hears about uploads through `onuploadingchange`,** which mirrors `imageUploading`:
 `Editor.svelte` reports each change once, and `false` at unmount. `getJSON()` lacks the image
 until then, so a save made while it is `true` misses it.
 
@@ -378,7 +380,7 @@ ceiling all run first, so the choice of transport cannot change which files are 
 ceiling a ceiling.** `uploadImageFile` runs its own `AbortController`, and the timeout
 (`UPLOAD_FETCH_TIMEOUT_MS`) aborts THAT one. The caller's signal is forwarded separately and the
 XHR reads it through `outerSignalAborted`, which is what keeps the two abort causes apart: an
-outer abort settles silent (`{ error: '' }` — the teardown owns the UI) while the ceiling reports
+outer abort settles silent (`{ aborted: true }` — the teardown owns the UI) while the ceiling reports
 a timeout. Listening to the caller's signal instead would fire the ceiling against a controller
 nothing is watching, so `timedOut` would flip while the transfer kept streaming — and the
 production path, the one that supplies a progress channel, would have no ceiling at all.
@@ -418,12 +420,10 @@ than left to the race, because aborting the attempt can settle the upload's prom
 upload's answer is the abort sentinel — which is silent, and a timeout the user is never told
 about is a timeout that looks like nothing happened.
 
-**The abort sentinel is SILENT, and it is a shape of its own.** The empty `error` string means
-"aborted or torn down", not "failed", so it is a third arm of the result guard rather than an
-error with an empty message. It has to be, because a host whose uploader always sets `error` — a
-natural shape when it spreads a default `{ error: '' }` into its result — hands the sentinel back
-ALONGSIDE a good URL: treating that as an error discarded the URL AND reported nothing, so the
-upload succeeded, the editor inserted nothing, and the user saw no message at all.
+**`{ aborted: true }` is SILENT, and it is a shape of its own.** It means cancelled or torn down,
+not failed, so it is a third arm of the result guard rather than an error with an empty message.
+An `error` of `''` is no error beside a good URL (a host may spread a default into its result) and
+a failure with the generic message without one.
 
 ## Progress, and why XHR
 
@@ -649,16 +649,13 @@ button together, with no explanation and no announcement; a retry that SUCCEEDED
 `fireAndForget` stays for the reason its own comment gives.
 
 **A silent failure arms nothing, and the store has to know one happened.** `uploadAndInsertImage`
-returns `false` for a reported failure AND for its one unreported outcome — the `{ error: '' }`
-abort/teardown sentinel, which is also what a host's `uploadImage` may return. The two are
+returns `false` for a reported failure AND for its one unreported outcome —
+`{ aborted: true }`, which is also what a host's `uploadImage` may return. The two are
 indistinguishable through that boolean, so `uploadAndInsert` wraps the `onError` it already owns
 and records whether it fired, and the retry write is gated on a REPORTED failure. The unreported
 arm is deliberately empty: an unreported failure has no row to make retryable, and writing one
 would manufacture the state `ImageStatusRow` cannot render (it gates its whole body on
-`{#if upload.imageStatus}`) — a file retained with no message and no Retry. That is also why the
-`{ error: '' }` sentinel is documented as an ABORT rather than as the non-image path: the
-`UploadResult` docstring says so, and a host reading it at face value writes the branch the
-module never takes.
+`{#if upload.imageStatus}`) — a file retained with no message and no Retry.
 
 **`cancelUpload` guards the pick phase itself, not only through the view.** `pickAbort` is
 registered in `leases` unconditionally, so `leases.size > 0` is true while the native dialog is

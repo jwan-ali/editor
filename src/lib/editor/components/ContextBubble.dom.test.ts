@@ -7,7 +7,12 @@ import type { Editor } from "@tiptap/core";
 import ContextBubble from "./ContextBubble.svelte";
 import { createContextMenuState } from "../state/context-menu.svelte";
 import { createPanelState } from "../state/panel.svelte";
-import { registerContextAction, type EditorMenusConfig } from "../editor-menus";
+import {
+  contextMenuRegistry,
+  withHostActions,
+  type ContextMenuAction,
+  type EditorMenusConfig,
+} from "../editor-menus";
 import { a11yNestingIsExercised, a11yNestingOffenders } from "../testing/a11y-nesting";
 import { blankSourceComments } from "../testing/fence-blank";
 import { HIGHLIGHT_COLORS, PALETTE_LABELS, TEXT_COLORS, type PaletteId } from "../constants";
@@ -86,6 +91,10 @@ function makeChain() {
   return chain as Record<string, ReturnType<typeof vi.fn>>;
 }
 
+/** A config holding one host action, as the component builds it from `actions`. */
+const hostMenus = (ids: string[], action: ContextMenuAction) =>
+  withHostActions({ text: { edit: ids } } as unknown as EditorMenusConfig, [action]);
+
 async function mountBubble(opts: {
   inTable: boolean;
   inCodeBlock?: boolean;
@@ -97,13 +106,15 @@ async function mountBubble(opts: {
    * that has to spell all of them to change one is a test that will break on
    * the next unrelated section.
    */
-  menus?: {
-    text?: { edit: string[]; readonly?: string[] };
-    /** Only `edit` is read by this surface (`resolveMenuActions` reads one
-     * section's one mode list), so a case that needs a table row should not
-     * have to spell `event` and `readonly` as well. */
-    table?: { edit: string[]; readonly?: string[] };
-  };
+  menus?:
+    | EditorMenusConfig
+    | {
+        text?: { edit: string[]; readonly?: string[] };
+        /** Only `edit` is read by this surface (`resolveMenuActions` reads one
+         * section's one mode list), so a case that needs a table row should not
+         * have to spell `event` and `readonly` as well. */
+        table?: { edit: string[]; readonly?: string[] };
+      };
 }) {
   const chain = makeChain();
   const editor = makeEditor(opts.inTable, opts.inCodeBlock ?? false, chain);
@@ -204,24 +215,16 @@ describe("ContextBubble table section", () => {
     vi.restoreAllMocks();
   });
 
-  // Two helpers: a registry entry plus a `menus` config that LISTS it. The
-  // registry supplies the implementation; the rows come from the config, so a
-  // registered id that no section names renders no button at all.
   function asyncFailingAction(id: string) {
-    return {
-      config: { text: { edit: [id] } },
-      release: registerContextAction({
-        // A REAL copy id, deliberately: the failure message is chosen by
-        // `isCopyAction`, so a made-up id would take the generic branch
-        // and this test would pin a different string than the one a
-        // clipboard rejection actually produces.
-        id,
-        label: "Copy link",
-        // Resolves false — the shape a clipboard action produces on a
-        // rejection, after `runContextAction` folds and logs it.
-        run: () => Promise.resolve(false) as unknown as void,
-      }),
-    };
+    return hostMenus([id], {
+      id,
+      label: "Copy link",
+      menu: "text",
+      // The copy flag picks the failure message a clipboard rejection produces.
+      copies: true,
+      // Resolves false, as a clipboard action does on a rejection.
+      run: () => Promise.resolve(false),
+    });
   }
 
   it("a FAILED async action does not announce against a target the user has left", async () => {
@@ -232,52 +235,44 @@ describe("ContextBubble table section", () => {
     // context) is genuinely later than the click that started it. Move the
     // caret in that window and a screen reader hears "Could not copy" against
     // a selection the user never tried to copy.
-    const { config, release } = asyncFailingAction("copy");
-    try {
-      const { instance, bubble } = await mountBubble({
-        inTable: false,
-        readonly: false,
-        menus: config,
-      });
-      const btn = [...document.body.querySelectorAll("button")].find(
-        (b) => b.getAttribute("aria-label") === "Copy link",
-      );
-      expect(btn, "the registered action renders a button").toBeTruthy();
-      btn!.click();
-      // The anchor moves before the promise settles.
-      const moved = document.createElement("div");
-      document.body.append(moved);
-      bubble.openContextMenu("text", moved);
-      await settleTimers();
-      expect(bubble.liveMessage, "nothing is announced for an abandoned target").toBe("");
-      await unmount(instance);
-    } finally {
-      release();
-    }
+    const config = asyncFailingAction("copy");
+    const { instance, bubble } = await mountBubble({
+      inTable: false,
+      readonly: false,
+      menus: config,
+    });
+    const btn = [...document.body.querySelectorAll("button")].find(
+      (b) => b.getAttribute("aria-label") === "Copy link",
+    );
+    expect(btn, "the registered action renders a button").toBeTruthy();
+    btn!.click();
+    // The anchor moves before the promise settles.
+    const moved = document.createElement("div");
+    document.body.append(moved);
+    bubble.openContextMenu("text", moved);
+    await settleTimers();
+    expect(bubble.liveMessage, "nothing is announced for an abandoned target").toBe("");
+    await unmount(instance);
   });
 
   it("a FAILED async action still announces while the user is on the target", async () => {
     // The converse, and without it the guard above would pass by never
     // reporting anything — the non-vacuity obligation the module's other
     // fences carry.
-    const { config, release } = asyncFailingAction("copy");
-    try {
-      const { instance, bubble } = await mountBubble({
-        inTable: false,
-        readonly: false,
-        menus: config,
-      });
-      const btn = [...document.body.querySelectorAll("button")].find(
-        (b) => b.getAttribute("aria-label") === "Copy link",
-      );
-      expect(btn).toBeTruthy();
-      btn!.click();
-      await settleTimers();
-      expect(bubble.liveMessage, "the failure is still reported").toBe("Could not copy");
-      await unmount(instance);
-    } finally {
-      release();
-    }
+    const config = asyncFailingAction("copy");
+    const { instance, bubble } = await mountBubble({
+      inTable: false,
+      readonly: false,
+      menus: config,
+    });
+    const btn = [...document.body.querySelectorAll("button")].find(
+      (b) => b.getAttribute("aria-label") === "Copy link",
+    );
+    expect(btn).toBeTruthy();
+    btn!.click();
+    await settleTimers();
+    expect(bubble.liveMessage, "the failure is still reported").toBe("Could not copy");
+    await unmount(instance);
   });
 
   it("adds NO table group to the automatic bubble inside a table", async () => {
@@ -745,59 +740,51 @@ describe("ContextBubble link card: per-action disabled state", () => {
     // should disable a control. `isSafeHref('')` is false, so a gate reading
     // `unsafeOpen` alone reported `true` for every target with no url — which
     // disabled a plain text-selection `copy` that nothing gates.
-    const { config, release } = (() => {
-      const cfg = { text: { edit: ["copy"] } };
-      return {
-        config: cfg,
-        release: registerContextAction({
-          id: "copy",
-          label: "Copy",
-          run: () => Promise.resolve(true) as unknown as void,
-        }),
-      };
-    })();
-    try {
-      const chain = makeChain();
-      const editor = makeEditor(false, false, chain);
-      const panel = createPanelState({ getReadonly: () => false });
-      const bubble = createContextMenuState({
-        getEditor: () => editor,
-        getContainerEl: () => document.body,
-        getReadonly: () => false,
-        getOpenMenu: () => panel.openMenu,
-      });
-      const anchor = document.createElement("div");
-      anchor.getBoundingClientRect = () =>
-        ({ left: 100, top: 200, right: 150, bottom: 220, width: 50, height: 20 }) as DOMRect;
-      document.body.append(anchor);
-      bubble.openContextMenu("text", anchor);
-      const instance = mount(ContextBubble, {
-        target: document.body,
-        props: {
-          bubble,
-          panel,
-          readonly: false,
-          palettes: TEST_PALETTES,
-          menus: config as unknown as EditorMenusConfig,
-          withEditor: (fn: (e: Editor) => void) => {
-            fn(editor);
-            return true;
-          },
-          editor,
+    const config = hostMenus(["copy"], {
+      id: "copy",
+      label: "Copy",
+      menu: "text",
+      needsSafeHref: true,
+      run: () => Promise.resolve(true),
+    });
+    const chain = makeChain();
+    const editor = makeEditor(false, false, chain);
+    const panel = createPanelState({ getReadonly: () => false });
+    const bubble = createContextMenuState({
+      getEditor: () => editor,
+      getContainerEl: () => document.body,
+      getReadonly: () => false,
+      getOpenMenu: () => panel.openMenu,
+    });
+    const anchor = document.createElement("div");
+    anchor.getBoundingClientRect = () =>
+      ({ left: 100, top: 200, right: 150, bottom: 220, width: 50, height: 20 }) as DOMRect;
+    document.body.append(anchor);
+    bubble.openContextMenu("text", anchor);
+    const instance = mount(ContextBubble, {
+      target: document.body,
+      props: {
+        bubble,
+        panel,
+        readonly: false,
+        palettes: TEST_PALETTES,
+        menus: config as unknown as EditorMenusConfig,
+        withEditor: (fn: (e: Editor) => void) => {
+          fn(editor);
+          return true;
         },
-      });
-      await tick();
-      try {
-        const btn = [...document.body.querySelectorAll("button")].find(
-          (b) => b.getAttribute("aria-label") === "Copy",
-        );
-        expect(btn, "the copy action renders").toBeTruthy();
-        expect(btn!.disabled, "and is not disabled for want of a url").toBe(false);
-      } finally {
-        await unmount(instance);
-      }
+        editor,
+      },
+    });
+    await tick();
+    try {
+      const btn = [...document.body.querySelectorAll("button")].find(
+        (b) => b.getAttribute("aria-label") === "Copy",
+      );
+      expect(btn, "the copy action renders").toBeTruthy();
+      expect(btn!.disabled, "and is not disabled for want of a url").toBe(false);
     } finally {
-      release();
+      await unmount(instance);
     }
   });
 });
@@ -908,49 +895,6 @@ describe("the bubble action row is directly owned by its toolbar role", () => {
     await tick();
     expect(a11yNestingIsExercised(document.body)).toBe(true);
     expect(a11yNestingOffenders(document.body)).toEqual([]);
-  });
-});
-
-describe("a host registration reaches an OPEN bubble", () => {
-  beforeEach(() => {
-    document.body.replaceChildren();
-  });
-  afterEach(() => {
-    document.body.replaceChildren();
-  });
-
-  it("renders a row registered in place, and drops it on unregister", async () => {
-    // `resolveMenuActionsMemo` is keyed on `registryVersion`, which is a plain
-    // module counter — so the resolver was RIGHT on its next call while nothing
-    // re-ran the call. A text bubble happened to self-heal (the caret rewrites
-    // `contextMenu` every transaction); an anchor bubble has no such
-    // invalidation, and this case pins the mechanism that replaced the luck.
-    //
-    // `probe` is listed by the config but not yet registered, so the first
-    // assertion is non-vacuous: the resolve SKIPS an unknown id rather than
-    // rendering a placeholder.
-    const m = await mountBubble({
-      inTable: false,
-      readonly: false,
-      menus: { text: { edit: ["bold", "probe"] } },
-    });
-    const row = () =>
-      [...document.body.querySelectorAll<HTMLButtonElement>(".ed-bubble .ed-cmb")].map((b) =>
-        b.getAttribute("aria-label"),
-      );
-    expect(row()).not.toContain("Probe");
-    expect(row()).toContain("Bold");
-
-    const dispose = registerContextAction({ id: "probe", label: "Probe", run: () => true });
-    try {
-      await tick();
-      expect(row(), "a registration reaches the open bubble").toContain("Probe");
-    } finally {
-      dispose();
-    }
-    await tick();
-    expect(row(), "an unregister removes the row it added").not.toContain("Probe");
-    await unmount(m.instance);
   });
 });
 
@@ -1072,8 +1016,8 @@ describe("the bubble action dispatch carries its rejection handler", () => {
  *
  * The palette branch is safe only because `bubble-actions.ts`'s `disabled()`
  * answers `false` for every palette id, which is a fact about TODAY'S ids and
- * not a rule: `menus` is a host prop, so registering an action that both declares
- * a palette and carries an href-gated id is a supported configuration. The panel
+ * not a rule: `menus` is a host prop, so nothing stops an action from declaring
+ * both a palette and `needsSafeHref`. The panel
  * id here is `'open'`, which is href-gated for exactly the reason `copy` is: an
  * unsafe href on the clipboard executes somewhere else.
  */
@@ -1083,10 +1027,20 @@ describe("the bubble palette row goes through the disabled predicate too", () =>
    * palette), listed alongside one ordinary row so the two shapes can be read in
    * the SAME mount: the refused palette row and a neighbour that is not refused.
    */
+  /** No built-in is both, so the registry entry is swapped for the test. */
   function paletteActionOnAnHrefGatedId() {
+    const original = contextMenuRegistry.open!;
+    contextMenuRegistry.open = {
+      id: "open",
+      label: "Open link",
+      palette: "color",
+      needsSafeHref: true,
+    };
     return {
       menus: { text: { edit: ["open", "bold"] } },
-      release: registerContextAction({ id: "open", label: "Open link", palette: "color" }),
+      release: () => {
+        contextMenuRegistry.open = original;
+      },
     };
   }
 

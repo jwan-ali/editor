@@ -2,10 +2,11 @@
 // types don't have to import from the component file. They reach consumers
 // through the module's barrel (`index.ts`), NOT through `Editor.svelte`: that
 // file has no `<script module>` re-export, and its `let { … } = $props()` is
-// typed as HostProps (kept structurally in sync — see that type's doc) to avoid
+// typed as EditorProps (kept structurally in sync — see that type's doc) to avoid
 // a circular runtime import.
 
-import type { EditorMenusConfig } from "./editor-menus";
+import type { HTMLAttributes } from "svelte/elements";
+import type { ContextMenuAction, EditorMenusConfig } from "./editor-menus";
 import type { UploadProgress, UploadResult } from "./upload";
 // Type-only (erased): the id unions below are `keyof typeof` the label objects.
 import type {
@@ -16,25 +17,29 @@ import type {
   TOOLBAR_ACTION_LABELS,
 } from "./constants";
 
-/** Editor API handed to the host via `onReady`. After unmount the getters still return the
- * final document, and `setJSON` is a silent no-op. */
-export type EditorFns = {
+/** The handle `onready` and `onchange` pass to the host. After unmount the getters still return
+ * the final document, and `setJSON` and `focus` are silent no-ops. */
+export type EditorHandle = {
   /** Stored-document JSON, `''` for one blank paragraph. While a refused string holds the
    * editor locked, that string, unchanged. */
   getJSON: () => string;
   /** One-way serialization (tiptap markdown): the form's markdown tab is a read-only view. */
   getMarkdown: () => string;
   /** Replace the document. A string that cannot be loaded unchanged locks the editor over an
-   * empty document and surfaces via `onContentError` (never throws); the next one that loads
+   * empty document and surfaces via `oncontenterror` (never throws); the next one that loads
    * unlocks it. Empty/whitespace-only input clears to an empty doc silently (the
    * symmetric inverse of `getJSON() === ''`) — it is not corruption.
-   * The replacement applies with `emitUpdate: false`, so `onUpdate` does
+   * The replacement applies with `emitUpdate: false`, so `onchange` does
    * NOT fire for it: a programmatic restore never flips the host's dirty
-   * flag. A pending `onUpdate` for the OUTGOING document runs first, from inside this
+   * flag. A pending `onchange` for the OUTGOING document runs first, from inside this
    * call, so change the record it saves to after `setJSON` returns. It also cancels uploads in
    * progress and drops a pending Retry. Undo still returns to the previous document (it is a normal
    * undoable transaction, just without the update event). */
-  setJSON: (json: string) => void;
+  setJSON: (json: string | null) => void;
+  /** `true` when `getJSON()` is `''`, without serializing the document. */
+  isEmpty: () => boolean;
+  /** Move focus to the document. No-op while disabled. */
+  focus: () => void;
 };
 
 /**
@@ -66,6 +71,15 @@ export type ImageFormLabelId = keyof typeof IMAGE_FORM_LABELS;
  * See docs/details/editor-accessibility.md §"Two editors on one page".
  */
 export type EditorLabels = {
+  /** Announced while the editor's code loads. */
+  loading?: string;
+  /** Shown if it fails to load, beside the `retry` button. */
+  loadFailed?: string;
+  retry?: string;
+  /** The hint under a scrolling document. */
+  moreBelow?: string;
+  /** An empty document that cannot be edited. */
+  emptyDocument?: string;
   /** The formatting toolbar's `aria-label`. */
   toolbar?: string;
   /** The bar's CONTROL names, keyed by control. The two SURFACE keys below
@@ -153,57 +167,66 @@ export type EditorLabels = {
  * (`Editor.svelte#assertPropsCovered`) only bites for names the type DECLARES, so
  * all-optional is what makes the check possible. A required host prop is therefore
  * not expressible here without replacing that mechanism. */
-export type HostProps = {
+export type EditorProps = {
   /** Read once at mount: later changes are ignored — drive post-mount updates via
-   * `EditorFns.setJSON`. */
-  initialValue?: string;
-  /** Read once at mount: the instance is created editable or not, and the keydown is
-   * bound at that moment. Flipping it afterwards does nothing — remount with
-   * `{#key readonly}` if the mode can change. */
+   * `EditorHandle.setJSON`. `null` is an empty document. */
+  initialValue?: string | null;
+  /** A view of the document: no toolbar or table handles, links open or copy, find still
+   * works. Switching delivers a pending `onchange` and cancels uploads; undo and caret stay. */
   readonly?: boolean;
-  /** Read once at mount: it becomes the surface's `aria-label`, written when the
-   * instance is constructed, so a later change is a no-op (DEV-warned) — remount, or
-   * write the attribute yourself. An EMPTY string contributes nothing and suppresses
-   * the name the content would supply, so the mount path treats it as absent. */
-  ariaLabel?: string;
-  /** Read once at mount, like `ariaLabel`: the surface's `aria-labelledby`, which
-   * wins over `ariaLabel` when present. DEV-warns on a post-mount change. */
-  ariaLabelledby?: string;
+  /** Nothing can be edited, focused or opened, the toolbar is greyed out and `name` is not
+   * submitted. Switching delivers a pending `onchange` and cancels uploads. */
+  disabled?: boolean;
+  /** `id` of the editing surface. */
+  id?: string;
+  /** Adds `getJSON()` under this name to the surrounding form's data, when that is collected.
+   * Until the editor has loaded it adds `initialValue` unchanged. An image still uploading is
+   * not in it: block the submit while `onuploadingchange` says `true`. */
+  name?: string;
+  /** `aria-required` on the surface. No browser validation: check `isEmpty()`. */
+  required?: boolean;
+  "aria-describedby"?: string | null;
+  "aria-invalid"?: HTMLAttributes<HTMLElement>["aria-invalid"];
+  /** Extra class on the wrapper. */
+  class?: string;
+  /** The surface's accessible name. An EMPTY string counts as absent. */
+  "aria-label"?: string;
+  /** Wins over `aria-label` when present. */
+  "aria-labelledby"?: string;
   /** The editor is wired: hands over the read/write surface for its document.
    * **A throw from this handler is CONTAINED** like every other host callback —
-   * reported through `onError` plus the DEV console, and the editor stays mounted:
+   * reported through `onerror` plus the DEV console, and the editor stays mounted:
    * it is a host coding error, not a failed mount. */
-  onReady?: (fns: EditorFns) => void;
-  /** Fires on every doc-change transaction (not selection-only). The markdown
-   * serialization runs per call, so keep the handler cheap; omit it when you only
-   * need the document at submit time — absence skips serialization. Read live, and
-   * NOT fired for programmatic `setJSON` restores, so a dirty flag tracks user edits
-   * only. A pending call runs at once on unmount, before `setJSON` and when the page is
-   * hidden or closed, so a save must be able to outlive the page (`keepalive`). */
-  onUpdate?: (markdown: string) => void;
-  /** Quiet period before `onUpdate`, in ms. `0` (default) keeps the per-frame
-   * coalescing — at most one full-document pass per frame. Set it for an expensive
-   * handler or a large document; clamped to `0 … UPDATE_DEBOUNCE_MAX_MS`, non-finite
-   * and negative values treated as `0`. */
-  onUpdateDebounceMs?: number;
-  onFindOpen?: (open: boolean) => void;
+  onready?: (editor: EditorHandle) => void;
+  /** Fires on doc-change transactions (not selection-only), at most once per frame. Nothing is
+   * serialized unless the handler asks the handle for it. Read live, and NOT fired for
+   * programmatic `setJSON` restores, so a dirty flag tracks user edits only. A pending call runs
+   * at once on unmount, before `setJSON` and when the page is hidden or closed, so a save must
+   * be able to outlive the page (`keepalive`). */
+  onchange?: (editor: EditorHandle) => void;
+  /** Quiet period before `onchange`, in ms. `0` (default) keeps the per-frame
+   * coalescing. Set it for an expensive handler or a large document; clamped to
+   * `0 … UPDATE_DEBOUNCE_MAX_MS`, non-finite and negative values treated as `0`. */
+  changeDebounceMs?: number;
+  /** The find bar opened or closed while `readonly`. */
+  onfindopenchange?: (open: boolean) => void;
   /** The module's non-user-facing failures — the class that degrades silently and
    * forever (a detached anchor, a thrown band command or host callback). `message`
    * is unprefixed; `error` is the caught value when there was one. Read LIVE and
    * delivered to EVERY mounted editor's handler, so two editors sharing one hear a
-   * fault twice; a throw from it is swallowed. Not `onContentError`, which is about
-   * the DOCUMENT. See docs/details/editor-public-surface.md §`onError`. */
-  onError?: (message: string, error?: unknown) => void;
+   * fault twice; a throw from it is swallowed. Not `oncontenterror`, which is about
+   * the DOCUMENT. See docs/details/editor-public-surface.md §`onerror`. */
+  onerror?: (message: string, error?: unknown) => void;
   /** A refused `initialValue` or `setJSON` string: the editor shows an empty, locked
    * document and hands the message here; omit to fall back to a console.warn
    * breadcrumb. `getMarkdown()` is `''` while locked, so do not save it then. */
-  onContentError?: (message: string) => void;
+  oncontenterror?: (message: string) => void;
   /** An image upload started (`true`) or ended, the file dialog excluded. `getJSON()` lacks
    * the image until it ends, so hold a save while `true`. Also `false` on unmount. */
-  onUploadingChange?: (uploading: boolean) => void;
+  onuploadingchange?: (uploading: boolean) => void;
   /** Override image upload. Receives the upload-session signal (the built-in fetch
    * aborts on teardown; a late result is dropped). Settle after an abort, with
-   * `{ ok: false }` or by rejecting. The editor stops waiting after 30 s without
+   * `{ aborted: true }` or by rejecting. The editor stops waiting after 30 s without
    * progress. See docs/details/editor-upload.md §"The transport split". */
   uploadImage?: (
     file: File,
@@ -223,6 +246,18 @@ export type HostProps = {
    * See `EditorLabels`.
    */
   labels?: EditorLabels;
+  /**
+   * Your own buttons for this editor's text, link and image menus, after the built-in ones.
+   * Pass a new array to change them.
+   */
+  actions?: ContextMenuAction[];
+  /** The empty editor's hint while it can be edited. Default: the slash-menu hint. */
+  placeholder?: string;
+  /**
+   * The largest image accepted, in bytes. Default 5 MB. The Word import and export keep
+   * 5 MB per image whatever this says.
+   */
+  maxImageBytes?: number;
   /** Context-menu config, read live. **Keep the object STABLE between renders**: the
    * action resolver's memo is keyed on its IDENTITY (`memoByMenus` in
    * `editor-menus.ts`), so an inline literal misses the memo on every keystroke that

@@ -440,6 +440,7 @@
 	.tiptap-wrap .ed-cmb.is-on,
 	.tiptap-wrap .ed-ftgl.is-on,
 	.tiptap-wrap button.ed-clear.is-on,
+	.tiptap-wrap button.ed-linkcard-act.is-on,
 	/* `ed-btn--ghost` is the SIXTH member, and it is the one that needs the
 	   rule: the ghost variant's ON state is `background: var(--ed-accent-bg);
 	   color: var(--ed-accent-fg)` (`editor-chrome.css`), and BOTH are forced under

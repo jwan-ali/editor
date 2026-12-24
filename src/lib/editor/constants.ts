@@ -14,11 +14,11 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_IMAGE_MB = MAX_IMAGE_BYTES / 1024 / 1024;
 
 /**
- * Ceiling for `HostProps.onUpdateDebounceMs`.
+ * Ceiling for `EditorProps.changeDebounceMs`.
  *
  * A quiet period protects the host's handler from a burst; it is not a place to
  * park "autosave every 30 seconds". Capping it keeps a unit typo
- * (`onUpdateDebounceMs={1000 * 60}` meant as 600 s, or `60` meant as 60 s) from
+ * (`changeDebounceMs={1000 * 60}` meant as 600 s, or `60` meant as 60 s) from
  * leaving the host's dirty flag unset for a period nobody reviewed — and the
  * document is never at risk, only the callback.
  */
@@ -43,7 +43,7 @@ export const UPLOAD_IN_FLIGHT_MESSAGE = "An image is already uploading — wait 
 /** The user pressed Cancel on an in-flight upload.
  *
  * A distinct string from every error, and deliberately: the uploader's own
- * abort path settles `{ error: '' }` so a teardown stays silent, which means a
+ * abort path settles `{ aborted: true }` so a teardown stays silent, which means a
  * cancelled upload would otherwise leave the spinner and no explanation at all.
  * It is not phrased as a failure because the user asked for it, and it is not
  * "Upload cancelled." either — that reads as a fault to anyone who pressed
@@ -306,9 +306,9 @@ export function imageBatchProgressLabel(done: number, total: number): string {
 }
 
 /** Oversized file. A function so the size and the cap cannot drift apart
- * (the value is derived from `MAX_IMAGE_BYTES`, which the same message names). */
-export function imageTooLargeMessage(bytes: number): string {
-  return oversizeMessage("Image", bytes, MAX_IMAGE_BYTES);
+ * (the message names the cap the guard used). */
+export function imageTooLargeMessage(bytes: number, maxBytes = MAX_IMAGE_BYTES): string {
+  return oversizeMessage("Image", bytes, maxBytes);
 }
 
 /** The `N.N MB — maximum M MB` oversize sentence every import/upload path
@@ -528,7 +528,7 @@ Object.freeze(TEXT_COLORS);
 Object.freeze(HIGHLIGHT_COLORS);
 
 /** Every hex that can appear on a swatch — the union of both palettes. */
-export type SwatchHex = (typeof TEXT_COLORS)[number] | (typeof HIGHLIGHT_COLORS)[number];
+type SwatchHex = (typeof TEXT_COLORS)[number] | (typeof HIGHLIGHT_COLORS)[number];
 
 // Same-ramp invariant: both palettes walk the same hues in the same order.
 // A swatch addition must touch both arrays; fail fast in DEV if they drift.
@@ -634,24 +634,18 @@ export const BUTTON_PROPS = Object.freeze({
  * vocabulary.
  *
  * It lives here because `constants.ts` is the svelte-free, tiptap-free home:
- * `editor-menus.ts` needs the same four names to type and validate a
- * `ContextMenuAction.palette`, and importing a `.svelte.ts` from there would pull
+ * `editor-menus.ts` needs the same four names to type a built-in's `palette`, and importing a `.svelte.ts` from there would pull
  * runes into a module that has none.
  *
  * The two halves are named for WHICH surface opens them, and that is the reason
  * the id is not derivable: `color`/`highlight` are the toolbar's panels, and
  * `ctxColor`/`ctxHighlight` are the bubble's, because a bubble must not displace
- * the panel-slot toolbar form. A host registering a context action therefore has
- * to say which, and that is a decision rather than an inference.
+ * the panel-slot toolbar form.
  *
  * **Frozen like every sibling vocabulary here (`SAFE_PROTOCOLS`, `TEXT_COLORS`,
  * `HIGHLIGHT_COLORS`, `COLOR_NAMES`, the two `*_INPUT_ATTRS` blocks), and for
- * the same reason the editor-menus id lists are:** `as const` is compile-time
- * only, and this tuple is read AS DATA by two runtime gates —
- * `editor-menus.ts#registerContextAction` and `state/panel.svelte.ts#isPaletteMenu`
- * both `.includes()` it. Without the freeze, `(PALETTE_IDS as string[]).push(...)`
- * compiles, succeeds, and every one of those gates then accepts a fifth id that
- * the tuple's type says cannot exist.
+ * the same reason:** `as const` is compile-time only, and this tuple is read AS
+ * DATA by `state/panel.svelte.ts#isPaletteMenu`.
  */
 export const PALETTE_IDS = Object.freeze([
   "color",

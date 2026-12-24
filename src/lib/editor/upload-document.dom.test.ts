@@ -3,7 +3,7 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Editor from "./Editor.svelte";
-import type { EditorFns } from "./types";
+import type { EditorHandle } from "./types";
 import type { UploadResult } from "./upload";
 import { UPLOAD_CANCELLED_MESSAGE } from "./constants";
 
@@ -35,7 +35,7 @@ async function open(...content: object[]) {
         },
       });
     });
-  let fns: EditorFns | undefined;
+  let fns: EditorHandle | undefined;
   const target = document.createElement("div");
   document.body.appendChild(target);
   const host = mount(Editor, {
@@ -43,8 +43,8 @@ async function open(...content: object[]) {
     props: {
       initialValue: content.length ? docOf(...content) : "",
       uploadImage,
-      onUploadingChange: (value: boolean) => uploading.push(value),
-      onReady: (ready: EditorFns) => (fns = ready),
+      onuploadingchange: (value: boolean) => uploading.push(value),
+      onready: (ready: EditorHandle) => (fns = ready),
     },
   });
   await vi.waitFor(() => expect(fns).toBeDefined(), { timeout: 20_000 });

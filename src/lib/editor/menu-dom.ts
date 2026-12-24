@@ -33,7 +33,7 @@ export function closestEditorWrap(el: Element | null | undefined): HTMLElement |
   // The catch stays (a host on the `internals` seam can hand this a non-Element
   // cast, and `closest` is then a `TypeError`), but the failure is NOT a
   // degradation: it is the same "not inside any editor" answer this returns for
-  // page chrome, and `reportDegradation` reaches the host's `onError` in
+  // page chrome, and `reportDegradation` reaches the host's `onerror` in
   // production. Reporting a recoverable null through the error channel is the
   // over-reporting `state/defer.ts` names.
   try {

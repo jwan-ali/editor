@@ -6,6 +6,7 @@ import {
   MERGE_SPLIT_REASON,
   UNSAFE_TARGET_REASON,
 } from "./bubble-actions";
+import { contextMenuRegistry, type MenuAction } from "./editor-menus";
 import type { ContextMenuTarget } from "./state/context-menu.svelte";
 
 /**
@@ -16,6 +17,9 @@ import type { ContextMenuTarget } from "./state/context-menu.svelte";
  * across a copy flash); what it could not do is ask `pressed('toggleHeaderRow')`
  * directly, which is most of this file.
  */
+
+/** The built-in of that id, or a bare action no flag applies to. */
+const act = (id: string): MenuAction => contextMenuRegistry[id] ?? { id, label: id };
 
 /** The three shapes the predicates read off an editor. Each is opt-in so a case
  * only has to supply the half it is about. */
@@ -54,12 +58,19 @@ function makePredicates(
     menu?: ContextMenuTarget | null;
   } = {},
 ) {
-  return createBubbleActionPredicates({
+  const predicates = createBubbleActionPredicates({
     getEditor: () => opts.editor ?? null,
     getHeaderState: () => opts.headerState ?? null,
     getTargetUrl: () => opts.targetUrl ?? "",
     getAnchor: () => ({ linkHref: opts.linkHref ?? "", menu: opts.menu ?? null }),
   });
+  return {
+    ...predicates,
+    predicates,
+    pressed: (id: string) => predicates.pressed(act(id)),
+    disabled: (id: string) => predicates.disabled(act(id)),
+    disabledReason: (id: string) => predicates.disabledReason(act(id)),
+  };
 }
 
 describe("pressed — which actions carry aria-pressed at all", () => {
@@ -322,9 +333,15 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
     // object these tests use. The count is the claim.
     const anchor = linkAnchor("https://attribute.example/");
     for (const [label, call] of [
-      ["no argument", (p: ReturnType<typeof makePredicates>) => p.anchorExtra()],
-      ["explicit anchor", (p: ReturnType<typeof makePredicates>) => p.anchorExtra(anchor)],
-      ["explicit null", (p: ReturnType<typeof makePredicates>) => p.anchorExtra(null)],
+      ["no argument", (p: ReturnType<typeof createBubbleActionPredicates>) => p.anchorExtra()],
+      [
+        "explicit anchor",
+        (p: ReturnType<typeof createBubbleActionPredicates>) => p.anchorExtra(anchor),
+      ],
+      [
+        "explicit null",
+        (p: ReturnType<typeof createBubbleActionPredicates>) => p.anchorExtra(null),
+      ],
     ] as const) {
       const getAnchor = vi.fn(() => ({
         linkHref: "https://mirror.example/",
@@ -368,20 +385,20 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
 describe("isEditorReadingAction — which rows need the caret tick", () => {
   it("covers the three kinds whose answer the caret can move", () => {
     // A mark toggle asks `editor.isActive`…
-    expect(isEditorReadingAction("bold")).toBe(true);
-    expect(isEditorReadingAction("code")).toBe(true);
+    expect(isEditorReadingAction(act("bold"))).toBe(true);
+    expect(isEditorReadingAction(act("code"))).toBe(true);
     // …a header toggle reads the table's DOM…
-    expect(isEditorReadingAction("toggleHeaderRow")).toBe(true);
-    expect(isEditorReadingAction("toggleHeaderColumn")).toBe(true);
+    expect(isEditorReadingAction(act("toggleHeaderRow"))).toBe(true);
+    expect(isEditorReadingAction(act("toggleHeaderColumn"))).toBe(true);
     // …and merge/split walks the selection.
-    expect(isEditorReadingAction("mergeOrSplit")).toBe(true);
+    expect(isEditorReadingAction(act("mergeOrSplit"))).toBe(true);
   });
 
   it("answers false for rows whose answer cannot move with the caret", () => {
     // The reason the tick is worth gating at all: these are the rows a bubble
     // can show whose state is a property of the ANCHOR, not of the selection.
     for (const id of ["open", "copy", "copyText", "editLink", "removeLink", "edit"]) {
-      expect(isEditorReadingAction(id), id).toBe(false);
+      expect(isEditorReadingAction(act(id)), id).toBe(false);
     }
   });
 
@@ -390,9 +407,9 @@ describe("isEditorReadingAction — which rows need the caret tick", () => {
     // TARGET TYPE (`type === 'text'`) instead of on the rows. A host that
     // registers a toggle in `menus.link.edit` then got a row whose
     // `aria-pressed` was computed while the editor was in a text block and
-    // never recomputed while the anchor bubble was open — the registry and
-    // `TOGGLE_ACTION_IDS` are both documented extension points, so "no toggle
-    // can appear on an anchor" is not a fact this module can assume.
+    // never recomputed while the anchor bubble was open — a host's own action may
+    // carry `pressed` on any menu, so "no toggle can appear on an anchor" is not a
+    // fact this module can assume.
     //
     // Asserted as agreement rather than as a list: whatever `pressed` answers
     // for is exactly what needs the edge, and a fourth editor-reading id added
@@ -410,7 +427,35 @@ describe("isEditorReadingAction — which rows need the caret tick", () => {
       "toggleHeaderColumn",
     ]) {
       expect(predicates.pressed(id), id).not.toBeUndefined();
-      expect(isEditorReadingAction(id), id).toBe(true);
+      expect(isEditorReadingAction(act(id)), id).toBe(true);
     }
+  });
+});
+
+describe("a host action's own flags", () => {
+  const own: MenuAction = {
+    id: "mine",
+    label: "Mine",
+    needsSafeHref: true,
+    pressed: ({ type }) => type === "link",
+  };
+
+  it("reads `pressed` with the target, and treats a throw as not pressed", () => {
+    const { predicates } = makePredicates({
+      editor: stubEditor(),
+      menu: { type: "link" } as unknown as ContextMenuTarget,
+    });
+    expect(predicates.pressed(own)).toBe(true);
+    expect(isEditorReadingAction(own)).toBe(true);
+    const broken = () => {
+      throw new Error("host bug");
+    };
+    expect(predicates.pressed({ ...own, pressed: broken })).toBe(false);
+  });
+
+  it("disables a `needsSafeHref` action on an unsafe link", () => {
+    const unsafe = makePredicates({ targetUrl: "javascript:alert(1)" });
+    expect(unsafe.predicates.disabled(own)).toBe(true);
+    expect(unsafe.predicates.disabledReason(own)).toBe(UNSAFE_TARGET_REASON);
   });
 });

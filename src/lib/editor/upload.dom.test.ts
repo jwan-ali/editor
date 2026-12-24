@@ -235,7 +235,7 @@ describe("uploadImageFile", () => {
     const controller = new AbortController();
     controller.abort();
     await expect(uploadImageFile(file, "/api/kb/images", controller.signal)).resolves.toEqual({
-      error: "",
+      aborted: true,
     });
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -308,13 +308,9 @@ describe("uploadImageFile", () => {
     expect(onError).toHaveBeenCalledWith("nope");
   });
 
-  it("uploadAndInsertImage keeps the URL a host returned alongside the abort sentinel", async () => {
-    // The EMPTY error is the module's abort/teardown sentinel — SILENT, not
-    // failed — and a host uploader that always sets `error` (a natural shape
-    // when it spreads a default `{ error: '' }` into its result) hands it back
-    // ALONGSIDE a good URL. Treating that as an error discarded the URL and
-    // reported NOTHING: the upload succeeded, the editor inserted nothing,
-    // and the user saw no message at all.
+  it("uploadAndInsertImage keeps the URL a host returned beside an empty error", async () => {
+    // A host uploader that always sets `error` hands back an empty one beside a good
+    // URL. That is no error: the image is inserted and nothing is reported.
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     const onError = vi.fn();
     const run = vi.fn(() => {});
@@ -680,7 +676,7 @@ describe("uploadImageFile (XHR transport)", () => {
       const controller = new AbortController();
       const pending = uploadImageFile(png(), "/api/kb/images", controller.signal, () => {});
       controller.abort();
-      await expect(pending).resolves.toEqual({ error: "" });
+      await expect(pending).resolves.toEqual({ aborted: true });
       expect(xhr.last().abort).toHaveBeenCalled();
     } finally {
       xhr.restore();

@@ -14,7 +14,7 @@ async function paste(html: string): Promise<JSONContent[]> {
   const target = document.createElement("div");
   document.body.appendChild(target);
   let ready = false;
-  const host = mount(Editor, { target, props: { onReady: () => (ready = true) } });
+  const host = mount(Editor, { target, props: { onready: () => (ready = true) } });
   closers.push(async () => {
     await unmount(host);
     target.remove();

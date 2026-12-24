@@ -66,6 +66,7 @@
 		pickImage,
 		imageUploading,
 		ready,
+		disabled = false,
 		label = EDITOR_TOOLBAR_LABEL,
 		labels,
 		element = $bindable<HTMLDivElement | null>(null)
@@ -78,7 +79,9 @@
 		/** False while the tiptap chunk loads: the bar renders but is inert,
 		 * so pre-mount presses cannot hit the silent no-op in `withEditor`. */
 		ready: boolean;
-		/** The toolbar's accessible name (`HostProps.labels.toolbar`). A prop
+		/** The editor's `disabled`: the bar stays in view, inert. */
+		disabled?: boolean;
+		/** The toolbar's accessible name (`EditorProps.labels.toolbar`). A prop
 		 * rather than a constant because two editors on one page are otherwise
 		 * two identically-named toolbars, and because a localised host cannot
 		 * reach a literal here. */
@@ -268,7 +271,7 @@
 	// The axis is not spelled here: `arrowAxis` is the one mapping, so the axis
 	// this consumes and the axis the container declares cannot drift apart.
 	function toolbarKeys(e: KeyboardEvent) {
-		if (!ready) {
+		if (!ready || disabled) {
 			if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
 				e.preventDefault();
 				e.stopPropagation();
@@ -494,9 +497,9 @@
 	aria-label={label}
 	aria-orientation={TOOLBAR_ARROWS}
 	aria-busy={ready ? undefined : true}
-	aria-disabled={ready ? undefined : 'true'}
+	aria-disabled={ready && !disabled ? undefined : 'true'}
 	tabindex="-1"
-	inert={!ready}
+	inert={!ready || disabled}
 	onkeydown={toolbarKeys}
 	onfocusin={toolbarScrollFocusedIntoView}
 >

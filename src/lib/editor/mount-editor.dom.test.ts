@@ -33,6 +33,9 @@ let editorStub: {
   isEmpty: boolean;
   schema: Schema;
   setEditable: ReturnType<typeof vi.fn>;
+  setOptions: ReturnType<typeof vi.fn>;
+  createNodeViews: ReturnType<typeof vi.fn>;
+  options: { editorProps: Record<string, unknown> };
   getJSON: () => unknown;
   getMarkdown: () => string;
 };
@@ -69,6 +72,7 @@ import { createPanelState } from "./state/panel.svelte";
 import { createFindState } from "./state/find.svelte";
 
 function makeDeps(overrides: Record<string, unknown> = {}) {
+  const { readonly = false, ...rest } = overrides;
   const containerEl = document.createElement("div");
   document.body.appendChild(containerEl);
   const panel = createPanelState({ getReadonly: () => false });
@@ -102,7 +106,9 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
   });
   return {
     initialValue: "",
-    readonly: false,
+    getSurface: () => ({}),
+    getReadonly: () => readonly as boolean,
+    getDisabled: () => false,
     getMenus: () => ({ enabled: true }) as never,
     containerEl,
     wrapEl: containerEl,
@@ -112,10 +118,10 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     find,
     onImageFiles: vi.fn(),
     isAlive: () => true,
-    getOnUpdate: () => undefined,
+    getOnChange: () => undefined,
     onReady: vi.fn(),
     showImageStatus: vi.fn(),
-    ...overrides,
+    ...rest,
   };
 }
 
@@ -146,6 +152,9 @@ beforeEach(() => {
       },
     }),
     setEditable: vi.fn(),
+    setOptions: vi.fn(),
+    createNodeViews: vi.fn(),
+    options: { editorProps: {} },
     getJSON: () => ({ type: "doc" }),
     getMarkdown: () => "# hello",
   };
@@ -193,8 +202,8 @@ describe("wireEditorInstance", () => {
         .attributes["aria-readonly"],
     ).toBe("true");
     expect(
-      (editorStub.opts as { coreExtensionOptions?: { tabindex?: { value?: string } } })
-        .coreExtensionOptions?.tabindex?.value,
+      (editorStub.opts as { editorProps: { attributes: Record<string, string> } }).editorProps
+        .attributes.tabindex,
     ).toBe("0");
   });
 
@@ -742,33 +751,33 @@ describe("wireEditorInstance", () => {
     }
   });
 
-  it("onReady hands over fns that still read after teardown, and no longer write", async () => {
+  it("onready hands over a handle that still reads after teardown, and no longer writes", async () => {
     const onReady = vi.fn();
     const alive = { value: true };
     const deps = makeDeps({ onReady, isAlive: () => alive.value });
     const inst = await trackedWireEditorInstance(deps);
     expect(onReady).toHaveBeenCalledTimes(1);
-    const fns = onReady.mock.calls[0]![0];
-    expect(fns.getJSON()).toBe('{"type":"doc"}');
-    expect(fns.getMarkdown()).toBe("# hello");
+    const handle = onReady.mock.calls[0]![0];
+    expect(handle.getJSON()).toBe('{"type":"doc"}');
+    expect(handle.getMarkdown()).toBe("# hello");
     // Post-teardown (the component's destroyed flag flips isAlive): the final
     // document is still readable, and a write is a silent no-op.
     alive.value = false;
     inst!.teardown();
-    expect(fns.getJSON()).toBe('{"type":"doc"}');
-    expect(fns.getMarkdown()).toBe("# hello");
-    fns.setJSON('{"type":"doc"}');
+    expect(handle.getJSON()).toBe('{"type":"doc"}');
+    expect(handle.getMarkdown()).toBe("# hello");
+    handle.setJSON('{"type":"doc"}');
     expect(editorStub.commands.setContent).not.toHaveBeenCalled();
   });
 
   it("setJSON parses and forwards to setContent", async () => {
     const deps = makeDeps();
     await trackedWireEditorInstance(deps);
-    const fns = deps.onReady.mock.calls[0]![0];
-    fns.setJSON('{"type":"doc"}');
+    const handle = deps.onReady.mock.calls[0]![0];
+    handle.setJSON('{"type":"doc"}');
     expect(editorStub.commands.setContent).toHaveBeenCalledTimes(1);
     // Corrupt JSON falls back to an empty doc rather than throwing.
-    fns.setJSON("not json at all");
+    handle.setJSON("not json at all");
     expect(editorStub.commands.setContent).toHaveBeenCalledTimes(2);
   });
 
@@ -792,19 +801,19 @@ describe("wireEditorInstance", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     const deps = makeDeps({ getOnContentError: () => onContentError, onLockChange });
     await trackedWireEditorInstance(deps);
-    const fns = deps.onReady.mock.calls[0]![0];
-    fns.setJSON(bad);
+    const handle = deps.onReady.mock.calls[0]![0];
+    handle.setJSON(bad);
     expect(editorStub.commands.setContent).toHaveBeenCalledWith(
       { type: "doc", content: [{ type: "paragraph" }] },
       expect.anything(),
     );
-    expect(fns.getJSON()).toBe(bad);
+    expect(handle.getJSON()).toBe(bad);
     expect(editorStub.setEditable).toHaveBeenLastCalledWith(false, false);
     expect(onLockChange).toHaveBeenLastCalledWith(true);
     expect(onContentError).toHaveBeenCalledWith(expect.stringContaining("schema validation"));
 
-    fns.setJSON('{"type":"doc"}');
-    expect(fns.getJSON()).toBe('{"type":"doc"}');
+    handle.setJSON('{"type":"doc"}');
+    expect(handle.getJSON()).toBe('{"type":"doc"}');
     expect(editorStub.setEditable).toHaveBeenLastCalledWith(true, false);
     expect(onLockChange).toHaveBeenLastCalledWith(false);
     consoleError.mockRestore();
@@ -838,8 +847,8 @@ describe("wireEditorInstance", () => {
     });
     const deps = makeDeps({ getOnContentError: () => onContentError });
     await trackedWireEditorInstance(deps);
-    const fns = deps.onReady.mock.calls[0]![0];
-    fns.setJSON('{"type":"doc"}');
+    const handle = deps.onReady.mock.calls[0]![0];
+    handle.setJSON('{"type":"doc"}');
     expect(editorStub.commands.setContent).toHaveBeenCalledTimes(1);
     expect(onContentError).not.toHaveBeenCalled();
     // Through `reportDegradation`, so the `Editor: ` prefix is the SEAM's to add
@@ -856,29 +865,29 @@ describe("wireEditorInstance", () => {
     const onContentError = vi.fn();
     const deps = makeDeps({ getOnContentError: () => onContentError });
     await trackedWireEditorInstance(deps);
-    const fns = deps.onReady.mock.calls[0]![0];
-    fns.setJSON("");
-    fns.setJSON("   ");
+    const handle = deps.onReady.mock.calls[0]![0];
+    handle.setJSON("");
+    handle.setJSON("   ");
     expect(editorStub.commands.setContent).toHaveBeenCalledTimes(2);
     // An intentional clear never surfaces through onContentError…
     expect(onContentError).not.toHaveBeenCalled();
     // …while actual corruption still does.
-    fns.setJSON("not json at all");
+    handle.setJSON("not json at all");
     expect(onContentError).toHaveBeenCalledTimes(1);
   });
 
-  it("emits markdown through the update handler and wires the edit-mode events", async () => {
-    const onUpdate = vi.fn();
-    const deps = makeDeps({ getOnUpdate: () => onUpdate });
+  it("hands the handle to the change handler and wires the edit-mode events", async () => {
+    const onChange = vi.fn();
+    const deps = makeDeps({ getOnChange: () => onChange });
     await trackedWireEditorInstance(deps);
     const opts = editorStub.opts as {
       onUpdate: (p: { editor: TiptapEditor }) => void;
     };
     opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
-    // Coalesced: the markdown walk happens in the frame, not per transaction.
-    expect(onUpdate).not.toHaveBeenCalled();
+    // Coalesced: delivered in the frame, not per transaction.
+    expect(onChange).not.toHaveBeenCalled();
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-    expect(onUpdate).toHaveBeenCalledWith("# hello");
+    expect(onChange).toHaveBeenCalledWith(deps.onReady.mock.calls[0]![0]);
     // transaction + selectionUpdate for ctx, three more for edit mode.
     const types = editorStub.on.mock.calls.map((c: unknown[]) => c[0]);
     expect(types).toContain("transaction");
@@ -886,10 +895,10 @@ describe("wireEditorInstance", () => {
     expect(types).toContain("blur");
   });
 
-  it("contains host update-handler exceptions", async () => {
+  it("contains host change-handler exceptions", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const deps = makeDeps({
-      getOnUpdate: () => () => {
+      getOnChange: () => () => {
         throw new Error("host failed");
       },
     });
@@ -903,67 +912,64 @@ describe("wireEditorInstance", () => {
     error.mockRestore();
   });
 
-  it("getOnUpdate is read live per transaction (presence not snapshotted)", async () => {
+  it("getOnChange is read live per delivery, and nothing is serialized for it", async () => {
     // Mutable box so the getter sees a handler added after mount.
-    const box: { current: ((markdown: string) => void) | undefined } = { current: undefined };
-    const deps = makeDeps({ getOnUpdate: () => box.current });
+    const box: { current: (() => void) | undefined } = { current: undefined };
+    const deps = makeDeps({ getOnChange: () => box.current });
     await trackedWireEditorInstance(deps);
     const opts = editorStub.opts as {
       onUpdate: (p: { editor: TiptapEditor }) => void;
     };
-    // Absent at first: the markdown serialization is skipped entirely.
     const getMarkdown = vi.spyOn(editorStub, "getMarkdown");
+    const getJSON = vi.spyOn(editorStub, "getJSON");
     opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-    expect(getMarkdown).not.toHaveBeenCalled();
     // Added later: takes effect without remounting.
     const handler = (box.current = vi.fn());
     opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-    expect(getMarkdown).toHaveBeenCalledTimes(1);
-    expect(handler).toHaveBeenCalledWith("# hello");
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(getMarkdown).not.toHaveBeenCalled();
+    expect(getJSON).not.toHaveBeenCalled();
   });
 
-  it("coalesces a burst of updates into one markdown serialization per frame", async () => {
-    // `getMarkdown()` is O(document); three transactions in one task (an IME
-    // composition, a command that dispatches more than once) must not pay
-    // three walks for one observable result.
-    const onUpdate = vi.fn();
-    const deps = makeDeps({ getOnUpdate: () => onUpdate });
+  it("coalesces a burst of updates into one delivery per frame", async () => {
+    // A handler that serializes is O(document); three transactions in one task
+    // (an IME composition, a command that dispatches more than once) must not
+    // pay three walks for one observable result.
+    const onChange = vi.fn();
+    const deps = makeDeps({ getOnChange: () => onChange });
     await trackedWireEditorInstance(deps);
     const opts = editorStub.opts as { onUpdate: (p: { editor: TiptapEditor }) => void };
-    const getMarkdown = vi.spyOn(editorStub, "getMarkdown");
     opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
     opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
     opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
-    expect(getMarkdown).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-    expect(getMarkdown).toHaveBeenCalledTimes(1);
-    expect(onUpdate).toHaveBeenCalledTimes(1);
-    expect(onUpdate).toHaveBeenCalledWith("# hello");
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 
   it("teardown delivers a queued update at once, and only once", async () => {
-    const onUpdate = vi.fn();
-    const deps = makeDeps({ getOnUpdate: () => onUpdate });
+    const onChange = vi.fn();
+    const deps = makeDeps({ getOnChange: () => onChange });
     const inst = await trackedWireEditorInstance(deps);
     const opts = editorStub.opts as { onUpdate: (p: { editor: TiptapEditor }) => void };
     opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
     inst!.teardown();
-    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledTimes(1);
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 
   it("delivers an update made on a hidden page, which gets no frames", async () => {
-    const onUpdate = vi.fn();
-    await trackedWireEditorInstance(makeDeps({ getOnUpdate: () => onUpdate }));
+    const onChange = vi.fn();
+    await trackedWireEditorInstance(makeDeps({ getOnChange: () => onChange }));
     const opts = editorStub.opts as { onUpdate: (p: { editor: TiptapEditor }) => void };
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
     try {
       opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
-      await vi.waitFor(() => expect(onUpdate).toHaveBeenCalledWith("# hello"));
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
     } finally {
       vi.restoreAllMocks();
     }
@@ -971,25 +977,25 @@ describe("wireEditorInstance", () => {
 
   it("setJSON delivers the pending update before it replaces the document", async () => {
     const order: string[] = [];
-    const deps = makeDeps({ getOnUpdate: () => () => order.push("onUpdate") });
+    const deps = makeDeps({ getOnChange: () => () => order.push("onchange") });
     await trackedWireEditorInstance(deps);
     editorStub.commands.setContent!.mockImplementation(() => order.push("setContent"));
     const opts = editorStub.opts as { onUpdate: (p: { editor: TiptapEditor }) => void };
     opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
     deps.onReady.mock.calls[0]![0].setJSON('{"type":"doc"}');
-    expect(order).toEqual(["onUpdate", "setContent"]);
+    expect(order).toEqual(["onchange", "setContent"]);
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-    expect(order).toEqual(["onUpdate", "setContent"]);
+    expect(order).toEqual(["onchange", "setContent"]);
   });
 
   it("honours an opt-in quiet period, and delivers a pending one on teardown", async () => {
     // Real timers for the mount (the wiring path awaits a dynamic import and
     // an rAF), fake ones for the quiet period this case is about.
-    const onUpdate = vi.fn();
+    const onChange = vi.fn();
     let debounceMs = 200;
     const deps = makeDeps({
-      getOnUpdate: () => onUpdate,
-      getUpdateDebounceMs: () => debounceMs,
+      getOnChange: () => onChange,
+      getChangeDebounceMs: () => debounceMs,
     });
     const inst = await trackedWireEditorInstance(deps);
     const opts = editorStub.opts as { onUpdate: (p: { editor: TiptapEditor }) => void };
@@ -997,32 +1003,30 @@ describe("wireEditorInstance", () => {
     // first, on REAL timers, because jsdom's rAF is a `setTimeout` and would
     // need advancing under the fake clock below.
     debounceMs = 0;
-    const getMarkdown = vi.spyOn(editorStub, "getMarkdown");
     opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
-    expect(getMarkdown).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-    expect(getMarkdown).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledTimes(1);
     debounceMs = 200;
     vi.useFakeTimers();
     try {
-      onUpdate.mockClear();
+      onChange.mockClear();
       opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
       opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
       // The frame is NOT the delivery point any more: `set` replaces, so the
       // burst collapses into one delayed call.
       await vi.advanceTimersByTimeAsync(199);
-      expect(onUpdate).not.toHaveBeenCalled();
+      expect(onChange).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
-      expect(onUpdate).toHaveBeenCalledTimes(1);
-      expect(onUpdate).toHaveBeenCalledWith("# hello");
+      expect(onChange).toHaveBeenCalledTimes(1);
       // A pending quiet period is cut short on teardown, exactly as a queued
       // frame is.
-      onUpdate.mockClear();
+      onChange.mockClear();
       opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
       inst!.teardown();
-      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1000);
-      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }
@@ -1123,11 +1127,13 @@ describe("wireEditorInstance", () => {
     expect(bubble.blockSelectionMenu).toHaveBeenCalledWith("outside");
   });
 
-  it("readonly skips the edit-only wiring (toolbar refresh, blur handler)", async () => {
+  it("readonly skips the edit-only work (toolbar refresh, blur handler)", async () => {
     const deps = makeDeps({ readonly: true });
     await trackedWireEditorInstance(deps);
-    const types = editorStub.on.mock.calls.map((c: unknown[]) => c[0]);
-    expect(types).not.toContain("blur");
+    // Registered in every mode, because the mode can change; it must do nothing here.
+    const blur = editorStub.on.mock.calls.find((c: unknown[]) => c[0] === "blur")![1];
+    (blur as (p: { event: unknown }) => void)({ event: { relatedTarget: null } });
+    expect((deps.bubble as { close: ReturnType<typeof vi.fn> }).close).not.toHaveBeenCalled();
     const toolbar = deps.toolbar as unknown as { refreshToolbar: ReturnType<typeof vi.fn> };
     expect(toolbar.refreshToolbar).not.toHaveBeenCalled();
   });
@@ -1627,7 +1633,7 @@ describe("wireEditorInstance", () => {
     expect(editorStub.opts).toEqual({});
   });
 
-  it("contains a throw from onReady: the mount resolves and the fault is reported", async () => {
+  it("contains a throw from onready: the mount resolves and the fault is reported", async () => {
     // A host callback is the one thing this module calls out of its own
     // control, and a throwing `onReady` is a host coding error — not a failed
     // mount. Tearing the instance down made `Editor.svelte`'s `.catch`
@@ -1647,7 +1653,7 @@ describe("wireEditorInstance", () => {
       expect(inst, "the editor is wired").not.toBeNull();
       expect(editorStub.destroy, "the editor is not torn down").not.toHaveBeenCalled();
       expect(seen).toHaveLength(1);
-      expect(seen[0]![0]).toContain("onReady");
+      expect(seen[0]![0]).toContain("onready");
       expect((seen[0]![1] as Error).message).toBe("host failed");
     } finally {
       release();

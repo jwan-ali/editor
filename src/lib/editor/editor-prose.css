@@ -479,7 +479,7 @@
   color: var(--ed-muted-fg);
 }
 
-/* Locked over a refused document: the slash hint would advertise a dead key. */
+/* Disabled, or locked over a refused document: an empty one shows no hint. */
 .tiptap-edit .tiptap[contenteditable="false"] p.is-editor-empty:first-child::before {
   content: none;
 }

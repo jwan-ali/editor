@@ -34,16 +34,16 @@ through the seam. `slash-handlers.ts` is the precedent, and `internals` exports 
 functions.
 
 **The barrel's "tiptap-free at load time" is fenced by a GRAPH walk, because a list of files
-cannot answer a question about a graph.** `index.ts` re-exports the extension factories from
-`extensions.ts`, so the barrel is the eager chunk every editor page loads — and one static
-`@tiptap/*` VALUE import anywhere in its closure puts the 305 kB tiptap chunk there.
+cannot answer a question about a graph.** The barrel is the eager chunk every editor page
+loads, and one static `@tiptap/*` VALUE import anywhere in its closure puts the 305 kB tiptap
+chunk there.
 
 `code-block-language.ts` was such an import (`mergeAttributes`), and `surface.dom.test.ts`'s
 allow-list of files permitted it — by FILENAME, with a documented reason for each entry. The
 allow-list was green, because the file was ON the list, and the list was what the fence
 consulted: an allow-list answers "may THIS file import a tiptap value?", and the question that
 mattered was "may any file the BARREL can REACH import one?". The file was statically imported
-by `extensions.ts`, so the 305 kB chunk (91.6 kB gzip) was in the KB page's eager graph again.
+by `extensions.ts`, which the barrel re-exported then, so the 305 kB chunk (91.6 kB gzip) was in the KB page's eager graph again.
 
 The repair is the pattern the module already used for `safeImage` and `safeTableCell`: the
 merge is INJECTED, so the file is `import type`-only against `@tiptap/core` and off the eager
@@ -59,25 +59,17 @@ becomes barrel-reachable fails one of the two.
 
 ## What the barrel exports
 
-`Editor.svelte` (+ `EditorFns`/`HostProps`, re-exported from `types.ts`); link helpers
-(`normalizeUrl`, `openInNewTab`, `isSafeHref`, `isRenderableHref`, `applyLink`); the tiptap-free protocol lists
-(`SAFE_PROTOCOLS`, `FILE_PROTOCOL`); filename (`safeFilenameBase`, `MAX_FILENAME_BYTES`);
-markdown download (`downloadMarkdownFile`, `markdownFilename`, `REVOKE_OBJECT_URL_MS`); clipboard
-(`copyText`, `COPY_FLASH_MS`); upload (`pickImageFile`, `uploadImageFile`,
-`uploadAndInsertImage`); the upload/palette constants (`MAX_IMAGE_BYTES`, `MAX_IMAGE_MB`,
-the `*_MESSAGE` vocabulary, `imageTooLargeMessage`,
-`imageUploadHttpMessage`, `imagesInsertedMessage`, `UPLOADING_IMAGE_ROW_LABEL`,
-`IMAGE_COMMAND_TITLE`, `IMAGE_STATUS_MS`, `TEXT_COLORS`, `HIGHLIGHT_COLORS`, `COLOR_NAMES`,
-`isSafeCssColor`); extension factories (`createClientExtensions`, `createImportExtensions`,
-`createExportExtensions`); menus (`editorMenus`, `resolveMenuActions`,
-`registerContextAction`/`unregisterContextAction`); the language catalog
-(`buildLanguageOptions`, `compareLanguageLabels`, `GROUP_ORDER`); and the three action-id lists
-beside their predicates.
+`Editor.svelte` and its types (`EditorProps`, `EditorHandle`, `EditorLabels`); the menu config
+(`editorMenus`, with the types `EditorMenusConfig`, `ContextMenuAction`, `ContextMenuActionCtx`,
+`MenuTargetType`); link helpers (`normalizeUrl`, `openInNewTab`, `isSafeHref`, `isRenderableHref`,
+`applyLink`, `SAFE_PROTOCOLS`, `FILE_PROTOCOL`); copy and download (`copyText`,
+`safeFilenameBase`, `MAX_FILENAME_BYTES`, `downloadMarkdownFile`, `markdownFilename`); images
+(`pickImageFile`, `uploadImageFile`, `uploadAndInsertImage`, `MAX_IMAGE_BYTES`, and the types
+`UploadResult`, `UploadProgress`).
 
-`IMAGE_COMMAND_TITLE` is the slash row's label, which a host may relabel freely. What is NOT
-relabellable is the sentinel `isImageUploadingRow` matches — the row's **`id`**, against the
-module-local `IMAGE_COMMAND_ID = 'ed.image'` — precisely so a rename of the visible title cannot
-silently unhook the disabled-mid-upload state.
+A name here can break an app when it changes, so messages, timings, colour and language tables,
+input attribute sets, resolvers and the extension factories are not on it. The factories are on
+`@ja/editor/content`. `./pure` still carries the two timings an app's own button reads.
 
 **Two href gates are NOT on the barrel**: `isHttpOrRootRelativeUrl` (the image-`src` shape gate)
 and `safeHrefOrNull` (the two-step link gate). They are on `internals`, along with the
@@ -88,7 +80,7 @@ chunk every host pays for; a host composing its own extension set is rewiring, w
 seam is for.
 
 `Editor.svelte` deliberately has **no** `<script module>` re-exporting the two types. It existed to
-make `import Editor, { type EditorFns } from './Editor.svelte'` work, and nothing used it — every
+make `import Editor, { type EditorHandle } from './Editor.svelte'` work, and nothing used it — every
 consumer reads them from the barrel, which is the access route the module's policy points at
 anyway. Two spellings of one type on a file the barrel already re-exports is the ambiguity this
 module spends its fences removing.
@@ -138,9 +130,8 @@ so a host can replace `Editor.svelte` wholesale, whose contract takes the press 
 
 The rule the fourth fence encodes is that a name is off the seam for exactly TWO reasons, and the
 fence derives the complement as their union so a third reason arrives as a failure: the PUBLIC barrel
-already carries it (`editorMenus`, the three id lists, their `is*Action` predicates,
-`registerContextAction` — duplicating the supported API gives a host two import paths to check a
-surface against one), or it is a LEDGER seam (`warnOnce`, and `resetWarnOnceLedger` for the same
+already carries it (`editorMenus` — duplicating the supported API gives a host two import paths to
+check a surface against one), or it is a LEDGER seam (`warnOnce`, and `resetWarnOnceLedger` for the same
 reason `resetPlatformMemo` is withheld — a test seam whose only production effect would be to silence
 every config-typo warning for the rest of the session). `contextMenuRegistry` has its own separate
 check: it is the one mutable map in the module and must stay off BOTH barrels.
@@ -170,25 +161,27 @@ the seam carries passes every fence while a host that read it stops compiling. `
 the one answer. The rule is the one the module applies to code: **one answer per question**, and a
 duplicated definition is a shared definition not yet written.
 
-## `HostProps` and `EditorFns`
+## `EditorProps` and `EditorHandle`
 
-`HostProps` lives in `types.ts` so hosts can import the types without touching the component file,
+`EditorProps` lives in `types.ts` so hosts can import the types without touching the component file,
 and `index.ts` re-exports it. `Editor.svelte`'s destructure carries the structural annotation
-`: HostProps = $props()`, so adding a `HostProp` without destructuring it surfaces as a
+`: EditorProps = $props()`, so adding a prop without destructuring it surfaces as a
 prop-type mismatch at its next use. The other direction — a prop on the type that the destructure
-does not NAME — is one call to `assertPropsCovered<HostProps>(…)` (`state/mount-props.ts`) over
+does not NAME — is one call to `assertPropsCovered<EditorProps>(…)` (`state/mount-props.ts`) over
 the same names: its parameter is `Record<keyof Props, unknown>`, so a missing key is a compile
 error that names it. The names object is built inside `untrack`, which is what keeps a list of
 props that nothing derives from from tripping svelte-check's "captures initial value" warning on
 every one of them.
 
-`EditorFns` is the `onReady` handoff: `getMarkdown`, `setJSON`, and the rest. The MODULE keeps no
-copy of it: `Editor.svelte` forwards the argument to `HostProps.onReady` and retains nothing, so the
-host owns the handle — and no second serialization route with its own idea of the format can grow
-inside the editor. **A throw from `onReady` is contained**, like every other host callback: it is
-reported through the module's one logging policy and the editor stays mounted. The handoff runs at
-the end of `wireEditorInstance`, so before the containment existed a host's own coding error tore
-the instance down and was reported to the user as "the editor failed to load" — the one failure
+Names follow the platform: callbacks are lowercase (`onchange`), ARIA and `class` props are spelled
+as the attributes, so the kit's `FieldAria` object spreads straight onto the editor.
+
+`EditorHandle` is what `onready` and `onchange` hand over: `getJSON`, `getMarkdown`, `setJSON`,
+`isEmpty`, `focus`. There is one per editor, built in `wireEditorInstance`. **A throw from
+`onready` is contained**, like every other host callback: it is reported through the module's one
+logging policy and the editor stays mounted. The handoff runs at the end of
+`wireEditorInstance`, so before the containment existed a host's own coding error tore the
+instance down and was reported to the user as "the editor failed to load" — the one failure
 class where the message named the wrong cause.
 
 **`labels` is the accessible-name seam for the module's chrome** (`EditorLabels` in `types.ts`):
@@ -214,13 +207,37 @@ the palette's own name and returning its swatch menu's whole name — a suffix l
 survive a translated `toolbarActions.textColor`, which is the partial translation the seam removes. See
 [editor-accessibility.md](editor-accessibility.md#two-editors-on-one-page-the-chromes-names-are-props).
 
-**`readonly` and `initialValue` are read once at mount.** The tiptap instance is created editable or
-not, the Escape/Ctrl+F keydown binds to `document` (readonly) vs the wrapper (edit, so
-toolbar/panel focus still reaches the shortcuts), and the slash extension and edit-only event wiring
-likewise exist only in edit mode. `ariaLabel` and `ariaLabelledby` are read once when that surface is
-created. Flipping a prop afterwards does nothing — remount with `{#key readonly}` when the mode can
-change (the KB view/edit pages do). `Editor.svelte` DEV-warns once on each, and in production the
-prop change stays a silent no-op. The contract lives on `HostProps.readonly`.
+**Only `initialValue` is read once at mount.** `Editor.svelte` DEV-warns on a later change, and in
+production it stays a silent no-op. Every other prop is live.
+
+## Mode and surface attributes
+
+`readonly` and `disabled` switch the one tiptap instance, so the document, selection and undo history
+stay. `Editor.svelte` calls the instance's `sync()` when either, or an id or ARIA prop, changes.
+Attributes and editability are applied in one `setOptions`, which makes ProseMirror and tiptap's
+own plugins re-read them; `surfaceAttributes` in `mount-editor.ts` is the one list of them.
+
+On a change of mode, in this order:
+
+1. The pending `onchange` is delivered.
+2. Uploads are abandoned, when leaving edit mode.
+3. The open panel and bubble close.
+4. Editability and attributes are applied, and node views are rebuilt (they read editability when
+   built: the code block's language menu, task checkboxes). The same rebuild follows a refused
+   document locking or unlocking the editor.
+5. The keydown, drag, page-hide and readonly listeners are replaced as one set. A disabled editor has
+   no keyboard shortcuts.
+
+Extensions cannot change after creation, so all of them load in every mode. The slash menu opens
+only on an editable document.
+
+**`disabled`** keeps the toolbar in view but inert, greys the toolbar's controls and the document with
+`--opacity-disabled`, turns `menus.enabled` off (no bubbles or table handles) and stops clicks on
+links.
+
+**`name`** appends `getJSON()` to the form's data on its `formdata` event, so nothing is serialized
+while typing. The listener sits on the editor's root node and matches the closest `<form>`. Before
+the editor exists it appends `initialValue`. A disabled editor appends nothing.
 
 **The DEV guard for those props is ONE table, and the latch lives inside it.** The guard
 used to keep three parallel structures for one fact — a snapshot record, a `warned` record
@@ -239,19 +256,19 @@ would leave the effect with no sources at all — it would run once and never ag
 exactly the shape the guard exists to detect. The report goes through `reportDegradation`,
 the module's ONE logging policy.
 
-**`onError` is the production half of the logging policy, and it exists because the DEV-only
+**`onerror` is the production half of the logging policy, and it exists because the DEV-only
 console left a hole.** The seam (`state/defer.ts#reportDegradation`) is deliberately silent in a
 shipped build — a hot-path failure would log once per keystroke — so the class it covers (a
 detached anchor, a band command that threw, a host callback that threw) had no breadcrumb at all
-once deployed, while the user saw only "Action could not be completed". `onError` gets the
+once deployed, while the user saw only "Action could not be completed". `onerror` gets the
 module's own sentence without the `Editor: ` prefix the console channel adds, plus the caught
 value when there was one.
 
 It is read LIVE — the installed sink closes over the prop, so adding a handler after mount takes
-effect without remounting — and the sink is module-scoped, so with two editors mounted the most
-recently mounted one owns the channel. A throw from the handler is swallowed. The rule it must
-not be confused with: `onContentError` is about the DOCUMENT (a rejected stored JSON) and has its
-own always-reported contract; `onError` is about the module's own swallowed failures.
+effect without remounting — and the sinks are module-scoped, so every mounted editor's handler
+hears each report and two editors sharing one handler hear a fault twice. A throw from the handler is swallowed. The rule it must
+not be confused with: `oncontenterror` is about the DOCUMENT (a rejected stored JSON) and has its
+own always-reported contract; `onerror` is about the module's own swallowed failures.
 
 **`contentMaxHeight` is checked for shape, because an unparseable value is dropped
 SILENTLY.** The prop is a raw string, and an invalid inline `max-height` is discarded by
@@ -275,25 +292,22 @@ bar), and task-list checkboxes are disabled via a childList observer — tiptap 
 even when non-editable, where Space would toggle-then-revert, and disabled removes them from tab
 order and announces them dimmed.
 
-**`onUpdate` goes through a live getter and is coalesced to one run per frame**, so presence is
-evaluated at frame time: adding a handler from `undefined` later starts serialization without a
-remount, while an absent handler still skips it entirely. The coalescing is because `getMarkdown()`
-walks the whole document — a burst of transactions (an IME composition, a command that dispatches
-more than once) would pay that walk per step while only the last state is observable. The closure
-reads the document at frame time, so the host receives the FINAL markdown.
+**`onchange` goes through a live getter and is coalesced to one run per frame.** It receives the
+handle, so the document is serialized only if the handler asks. The coalescing is because a handler
+that does ask walks the whole document — a burst of transactions (an IME composition, a command that
+dispatches more than once) would pay that walk per step while only the last state is observable.
 
-`onUpdateDebounceMs` is the opt-in quiet period on top of that: a positive value replaces the frame
-with a `createTimeout` handle, so a burst across several frames still costs one serialization of
-the final document. It is read live per transaction, clamped to `UPDATE_DEBOUNCE_MAX_MS` (a quiet
-period must not become "autosave every thirty seconds"), and a value of `0` — the default — is
-byte-for-byte the per-frame behaviour above.
+`changeDebounceMs` is the opt-in quiet period on top of that: a positive value replaces the frame
+with a `createTimeout` handle, so a burst across several frames is one call. It is read live per
+transaction, clamped to `UPDATE_DEBOUNCE_MAX_MS` (a quiet period must not become "autosave every
+thirty seconds"), and a value of `0` — the default — is byte-for-byte the per-frame behaviour above.
 
 **A pending delivery is flushed, never dropped** (`state/update-delivery.ts`). Three events cut
-the wait short, because after any of them the edit may never be reported:
+the wait short, because after any of them the edit may never be reported (a change of mode flushes too):
 
 - **Teardown**, before the editor is destroyed. Svelte hands a teardown the PREVIOUS values of
   what changed, so under `{#key id}` the host's callback still reads the old `id`.
-  `Editor.svelte` releases the `onError` sink after this, so a throw from the handler is reported.
+  `Editor.svelte` releases the `onerror` sink after this, so a throw from the handler is reported.
 - **`setJSON`**, before the document is replaced (and before its uploads are abandoned, see
   [editor-upload.md](editor-upload.md#setjson-during-an-upload)). It runs inside the host's call, so no teardown
   rule protects the host here: it must change the record it saves to after `setJSON` returns.
@@ -305,74 +319,39 @@ the wait short, because after any of them the edit may never be reported:
 
 Teardown destroys the delivery after flushing it, so nothing reaches the host afterwards.
 
-**The `EditorFns` getters outlive the editor; `setJSON` does not.** tiptap keeps the final state
+**The `EditorHandle` getters outlive the editor; `setJSON` does not.** tiptap keeps the final state
 through `destroy()`, and a host's `onDestroy` runs after the editor's teardown, so an empty answer
 there would be saved over the stored document.
 
-`onContentError` is passed as a live wrapper, while `onReady` reads the current callback at its one
+`oncontenterror` is passed as a live wrapper, while `onready` reads the current callback at its one
 mount-time handoff (and is contained there — see above).
 
-**`onContentError` says one thing: a stored string was refused.** Which strings are, and what
+**`oncontenterror` says one thing: a stored string was refused.** Which strings are, and what
 the lock does, is [editor-safe-content.md §Refused documents](editor-safe-content.md#refused-documents).
 The three sentences live in `stored-document.ts`, because hosts render them verbatim; the cause
-goes to the console and `onError`. A `contentError` tiptap raises after mount is a refused insert,
-not a stored string: it reaches `onError` only, and locks nothing.
+goes to the console and `onerror`. A `contentError` tiptap raises after mount is a refused insert,
+not a stored string: it reaches `onerror` only, and locks nothing.
 
 Empty input (`setJSON('')`, whitespace-only) is an intentional clear, not corruption: it resolves
 silently to an empty doc, symmetric with `getJSON() === ''` and the empty `initialValue` mount path.
 Schema checks are enabled on the client and on KB writes. Programmatic restores apply with `emitUpdate: false`,
-so `onUpdate` never fires for `setJSON`.
+so `onchange` never fires for `setJSON`.
 
 ## Extension points
 
-The module has exactly one shape of host extension point that is a LIST rather than a function: an
-action id the host registers, which the module must then know how to treat. There are three such
-lists, and they are adjacent in the barrel on purpose — they are the module's only "add your own id
-here" lists, and a host that has never registered an action should find them by looking at one rather
-than by searching for the concept.
+A host extends the editor through props: `actions` adds its own menu buttons, `menus` reorders or
+removes the built-in ones, and `uploadImage` replaces the upload. `actions` belongs to one editor;
+see [editor-context-menus.md](editor-context-menus.md#a-hosts-own-actions).
 
-**`COPY_ACTION_IDS` / `isCopyAction`** names the ids whose outcome gets a visible confirmation and
-whose dispatch keeps the bubble open. See
-[editor-bubbles.md](editor-bubbles.md#the-copy-flash-statecopy-flashsveltets).
+`ContextMenuAction.run` and `pressed` receive the raw Tiptap `Editor`. That is the one place the
+public API hands it out, and it follows Tiptap's versions, not this package's. There is no prop
+for custom Tiptap extensions.
 
-**`TOGGLE_ACTION_IDS` / `isToggleAction`** was the same question asked by hand: a chain of four
-string comparisons in the middle of `ContextBubble`, one function away from `isCopyAction` and
-invisible to every fence. `registerContextAction` is the documented extension point, so a host
-registering its own toggle action got a button that rendered, dispatched, and announced itself as a
-plain action — with no `aria-pressed`, no `class:is-on`, and nothing failing.
-
-**`HREF_GATED_ACTION_IDS` / `isHrefGatedAction`** names the ids whose `run` refuses an unsafe target
-URL — `open` and `copy`, both of which gate on `isSafeHref`. `copy` is the interesting one: it gates
-exactly as `open` does (an unsafe href on the clipboard executes somewhere else), so an
-`id === 'open'` test missed it, and the registry refused while the button rendered live. The surface
-that consumed it read `isActionDisabled('open')` — a loop-invariant expression applied to every
-action in a `{#each}` — so an unsafe href disabled `editLink` and `removeLink` too, which are the
-only in-place ways to FIX or DELETE an unsafe link.
-
-Two things make this one different, and both are recorded in the file:
-
-- **The set is derived, not declared**: `editor-menus.test.ts` asserts that every registry entry
-  whose `run` mentions `isSafeHref` is in it AND that every id in it really does consult
-  `isSafeHref`, because the membership is a property of the code rather than a constant anyone
-  maintains.
-- **"No URL" is not "an unsafe URL"**: `isSafeHref('')` is `false`, so gating on that alone disabled
-  every href-gated id on a plain text selection — caught by a pre-existing test that registers a host
-  `copy` override over a text target. The predicate reads a `url !== ''` conjunct for exactly that
-  reason.
-
-### Registering and unregistering
-
-`registerContextAction` validates the id, label and single implementation before freezing the entry —
-registry entries are frozen, so direct assignment is not the path. The unregister THUNK it returns is
-**order-independent**: a single captured `previous` was not, because two registrations of one id
-disposed in registration order left the FIRST host's action installed forever, silently — the first
-disposer correctly declined to clobber its successor and correctly took the built-in with it. It is a
-stack per id now, so the registry entry is always its top, and emptying the stack reaches
-`builtInActions`.
-
-`surface.dom.test.ts` asserts that `contextMenuRegistry` — the one mutable map in the module, whose own
-policy says only its entries are sealed — is on no barrel at all, so a host cannot assign over a
-sealed map.
+`needsSafeHref` disables a row on an unsafe link. It has to be a flag per action: one test applied
+to every row once disabled `editLink` and `removeLink` too, the only in-place ways to fix or delete
+such a link. `editor-menus.test.ts` asserts that exactly the built-ins whose `run` consults
+`isRenderableHref` carry it. "No URL" is not "an unsafe URL": the predicate keeps a `url !== ''`
+conjunct, so a `copy` on a plain text selection stays live.
 
 Registry actions carry an explicit `danger` flag (destructive styling + divider) instead of the
 renderer guessing from id prefixes. `editorMenus` is deep-frozen.
@@ -397,7 +376,7 @@ registry actions keep their real target. It returns the action's outcome — `fa
 missing editors and unsafe-URL rejects; `true` for void dispatches; the `Promise` for async copy
 actions — so a caller ignoring the result keeps fire-and-forget behaviour. It strips a runtime
 `ctx.editor` (the explicit arg always wins) and no-ops mutating actions on a non-editable editor
-unless the action carries `readonlySafe`.
+unless the action carries `readonly`.
 
 `withEditor` returns the callback's value (`true` for void/`undefined` callbacks only — `null`/`0`/`''`
 propagate, `false` pre-mount or on a destroyed editor). It is **one signature, not overloads**: a void
@@ -442,7 +421,7 @@ the split it replaced was invisible — `applyMark` tested `isEditable` itself w
 toolbar commands (`Toolbar.svelte`'s `cmd`) tested it nowhere, inert only because the bar is not
 rendered in view mode. A new mutating command now either declares itself or is visibly assuming
 edit mode. Context-menu dispatch is NOT part of this: it has its own ladder (`runContextAction`) with
-the `readonlySafe` flag, because copy/open must keep working on a readonly bubble.
+the `readonly` flag, because copy/open must keep working on a readonly bubble.
 
 **An action result is settled in ONE place.** `settleActionResult(id, result, onOk?)` is the ladder
 from "the action returned" to "did it work": `false` is a DECLINE and needs nothing said about it, a

@@ -6,7 +6,7 @@
 		editorMenus,
 		menusEnableTableHandles,
 		resolveSelectionTableActions,
-		type ContextMenuAction,
+		type MenuAction,
 		type EditorMenusConfig
 	} from '../editor-menus';
 	import {
@@ -27,7 +27,6 @@
 		CELL_HANDLE_LABELS
 	} from '../constants';
 	import type { EditorLabels } from '../types';
-	import { createRegistryVersion } from '../state/registry-version.svelte';
 	import { createTableBubble } from '../state/table-bubble.svelte';
 	import { track } from '../state/track';
 	import { makeEditorSeam } from '../panel-focus';
@@ -57,17 +56,12 @@
 
 	const { activeEditor, focusDocument } = makeEditorSeam(() => editor);
 
-	const registry = createRegistryVersion();
-	onDestroy(registry.destroy);
 	const bubble = createTableBubble({ idPrefix: 'ed-cellbubble', getEditor: activeEditor });
 	onDestroy(bubble.destroy);
 	const alive = createLatch();
 	onDestroy(() => alive.close());
 
-	const actions = $derived.by(() => {
-		track(registry.version);
-		return resolveSelectionTableActions(menus);
-	});
+	const actions = $derived(resolveSelectionTableActions(menus));
 	const enabled = $derived(menusEnableTableHandles(menus) && actions.length > 0);
 
 	let target = $state.raw<CellActionTarget | null>(null);
@@ -210,7 +204,7 @@
 	const { onFocusIn: onBubbleFocusIn, onFocusOut: onBubbleFocusOut } = bubble;
 
 	/** A hover target is selected first, so the action splits THAT cell. Teardown precedes the await. */
-	async function act(action: ContextMenuAction) {
+	async function act(action: MenuAction) {
 		const ed = activeEditor();
 		const cell = hoverCell;
 		if (ed && !cellActionTarget(ed) && cell && !isDetached(cell)) {

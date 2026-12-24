@@ -260,7 +260,7 @@ describe("pressed state", () => {
   it("rings every pressed toolbar and bubble button", () => {
     const chrome = readSource(resolve(import.meta.dirname, "editor-chrome.css"));
     expect(chrome).toMatch(
-      /\.ed-tbb\.is-on,\s*\.ed-trig\.is-on,\s*\.ed-cmb\.is-on\s*\{\s*box-shadow:\s*inset 0 0 0 1px var\(--ed-ctl-border\);/,
+      /\.ed-tbb\.is-on,\s*\.ed-trig\.is-on,\s*\.ed-cmb\.is-on,\s*button\.ed-linkcard-act\.is-on\s*\{\s*box-shadow:\s*inset 0 0 0 1px var\(--ed-ctl-border\);/,
     );
   });
 });

@@ -344,7 +344,7 @@ no other key, are empty documents.
 A refused string is held: `getJSON()` returns it unchanged, the editor shows an empty document,
 and nothing can edit it. `editable: false` stops typing only, so the `edDocumentLock` extension
 also drops every transaction that changes the document, which keeps commands, host actions and
-`onUpdate` out. It also `untrack`s every dispatch
+`onchange` out. It also `untrack`s every dispatch
 ([editor-focus.md §Removing a focused editor](editor-focus.md#removing-a-focused-editor)). The toolbar and table handles go, as in readonly. The next `setJSON` that loads
 (`''` included) unlocks, and neither replacement is an undo step.
 

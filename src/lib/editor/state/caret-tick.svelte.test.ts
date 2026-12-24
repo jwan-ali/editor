@@ -110,14 +110,12 @@ describe("the per-transaction refresh bumps it", () => {
     // THE MUTATION THIS GUARDS: `if (isText) void bubble.caretTick;` in
     // `rowStates`. The reasoning was that an anchor bubble carries no
     // selection — true of the built-in sections, false of a host's, because
-    // `pressed` answers for any id in `TOGGLE_ACTION_IDS` and both the
+    // `pressed` answers for any id in the toggle actions and both the
     // registry and that list are extension points. A toggle registered in
     // `menus.link.edit` then kept the `aria-pressed` it had when the editor
     // was last in a text block, for as long as the bubble was open.
     const src = readSource(resolve(import.meta.dirname, "../components/ContextBubble.svelte"));
-    expect(src).toMatch(
-      /rowActions\.some\(\(entry\) => isEditorReadingAction\(entry\.action\.id\)\)/,
-    );
+    expect(src).toMatch(/rowActions\.some\(\(entry\) => isEditorReadingAction\(entry\.action\)\)/);
     expect(src).not.toMatch(/if \(isText\) void bubble\.caretTick;/);
   });
 });

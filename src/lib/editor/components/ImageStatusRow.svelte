@@ -44,7 +44,7 @@
 		onRetry: () => void;
 		onCancel: () => void;
 		onDismiss: () => void;
-		/** The row's CONTROL names (`HostProps.labels.imageStatusActions`). */
+		/** The row's CONTROL names (`EditorProps.labels.imageStatusActions`). */
 		labels?: EditorLabels;
 	} = $props();
 

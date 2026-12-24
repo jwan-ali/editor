@@ -44,10 +44,10 @@
 		find: FindState;
 		readonly: boolean;
 		closeFindBar: () => void;
-		/** The dialog's accessible name (`HostProps.labels.find`). */
+		/** The dialog's accessible name (`EditorProps.labels.find`). */
 		label?: string;
 		/** The bar's CONTROL names and placeholders
-		 * (`HostProps.labels.findControls`). */
+		 * (`EditorProps.labels.findControls`). */
 		labels?: EditorLabels;
 	} = $props();
 	// Component scope, never inside a `$derived`: `createFormIds` allocates

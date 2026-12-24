@@ -1061,6 +1061,7 @@ describe("visible toggle state", () => {
       "ed-cmb",
       "ed-ftgl",
       "ed-item",
+      "ed-linkcard-act",
       "ed-sw",
       "ed-tbb",
       "ed-tcell",
@@ -1230,7 +1231,7 @@ describe("a live region announces TEXT, not the controls beside it", () => {
       /role="alert"/,
     );
     expect(row, "the message span is found").toMatch(
-      /<span>\{EDITOR_LOAD_FAILED_MESSAGE\}<\/span>/,
+      /<span>\{labels\?\.loadFailed \?\? EDITOR_LOAD_FAILED_MESSAGE\}<\/span>/,
     );
     // The alert region is mounted ABOVE the gate, so the text's arrival is a
     // content change to a region that already exists.
@@ -2070,6 +2071,8 @@ describe("aria-pressed is written by the shared components, not by hand", () => 
     "components/TipWrap.svelte",
     "components/IconToggle.svelte",
     "components/BubbleButton.svelte",
+    // The link card draws its own rows, so it is a family of its own.
+    "components/LinkPreviewCard.svelte",
   ]);
 
   it("no other component writes aria-pressed", () => {

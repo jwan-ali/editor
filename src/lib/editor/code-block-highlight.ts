@@ -434,7 +434,7 @@ export function refreshCodeBlockDecorations(editor: Editor): void {
     tr.setMeta("addToHistory", false);
     // Suppresses the `update` EVENT only, not the ProseMirror re-render —
     // which is exactly what lets the repaint below happen without firing
-    // the host's `onUpdate` (and so without marking the form dirty).
+    // the host's `onchange` (and so without marking the form dirty).
     tr.setMeta("preventUpdate", true);
     for (const pos of positions) {
       const node = editor.state.doc.nodeAt(pos);

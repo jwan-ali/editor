@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Check } from '@lucide/svelte';
-	import type { ContextMenuAction } from '../editor-menus';
+	import type { MenuAction } from '../editor-menus';
 	import { isRenderableHref } from '../link-url';
 	import TipWrap from './TipWrap.svelte';
 
@@ -36,21 +36,24 @@
 		 * (name vs reason); the row had no channel for it at all.
 		 */
 		disabledReason,
+		pressed,
 		/** The parent's copy-flash predicate for a given action id. */
 		copied,
 		onaction
 	}: {
 		href: string;
-		actions: readonly Pick<ContextMenuAction, 'id' | 'label' | 'danger' | 'icon'>[];
-		disabled: (id: string) => boolean;
+		actions: readonly MenuAction[];
+		disabled: (action: MenuAction) => boolean;
 		/** The reason the action is unavailable, or `null` for a live one. */
-		disabledReason: (id: string) => string | null;
+		disabledReason: (action: MenuAction) => string | null;
+		/** `aria-pressed`, `undefined` for a button that is no toggle. */
+		pressed: (action: MenuAction) => boolean | undefined;
 		copied: (id: string) => boolean;
 		/** The full action, not a narrowed copy: this callback feeds `ContextBubble`'s
 		 * dispatch, and narrowing here dropped `icon` from a parameter whose only job
 		 * is to hand the action back.
 		 */
-		onaction: (action: ContextMenuAction) => void;
+		onaction: (action: MenuAction) => void;
 	} = $props();
 
 	/**
@@ -104,13 +107,15 @@
 			     `TipWrap`, so the attribute and the tip cannot disagree. There is no
 			     click guard to keep in step: a natively disabled button fires no
 			     click. -->
-			{@const actionDisabled = disabled(action.id)}
-			{@const cardTip = disabledReason(action.id) ?? action.label}
-			<TipWrap tip={cardTip} disabled={actionDisabled} label={action.label}>
+			{@const actionDisabled = disabled(action)}
+			{@const cardTip = disabledReason(action) ?? action.label}
+			<TipWrap tip={cardTip} disabled={actionDisabled} label={action.label} pressed={pressed(action)}>
 				<button
 					type="button"
 					class="ed-linkcard-act"
 					class:ed-danger={action.danger}
+					class:is-on={pressed(action)}
+					aria-pressed={pressed(action)}
 					disabled={actionDisabled}
 					aria-label={action.label}
 					onclick={() => onaction(action)}

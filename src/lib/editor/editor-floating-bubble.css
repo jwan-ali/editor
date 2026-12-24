@@ -66,6 +66,10 @@
   visibility: hidden;
   pointer-events: none;
 }
+/* A host's own actions can outgrow a narrow screen. */
+.ed-bubble > .ed-row {
+  flex-wrap: wrap;
+}
 /* Link preview card: URL first (the information you hover for), then
    labeled actions — replaces the unlabeled icon row for links. (Inherits
    the base translate; only the padding differs.) */
@@ -98,6 +102,7 @@
 }
 .ed-linkcard-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
   padding: var(--ed-pad-2xs);
   /* The GAP axis, not the padding axis — see `SlashCommandList`'s note on

@@ -3,6 +3,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { resolve } from "node:path";
 import { createUploadState } from "./upload.svelte";
+import type { UploadResult } from "../upload";
 import { IMAGE_STATUS_MS, UPLOAD_CANCELLED_MESSAGE } from "../constants";
 import { acquireUploadLock, releaseUploadLock } from "../upload-lock";
 import { blankSourceComments } from "../testing/fence-blank";
@@ -26,13 +27,13 @@ describe("upload state", () => {
   function makeState(
     overrides: {
       getEditor?: () => unknown;
-      doUpload?: (file: File) => Promise<{ url: string } | { error: string }>;
+      doUpload?: (file: File) => Promise<UploadResult>;
       getWrapEl?: () => HTMLElement | null | undefined;
     } = {},
   ) {
     const upload = vi.fn(
       overrides.doUpload ?? (() => Promise.resolve({ url: "/u.png" })),
-    ) as unknown as (file: File) => Promise<{ url: string } | { error: string }>;
+    ) as unknown as (file: File) => Promise<UploadResult>;
     const state = createUploadState({
       getEditor: (overrides.getEditor ?? (() => null)) as () => never,
       doUpload: upload,
@@ -441,7 +442,7 @@ describe("upload state", () => {
 
   it("a SILENT failure arms no retry, because there is no row to arm it on", async () => {
     // `uploadAndInsertImage` has exactly one unreported failure — the
-    // `{ error: '' }` abort sentinel — and it returns the same `false` a
+    // `{ aborted: true }` result — and it returns the same `false` a
     // reported failure does, so the two cannot be told apart: `canRetryUpload`
     // would be true in a state `ImageStatusRow` cannot render (it gates its
     // whole body on `{#if upload.imageStatus}`), silently retaining the file
@@ -453,7 +454,7 @@ describe("upload state", () => {
     };
     const { state } = makeState({
       getEditor: () => editor,
-      doUpload: () => Promise.resolve({ error: "" }),
+      doUpload: () => Promise.resolve({ aborted: true as const }),
     });
     await state.uploadAndInsert(new File([new Uint8Array(1)], "a.png", { type: "image/png" }));
     expect(state.imageStatus, "nothing was reported").toBe(null);
@@ -706,7 +707,7 @@ describe("upload state", () => {
   }
 
   function makeProgressState() {
-    const gate = deferred<{ url: string } | { error: string }>();
+    const gate = deferred<UploadResult>();
     const upload = vi.fn(
       (
         _file: File,
@@ -856,7 +857,7 @@ describe("upload state", () => {
     expect(state.canRetryUpload).toBe(false);
     // …and the bar is cleared, so it cannot sit frozen mid-way.
     expect(state.uploadPercent).toBe(null);
-    gate.resolve({ error: "" });
+    gate.resolve({ aborted: true });
     await done;
   });
 
@@ -944,9 +945,10 @@ describe("uploadAndInsert guards its whole post-await block", () => {
     const guard = b.indexOf(HOIST);
     expect(guard, "the guard exists").toBeGreaterThan(-1);
     // …and it sits above BOTH writes, which is the whole claim.
-    expect(b.indexOf("failedFiles = uploadRefusalFor(file)"), "the retry write").toBeGreaterThan(
-      guard,
-    );
+    expect(
+      b.indexOf("failedFiles = uploadRefusalFor(file, opts.getMaxBytes?.())"),
+      "the retry write",
+    ).toBeGreaterThan(guard);
     expect(b.indexOf("failedFiles = [];"), "the success clear").toBeGreaterThan(guard);
     expect(
       b.indexOf("showImageStatus(IMAGE_INSERTED_MESSAGE"),

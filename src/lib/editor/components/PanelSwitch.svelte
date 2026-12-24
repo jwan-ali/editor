@@ -65,7 +65,7 @@
 		bubble: ContextMenuState;
 		palettes: Record<PaletteId, PaletteConfig>;
 		withEditor: WithEditor;
-		/** Accessible-name overrides, threaded from `HostProps.labels`. Each
+		/** Accessible-name overrides, threaded from `EditorProps.labels`. Each
 		 * panel defaults the field it owns, so a host that passes none renders
 		 * exactly the strings this module always shipped. */
 		labels?: EditorLabels;

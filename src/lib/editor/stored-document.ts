@@ -84,7 +84,8 @@ export function isBlankDocument(doc: ProseMirrorNode): boolean {
 }
 
 type DocumentHost = {
-  readonly: boolean;
+  /** Whether the mode lets an unlocked document be edited. */
+  editable: () => boolean;
   /** A string was refused: `message` is for the host's user, `fault` for the console. */
   onRefused: (message: string, fault?: unknown) => void;
   /** The editor became locked or unlocked after it was built. */
@@ -126,7 +127,7 @@ export function createStoredDocument(host: DocumentHost) {
       }
       return {
         content: doc,
-        editable: !host.readonly && held === null,
+        editable: host.editable() && held === null,
         onBeforeCreate: ({ editor }) => {
           const fault = held === null ? schemaFault(doc, editor.schema) : null;
           if (fault) {
@@ -162,7 +163,7 @@ export function createStoredDocument(host: DocumentHost) {
       // A refusal locks even when the empty document could not be shown.
       held = message ? json : applied ? null : previous;
       if ((previous === null) !== (held === null)) {
-        editor.setEditable(held === null && !host.readonly, false);
+        editor.setEditable(held === null && host.editable(), false);
         host.onLockChange(held !== null);
       }
       if (message) host.onRefused(message, fault);

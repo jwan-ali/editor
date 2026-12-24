@@ -37,15 +37,13 @@ import { callHostCallback, createTimeout } from "./state/defer";
  * REPORTED failure from an unreported one by recording whether its own
  * `onError` fired. See docs/details/editor-upload.md.
  *
- * **The two fields may BOTH be present**, and the type says so rather than
- * leaving the runtime to discover it: a host whose uploader always sets
- * `error` — a natural shape when it spreads a default `{ error: '' }` into its
- * result — hands back the abort sentinel ALONGSIDE a good URL. The URL wins,
- * because the sentinel means "silent", not "failed". A URL beside a REAL
- * error message is the other way round: the uploader said something went
- * wrong, so the image is not inserted.
+ * `{ aborted: true }` is the silent one: no image and no message. A URL beside an error
+ * message means the uploader said something went wrong, so the image is not inserted.
  */
-export type UploadResult = { url: string; error?: "" } | { error: string; url?: string };
+export type UploadResult =
+  | { url: string; error?: undefined }
+  | { error: string; url?: string }
+  | { aborted: true };
 
 /**
  * The log for an upload that failed for a reason the user is only told about
@@ -81,11 +79,7 @@ export function uploadFailedMessage(source: "fetch" | "xhr" | "host-callback"): 
  * accept, and the caller has to cast its way back to the truth. The
  * discriminated form says which arm it is, and the caller reads the value.
  *
- * `silent` is the third arm, and it is the ABORT/TEARDOWN sentinel:
- * `UploadResult`'s own docstring says the empty `error` string means "silent",
- * not "failed". It has to be its own arm because a host that spreads a default
- * `{ error: '' }` into its result hands back BOTH a URL and the sentinel, and
- * the URL must not be discarded.
+ * `silent` is the third arm, a cancelled transfer: `{ aborted: true }`.
  */
 type AcceptedUploadResult =
   | { outcome: "error"; error: string }
@@ -116,23 +110,14 @@ function acceptUploadResult(value: unknown): AcceptedUploadResult | null {
   // string beat the result's own good `url`, so a successful upload was
   // reported as a hard failure and the image was never inserted.
   //
-  // The EMPTY error is the ABORT/TEARDOWN sentinel — `UploadResult`'s own
-  // docstring says so — and it is SILENT rather than failed. It has to be
-  // checked as its own shape rather than as an error, for two reasons:
-  //
-  //   - A host whose uploader always sets `error` (a natural shape when it
-  //     spreads a default `{ error: '' }` into its result) hands back the
-  //     sentinel ALONGSIDE a good URL. Treating it as an error discarded the
-  //     URL AND reported nothing: the upload succeeded, the editor inserted
-  //     nothing, and the user saw no message at all.
-  //   - A genuine abort must stay SILENT, so it cannot fall through to the
-  //     "bad response" arm either.
+  if (Object.hasOwn(result, "aborted") && result.aborted === true) return { outcome: "silent" };
+  // An empty message is no error beside a good URL, and a failure without one.
   if (Object.hasOwn(result, "error") && typeof result.error === "string") {
     if (result.error !== "") return { outcome: "error", error: result.error };
     if (typeof result.url === "string" && isFetchableImageUrl(result.url)) {
       return { outcome: "url", url: result.url };
     }
-    return { outcome: "silent" };
+    return { outcome: "error", error: IMAGE_UPLOAD_FAILED_MESSAGE };
   }
   if (!Object.hasOwn(result, "url")) return null;
   // `isFetchableImageUrl`, NOT the looser `isHttpOrRootRelativeUrl`: that
@@ -410,9 +395,9 @@ function uploadImageFileViaXhr(
     const finish = (result: UploadResult) => resolve(result);
     const onAbort = () => {
       xhr.abort();
-      // Silent, matching the fetch path's `if (signal?.aborted) return { error: '' }`:
+      // Silent, matching the fetch path's `if (signal?.aborted) return { aborted: true }`:
       // a teardown is not something to report to a user who is leaving.
-      finish(outerSignalAborted() ? { error: "" } : { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE });
+      finish(outerSignalAborted() ? { aborted: true } : { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE });
     };
     if (signal) {
       if (signal.aborted) {
@@ -453,7 +438,7 @@ function uploadImageFileViaXhr(
     };
     xhr.onabort = () => {
       signal?.removeEventListener("abort", onAbort);
-      finish(outerSignalAborted() ? { error: "" } : { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE });
+      finish(outerSignalAborted() ? { aborted: true } : { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE });
     };
     try {
       const fd = new FormData();
@@ -498,12 +483,12 @@ function rearmOnProgress(
  * rather than a local deny-list, and SVG keeps its own message.
  * See docs/details/editor-upload.md §The format and size gates.
  */
-export function uploadRefusalFor(file: File): string | null {
+export function uploadRefusalFor(file: File, maxBytes = MAX_IMAGE_BYTES): string | null {
   const mime = file.type.toLowerCase();
   if (mime === "image/svg+xml") return SVG_NOT_SUPPORTED_MESSAGE;
   if (mime && !mime.startsWith("image/")) return NON_IMAGE_MESSAGE;
   if (mime && !SAFE_IMAGE_MIME_RE.test(mime)) return UNSUPPORTED_IMAGE_MESSAGE;
-  if (file.size > MAX_IMAGE_BYTES) return imageTooLargeMessage(file.size);
+  if (file.size > maxBytes) return imageTooLargeMessage(file.size, maxBytes);
   return null;
 }
 
@@ -513,7 +498,7 @@ export function uploadRefusalFor(file: File): string | null {
  * function validates instead so a ported consumer calling it directly fails
  * loudly rather than POSTing to the current page. `signal` aborts the fetch
  * (upload-state teardown uses it so unmounting mid-upload stops the network
- * instead of merely ignoring the result); an abort settles silent (`{error:''}`). */
+ * instead of merely ignoring the result); an abort settles silent (`{ aborted: true }`). */
 export async function uploadImageFile(
   file: File,
   uploadUrl: string,
@@ -521,10 +506,11 @@ export async function uploadImageFile(
   /** Supply this to get real upload progress, and the XHR transport with it.
    * Omit it and the `fetch` path below runs unchanged. */
   onProgress?: (p: UploadProgress) => void,
+  maxBytes = MAX_IMAGE_BYTES,
 ): Promise<UploadResult> {
-  if (signal?.aborted) return { error: "" };
+  if (signal?.aborted) return { aborted: true };
   if (!uploadUrl) return { error: UPLOAD_NOT_CONFIGURED_MESSAGE };
-  const refused = uploadRefusalFor(file);
+  const refused = uploadRefusalFor(file, maxBytes);
   if (refused) return { error: refused };
   const requestController = new AbortController();
   let timedOut = false;
@@ -599,7 +585,7 @@ export async function uploadImageFile(
     // teardown that lands AFTER the 30s timeout has a real, already-in-
     // flight upload to explain, and reporting it as "timed out" puts a
     // message in a live region for work the user never sees.
-    if (signal?.aborted) return { error: "" };
+    if (signal?.aborted) return { aborted: true };
     if (timedOut || isAbortError) return { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE };
     // DEV-only, like the XHR arm's three: the returned message IS the status row,
     // and an upload failure is not the silent-forever class `onError` exists for.
@@ -614,7 +600,7 @@ export async function uploadImageFile(
  * Upload `file` and insert the resulting image at the caret. Shared core of
  * the editor's toolbar/paste/drop path and the slash palette's Image item —
  * both wrap it with their own status/spinner glue. Upload failures are routed
- * to `onError`; an ABORTED or torn-down attempt returns `{ error: '' }` and
+ * to `onError`; an ABORTED or torn-down attempt returns `{ aborted: true }` and
  * stays silent — a non-image file never reaches here, because the picker
  * rejects it with the non-empty `NON_IMAGE_MESSAGE` before an upload starts.
  *
@@ -634,7 +620,7 @@ export async function uploadAndInsertImage(
   file: File,
   /**
    * The transport. It takes the progress channel as its THIRD argument, which
-   * is the same slot `HostProps#uploadImage` uses — so a host that wired a
+   * is the same slot `EditorProps#uploadImage` uses — so a host that wired a
    * three-argument `uploadImage` to this module gets progress for free, and
    * one that did not is unaffected.
    */
@@ -650,6 +636,7 @@ export async function uploadAndInsertImage(
   onProgress?: (p: UploadProgress) => void,
   /** Shared by a batch, so its images keep their order. The caller releases it. */
   shared?: InsertAnchor,
+  maxBytes = MAX_IMAGE_BYTES,
 ): Promise<boolean> {
   if (signal?.aborted) return false;
   // The ceiling, applied to the HOST's transport too. This is the half
@@ -659,7 +646,7 @@ export async function uploadAndInsertImage(
   // validated below; this bounds the REQUEST, which is the part that costs
   // the host bandwidth, storage and quota.
   // See docs/details/editor-upload.md §The format and size gates.
-  const refused = uploadRefusalFor(file);
+  const refused = uploadRefusalFor(file, maxBytes);
   if (refused) {
     // Through the SAME guarded call every other error path below uses:
     // `onError` is a HOST callback — third-party code by definition — and a

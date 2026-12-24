@@ -309,16 +309,16 @@ describe("no hand-mirrored listener pairs outside the abort-signal shape", () =>
     }
   });
 
-  it("still has the eleven controllers, so the fence is not passing by absence", () => {
+  it("still has the twelve controllers, so the fence is not passing by absence", () => {
     // A fence that reads "no removeEventListener" passes just as happily on a
     // module that never registered anything, so the positive count is asserted
     // here — and comments are blanked first, because a comment NAMES
     // `new AbortController()` without the code having one.
     //
-    // ELEVEN runtime controllers: NINE are listener bundles (the `doc-listeners`
+    // TWELVE runtime controllers: TEN are listener bundles (the `doc-listeners`
     // bundle, `state/viewport-watch.svelte.ts`, `Editor.svelte`'s scroll-more
-    // listener, `mount-editor`'s keydown bundle, the code-language menu's, the
-    // upload's file-picker, the upload ATTEMPT's own — which is what lets the
+    // listener, `mount-editor`'s mode bundle, `Editor.svelte`'s `formdata` listener,
+    // the code-language menu's, the upload's file-picker, the upload ATTEMPT's own — which is what lets the
     // timeout ceiling cancel the request rather than only the answer —
     // `TableHandles`' layout-shift re-anchor pair, and `TableGrid`'s
     // hover-capability `change`), and TWO are not listeners at all (the fetch
@@ -331,6 +331,6 @@ describe("no hand-mirrored listener pairs outside the abort-signal shape", () =>
       if (rel === "doc-listeners.dom.test.ts") continue;
       controllers += (blankSourceComments(source).match(/new AbortController\(\)/g) ?? []).length;
     }
-    expect(controllers).toBe(11);
+    expect(controllers).toBe(12);
   });
 });

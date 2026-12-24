@@ -31,7 +31,7 @@
 		href,
 		/** Which surface this form is on; selects behaviour, not layout. See `LinkForm`. */
 		variant,
-		/** The form's control names (`HostProps.labels.linkFormControls`). */
+		/** The form's control names (`EditorProps.labels.linkFormControls`). */
 		labels,
 		/** Collapse the edit form (bubble) or close the slot (panel). */
 		onclose

@@ -17,8 +17,9 @@ import LinkPreviewCard from "./LinkPreviewCard.svelte";
 type Props = {
   href: string;
   actions: { id: string; label: string }[];
-  disabled: (id: string) => boolean;
-  disabledReason: (id: string) => string | null;
+  disabled: (action: { id: string }) => boolean;
+  disabledReason: (action: { id: string }) => string | null;
+  pressed: (action: { id: string }) => boolean | undefined;
   copied: (id: string) => boolean;
   onaction: (action: { id: string; label: string }) => void;
 };
@@ -42,6 +43,7 @@ function render(overrides: Partial<Props> = {}) {
     actions: [{ id: "open", label: "Open" }],
     disabled: () => false,
     disabledReason: () => null,
+    pressed: () => undefined,
     copied: () => false,
     onaction: vi.fn(),
     ...overrides,
@@ -101,11 +103,19 @@ describe("LinkPreviewCard", () => {
         { id: "open", label: "Open" },
         { id: "editLink", label: "Edit" },
       ],
-      disabled: (id) => id === "open",
+      disabled: (action) => action.id === "open",
     });
     const buttons = [...target.querySelectorAll<HTMLButtonElement>(".ed-linkcard-act")];
     expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Open", "Edit"]);
     expect(buttons[0]!.disabled, "the refused one is disabled").toBe(true);
     expect(buttons[1]!.disabled, "its neighbour is not").toBe(false);
+  });
+
+  it("shows a toggle's state, and none for a plain button", () => {
+    const button = (on: boolean | undefined) =>
+      render({ pressed: () => on }).target.querySelector("button.ed-linkcard-act")!;
+    expect(button(true).getAttribute("aria-pressed")).toBe("true");
+    expect(button(true).classList.contains("is-on")).toBe(true);
+    expect(button(undefined).hasAttribute("aria-pressed")).toBe(false);
   });
 });

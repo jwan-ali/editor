@@ -7,7 +7,7 @@
 	import type { PaletteId as PaletteKey } from '../constants';
 
 	/**
-	 * The glyph for a `ContextMenuAction.palette` opened FROM THE BUBBLE. WHICH
+	 * The glyph for a `MenuAction.palette` opened FROM THE BUBBLE. WHICH
 	 * panel an id opens is `PaletteConfig.ctxId` in the shell — the same table that
 	 * owns the label, the colours and the writer. TOTAL over `PaletteId`: a fifth
 	 * palette fails to compile here instead of silently rendering a plain button.
@@ -58,12 +58,10 @@
 	import { createRafCoalescer } from '../state/raf-coalesce';
 	import {
 		editorMenus,
-		isCopyAction,
-		isHrefGatedAction,
 		resolveCodeBlockSelectionActions,
 		resolveMenuActionsMemo,
 		resolveSelectionTableActions,
-		type ContextMenuAction,
+		type MenuAction,
 		type EditorMenusConfig,
 		type MenuTargetType
 	} from '../editor-menus';
@@ -71,7 +69,6 @@
 	import { makeEditorSeam } from '../panel-focus';
 	import { observeSize } from '../menu-dom';
 	import { createCopyFlash } from '../state/copy-flash.svelte';
-	import { createRegistryVersion } from '../state/registry-version.svelte';
 	import { track } from '../state/track';
 	import { BUBBLE_GAP_PX, clampBubbleY, clampCenter } from '../placement';
 	import { createViewportWatch } from '../state/viewport-watch.svelte';
@@ -107,7 +104,7 @@
 		 */
 		editor?: Editor | null;
 		menus?: EditorMenusConfig;
-		/** Accessible-name overrides (`HostProps.labels`) for this surface's four
+		/** Accessible-name overrides (`EditorProps.labels`) for this surface's four
 		 * names: the action row, the link preview and the two forms. */
 		labels?: EditorLabels;
 		/** The palette table from the shell — the same one the toolbar's triggers
@@ -125,10 +122,10 @@
 	// would give the `actions` derivation a new identity on every
 	// keystroke for a value that never changes, which is the churn the memo below
 	// exists to stop.
-	const EMPTY: readonly ContextMenuAction[] = [];
+	const EMPTY: readonly MenuAction[] = [];
 
 	/** The same shared answer for the MERGED row list — one constant per shape. */
-	const EMPTY_ROWS: readonly { action: ContextMenuAction }[] = [];
+	const EMPTY_ROWS: readonly { action: MenuAction }[] = [];
 
 	// The inline copy confirmation's timer, retirement and destroy latch.
 	//
@@ -140,15 +137,6 @@
 	// initialization` throw at mount.
 	type CopiedFlash = { el: HTMLElement | null; extra: string };
 	const copiedFlash = createCopyFlash<CopiedFlash>();
-
-	// The reactive edge for HOST REGISTRATIONS. `resolveMenuActionsMemo` is keyed
-	// on the registry's own version, but it is a plain module counter, so a
-	// `$derived` that calls it does not re-run when `registerContextAction` /
-	// `unregisterContextAction` writes. A text bubble survived that because the
-	// caret rewrites `contextMenu` every transaction; a link/image bubble has no
-	// such invalidation, so a registration made while one was open rendered the
-	// previous row set — and an unregister left the row on screen.
-	const registry = createRegistryVersion();
 
 	/**
 	 * The target's TYPE through its OWN primitive derived: `contextMenu` is a
@@ -187,8 +175,6 @@
 	// `TableHandles`' band resolver gets it too rather than this being a local fix
 	// at one of the call sites.
 	const actions = $derived.by(() => {
-		// Read inside the body (an eager read registers no dependency).
-		track(registry.version);
 		// `menuType`, not `bubble.contextMenu.type`: reading the raw target object
 		// subscribed this to every caret transaction for a value that only moves
 		// when the target TYPE changes.
@@ -212,8 +198,6 @@
 	 * docs/details/editor-tables.md §Merge and split.
 	 */
 	const tableActions = $derived.by(() => {
-		// …a host registration can add or remove a table action.
-		track(registry.version);
 		if (readonly || menuType !== 'text' || !tableMenu) return EMPTY;
 		// ONLY the selection actions (`mergeOrSplit`); the band actions belong to
 		// the handles' own menu. See `SELECTION_TABLE_ACTION_IDS`.
@@ -358,8 +342,8 @@
 	const liveTargetUrl = $derived(liveHref || menuSrc || '');
 	// `editLink` comes from the SAME registry as every other bubble action
 	// (it renders inside the shared `{#each}` with no bespoke button), so a host
-	// that relabels it via `menus.link.edit` or overrides it through
-	// `registerContextAction` is honored. A hand-built literal outside the loop
+	// that reorders it via `menus.link.edit` or replaces it through
+	// `actions` is honored. A hand-built literal outside the loop
 	// would silently ignore both.
 
 	// Viewport clamping for the centered bubble: the template anchors it at the
@@ -492,6 +476,7 @@
 	const {
 		disabled: isActionDisabled,
 		disabledReason: actionDisabledReason,
+		pressed: isActionPressed,
 		state: actionState,
 		anchorExtra
 	} = createBubbleActionPredicates({
@@ -500,6 +485,12 @@
 		getTargetUrl: () => liveTargetUrl,
 		getAnchor: () => ({ linkHref: bubble.linkHref, menu: bubble.contextMenu })
 	});
+
+	/** The card's rows are not in `rowStates`, so they subscribe to the caret themselves. */
+	function cardPressed(action: MenuAction): boolean | undefined {
+		if (isEditorReadingAction(action)) track(bubble.caretTick);
+		return isActionPressed(action);
+	}
 
 	// The keyboard contract itself moved to `BubbleShell`, which owns the
 	// `onkeydown` bridge for both floating surfaces — `role="toolbar"` implies
@@ -565,9 +556,8 @@
 	const rowStates = $derived.by(() => {
 		// The caret tick is the edge for EDITOR reads — and the gate is the ROWS,
 		// not the target type. A text target's rows read the editor, so the tick
-		// must be read there; but `pressed` answers for ANY id in
-		// `TOGGLE_ACTION_IDS`, and both the registry and that list are host
-		// extension points, so a host registering a toggle in `menus.link.edit`
+		// must be read there; but any action may carry `pressed`, so a host's
+		// toggle on the link menu
 		// gets a row whose answer moves with the caret while this bubble is open on
 		// an anchor. Gating on `type === 'text'` (and the reasoning "an anchor has
 		// no selection, so a transaction cannot move any row's answer") left that
@@ -575,7 +565,7 @@
 		//
 		// `isEditorReadingAction` is the one definition of which rows read the
 		// editor (see `bubble-actions.ts`).
-		if (rowActions.some((entry) => isEditorReadingAction(entry.action.id))) track(bubble.caretTick);
+		if (rowActions.some((entry) => isEditorReadingAction(entry.action))) track(bubble.caretTick);
 		// A plain record rather than a `Map`: the value is BUILT here and only read
 		// by the template, so a reactive map would add a proxy to every lookup for
 		// a collection whose lifetime is one render.
@@ -593,7 +583,8 @@
 		const rows: Partial<Record<string, RowState>> = Object.create(null);
 		for (const entry of rowActions) {
 			const id = entry.action.id;
-			rows[id] = { ...actionState(id), copied: isCopyAction(id) && copiedFor(id) };
+			const copied = entry.action.copies === true && copiedFor(id);
+			rows[id] = { ...actionState(entry.action), copied };
 		}
 		return rows;
 	});
@@ -609,8 +600,6 @@
 		return () => bubble.releaseFocusLatch();
 	});
 
-	// The registry subscription's own root scope — see `createRegistryVersion`.
-	onDestroy(registry.destroy);
 	onDestroy(() => {
 		copiedFlash.destroy();
 		// Real teardown of the measure coalescer (the effect above only
@@ -650,12 +639,11 @@
 		);
 	}
 	// Always-mounted live region reads this (not the per-button label swap).
-	// `isCopyAction` is the SHARED rule (see `COPY_ACTION_IDS` in
-	// `editor-menus.ts`): the state store's `keepOpen` in `runMenuAction` is
-	// the other half of it, and a local copy here is how the two drifted — with
+	// The action's `copies` is the SHARED rule: the state store's `keepOpen` in
+	// `runMenuAction` is the other half of it, and a local copy here is how the two drifted — with
 	// a silent failure (no flash, but a spoken "Copied").
 	async function runBubbleAction(
-		action: ContextMenuAction,
+		action: MenuAction,
 		/** `MenuTargetType`, the registry's own vocabulary, rather than a
 		 * hand-written copy of it: this value goes to `runMenuAction` and on to
 		 * `runContextAction`, so a re-spelled union is a second definition of
@@ -663,11 +651,11 @@
 		actionType?: MenuTargetType
 	) {
 		// The SAME predicate the row's and the card's `disabled` use, so the guard
-		// and the attribute cannot drift. The id set
-		// (`HREF_GATED_ACTION_IDS`), not `action.id === 'open'`, so the guard covers
+		// and the attribute cannot drift. The action's flag, not
+		// `action.id === 'open'`, so the guard covers
 		// `copy` as well — a live button whose action refuses is the same defect the
 		// attribute existed to prevent.
-		if (isHrefGatedAction(action.id) && isActionDisabled(action.id)) return;
+		if (action.needsSafeHref && isActionDisabled(action)) return;
 		const target = bubble.contextMenu;
 		const targetExtra = anchorExtra(target);
 		// `sameContextTarget`, the store's own predicate (and the counterpart of
@@ -703,11 +691,11 @@
 		// has always had.
 		if (!ok) {
 			if (stillOnTarget()) {
-				bubble.announce(isCopyAction(action.id) ? COPY_FAILED_MESSAGE : ACTION_FAILED_MESSAGE);
+				bubble.announce(action.copies ? COPY_FAILED_MESSAGE : ACTION_FAILED_MESSAGE);
 			}
 			return;
 		}
-		if (isCopyAction(action.id) && stillOnTarget()) {
+		if (action.copies && stillOnTarget()) {
 			flashCopied(action.id, target, targetExtra);
 			bubble.announce(COPY_DONE_MESSAGE);
 		}
@@ -717,7 +705,7 @@
 	 * rejected promise, and both callers float it with no handler downstream.
 	 * `fireAndForget` makes that pairing unrepresentable rather than conventional.
 	 */
-	function onBubbleAction(action: ContextMenuAction, actionType?: MenuTargetType): void {
+	function onBubbleAction(action: MenuAction, actionType?: MenuTargetType): void {
 		fireAndForget(runBubbleAction(action, actionType));
 	}
 </script>
@@ -764,6 +752,7 @@
 		{actions}
 		disabled={isActionDisabled}
 		disabledReason={actionDisabledReason}
+		pressed={cardPressed}
 		copied={copiedFor}
 		onaction={onBubbleAction}
 	/>
@@ -792,7 +781,7 @@
 {/snippet}
 
 {#snippet bubbleButton(
-	action: Pick<ContextMenuAction, 'id' | 'label' | 'danger' | 'icon'>,
+	action: Pick<MenuAction, 'id' | 'label' | 'danger' | 'icon'>,
 	state: RowState | undefined,
 	actionType?: MenuTargetType
 )}
