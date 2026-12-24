@@ -38,9 +38,9 @@ pnpm exec vp fmt .   # oxfmt defaults, as in ja-ui; .svelte files are not covere
 | -------------- | -------------------------------------------------------------------- | --------------------------------------------------- |
 | Consumer guide | [README.md](./README.md)                                             | Install, use, entry points, theming                 |
 | Editor         | [docs/editor.md](./docs/editor.md)                                   | Contracts, layering, rules, links to the deep dives |
+| Design         | [docs/design.md](./docs/design.md)                                   | What was decided, why, and what is left out for now |
 | Markdown       | [docs/details/editor-markdown.md](./docs/details/editor-markdown.md) | What survives a round trip, escapes, server import  |
 | Changelog      | [CHANGELOG.md](./CHANGELOG.md)                                       | What an app must know before upgrading              |
-| Plan           | [PLAN.md](./PLAN.md)                                                 | The move from WebLARS and what is still open        |
 
 ## Non-negotiables
 

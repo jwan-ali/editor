@@ -13,6 +13,8 @@ needs before anything else:
    how code is _written_ has a fence on its shape, and a fence never seen to fail is not
    yet evidence.
 
+Why it is built this way, and what was left out, is in [design.md](design.md).
+
 Start with the [layering table](#layering) to find where a file belongs, the
 [rules](#rules-this-module-holds-itself-to) for the module's shared argument, and the
 [deep dives](#deep-dives) for per-subsystem contracts. How the fences work is

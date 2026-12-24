@@ -6,11 +6,6 @@ three documents — the URL half is
 [editor-urls-and-content.md](editor-urls-and-content.md), and the stored-content
 half is [editor-safe-content.md](editor-safe-content.md).
 
-The ROUTE-level and host-level view of the Word pair — the upload guards, the
-page insert, the audit row, the dependencies — lives in
-[kb-word-import-export.md](kb-word-import-export.md). What follows is the
-editor-module side: the contracts the module itself owns.
-
 ## `server/to-json.ts` normalizes the parser's JSON to the schema
 
 `@tiptap/markdown` builds JSON directly and never runs ProseMirror's content

@@ -5,6 +5,10 @@ Tests run in two Vitest projects, as in `ja-ui`: `server` (node, `*.test.ts`) an
 its header with `@vitest-environment jsdom`. happy-dom answers some questions differently from a
 browser, so an assertion that something is ABSENT is worth seeing fail once.
 
+Seven suites run under jsdom. Six failed under happy-dom when tried in December 2026:
+`TableHandles`, `table-handles`, `menu-dom`, `hover`, `mount-editor` and `doc-listeners`. The
+seventh is `stored-document`.
+
 Every pure helper has a sibling test, including the dispatch surface
 (`actions.dom.test.ts`), the DOM→caret helpers (`menu-dom.dom.test.ts`) and the shell wiring
 (`state/shell.dom.test.ts`). Every state module does too, except `state/form-ids.svelte.ts` — its
@@ -21,7 +25,7 @@ Component tests use raw `mount()` / `unmount()` — deliberately **not** @testin
 module's portability contract is tiptap + svelte only, and teardown-order tests want manual control
 more than query ergonomics. A shared `tick()` after `mount()` is required either way — `onMount`
 flushes on the microtask queue. Component tests need the vitest-only `browser` resolve condition
-(see [../testing.md](../testing.md)).
+(`resolve.conditions` in `vite.config.ts`).
 
 ## Four techniques the module needs
 
