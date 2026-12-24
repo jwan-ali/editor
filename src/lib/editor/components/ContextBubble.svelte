@@ -41,7 +41,7 @@
 		sameContextTarget
 	} from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
-	import type { PaletteConfig } from '../state/shell.svelte';
+	import type { PaletteConfig } from '../state/shell';
 	import type { EditorLabels } from '../types';
 	import {
 		ACTION_FAILED_MESSAGE,
@@ -73,7 +73,7 @@
 	import { BUBBLE_GAP_PX, clampBubbleY, clampCenter } from '../placement';
 	import { createViewportWatch } from '../state/viewport-watch.svelte';
 	import ImageForm from './ImageForm.svelte';
-	import BubbleLinkForm from './BubbleLinkForm.svelte';
+	import LinkForm from './LinkForm.svelte';
 	import LinkPreviewCard from './LinkPreviewCard.svelte';
 	import PanelTrigger from './PanelTrigger.svelte';
 	import TipWrap from './TipWrap.svelte';
@@ -730,10 +730,9 @@
 {/snippet}
 
 {#snippet editFormInner()}
-	<!-- The bind list lives in `BubbleLinkForm`, shared with the toolbar's link
-	     panel — see that component's header. `liveHref` rather than
-	     `bubble.linkHref` is the one thing that differs here. -->
-	<BubbleLinkForm
+	<!-- The same `LinkForm` the toolbar's link panel renders. `liveHref` rather
+	     than `bubble.linkHref` is the one thing that differs here. -->
+	<LinkForm
 		{bubble}
 		{withEditor}
 		href={liveHref}

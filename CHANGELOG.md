@@ -50,6 +50,22 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 - `internals`: `wireEditorInstance` takes getters (`getReadonly`, `getDisabled`, `getSurface`,
   `getOnChange`, `getChangeDebounceMs`) instead of `readonly`, `ariaLabel`, `ariaLabelledby`,
   `getOnUpdate` and `getUpdateDebounceMs`. The returned instance also has `handle` and `sync`.
+- `internals`: `isHttpOrRootRelativeUrl` (use `isStorableImageSource`, which also
+  refuses `#anchor`), `caretHeaderPressedState` (use `headerPressedState` with `caretCellInfo`) and
+  `isPlatformReady` (use a store's `platformReady`) are gone. So are the store methods
+  `refreshToolbarDeferred` and `refreshContextMenuDeferred`: schedule `refreshToolbar` and
+  `refreshContextMenu` on a `createRafCoalescer`. `caretCellInfo` no longer returns `spanned`, and
+  `headerPressedState` no longer takes a fourth argument.
+- `internals`: `TOOLTIP_MAX_WIDTH_PX` is 280 instead of 320, to match the kit's
+  `--size-tooltip-max`. If you relied on the old width, use your own number.
+- CSS properties the editor declared but no longer used are gone; setting them had no effect. If
+  your own CSS reads one, use the kit's token: `--ed-fs-md` → `--font-size-sm`,
+  `--ed-shadow-tip` → `--shadow-bubble`, `--ed-tip-max-w` → `--size-tooltip-max`,
+  `--ed-ctl-h`, `--ed-ctl-xs` and `--ed-btn-h` → `--size-input-sm`, the nearest (28px).
+- Class names, if your own CSS targets the editor's: `ed-disabled` → `is-disabled`, `ed-ic-s` →
+  `ed-ic--sm` (now beside `ed-ic`), `ed-item-lbl` → `ed-item-label`, `ed-tgrid-lbl` →
+  `ed-tgrid-label`, `ed-trig--lbl` → `ed-trig--label`, `code-lang-lbl` → `code-lang-label` and
+  `code-lang-opt-lbl` → `code-lang-opt-label`. `ed-ic-sp` is gone; it had no effect.
 - Import from `@ja/editor` (see README for the entry points) and import `@ja/ui/tokens.css`.
 - Needs `@ja/ui` 0.4.0 or later.
 - A stored string the editor cannot load unchanged now locks it: it shows an empty, read-only

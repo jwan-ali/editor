@@ -999,6 +999,7 @@ describe("the bubble focus latch is shared in both directions", () => {
         .replace(/<!--[\s\S]*?-->/g, "");
     const CONTEXT = "src/lib/editor/components/ContextBubble.svelte";
     const TABLE_BUBBLE = "src/lib/editor/state/table-bubble.svelte.ts";
+    const TABLE_VIEW = "src/lib/editor/components/TableBubble.svelte";
     const TABLE_SURFACES = [
       "src/lib/editor/components/TableHandles.svelte",
       "src/lib/editor/components/TableCellHandle.svelte",
@@ -1017,18 +1018,22 @@ describe("the bubble focus latch is shared in both directions", () => {
       );
     }
     // …and every BINDER wires both halves, never assigning the flag itself.
-    for (const rel of [CONTEXT, ...TABLE_SURFACES, TABLE_BUBBLE]) {
+    for (const rel of [CONTEXT, TABLE_VIEW, ...TABLE_SURFACES, TABLE_BUBBLE]) {
       expect(read(rel), `${rel} does not assign the latch by hand`).not.toMatch(
         /bubbleFocused\s*=\s*true/,
       );
     }
-    for (const rel of [CONTEXT, ...TABLE_SURFACES]) {
-      const code = read(rel);
-      expect(code, `${rel} binds both halves`).toMatch(/onfocus=\{onBubbleFocusIn\}/);
-      expect(code, `${rel} binds both halves`).toMatch(/onfocusout=\{onBubbleFocusOut\}/);
+    expect(read(CONTEXT)).toMatch(/onfocus=\{onBubbleFocusIn\}/);
+    expect(read(CONTEXT)).toMatch(/onfocusout=\{onBubbleFocusOut\}/);
+    // The table surfaces share one binder, `TableBubble`, and both render it.
+    expect(read(TABLE_VIEW)).toMatch(/onfocus=\{bubble\.onFocusIn\}/);
+    expect(read(TABLE_VIEW)).toMatch(/onfocusout=\{bubble\.onFocusOut\}/);
+    for (const rel of TABLE_SURFACES) {
+      expect(read(rel), `${rel} renders the shared bubble`).toMatch(/<TableBubble\s/);
+      expect(read(rel), `${rel} does not wire a shell of its own`).not.toMatch(/<BubbleShell\s/);
     }
     // A table surface composing its own pair would be a second composer.
-    for (const rel of TABLE_SURFACES) {
+    for (const rel of [TABLE_VIEW, ...TABLE_SURFACES]) {
       expect(read(rel), `${rel} takes the pair from the controller`).not.toMatch(
         /bubbleFocusLatchPair\(/,
       );

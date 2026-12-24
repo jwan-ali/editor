@@ -253,7 +253,7 @@ export const editorMenus = {
     // `handle`: the Notion-style row/column handles (TableHandles.svelte)
     // own the table UX — no caret-triggered bubble. When a handle selects
     // a band, the bubble shows that band's actions from `edit` below,
-    // filtered by `bandSideOf` in `table-handle-actions.svelte.ts`. The band
+    // filtered by `bandSideOf` in `table-handle-actions.ts`. The band
     // filter — and therefore the reason `mergeOrSplit` appears in this `edit`
     // list but never in a row/column band — lives entirely in the handles
     // file.

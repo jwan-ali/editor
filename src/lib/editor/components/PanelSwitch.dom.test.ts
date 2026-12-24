@@ -3,7 +3,7 @@
 import { describe, expect, it, afterEach } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import PanelSwitch from "./PanelSwitch.svelte";
-import { createEditorShellState } from "../state/shell.svelte";
+import { createEditorShellState } from "../state/shell";
 
 /**
  * `PanelSwitch` is the single-slot dispatcher for every non-palette panel, so

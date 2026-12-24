@@ -79,9 +79,9 @@ that can be deleted.
 
 Three costs are real, and the one-cascade claim does not hide them:
 
-- **`editor-floating-overrides.css` is a PATCH LAYER.** Its 638 lines exist to
-  out-order the four files above it (11 `!important`s, mostly the print and
-  forced-colors arms). A base rule that a coarse-pointer or print arm must amend
+- **`editor-floating-overrides.css` is a PATCH LAYER.** It exists to
+  out-order the four files above it (its few `!important`s are all in the print
+  arm). A base rule that a coarse-pointer or print arm must amend
   has to be remembered in that file or it silently loses — the same two-place
   contract `SlashCommandList`'s scoped sheet already had to move around. Folding
   each arm beside its base rule (the module's own precedent) is the change that
@@ -112,12 +112,12 @@ value, and **every dimension in this module is authored as a border box.**
 it.** `.tiptap-wrap :where(button) { font: inherit; … }` is the preflight reset, and it is
 SCOPED to the wrap — because the two portalled families (`.sc-portal`/`.sc-pop` and
 `.code-lang-menu`) mount on `document.body`, outside the wrap, where it cannot reach. They each
-carry their own `font: inherit` — `.code-lang-opt` and `.sc-item` — declared BEFORE any
-`font-size`, because the `font` shorthand
+carry their own `font: inherit`, in the row rule `.sc-item` and `.code-lang-opt` share in
+`tokens.css`. Their font sizes stay in the later sheets, because the `font` shorthand
 re-resets font-size to the inherited value and would otherwise make the size line dead. A
 portalled surface without it renders in the UA default `<button>` typeface while the rest of the
 editor renders in the host's — a popup that is otherwise styled as part of the editor, one typeface
-off. A new portalled surface needs both halves, and `SlashCommandList.dom.test.ts` reads the sheet (with comments
+off. A new portalled surface needs both halves, and `SlashCommandList.dom.test.ts` reads the sheets (with comments
 blanked, since a prose comment containing a brace truncates any regex reading the rule below it)
 to assert the ordering rather than the presence alone.
 
@@ -185,21 +185,11 @@ docstring lists as a fallback.
 
 ## The size tokenization
 
-**`--ed-fs-md` is the last bare font-size literal the scale governs, and a claim
-that the scale was fully tokenized is itself an audit error.** `tokens.css` records the scale as "the one scale that was never
-tokenized while radius, duration, shadow and z-index all were", and counts
-`0.75rem` at 14 sites and `0.875rem` at 8 — both already tokenized. `0.8125rem`
-is the one that survives, at exactly the two sites it governs (the small primary
-button and find's Replace / Replace-all), so a re-skin that moved the scale kept
-the buttons. Same shape as `.ed-gap` in the same paragraph: the module ships a
-NAME for the value, and a rule that restates the literal gives the value a second
-home. Declared as `--ed-fs-md`; the two sites read the token.
-
 **A claim read off the FONT scale does not generalise to every size in the
 module — the same shape as several other claims this file has had to correct.**
 The literals it misses are in the CONTROL boxes, not the type scale:
 
-- eight `2rem` at control sites, beside an existing `--ed-ctl-h`, and a
+- eight `2rem` at control sites, and a
   coarse-pointer block that wants a LARGER pitch than any of them. That is
   `--ed-ctl-panel`, declared and read at all eight.
 - a bare `1.5rem` (i.e. `--ed-target`) in that same coarse block, where every
@@ -255,7 +245,7 @@ a step on a scale — and a name that says so is what keeps it from being "the s
 padding").
 
 **The axis had residue after it landed, and the residue is in the TWO properties that are
-neither padding nor margin: `gap`.** `.ed-linkcard`'s chip row, `.ed-trig--lbl` and the
+neither padding nor margin: `gap`.** `.ed-linkcard`'s chip row, `.ed-trig--label` and the
 slash popup's `.sc-pop` said `gap: 0.25rem` / `0.125rem`, and `SlashCommandList.svelte`
 spelled four `padding` declarations as literals — `0.25rem`, `0.375rem 0.5rem` twice and
 `0.5rem` — in the one file that mounts on `document.body` and imports only `tokens.css`,
@@ -327,8 +317,9 @@ scoped sheet reads the tokens declared on itself rather than hand-writing a clam
 **Both gates are declared on all FOUR token roots** — `.tiptap-wrap`, `.sc-portal`, `.sc-pop` and
 `.code-lang-menu` — because the floating surfaces float at document level: a token declared on one
 root set and overridden on another leaves the slash popup and the code-language menu on the
-un-enhanced value while the editor moves. The dark roots are inside the gate as well, so the
-override does not depend on the dark token block declining to mention the clamp.
+un-enhanced value while the editor moves. The gates do not repeat the dark roots, so the dark token
+block must not declare a clamp or `--ed-vh`: it would win outright. `media-queries.test.ts` checks
+that.
 
 **A media query cannot express this**, because `width: 1dvw` is not a condition on the viewport —
 it is a question about whether the ENGINE can parse the unit at all. A media query asks what the

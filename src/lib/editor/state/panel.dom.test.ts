@@ -503,7 +503,7 @@ describe("panel state", () => {
     // The reason `destroy()` routes through `closeMenu()` rather than resetting
     // the three fields itself: emptying `closeHooks` FIRST and then nulling the
     // fields by hand skips the close choreography entirely, and the shipped path
-    // is safe only because `state/shell.svelte.ts` happens to call `closeMenu()`
+    // is safe only because `state/shell.ts` happens to call `closeMenu()`
     // before `destroy()` — an ordering enforced by prose across two files.
     // `createPanelState` is on `internals`, so a rewiring host got no `onClose`
     // at all: nothing threw and nothing failed.
@@ -580,7 +580,7 @@ describe("PANEL_ROVE_SELECTOR stays composed from ROVE_BUTTON_SELECTOR", () => {
 });
 
 describe("setPanelHooks owns its disposers", () => {
-  // The claim `state/shell.svelte.ts` cannot keep: "a registration that forgets
+  // The claim `state/shell.ts` cannot keep: "a registration that forgets
   // its disposer fails loudly" is false when the disposer is an anonymous arrow —
   // dropping it on the floor then fails SILENTLY.
   it("teardown releases a registration whose disposer was never kept", () => {

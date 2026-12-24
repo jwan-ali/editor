@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   applyLink,
   isFetchableImageUrl,
-  isHttpOrRootRelativeUrl,
   isRenderableHref,
   isSafeHref,
   markdownAlt,
@@ -373,15 +372,15 @@ describe("isSafeHref", () => {
       expect(isSafeHref(relative)).toBe(true);
     }
     // …but the off-origin ones are not, which is the distinction
-    // `isHttpOrRootRelativeUrl` exists to make.
-    expect(isHttpOrRootRelativeUrl("/kb/page")).toBe(true);
-    expect(isHttpOrRootRelativeUrl("/kb/my page")).toBe(true);
-    expect(isHttpOrRootRelativeUrl(oneBackslash)).toBe(true);
-    expect(isHttpOrRootRelativeUrl("//evil.com/x")).toBe(false);
-    expect(isHttpOrRootRelativeUrl(String.raw`/\/evil.com/x`)).toBe(false);
-    expect(isHttpOrRootRelativeUrl("/\n//evil.com/x")).toBe(false);
-    expect(isHttpOrRootRelativeUrl(twoBackslashes)).toBe(false);
-    expect(isHttpOrRootRelativeUrl("https://cdn.example.com/a.png")).toBe(true);
+    // `isFetchableImageUrl` exists to make.
+    expect(isFetchableImageUrl("/kb/page")).toBe(true);
+    expect(isFetchableImageUrl("/kb/my page")).toBe(true);
+    expect(isFetchableImageUrl(oneBackslash)).toBe(true);
+    expect(isFetchableImageUrl("//evil.com/x")).toBe(false);
+    expect(isFetchableImageUrl(String.raw`/\/evil.com/x`)).toBe(false);
+    expect(isFetchableImageUrl("/\n//evil.com/x")).toBe(false);
+    expect(isFetchableImageUrl(twoBackslashes)).toBe(false);
+    expect(isFetchableImageUrl("https://cdn.example.com/a.png")).toBe(true);
   });
 
   it("never lets a backslash smuggle a scheme past the gate", () => {
@@ -389,7 +388,7 @@ describe("isSafeHref", () => {
     // executable — and it stays root-relative (`/javascript:alert(1)`).
     expect(isSafeHref(String.raw`\javascript:alert(1)`)).toBe(true);
     expect(isSafeHref(String.raw`\\javascript:alert(1)`)).toBe(true);
-    expect(isHttpOrRootRelativeUrl(String.raw`\javascript:alert(1)`)).toBe(true);
+    expect(isFetchableImageUrl(String.raw`\javascript:alert(1)`)).toBe(true);
     // `normalizeUrl` returns the two-backslash form verbatim (it IS
     // protocol-relative) rather than letting the bare-domain branch
     // prepend `https://` and produce a value that displays as a path but
@@ -397,29 +396,6 @@ describe("isSafeHref", () => {
     const offOrigin = String.raw`\\evil.com/x`;
     expect(normalizeUrl(offOrigin)).toBe(offOrigin);
     expect(new URL(normalizeUrl(offOrigin), "https://host.example/kb/x").host).toBe("evil.com");
-  });
-});
-
-describe("isHttpOrRootRelativeUrl", () => {
-  it("accepts absolute http(s) and root-relative shapes only", () => {
-    for (const ok of [
-      "https://example.com/a.png",
-      "http://example.com/a.png",
-      "/uploads/a.png",
-      "./a.png",
-      "../a.png",
-    ]) {
-      expect(isHttpOrRootRelativeUrl(ok)).toBe(true);
-    }
-    for (const bad of [
-      "//evil.com/a.png",
-      "javascript:alert(1)",
-      "data:image/png;base64,AAA",
-      "",
-      null,
-    ]) {
-      expect(isHttpOrRootRelativeUrl(bad)).toBe(false);
-    }
   });
 });
 
@@ -760,7 +736,13 @@ describe("markdownAlt and markdownLinkText are one escaper under two names", () 
  */
 describe("isFetchableImageUrl", () => {
   it("accepts the relative shapes that resolve same-origin", () => {
-    for (const src of ["/uploads/a.png", "./icon.png", "../icon.png", "https://cdn/x.png"]) {
+    for (const src of [
+      "/uploads/a.png",
+      "./icon.png",
+      "../icon.png",
+      "https://cdn/x.png",
+      "http://cdn/x.png",
+    ]) {
       expect(isFetchableImageUrl(src), src).toBe(true);
     }
   });
@@ -778,6 +760,8 @@ describe("isFetchableImageUrl", () => {
     for (const src of ["javascript:alert(1)", "//evil.example/x", "data:image/png;base64,AA"]) {
       expect(isFetchableImageUrl(src), src).toBe(false);
     }
+    expect(isFetchableImageUrl("")).toBe(false);
+    expect(isFetchableImageUrl(null)).toBe(false);
   });
 
   it("leaves the LINK gate with its anchor allowance", () => {

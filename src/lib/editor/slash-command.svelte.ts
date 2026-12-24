@@ -36,7 +36,7 @@ import {
   Table2,
   Text,
 } from "@lucide/svelte";
-import SlashCommandList from "./SlashCommandList.svelte";
+import SlashCommandList from "./components/SlashCommandList.svelte";
 import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_MESSAGE } from "./constants";
 import { asElement, syncPortalTheme } from "./menu-dom";
 import { liveEditor } from "./panel-focus";

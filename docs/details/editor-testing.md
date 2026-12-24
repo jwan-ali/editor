@@ -466,11 +466,9 @@ re-declares `spellcheck` over the plain block rather than becoming a second full
 drift on the other three. The one that mattered in practice was `autocapitalize`: a phone keyboard
 capitalising the first character of a URL had the link form silently producing `Https://…`.
 
-## Two structural-only seams
+## A structural-only seam
 
-`surface.dom.test.ts` instantiates `createToolbarState` and `createContextMenuState` to assert the
-`*Deferred` refresh pair, since a store member is invisible to a namespace `toHaveProperty` list.
-And `setAriaControls`'s release is unit-tested for the property every one of its four callers depends
+`setAriaControls`'s release is unit-tested for the property every one of its four callers depends
 on — it removes the token only when the id still matches. That was the table-handle bug, and it is
 invisible in every other test: the token is a string on an element nobody reads.
 

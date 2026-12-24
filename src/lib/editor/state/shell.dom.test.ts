@@ -1,7 +1,7 @@
 /**
  */
 import { describe, expect, it, vi } from "vitest";
-import { createEditorShellState } from "./shell.svelte";
+import { createEditorShellState } from "./shell";
 
 function makeShell(overrides: Record<string, unknown> = {}) {
   return createEditorShellState({

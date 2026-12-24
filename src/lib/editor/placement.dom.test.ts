@@ -24,6 +24,7 @@ import {
   SLASH_POPUP_Z_INDEX,
   TABLE_BUBBLE_HEIGHT_PX,
   TOOLTIP_DELAY_MS,
+  TOOLTIP_MAX_WIDTH_PX,
   VIEWPORT_MARGIN_PX,
 } from "./placement";
 import { readSource } from "./testing/read-source";
@@ -334,6 +335,16 @@ describe("magic numbers are pinned, not drifted", () => {
     const css = readSource(resolve(process.cwd(), "src/lib/editor/tokens.css"));
     const match = /--ed-viewport-margin:\s*(\d+)px/.exec(css);
     expect(match?.[1]).toBe(String(VIEWPORT_MARGIN_PX));
+  });
+
+  it("tooltip width cap matches the kit's --size-tooltip-max", () => {
+    // The pill's CSS cap is the kit's token; the first placement is estimated from
+    // this number before the pill has been measured.
+    const css = readSource(
+      resolve(process.cwd(), "node_modules/@ja/ui/dist/components/ui/tokens.css"),
+    );
+    const match = /--size-tooltip-max:\s*(\d+)px/.exec(css);
+    expect(match?.[1]).toBe(String(TOOLTIP_MAX_WIDTH_PX));
   });
 
   it("every OTHER restatement of the margin in the module matches it too", () => {

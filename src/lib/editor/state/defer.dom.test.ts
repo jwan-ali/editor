@@ -315,12 +315,12 @@ describe("every swallowed catch names its benign cause", () => {
   // Fenced on SHAPE for the same reason the logging walk is, and over EVERY file
   // in `state/`, derived from the walker rather than listed — a hand-maintained
   // list is a fence that has checked only its own members.
-  const STATE_SOURCES = moduleSources(".svelte.ts").filter((m) => m.rel.startsWith("state/"));
+  const STATE_SOURCES = moduleSources(".ts").filter((m) => m.rel.startsWith("state/"));
   expect(STATE_SOURCES.length, "the state stores are walked").toBeGreaterThan(10);
 
   for (const { rel, base } of STATE_SOURCES) {
     it(`${rel} documents each bare catch`, () => {
-      const entry = findByBase(".svelte.ts", base);
+      const entry = findByBase(".ts", base);
       expect(entry, `${rel} is walked`).toBeTruthy();
       // The RAW source, not `blankSourceComments`: this fence reads the
       // comments, which is the one thing that helper removes.

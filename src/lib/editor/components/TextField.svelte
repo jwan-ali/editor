@@ -18,8 +18,8 @@
 	 *    is omitted and the field would ship with no accessible name at all; and
 	 *  - the `{...PLAIN_TEXT_INPUT_ATTRS} / {...PROSE_INPUT_ATTRS}` spread beside
 	 *    `class="ed-in"`, which is the module's rule for a text field (see
-	 *    `constants.ts`), applied or forgotten per site — spread FIRST, so a
-	 *    `type`/`inputmode` added to those sets cannot out-rank the caller's prop.
+	 *    `constants.ts`), applied or forgotten per site — spread FIRST, so an
+	 *    `inputmode` added to those sets cannot out-rank the caller's prop.
 	 *
 	 * So the component takes the label AS the name and derives the fallback from
 	 * it, rather than taking a name and a label that can disagree. The strings
@@ -51,7 +51,6 @@
 		 * `PROSE_INPUT_ATTRS`. A parameter rather than a guess, because they are
 		 * not interchangeable and the choice is the form's. */
 		attrs = {},
-		type = 'text',
 		inputmode = undefined,
 		class: className = 'ed-in',
 		/** Renders `aria-invalid` — the form owns WHEN it is invalid. */
@@ -77,7 +76,6 @@
 		input?: HTMLInputElement | null;
 		placeholder?: string;
 		attrs?: Omit<HTMLInputAttributes, 'size'>;
-		type?: HTMLInputAttributes['type'];
 		inputmode?: HTMLInputAttributes['inputmode'];
 		class?: string;
 		invalid?: boolean;
@@ -101,7 +99,7 @@
 	{id}
 	{value}
 	aria-label={preMountLabel}
-	{type}
+	type="text"
 	{inputmode}
 	placeholder={placeholder ?? label}
 	{maxlength}

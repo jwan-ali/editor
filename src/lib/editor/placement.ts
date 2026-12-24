@@ -599,11 +599,9 @@ export const SCROLL_EDGE_EPSILON_PX = 1;
 export const CODE_LANG_MENU_GAP_PX = 4;
 /** Gap between the tooltip pill and its target. */
 export const TOOLTIP_GAP_PX = 6;
-/** Tooltip width estimate cap, mirroring the `--ed-tip-max-w` token (20rem at
- * the 16px root the module assumes). Kept in px because the estimate math below
- * is in px; the token is the CSS half of the same limit, so a change to the
- * pill's width cap is a two-line change with both halves named. */
-export const TOOLTIP_MAX_WIDTH_PX = 320;
+/** Tooltip width cap for the px estimate below: the px twin of the kit's
+ * `--size-tooltip-max`, which caps the pill itself. */
+export const TOOLTIP_MAX_WIDTH_PX = 280;
 /** Tooltip width estimate weights (label + kbd chip lengths). */
 export const TOOLTIP_EST_BASE_PX = 24;
 export const TOOLTIP_EST_PER_CHAR_PX = 7;

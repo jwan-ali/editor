@@ -455,7 +455,7 @@
 			</div>
 		{/each}
 	</div>
-	<div class="ed-tgrid-lbl" aria-hidden="true">
+	<div class="ed-tgrid-label" aria-hidden="true">
 		{previewText}
 	</div>
 	<!-- A FORM, so Enter in either field submits on its own. The wrapper's

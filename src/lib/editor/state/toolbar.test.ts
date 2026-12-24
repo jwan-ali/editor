@@ -4,7 +4,6 @@ import {
   ariaShortcut,
   BLOCK_TYPES,
   createToolbarState,
-  isPlatformReady,
   kbShortcut,
   markPlatformKnown,
   resetPlatformMemo,
@@ -39,6 +38,21 @@ function mockEditor(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
   return defaultState as unknown as import("@tiptap/core").Editor;
+}
+
+/** Run `fn` on a Mac, so a platform-aware label differs from the neutral one. */
+function onMac(fn: () => void) {
+  const platform = Object.getOwnPropertyDescriptor(Navigator.prototype, "platform");
+  Object.defineProperty(Navigator.prototype, "platform", {
+    value: "MacIntel",
+    configurable: true,
+  });
+  try {
+    fn();
+  } finally {
+    if (platform) Object.defineProperty(Navigator.prototype, "platform", platform);
+    else delete (Navigator.prototype as unknown as Record<string, unknown>).platform;
+  }
 }
 
 beforeEach(() => {
@@ -78,19 +92,11 @@ describe("toolbar state", () => {
   it("keeps SSR and first client render platform-neutral until mount", () => {
     expect(kbShortcut(["B"])).toBe("Ctrl+B");
     expect(ariaShortcut(["B"])).toBe("Control+b");
-    const platform = Object.getOwnPropertyDescriptor(Navigator.prototype, "platform");
-    Object.defineProperty(Navigator.prototype, "platform", {
-      value: "MacIntel",
-      configurable: true,
-    });
-    try {
+    onMac(() => {
       markPlatformKnown();
       expect(kbShortcut(["B"])).toBe("⌘B");
       expect(ariaShortcut(["B"])).toBe("Meta+b");
-    } finally {
-      if (platform) Object.defineProperty(Navigator.prototype, "platform", platform);
-      else delete (Navigator.prototype as unknown as Record<string, unknown>).platform;
-    }
+    });
   });
 
   it("refreshToolbar maps isActive and getAttributes", () => {
@@ -226,54 +232,6 @@ describe("toolbar state", () => {
     expect(tb.alignItems).toBe(ALIGN_OPTIONS);
   });
 
-  it("refreshToolbarDeferred coalesces to one frame and drops on destroy", () => {
-    // This is the rewiring seam for a host that wires its own `transaction`
-    // handler instead of going through mount-editor: a burst of events must
-    // collapse into ONE read, and destroy must cancel what is pending.
-    const isActive = vi.fn(() => true);
-    const editor = mockEditor({ isActive });
-    const tb = createToolbarState(() => editor);
-    // Baseline: what one full probe pass costs. A pass calls `isActive`
-    // once per mark/node probe, so the burst must cost exactly this — three
-    // times that would mean the coalescing did nothing.
-    tb.refreshToolbar();
-    const onePass = isActive.mock.calls.length;
-    isActive.mockClear();
-    const realRaf = globalThis.requestAnimationFrame;
-    const realCancel = globalThis.cancelAnimationFrame;
-    const frames: FrameRequestCallback[] = [];
-    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
-      frames.push(cb);
-      return frames.length;
-    }) as typeof requestAnimationFrame;
-    const cancelled: number[] = [];
-    globalThis.cancelAnimationFrame = ((handle: number) => {
-      cancelled.push(handle);
-    }) as typeof cancelAnimationFrame;
-    try {
-      tb.refreshToolbarDeferred();
-      tb.refreshToolbarDeferred();
-      tb.refreshToolbarDeferred();
-      // One frame for the whole burst.
-      expect(frames).toHaveLength(1);
-      frames[0]?.(0);
-      expect(isActive).toHaveBeenCalledTimes(onePass);
-
-      // A frame queued before teardown must not run: the coalescer's latch
-      // refuses to schedule AND to run, which is why no per-site
-      // `if (destroyed) return` guard is needed inside the callback.
-      isActive.mockClear();
-      tb.refreshToolbarDeferred();
-      tb.destroy();
-      expect(cancelled).not.toHaveLength(0);
-      frames[1]?.(0);
-      expect(isActive).not.toHaveBeenCalled();
-    } finally {
-      globalThis.requestAnimationFrame = realRaf;
-      globalThis.cancelAnimationFrame = realCancel;
-    }
-  });
-
   it("refreshToolbar is inert after destroy", () => {
     const isActive = vi.fn(() => true);
     const tb = createToolbarState(() => mockEditor({ isActive }));
@@ -288,7 +246,7 @@ describe("toolbar state", () => {
     // NON-default first.
     //
     // `tb` is this store's OUTPUT, and the latch closes FIRST — so no refresh
-    // can republish it. `state/shell.svelte.ts` reads
+    // can republish it. `state/shell.ts` reads
     // `current: () => toolbar.tb.color` to mark the text palette's active
     // swatch, so a destroyed shell still reported a colour as current.
     const editor = mockEditor({
@@ -324,9 +282,12 @@ describe("toolbar state", () => {
     // half of it. The module-wide half (`markPlatformKnown`) is browser-wide
     // and is deliberately still written — one destroyed toolbar must not veto
     // what every other editor on the page needs.
-    tb.markPlatformReady();
-    expect(tb.platformReady, "a destroyed store cannot be re-marked").toBe(false);
-    expect(isPlatformReady(), "the browser-wide flag is not per-instance").toBe(true);
+    resetPlatformMemo();
+    onMac(() => {
+      tb.markPlatformReady();
+      expect(tb.platformReady, "a destroyed store cannot be re-marked").toBe(false);
+      expect(kbShortcut(["B"]), "the browser-wide flag is not per-instance").toBe("⌘B");
+    });
   });
 });
 
@@ -364,15 +325,16 @@ describe("platform readiness is per-instance", () => {
 
   it("the module flag is not reactive state, so marking it cannot invalidate a render", () => {
     // Non-vacuity: this is the property that makes the cross-instance write
-    // harmless. `isPlatformReady` is a plain read of a plain boolean, so
-    // calling `markPlatformKnown` — even from the rewire seam, even early —
-    // can no longer dirty another editor's toolbar.
-    const before = isPlatformReady();
-    markPlatformKnown();
-    expect(isPlatformReady()).toBe(true);
-    // A second call is a no-op rather than a second invalidation.
-    expect(() => markPlatformKnown()).not.toThrow();
-    expect(before).toBe(false);
+    // harmless. The module flag is a plain boolean, so calling
+    // `markPlatformKnown` — even from the rewire seam, even early — can no
+    // longer dirty another editor's toolbar.
+    onMac(() => {
+      expect(kbShortcut(["B"])).toBe("Ctrl+B");
+      markPlatformKnown();
+      expect(kbShortcut(["B"])).toBe("⌘B");
+      // A second call is a no-op rather than a second invalidation.
+      expect(() => markPlatformKnown()).not.toThrow();
+    });
 
     const state = createToolbarState(() => null);
     // The module-level flip does NOT leak into a fresh store's own edge: the

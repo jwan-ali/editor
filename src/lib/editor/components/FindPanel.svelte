@@ -136,7 +136,7 @@
 		{disabled}
 		{reason}
 		icon={Icon}
-		iconClass="ed-ic-s"
+		iconClass="ed-ic ed-ic--sm"
 		onclick={action}
 	/>
 {/snippet}

@@ -335,18 +335,6 @@
   .tiptap-wrap .find-and-replace-result-current {
     outline: 2px solid Highlight;
   }
-  /* The loading skeleton, for the same reason as the upload bar immediately
-	   below and with the same treatment. `.ed-skel-bar` painted `--ed-muted-bg`
-	   over `.ed-skel`'s own `--ed-muted-bg`, and forced colors forces BOTH to
-	   `Canvas` — so in Windows HCM the loading state was a stack of
-	   Canvas-on-Canvas rectangles: an empty card with no bars in it, which is
-	   indistinguishable from a card that failed to load at all (the third state
-	   this block has to cover, `.ed-loadfail`).
-
-	   `GrayText` rather than `Highlight`: the bars are a PLACEHOLDER, not a
-	   selection, and `GrayText` is the system colour whose whole job is to read
-	   as inert content. It is still a visible bar against the forced `Canvas`
-	   page, which is what the loading state needs to communicate. */
   /* The DESTRUCTIVE actions, and their only distinguishing signal is COLOUR.
 	   `button.ed-danger` paints `color: var(--ed-destructive)` and nothing else
 	   (`editor-chrome.css`), and `color` is a FORCED property under HCM — so
@@ -354,9 +342,8 @@
 	   indistinguishable from every other button.
 
 	   The block covers purely STATEFUL differences (`.ed-clear.is-on`) and even
-	   purely decorative ones (`.ed-skel-bar` above), so the
-	   omission of a SEMANTIC one is the one that hurts: "Remove link" and the
-	   preview card's destructive action are the controls a user must recognise
+	   purely decorative ones, so the omission of a SEMANTIC one is the one that
+	   hurts: "Remove link" and the preview card's destructive action are the controls a user must recognise
 	   before pressing them.
 
 	   `Mark` rather than `Highlight`: this is not a selection. It is a BACKGROUND
@@ -572,7 +559,7 @@
   .tiptap-wrap .tiptap pre code,
   .tiptap-wrap .tiptap pre code * {
     color: var(--ed-print-ink) !important;
-    background: transparent !important;
+    background: transparent;
   }
   .tiptap-wrap .tiptap .selectedCell::after {
     display: none;
@@ -587,7 +574,7 @@
   .tiptap-wrap .find-and-replace-result-current {
     background: transparent !important;
     box-shadow: none !important;
-    outline: none !important;
+    outline: none;
   }
   /* Force-light pass: the document root IS overridden to the paper tokens,
 	   so a dark-mode `pre`/`th` fill cannot survive as a solid ink block. The

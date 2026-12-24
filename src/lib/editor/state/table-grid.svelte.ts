@@ -116,7 +116,7 @@ export function createTableGridState(
    * `onmouseenter`. `onfocus` has to re-enter the guard because `focusCell`
    * fires it after the store already moved; `mouseenter` has no such reason
    * at all, so its only effect for a pointer that returns to the cell it just
-   * left — across the `.ed-tgrid-lbl` strip, or within the cell's own box —
+   * left — across the `.ed-tgrid-label` strip, or within the cell's own box —
    * was to re-invalidate all 100 cells for an equal value.
    *
    * The exported `set tableHover` setter is a THIRD writer and delegates to

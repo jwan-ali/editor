@@ -120,8 +120,8 @@ function acceptUploadResult(value: unknown): AcceptedUploadResult | null {
     return { outcome: "error", error: IMAGE_UPLOAD_FAILED_MESSAGE };
   }
   if (!Object.hasOwn(result, "url")) return null;
-  // `isFetchableImageUrl`, NOT the looser `isHttpOrRootRelativeUrl`: that
-  // predicate admits a same-page `#fragment`, and an image `src` of `#x`
+  // `isFetchableImageUrl`, NOT the looser `isSafeHref`: the link gate admits a
+  // same-page `#fragment`, and an image `src` of `#x`
   // resolves against the document URL exactly as `<img src="">` does — the
   // browser re-requests the page the reader is on and tries to decode it as
   // an image.

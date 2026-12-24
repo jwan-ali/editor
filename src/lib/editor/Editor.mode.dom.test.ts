@@ -123,7 +123,7 @@ describe("disabled", () => {
     expect(m.toolbar()!.hasAttribute("inert")).toBe(true);
     expect(m.toolbar()!.getAttribute("aria-disabled")).toBe("true");
     expect(m.toolbar()!.hasAttribute("aria-busy")).toBe(false);
-    expect(m.wrap().classList.contains("ed-disabled")).toBe(true);
+    expect(m.wrap().classList.contains("is-disabled")).toBe(true);
     expect(m.surface().getAttribute("contenteditable")).toBe("false");
     expect(m.surface().getAttribute("aria-disabled")).toBe("true");
     expect(m.surface().hasAttribute("tabindex")).toBe(false);
@@ -132,7 +132,7 @@ describe("disabled", () => {
 
     m.set({ disabled: false });
     expect(m.toolbar()!.hasAttribute("inert")).toBe(false);
-    expect(m.wrap().classList.contains("ed-disabled")).toBe(false);
+    expect(m.wrap().classList.contains("is-disabled")).toBe(false);
     expect(m.surface().getAttribute("contenteditable")).toBe("true");
     expect(m.surface().hasAttribute("aria-disabled")).toBe(false);
     m.handle.focus();

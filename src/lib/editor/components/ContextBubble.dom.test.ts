@@ -16,7 +16,7 @@ import {
 import { a11yNestingIsExercised, a11yNestingOffenders } from "../testing/a11y-nesting";
 import { blankSourceComments } from "../testing/fence-blank";
 import { HIGHLIGHT_COLORS, PALETTE_LABELS, TEXT_COLORS, type PaletteId } from "../constants";
-import type { PaletteConfig } from "../state/shell.svelte";
+import type { PaletteConfig } from "../state/shell";
 import { readSource } from "../testing/read-source";
 
 // The table group: a text selection inside a table adds ONE table action,
@@ -49,7 +49,7 @@ function makeEditor(
 
 /**
  * The palette table the shell normally hands this surface. Built here rather than
- * imported from `state/shell.svelte.ts`, whose factory builds the whole store
+ * imported from `state/shell.ts`, whose factory builds the whole store
  * graph; this surface only reads `ctxId`, `label` and `colors`.
  */
 const TEST_PALETTES: Record<PaletteId, PaletteConfig> = {
@@ -823,7 +823,7 @@ describe("the bubble form wrapper does not swallow pointerdown", () => {
   });
 
   it("BOTH surfaces that render the shared link form agree", () => {
-    // The rule rather than the one site: `BubbleLinkForm` is rendered from two
+    // The rule rather than the one site: `LinkForm` is rendered from two
     // callers, and neither may add a pointer handler of its own around it.
     for (const rel of [
       "src/lib/editor/components/ContextBubble.svelte",
@@ -832,7 +832,7 @@ describe("the bubble form wrapper does not swallow pointerdown", () => {
       const code = readSource(resolve(process.cwd(), rel))
         .replace(/\/\*[\s\S]*?\*\//g, "")
         .replace(/<!--[\s\S]*?-->/g, "");
-      expect(code, `${rel} renders the shared form`).toContain("BubbleLinkForm");
+      expect(code, `${rel} renders the shared form`).toContain("<LinkForm");
       expect(code, `${rel} does not stop pointerdown around it`).not.toMatch(
         /onpointerdown=\{\(e\) => e\.stopPropagation\(\)\}/,
       );

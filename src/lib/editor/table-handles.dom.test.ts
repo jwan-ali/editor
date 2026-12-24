@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { moveTableColumn, moveTableRow } from "@tiptap/pm/tables";
 import {
   caretCellInfo,
-  caretHeaderPressedState,
   caretTableEl,
   cellAtLogicalColumn,
   computeHandles,
@@ -1397,51 +1396,6 @@ describe("headerPressedState", () => {
     expect(headerPressedState(null as never, 1, 1)).toEqual({});
   });
 
-  it("caretHeaderPressedState walks the table ONCE, not once per question", () => {
-    // The intra-chain duplicate, and it is NOT the cross-caller `caretCellInfo`
-    // duplication the doc declines (three independent callers, each needing its
-    // own memo keyed on document identity). This is one call chain, one table,
-    // one question: `caretCellInfo` walks every cell to resolve the logical
-    // column, and `headerPressedState` must not walk every cell AGAIN.
-    //
-    // Counted, not estimated: instrumenting `row.cells` is the only way to see
-    // a module-private `hasSpans`, and 4x4 gives a small enough number to pin
-    // exactly — 4 from `hasSpans` (one `cells` per row), 1 from `cellIndices`'
-    // unmerged path, 2 from the row half's `cells.length` + `cells[i]`, and 2
-    // from the column half before it breaks on the first non-header row. A
-    // SECOND `hasSpans` makes it 13, not 9 — and the cost scales with
-    // rows × cells on a per-keystroke path.
-    const table = makeTable(4, 4);
-    document.body.appendChild(table);
-    const cell = table.rows[0]!.cells[0];
-    let cellReads = 0;
-    for (const row of table.rows) {
-      const cells = row.cells;
-      Object.defineProperty(row, "cells", {
-        configurable: true,
-        get() {
-          cellReads++;
-          return cells;
-        },
-      });
-    }
-    const editor = {
-      isDestroyed: false,
-      state: {
-        selection: {
-          $from: {
-            depth: 1,
-            node: () => ({ type: { name: "tableCell" } }),
-            before: () => 1,
-          },
-        },
-      },
-      view: { nodeDOM: () => cell },
-    } as never;
-    expect(caretHeaderPressedState(editor)).toEqual({ row: false, column: false });
-    expect(cellReads).toBe(9);
-  });
-
   it("still resolves a logical column across a rowspan (fast path must not fire)", () => {
     // A rowspan on row 1 pushes every later row's cells to the RIGHT, so a
     // DOM index and a logical column diverge from row 2 onward:
@@ -1747,24 +1701,6 @@ describe("headerPressedState", () => {
     expect(body, "the hoisted set is passed through").toMatch(
       /cellAtLogicalColumn\(tableEl\.rows\[i\]!?, col, i, occupiedByRow\[i\]\)/,
     );
-  });
-
-  it("caretHeaderPressedState reads null outside a table", () => {
-    // The keyboard-table half of the bubble: null (render no attribute) when
-    // the caret's cell cannot be located, rather than a throw or a false.
-    const outsideTable = {
-      isDestroyed: false,
-      state: {
-        selection: {
-          $from: { depth: 0, node: () => ({ type: { name: "doc" } }) },
-        },
-      },
-    };
-    expect(caretHeaderPressedState(outsideTable as never)).toBeNull();
-    // A destroyed editor is the other half of the same contract.
-    expect(
-      caretHeaderPressedState({ isDestroyed: true, state: { selection: {} } } as never),
-    ).toBeNull();
   });
 });
 

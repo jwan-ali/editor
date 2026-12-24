@@ -1,7 +1,7 @@
 # Editor slash commands
 
 The `/` popup: `slash-command.svelte.ts` (the tiptap extension, the catalog, the
-filter and the keyboard contract) and `SlashCommandList.svelte` (the list the
+filter and the keyboard contract) and `components/SlashCommandList.svelte` (the list the
 popup mounts). There is no other deep dive for this surface, so the rules below
 are stated once here and the source comments point at this file.
 

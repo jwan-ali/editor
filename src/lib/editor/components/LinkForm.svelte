@@ -4,6 +4,7 @@
 	import type { WithEditor } from '../actions';
 	import { applyLink, openInNewTab, safeRenderableHrefOrNull } from '../link-url';
 	import { focusedChain, lastResortMount, mountFromElement } from '../menu-dom';
+	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import {
 		BUTTON_PROPS,
@@ -20,54 +21,48 @@
 	import TipWrap from './TipWrap.svelte';
 	import FormShell from './FormShell.svelte';
 
+	/**
+	 * The shared link form, rendered by the toolbar's `link` panel (`PanelSwitch`)
+	 * and by the bubble's Edit form (`ContextBubble`). Both edit the SAME drafts, so
+	 * the form takes the store rather than one binding per field.
+	 */
 	let {
-		linkUrl = $bindable(''),
-		linkInput = $bindable<HTMLInputElement | null>(null),
-		linkText = $bindable(''),
-		linkTextInput = $bindable<HTMLInputElement | null>(null),
-		hasLink = false,
-		href = '',
+		bubble,
+		href,
 		withEditor,
 		variant,
 		labels,
 		onclose
 	}: {
-		linkUrl: string;
-		linkInput: HTMLInputElement | null;
-		/** Display text — prefilled from the selection, inserted on a collapsed caret. */
-		linkText: string;
-		linkTextInput: HTMLInputElement | null;
-		/** Whether the target already carries a link (shows Remove). */
-		hasLink?: boolean;
+		/** Owns the drafts, the two bound inputs and "does the target already carry a
+		 * link" (which shows Remove). */
+		bubble: ContextMenuState;
 		/**
-		 * The current href, shown as a clickable "test before applying" link.
+		 * The current href, shown as a clickable "test before applying" link. Only
+		 * the `panel` variant renders it.
 		 *
-		 * Only the `panel` variant renders it — see {@link variant}. It is still a
-		 * plain prop rather than two components because the FIELDS and the submit
-		 * path are identical, and splitting those would duplicate the apply logic
-		 * that is the whole point of having one form.
+		 * REQUIRED, and not defaulted: a prop default is read once, at component
+		 * init, so a form that defaulted it would keep the link the document had when
+		 * it mounted. A required prop makes each caller name its own tracked
+		 * expression.
 		 */
-		href?: string;
+		href: string;
 		withEditor: WithEditor;
 		/**
 		 * WHICH surface this form is on — it selects BEHAVIOUR, not layout, hence a
 		 * string union rather than `compact: boolean`: only `panel` renders the
-		 * "open the current link" anchor, and the `{:else if href …}` arm that guard
-		 * makes unreachable is the visibility the name buys. Cancel is not one of
-		 * the branches — `ImageForm` shows the same control in the same bubble.
+		 * "open the current link" anchor, and the `{:else if currentHref}` arm that
+		 * guard makes unreachable is the visibility the name buys. Cancel is not one
+		 * of the branches — `ImageForm` shows the same control in the same bubble.
 		 */
 		variant: 'panel' | 'bubble';
 		/** The field labels, placeholders and verbs
 		 * (`EditorProps.labels.linkFormControls`). */
 		labels?: EditorLabels;
 		/**
-		 * REQUIRED, and there is no `panel.closeMenu()` fallback.
-		 *
-		 * Do not re-thread `panel` for the close alone: both callers already hold
-		 * a close, and making the callback required removes a prop from two
-		 * components and a hop from the panel's own close. It also makes the
-		 * choice explicit: a bubble collapses its edit form, a panel closes the
-		 * slot.
+		 * REQUIRED, and there is no `panel.closeMenu()` fallback: a bubble collapses
+		 * its edit form, a panel closes the slot, and each caller already holds its
+		 * own close.
 		 */
 		onclose: () => void;
 	} = $props();
@@ -100,8 +95,8 @@
 	// STORE gate (`applyLink` → `safeHrefOrNull`), so a `file:` destination can
 	// still be saved while the open action refuses it. See
 	// docs/details/editor-urls-and-content.md.
-	const typed = $derived(linkUrl.trim() !== '');
-	const openHref = $derived(safeRenderableHrefOrNull(linkUrl));
+	const typed = $derived(bubble.contextLinkUrl.trim() !== '');
+	const openHref = $derived(safeRenderableHrefOrNull(bubble.contextLinkUrl));
 	const canOpen = $derived(openHref !== null);
 	// The SAME two-step gate, for the "test the current link" anchor: the open
 	// action and the field cannot show two spellings of one link.
@@ -145,8 +140,8 @@
 			actionError = LINK_REMOVE_FAILED_MESSAGE;
 			return;
 		}
-		linkUrl = '';
-		linkText = '';
+		bubble.contextLinkUrl = '';
+		bubble.contextLinkText = '';
 		onclose();
 	}
 
@@ -159,7 +154,7 @@
 		if (typed && !canOpen) return LINK_SCHEME_BLOCKED_MESSAGE;
 		// Empty URL clears an existing link; with no link to clear it is a
 		// missing input, not a remove — keep the form open.
-		if (!typed && !hasLink) return LINK_URL_REQUIRED_MESSAGE;
+		if (!typed && !bubble.contextLinkHasLink) return LINK_URL_REQUIRED_MESSAGE;
 		return null;
 	}
 
@@ -170,21 +165,22 @@
 		const invalid = fieldError();
 		if (invalid) {
 			linkError = invalid;
-			linkInput?.focus();
+			bubble.contextLinkInput?.focus();
 			return;
 		}
 		linkError = null;
-		const result = withEditor((editor) => applyLink(editor, linkUrl, linkText), {
-			mutating: true
-		});
+		const result = withEditor(
+			(editor) => applyLink(editor, bubble.contextLinkUrl, bubble.contextLinkText),
+			{ mutating: true }
+		);
 		if (result === false || result === 'failed') {
 			// The ACTION's error, not the URL's. Focus stays on the submit button
 			// the user pressed, which is where the retry is.
 			actionError = LINK_APPLY_FAILED_MESSAGE;
 			return;
 		}
-		linkUrl = '';
-		linkText = '';
+		bubble.contextLinkUrl = '';
+		bubble.contextLinkText = '';
 		onclose();
 	}
 
@@ -194,7 +190,7 @@
 	// would walk the document and land outside a shadow root, so `openInNewTab`
 	// takes its own safe path instead.
 	function formMount(): HTMLElement | DocumentFragment | null {
-		const el: Element | null = linkInput ?? linkTextInput;
+		const el: Element | null = bubble.contextLinkInput ?? bubble.contextLinkTextInput;
 		if (!el) return null;
 		return lastResortMount(mountFromElement(el));
 	}
@@ -220,12 +216,12 @@
 		<TextField
 			id={textId}
 			label={controlName('textLabel')}
-			bind:input={linkTextInput}
-			value={linkText}
+			bind:input={bubble.contextLinkTextInput}
+			value={bubble.contextLinkText}
 			placeholder={controlName('textPlaceholder')}
 			attrs={PLAIN_TEXT_INPUT_ATTRS}
 			oninput={(value) => {
-				linkText = value;
+				bubble.contextLinkText = value;
 				// NOT the URL error: this field cannot make a blocked URL valid.
 				clearActionError();
 			}}
@@ -234,15 +230,15 @@
 		<TextField
 			id={urlId}
 			label={controlName('urlLabel')}
-			bind:input={linkInput}
-			value={linkUrl}
+			bind:input={bubble.contextLinkInput}
+			value={bubble.contextLinkUrl}
 			inputmode="url"
 			placeholder={controlName('urlPlaceholder')}
 			invalid={!!linkError}
 			describedBy={linkError ? errId : undefined}
 			attrs={PLAIN_TEXT_INPUT_ATTRS}
 			oninput={(value) => {
-				linkUrl = value;
+				bubble.contextLinkUrl = value;
 				clearUrlError(value);
 			}}
 			onkeydown={onEscape}
@@ -310,7 +306,7 @@
 				<ExternalLink class="ed-ic" aria-hidden="true"></ExternalLink>
 			</a>
 		{/if}
-		{#if hasLink}
+		{#if bubble.contextLinkHasLink}
 			{@const removeLabel = controlName('remove')}
 			<Button
 				type="button"

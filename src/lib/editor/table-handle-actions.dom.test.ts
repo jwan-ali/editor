@@ -7,7 +7,7 @@
  * resulting button set.
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { createTableHandleActions } from "./table-handle-actions.svelte";
+import { createTableHandleActions } from "./table-handle-actions";
 import { editorMenus, type EditorMenusConfig } from "./editor-menus";
 import type { HandlePosition } from "./table-handles";
 

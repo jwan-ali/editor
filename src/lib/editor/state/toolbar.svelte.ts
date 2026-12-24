@@ -3,7 +3,6 @@
 
 import type { Editor } from "@tiptap/core";
 import type { Component } from "svelte";
-import { createRafCoalescer } from "./raf-coalesce";
 import { createLatch } from "./defer";
 import {
   AlignCenter,
@@ -41,18 +40,17 @@ let isMacMemo: boolean | null = null;
  * every editor on the page mid-hydration — the exact mismatch this flag exists
  * to prevent.
  *
- * The REACTIVE edge is per-instance: `createToolbarState` owns a `$state` of the
- * same name, and its `markPlatformReady` calls this function while setting that
- * edge — one call site, so the two views cannot drift. The value below is what the module-level `kbShortcut` / `ariaShortcut`
- * defaults read — the non-reactive view of a browser-wide fact, which is what it
- * is. `MenuPanel` is the only caller that does not thread an instance formatter,
+ * The REACTIVE edge is per-instance: `createToolbarState` owns a `$state` for the
+ * readiness edge, and its `markPlatformReady` calls `markPlatformKnown` while
+ * setting that edge — one call site, so the two views cannot drift. The value
+ * below is what the module-level `kbShortcut` / `ariaShortcut` defaults read —
+ * the non-reactive view of a browser-wide fact, which is what it is.
+ * `MenuPanel` is the only caller that does not thread an instance formatter,
  * and it is sound: a dropdown panel cannot be OPEN before the editor mounts,
  * because opening one needs a toolbar press or a keyboard shortcut.
  */
 let platformKnown = false;
-export function isPlatformReady(): boolean {
-  return platformKnown;
-}
+
 /** The BROWSER-WIDE half: reset the memoized sniff so the next read
  * re-evaluates, and record that `navigator` is readable.
  *
@@ -442,7 +440,6 @@ export function createToolbarState(getEditor: () => Editor | null) {
   // own declaration reads as one — the same reason
   // `context-menu.svelte.ts` puts its latch next to the module state.
   const latch = createLatch();
-  const coalescer = createRafCoalescer();
 
   // The PER-INSTANCE half of the platform gate. The reactive edge that decides
   // when `Toolbar.svelte` may show `⌘` instead of `Ctrl+` belongs to one editor,
@@ -547,27 +544,12 @@ export function createToolbarState(getEditor: () => Editor | null) {
     readToolbar();
   }
 
-  /** Coalesced to next frame — the rewiring seam for a host that wires the
-   * per-keystroke read itself. NO production caller: `mount-editor.ts`
-   * coalesces `transaction`/`selectionUpdate` through its own shared
-   * `scheduleUiRefresh`, which calls the IMMEDIATE `refreshToolbar` so the
-   * toolbar read and the bubble read land in the same frame. This exists for
-   * the host that replaces the shell, and it is pinned as a name by
-   * `surface.dom.test.ts`.
-   * No latch check inside: `coalescer.destroy()` both cancels the pending
-   * frame and latches, so the body cannot run after teardown. The store's own
-   * latch still guards the immediate `refreshToolbar` above. */
-  function refreshToolbarDeferred() {
-    coalescer.schedule(readToolbar);
-  }
-
   function destroy() {
     latch.close();
-    coalescer.destroy();
     // The reported snapshot goes back to the pre-mount shape, and this store is
     // the one in the family that NEEDS the line: `tb` IS this store's output —
     // the seventeen fields `Toolbar.svelte` renders and
-    // `state/shell.svelte.ts` reads (`current: () => toolbar.tb.color` is what
+    // `state/shell.ts` reads (`current: () => toolbar.tb.color` is what
     // marks the palette's active swatch). The latch closed FIRST, so no
     // refresh can ever republish it, and without this the last live read
     // stayed frozen for the life of the store: a destroyed shell still
@@ -594,7 +576,6 @@ export function createToolbarState(getEditor: () => Editor | null) {
     },
     markPlatformReady,
     refreshToolbar,
-    refreshToolbarDeferred,
     destroy,
     get currentBlock() {
       // The Map, not `BLOCK_TYPES.find(...)`: this getter is read by the

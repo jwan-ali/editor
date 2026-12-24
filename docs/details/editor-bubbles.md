@@ -316,8 +316,8 @@ cannot fail on its own, so a rule change reaches one surface and not the other. 
 takes a `getContainer` GETTER rather than an element: the two callers hold
 something different (a store field, a component-local `$state`), and an element
 would freeze whichever was read first. The table surfaces do not compose it themselves:
-`createTableBubble` (`state/table-bubble.svelte.ts`) composes it once and both hand its
-two halves to `BubbleShell`.
+`createTableBubble` (`state/table-bubble.svelte.ts`) composes it once and
+`components/TableBubble.svelte`, which both render, hands its two halves to `BubbleShell`.
 
 **The teardown is a VERB, because the ORDER is a contract.** The epoch must be bumped
 before anything observable, so an open still awaiting its `tick()` resolves `false`
@@ -488,9 +488,9 @@ transaction closed it one frame later. `openTableMenu` declines when there is no
 split: the row would be one disabled button.
 
 **The header toggles used to be a third consumer and no longer are.** Their `aria-pressed` came
-from `caretHeaderPressedState`, which walks the caret row's cells; the toggles are BAND actions, so
-the selection bubble can no longer render one (see `SELECTION_TABLE_ACTION_IDS`) and that derived is
-gone with them. `TableHandles` still computes the same answer for its own bubble.
+from a walk of the caret row's cells; the toggles are BAND actions, so the selection bubble can no
+longer render one (see `SELECTION_TABLE_ACTION_IDS`) and that derived is gone with them.
+`TableHandles` computes the answer for its own bubble with `headerPressedState`.
 
 **What carried them before was an accident.** Every caret move that could change
 the answer also rewrote `bubble.contextMenu`, so those deriveds were dragged
@@ -516,7 +516,7 @@ therefore cannot be showing a frame the rest of the chrome has already passed.
 **It is OWNED BY THE SHELL, not by the bubble.** The counter is an editor-wide signal — the
 bubble's editor-reading deriveds and `state/more-below.svelte.ts`'s content-edge effect both read it — but it
 was created inside `context-menu.svelte.ts`, so its lifetime ended with a surface it is not about
-and every consumer had to reach through `bubble` to find it. `shell.svelte.ts` now creates it beside
+and every consumer had to reach through `bubble` to find it. `shell.ts` now creates it beside
 `panel`/`toolbar` and passes it in; `mount-editor.ts` still bumps through `bubble.bumpCaretTick()`
 and `ContextBubble` still reads `bubble.caretTick`, because both hold that handle, and the opt is
 optional so a host driving this store alone from the `internals` seam keeps working — there the
@@ -607,7 +607,7 @@ button snippet read it again, and `disabledReason` re-read it internally — and
 caret tick while open. `rowStates` (`ContextBubble`) is one `state(id)` per row per render, and
 the palette branch, the button branch and the tip all read from it. The individual predicates
 stay for the preview card and the click guard, which ask about a single id. Cut on the same
-boundary as `table-handle-actions.svelte.ts`: what moved is what has no browser in it, and
+boundary as `table-handle-actions.ts`: what moved is what has no browser in it, and
 what stayed is what does. The component keeps every `$derived` (`actions`, `tableActions`,
 `headerState`, `liveTargetUrl`) and passes them as GETTERS.
 

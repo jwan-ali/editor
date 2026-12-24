@@ -338,8 +338,8 @@ the input** rather than only in the submit handler. Custom upload results are va
 upload URLs are checked before insertion, and focus is not stolen when the user has moved
 elsewhere.
 
-**The URL gate is `isFetchableImageUrl`, not the looser `isHttpOrRootRelativeUrl`**, and all three
-sites say so. The looser predicate admits a same-page `#fragment` — a `#` prefix is one of the four
+**The URL gate is `isFetchableImageUrl`, not the looser link gate `isSafeHref`**, and all three
+sites say so. The link gate admits a same-page `#fragment` — a `#` prefix is one of the four
 shapes `isRelativeRef` accepts, because it is the correct href for a jump link — but an image `src`
 of `#x` resolves against the document URL exactly as `<img src="">` does, so the browser
 re-requests the page the reader is already on and tries to decode it as an image. This is the only

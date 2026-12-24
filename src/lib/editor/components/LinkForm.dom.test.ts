@@ -3,11 +3,10 @@
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { mount, unmount, tick } from "svelte";
 import type { ComponentProps } from "svelte";
-import { resolve } from "node:path";
 import LinkForm from "./LinkForm.svelte";
+import { createContextMenuState } from "../state/context-menu.svelte";
 import { createPanelState } from "../state/panel.svelte";
 import type { WithEditor } from "../actions";
-import { readSource } from "../testing/read-source";
 
 describe("LinkForm", () => {
   // Every case mounts into `document.body` and queries it, so a leaked mount
@@ -27,10 +26,8 @@ describe("LinkForm", () => {
     mountTracked(LinkForm, {
       target: document.body,
       props: {
-        linkUrl: "/kb/page",
-        linkInput: null,
-        linkText: "Page",
-        linkTextInput: null,
+        bubble: makeBubble("/kb/page"),
+        href: "",
         withEditor,
         variant: "panel",
         onclose: close,
@@ -51,10 +48,8 @@ describe("LinkForm", () => {
     mountTracked(LinkForm, {
       target: document.body,
       props: {
-        linkUrl: "/kb/page",
-        linkInput: null,
-        linkText: "Page",
-        linkTextInput: null,
+        bubble: makeBubble("/kb/page"),
+        href: "",
         withEditor: () => false,
         variant: "panel",
         onclose: close,
@@ -226,10 +221,8 @@ describe("LinkForm", () => {
     mountTracked(LinkForm, {
       target: document.body,
       props: {
-        linkUrl: "/kb/page",
-        linkInput: null,
-        linkText: "Page",
-        linkTextInput: null,
+        bubble: makeBubble("/kb/page"),
+        href: "",
         withEditor: () => true,
         variant: "panel",
         onclose: close,
@@ -263,6 +256,21 @@ describe("LinkForm", () => {
     expect(urlIds.every((id) => id.length > 0)).toBe(true);
   });
 
+  /** The REAL store the form edits, seeded the way `openLinkForm` leaves it. */
+  function makeBubble(url: string, hasLink = false) {
+    const bubble = createContextMenuState({
+      getEditor: () => null,
+      getContainerEl: () => null,
+      getReadonly: () => false,
+      getOpenMenu: () => null,
+    });
+    unsubscribes.push(() => bubble.destroy());
+    bubble.adoptLinkMirror(url, hasLink);
+    bubble.contextLinkUrl = url;
+    bubble.contextLinkText = "Page";
+    return bubble;
+  }
+
   function mountTracked(
     component: typeof LinkForm,
     options: { target: Element; props: ComponentProps<typeof LinkForm> },
@@ -286,14 +294,11 @@ describe("LinkForm", () => {
     mountTracked(LinkForm, {
       target: document.body,
       props: {
-        linkUrl,
-        linkInput: null,
-        linkText: "Page",
-        linkTextInput: null,
+        bubble: makeBubble(linkUrl, extra.hasLink),
+        href: "",
         withEditor: withEditorSpy,
         variant: "panel",
         onclose: close,
-        ...extra,
       },
     });
     await tick();
@@ -308,49 +313,4 @@ describe("LinkForm", () => {
     );
     await tick();
   }
-});
-
-// The `bind:` list is the fence's subject, and it has to be read from the
-// SOURCE of both components: Svelte's `bind:` is resolved at runtime, so a
-// wrapper that omits a target leaves that field's state at its default silently.
-describe("LinkForm is rendered from exactly one place", () => {
-  // Repo-relative, because the two components live at DIFFERENT depths
-  // (`Editor.svelte` is a module root, the rest are in `components/`).
-  const src = (name: string): string =>
-    readSource(resolve(process.cwd(), "src/lib/editor", name))
-      .replace(/<!--[\s\S]*?-->/g, "")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^[^\S\n]*\/\/.*$/gm, "");
-
-  it("the wrapper binds every $bindable prop LinkForm declares", () => {
-    // The teardown list is written from the COMPONENTS, so a bindable added
-    // here and forgotten by the wrapper leaves the second surface's draft stale
-    // forever.
-    const form = src("components/LinkForm.svelte");
-    const bindables = new Set(
-      [...form.matchAll(/(\w+)\s*=\s*\$bindable/g)].map((m) => m[1] as string),
-    );
-    expect(bindables.size).toBeGreaterThanOrEqual(4);
-    const wrapper = src("components/BubbleLinkForm.svelte");
-    for (const name of bindables) {
-      expect(wrapper, `BubbleLinkForm must bind ${name}`).toContain(`bind:${name}=`);
-    }
-  });
-
-  it("no second component renders LinkForm directly", () => {
-    // A new caller rendering `<LinkForm>` has to re-inline the four
-    // two-way binds by hand, which is the duplication this wrapper exists
-    // to remove — so it is an error, not a style note.
-    const offenders: string[] = [];
-    for (const name of [
-      "components/ContextBubble.svelte",
-      "Editor.svelte",
-      "components/FindPanel.svelte",
-      "components/ImageForm.svelte",
-    ]) {
-      const body = src(name);
-      if (/<LinkForm[\s>]/.test(body)) offenders.push(name);
-    }
-    expect(offenders).toEqual([]);
-  });
 });

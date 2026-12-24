@@ -430,7 +430,7 @@
 	label: string;
 	active?: boolean;
 	children: Snippet;
-	/** Extra class beside `ed-trig` — `ed-trig--lbl` for the two triggers whose
+	/** Extra class beside `ed-trig` — `ed-trig--label` for the two triggers whose
 	 * children already carry visible text. */
 	extraClass?: string;
 	shortcut?: ShortcutId;
@@ -505,7 +505,7 @@
 >
 	{#snippet blockTypeChildren()}<toolbar.currentBlock.icon class="ed-ic" aria-hidden="true"
 		></toolbar.currentBlock.icon>{toolbar.currentBlock.label}<ChevronDown
-			class="ed-ic-s"
+			class="ed-ic ed-ic--sm"
 			aria-hidden="true"
 		></ChevronDown>{/snippet}
 	{#snippet textColorChildren()}<Palette class="ed-ic" aria-hidden="true"></Palette>{/snippet}
@@ -513,7 +513,7 @@
 		></Highlighter>{/snippet}
 	{#snippet linkChildren()}<Link class="ed-ic" aria-hidden="true"></Link>{/snippet}
 	{#snippet alignChildren()}<toolbar.currentAlign.icon class="ed-ic" aria-hidden="true"
-		></toolbar.currentAlign.icon><ChevronDown class="ed-ic-s" aria-hidden="true"
+		></toolbar.currentAlign.icon><ChevronDown class="ed-ic ed-ic--sm" aria-hidden="true"
 		></ChevronDown>{/snippet}
 	{#snippet findChildren()}<Search class="ed-ic" aria-hidden="true"></Search>{/snippet}
 	{#snippet tableChildren()}<Table2 class="ed-ic" aria-hidden="true"></Table2>{/snippet}
@@ -539,7 +539,7 @@
 		label: blockTypeLabel,
 		active: toolbar.tb.blockType !== 'paragraph',
 		children: blockTypeChildren,
-		extraClass: 'ed-trig--lbl',
+		extraClass: 'ed-trig--label',
 		accessibleLabel: `${blockTypeLabel}: ${toolbar.currentBlock.label}`,
 		haspopup: ARIA_HASPOPUP(toolbar.blockTypeItems.length)
 	})}
@@ -617,7 +617,7 @@
 		label: alignLabel,
 		active: toolbar.tb.align !== 'left',
 		children: alignChildren,
-		extraClass: 'ed-trig--lbl',
+		extraClass: 'ed-trig--label',
 		accessibleLabel: `${alignLabel}: ${toolbar.currentAlign.label}`,
 		haspopup: ARIA_HASPOPUP(toolbar.alignItems.length)
 	})}

@@ -143,16 +143,16 @@ any length.
 
 They are deliberately three, not one ladder, and the differences are the point.
 
-| Gate                      | Accepts                                                    | Where                                                          |
-| ------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------- |
-| `isSafeHref`              | allowlisted scheme + relative, including protocol-relative | `link-url.ts` — the link/navigation shape                      |
-| `isHttpOrRootRelativeUrl` | `https`/root-relative only; rejects `//host/…`             | `link-url.ts` — the image `src` shape                          |
-| `safeHrefOrNull`          | reject the scheme, THEN normalize                          | `link-url.ts` — the two-step gate every href-writing path uses |
+| Gate                  | Accepts                                                    | Where                                                          |
+| --------------------- | ---------------------------------------------------------- | -------------------------------------------------------------- |
+| `isSafeHref`          | allowlisted scheme + relative, including protocol-relative | `link-url.ts` — the link/navigation shape                      |
+| `isFetchableImageUrl` | `http(s)` or relative; rejects `//host/…` and `#anchor`    | `link-url.ts` — the image `src` shape                          |
+| `safeHrefOrNull`      | reject the scheme, THEN normalize                          | `link-url.ts` — the two-step gate every href-writing path uses |
 
 `isSafeHref` deliberately allows protocol-relative links (a navigation the user can see and back
 out of), while an `<img src>` is a silent subresource fetch that would leak the reader's IP and
-Referer — so `isHttpOrRootRelativeUrl` rejects `//host/…`. The upload/insert path uses the
-stricter sibling for both the returned URL and the JSON body.
+Referer — so `isFetchableImageUrl` rejects `//host/…`. The upload/insert path uses it for both the
+returned URL and the JSON body.
 
 **`isSafeHref` answers for STORAGE; `isRenderableHref` answers for RENDERING and OPENING, and the
 two differ by exactly one protocol.** `file:` is in the store allowlist so a typed local path
@@ -203,10 +203,10 @@ test in front of tiptap's own helper, so a non-string href takes tiptap's "rejec
 redundant: the walk is the cheaper, earlier rejection, and the only one that rejects rather than
 neutralises. See [editor-safe-content.md](editor-safe-content.md).
 
-**Read `isHttpOrRootRelativeUrl`'s docstring before "fixing" its name:** it is named for the_shape_ it accepts rather than for an origin comparison — it deliberately permits any `https`
-host, so a CDN or absolute asset URL still works. The shared `isRelativeRef` prefix set also
-admits `#anchor`, `./x` and `../x`, and callers rely on all three; they resolve same-origin, so
-the third-party leak the predicate exists to stop is still stopped.
+**`isFetchableImageUrl` judges the _shape_, not the origin:** it deliberately permits any `https`
+host, so a CDN or absolute asset URL still works. The `isRelativeRef` prefix set it shares with
+the link gate also admits `./x` and `../x`, which resolve same-origin, so the third-party leak the
+predicate exists to stop is still stopped. `#anchor` is in that set too and is taken back off.
 
 **Reading `isSafeHref` at all three gates quietly lets a protocol-relative image through**, while
 each docstring claims otherwise — the WordPress importer's `safeRemoteUrl` does

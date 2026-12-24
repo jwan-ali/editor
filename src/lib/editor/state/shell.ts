@@ -22,7 +22,7 @@ import type { Editor } from "@tiptap/core";
 import type { EditorMenusConfig } from "../editor-menus";
 import { createEditorActions, runSettled } from "../actions";
 import { ACTION_FAILED_MESSAGE, TEXT_COLORS, HIGHLIGHT_COLORS, PALETTE_LABELS } from "../constants";
-import { createPanelState, isCtxPaletteMenu, type PaletteId, type MenuId } from "./panel.svelte";
+import { createPanelState, isCtxPaletteMenu, type PaletteId } from "./panel.svelte";
 // Re-exported for `PanelSwitch.svelte`, which types the `palettes` record it is
 // handed. The id is declared in `panel.svelte.ts` (which owns the `MenuId`
 // vocabulary) and there is deliberately no second copy of the four names here.

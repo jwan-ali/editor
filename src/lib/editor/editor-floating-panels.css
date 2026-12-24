@@ -25,7 +25,7 @@
 .ed-bubble {
   box-shadow: var(--ed-shadow-pop);
 }
-/* (Shared @keyframes ed-pop-in lives in tokens.css — same 130ms fade/scale
+/* (Shared @keyframes ed-pop-in lives in tokens.css — same fade/scale
    the slash popup and the bubble use. The tooltip below keeps its own, from
    scale 0.95.) */
 .ed-panel {
@@ -110,21 +110,7 @@
   flex-direction: column;
   gap: var(--ed-gap);
   padding: var(--ed-pad-sm) var(--ed-pad-md, 0.625rem);
-  /* Every control in the bar runs one notch under the 2rem panel default, so
-	   all three rows share a height line. It is an INHERITED token rather than a
-	   descendant rule: the base button rules in `editor-chrome.css` read
-	   `--ed-btn-h`, so the bar no longer has to out-rank them to size its own
-	   controls. */
-  /* No fallback: `--ed-ctl-h` declares its own default in `tokens.css`, and a
-	   second copy of `1.7rem` here is the definition-with-two-homes this file
-	   removes elsewhere. */
-  --ed-btn-h: var(--ed-ctl-h);
 }
-/* Square ICON buttons only. `width` used to share a selector list with
-	   `button.ed-btn--find` — a TEXT control — so Replace / Replace all were
-	   clamped to 1.7rem and their labels spilled out of their border (the base
-	   rule's `min-width` set the box, not the label). Keep `width` here and
-	   `height` on the inherited token above. */
 /* Palette panel and the Word-style table size picker (a square grid whose
    highlighted rectangle previews the inserted table). Grouped because the two
    rules are byte-identical; one selector list keeps the shared `fit-content`
@@ -143,8 +129,8 @@
 	   custom property only resolves where it is DECLARED — so a host rendering
 	   this grid outside those four roots got `grid-template-columns: none`, i.e. a
 	   silent single-column grid, with no fallback to catch it. `TableGrid.svelte`
-	   also sets it inline, which shadows this either way. Same treatment as
-	   `--ed-ctl-h`, and the fallback fence checks the value.
+	   also sets it inline, which shadows this either way. The fallback fence
+	   checks the value.
 
 	   The TRACK length needs its own fallback for the same reason: `--ed-target`
 	   is declared on the same four roots, and a BARE read of it makes the whole
@@ -203,7 +189,7 @@ button.ed-tcell.is-on {
     border-color: color-mix(in srgb, var(--ed-primary) 45%, transparent);
   }
 }
-.ed-tgrid-lbl {
+.ed-tgrid-label {
   margin-top: var(--ed-pad-xs, 0.375rem);
   padding-top: var(--ed-pad-xs, 0.375rem);
   border-top: 1px solid var(--ed-border);
@@ -273,7 +259,7 @@ button.ed-item.is-on {
   background: var(--ed-accent-bg);
   color: var(--ed-accent-fg);
 }
-.ed-item-lbl {
+.ed-item-label {
   flex: 1;
 }
 .ed-pal {
@@ -386,8 +372,7 @@ button.ed-clear.is-on {
    the three forms: no `display: flex` (so the Cancel/Apply children ran inline
    on a whitespace text node rather than in a gapped row), no `justify-content:
    flex-end` (so a 16rem form's row sat left-aligned beside the right-aligned
-   link dialog's), and none of the three `--ed-ctl-h` normalizations below —
-   leaving 2rem buttons against a 1.7rem input.
+   link dialog's), and no height for the open-link anchor.
 
    The class is module-private and emitted only by `FormShell.svelte`, so
    un-scoping it cannot reach anything else. If the compact form is later meant
@@ -399,36 +384,14 @@ button.ed-clear.is-on {
   justify-content: flex-end;
   gap: var(--ed-gap-lg);
 }
-/* Action-row normalization: the row sits flush with the `--ed-ctl-h` inputs.
-   Apply/Cancel (`ed-btn--sm`) and the open/remove icon buttons are 2rem by
-   default while the toolbar `ed-form-open` anchor is already 1.75rem — scope
-   the whole row to the input height (same rhythm as the find bar) and restore
-   the text buttons' min-width, which a `.ed-form > .ed-btn` rule does not
-   reach because the buttons live inside `.ed-form-row`. */
-/* The two ICON-SIZED children share the height line, so it is written once:
-   the `.ed-btn--icon` and `.ed-form-open` rules are one rule with two
-   subjects, and the pair below differs only by its `flex-shrink`. */
-/* DESCENDANT, not child — and the wrapper is why. `LinkForm`'s bubble variant
-   wraps its open-link button in `TipWrap`, which renders
-   `span.ed-tbc > span.ed-tbc-inner > button`, so a `>` combinator missed it:
-   the rule's own comment names "the open/remove icon buttons" as targets, and
-   one of the two it names could never match. It kept `--ed-ctl-panel` (2rem)
-   while every sibling in the row normalized to `--ed-ctl-h` (1.7rem). The
-   descendant form reaches it, and `.ed-tbc-inner` is `display: contents`
-   (`TipWrap.svelte` documents this), so nothing shifts visually for the
-   controls that WERE matching — the box is the same one either way.
-   Widening the combinator is safe here because `.ed-form-row` holds only the
-   form's own action snippet. */
+/* The open-link anchor is the one control in the row the kit does not draw, so it
+   takes the kit fields' height here. A DESCENDANT selector, not a child one, so it
+   still matches if the anchor gets the `TipWrap` its button twin already has
+   (`span.ed-tbc > span.ed-tbc-inner`). */
 .ed-form-row .ed-form-open {
   width: var(--size-input-md);
   height: var(--size-input-md);
 }
-.ed-form-row .ed-btn--icon {
-  flex-shrink: 0;
-}
-/* Apply/Cancel keep the same height and restore the text buttons' min-width,
-   which a `.ed-form > .ed-btn` rule does not reach because the buttons live
-   inside `.ed-form-row`. */
 /* Rejected-protocol message (LinkForm): full-width row below the inputs. */
 .ed-form-err {
   flex-basis: 100%;
@@ -462,10 +425,9 @@ button.ed-clear.is-on {
   align-items: center;
   gap: var(--ed-gap-xs);
 }
-/* Scoped like every other utility in the module (`.tiptap-wrap .ed-w-40` and
-   friends above). It was bare, and a bare `ed-*` utility is exactly what once
-   shadowed Tailwind's responsive `hidden lg:block` and made the KB layout vanish
-   a second after load. Every use is inside the editor's own chrome, which is
+/* Scoped like every other utility in the module (`.tiptap-wrap .ed-grow`). It was
+   bare, and a bare `ed-*` utility is exactly what once shadowed Tailwind's
+   responsive `hidden lg:block` and made the KB layout vanish a second after load. Every use is inside the editor's own chrome, which is
    what makes the wrap scope sufficient as well as correct.
 
    `.ed-grow` is scoped the same way in `editor-chrome.css`.
@@ -491,7 +453,7 @@ button.ed-clear.is-on {
   /* The input's right clearance, so typed text never slides under the toggles
 	   that float inside the field's right edge. ONE token, because the base and
 	   coarse-pointer values are one piece of geometry: the arithmetic, so it can
-	   be CHECKED rather than trusted — each toggle is the `.ed-ic-s` glyph
+	   be CHECKED rather than trusted — each toggle is the `.ed-ic--sm` glyph
 	   (0.75rem) + its own side padding (0 0.25rem) + the 1px border on each side
 	   ≈ 1.375rem; three of those plus two 2px gaps and the 0.375rem right offset
 	   rounds to 5rem. The coarse-pointer block widens the toggles to 0 0.375rem of

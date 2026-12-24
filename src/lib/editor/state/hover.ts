@@ -7,10 +7,8 @@
 // deliberately named `hover.ts` and not `hover.svelte.ts`.
 //
 // On the extension itself: `.svelte.ts` is what the Svelte compiler processes,
-// so a file that USES runes must carry it. It is not a declaration that runes
-// are present — `shell.svelte.ts` is also a plain module today and keeps the
-// extension. The useful reading is the one-way version: no runes is fine either
-// way, runes are fine only with it.
+// so a file that USES runes must carry it, and one without runes does not.
+// `shell.ts` is plain for the same reason.
 //
 // See docs/details/editor-bubbles.md §The hover tracker.
 

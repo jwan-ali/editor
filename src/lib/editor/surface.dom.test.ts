@@ -199,7 +199,6 @@ const REWIRING_SEAMS = [
   "isCellSelection",
   "spanningCellTarget",
   "headerPressedState",
-  "caretHeaderPressedState",
   "safeHrefOrNull",
   "isSafeImageSource",
   "isStorableImageSource",
@@ -413,7 +412,6 @@ const ALSO_PINNED = [
   "abortUploadLock",
   "isImageUploadingRow",
   "sanitizeImageAlt",
-  "isHttpOrRootRelativeUrl",
   "markdownDestination",
   "markdownTitle",
   "markdownAlt",
@@ -422,7 +420,6 @@ const ALSO_PINNED = [
   "isSafeHref",
   "normalizeUrl",
   "openInNewTab",
-  "isPlatformReady",
   "markPlatformKnown",
   "isPromiseResult",
   "sameContextTarget",
@@ -1046,38 +1043,6 @@ describe("internals rewiring seam", () => {
     // `internals` (asserted above).
     expect(publicSurface).not.toHaveProperty("SafeLink");
     expect(internals).toHaveProperty("SafeLink");
-  });
-
-  it("reaches the *Deferred refresh seam structurally, and the pair stays a pair", () => {
-    // The two per-keystroke coalescing helpers have NO production caller —
-    // `mount-editor.ts` coalesces `transaction`/`selectionUpdate` through its
-    // own shared frame so the bubble and toolbar reads land together. They
-    // are the rewire seam for a host that replaces the shell, and they are
-    // reachable ONLY through the factory return types: nothing else in the
-    // repo references the exposure lines, so deleting one is silent, and
-    // `REWIRING_SEAMS` above cannot see a store member at all.
-    const toolbar: Record<string, unknown> = internals.createToolbarState(() => null);
-    const bubble: Record<string, unknown> = internals.createContextMenuState({
-      getEditor: () => null,
-      getContainerEl: () => null,
-      getReadonly: () => false,
-      getOpenMenu: () => null,
-    });
-    for (const [store, name] of [
-      [toolbar, "refreshToolbarDeferred"],
-      [bubble, "refreshContextMenuDeferred"],
-    ] as const) {
-      expect(typeof store[name], name).toBe("function");
-      // …and its immediate sibling, or a host that swaps one for the other
-      // has no seam to reach.
-      expect(typeof store[name.replace("Deferred", "")], name.replace("Deferred", "")).toBe(
-        "function",
-      );
-    }
-    // Both are covered by their own state tests; neither may leave a queued
-    // frame behind on teardown.
-    (toolbar.destroy as () => void)();
-    (bubble.destroy as () => void)();
   });
 
   it("does not re-export the runtime language catalog (barrel owns it)", () => {
@@ -1965,7 +1930,7 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
     storeRequiresLatch("state/table-grid.svelte.ts", { withLatch: true });
 
     const shell = walkModule([".ts"], { includeServer: false }).find(
-      (f) => f.rel === "state/shell.svelte.ts",
+      (f) => f.rel === "state/shell.ts",
     );
     const shellBody = blankSourceComments(shell!.source);
     // It has no field of its own to release, so what it must do is call the

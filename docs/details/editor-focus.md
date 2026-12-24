@@ -650,10 +650,8 @@ reading.
 into one shared rAF (`scheduleUiRefresh` calling the immediate
 `refreshContextMenu`/`refreshToolbar`): selection changes always ride a transaction in
 tiptap, so an immediate read per event would probe every mark (and re-run `coordsAtPos`)
-twice per keystroke. The `*Deferred` variants have no production caller and are the
-rewire seam for a host that replaces the shell; they are reachable only STRUCTURALLY,
-through the `ToolbarState`/`ContextMenuState` return types, so `surface.dom.test.ts`
-instantiates both factories and asserts each `*Deferred` **and** its immediate sibling.
+twice per keystroke. A host that replaces the shell does the same with `createRafCoalescer`,
+which is on `internals`.
 
 ## The reactive edge the `editor` prop does not provide
 

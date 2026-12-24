@@ -14,11 +14,9 @@
 		composedElementFromEvent,
 		eventInsideContainer,
 		isDetached,
-		pressIsForEditor,
 		scrollMovesContainer,
 		selectElement
 	} from '../menu-dom';
-	import { handleEscape } from '../roving';
 	import {
 		ACTION_FAILED_MESSAGE,
 		BAND_ACTION_DONE_MESSAGE,
@@ -35,7 +33,7 @@
 	import { createRafCoalescer } from '../state/raf-coalesce';
 	import { cellActionTarget, spanningCellTarget, type CellActionTarget } from '../table-handles';
 	import BubbleButton from './BubbleButton.svelte';
-	import BubbleShell from './BubbleShell.svelte';
+	import TableBubble from './TableBubble.svelte';
 
 	// The merge/split handle, on demand. See docs/details/editor-tables.md §Merge and split.
 	let {
@@ -184,10 +182,7 @@
 	}
 
 	function onDocKeyDown(e: KeyboardEvent) {
-		if (!bubble.isOpen) return;
-		const target = composedElementFromEvent(e);
-		if (bubble.el?.contains(target) || !pressIsForEditor(target, getContainerEl?.())) return;
-		handleEscape(e, () => bubble.close(), null);
+		bubble.onDocKeyDown(e, getContainerEl?.(), bubble.close);
 	}
 
 	function onHandleClick(e: MouseEvent) {
@@ -200,8 +195,6 @@
 		// `detail === 0` is a keyboard activation: focus the bubble next frame.
 		bubble.open(e.currentTarget as HTMLElement, e.detail === 0);
 	}
-
-	const { onFocusIn: onBubbleFocusIn, onFocusOut: onBubbleFocusOut } = bubble;
 
 	/** A hover target is selected first, so the action splits THAT cell. Teardown precedes the await. */
 	async function act(action: MenuAction) {
@@ -261,35 +254,23 @@
 		onfocus={() => (handleFocused = true)}
 		onfocusout={onHandleFocusOut}
 	></button>
-	{@const placement = bubble.placement}
-	{#if placement}
-		{@const arm = target.arm}
-		<BubbleShell
-			bind:element={bubble.el}
-			extraClass="tbl-bubble"
-			id={bubble.ids.uid ?? undefined}
-			tabindex={-1}
-			label={labels?.cellActions ?? CELL_ACTIONS_LABEL}
-			below={placement.below}
-			left={placement.left}
-			top={placement.top}
-			unmeasured={placement.unmeasured}
-			pointer="stop"
-			onfocus={onBubbleFocusIn}
-			onfocusout={onBubbleFocusOut}
-			keys={{ container: bubble.el, close: () => bubble.close(), focusDocument }}
-		>
-			{#each actions as a (a.id)}
-				<!-- The registry label is state-independent ("Merge or split cells");
-				     the handle knows which arm applies, so the button names it. -->
-				{@const label = actionLabel(arm, a.label)}
-				<BubbleButton
-					action={{ ...a, label, icon: arm === 'split' ? TableCellsSplit : a.icon }}
-					{label}
-					dataTip={label}
-					onclick={() => fireAndForget(act(a))}
-				/>
-			{/each}
-		</BubbleShell>
-	{/if}
+	{@const arm = target.arm}
+	<TableBubble
+		{bubble}
+		label={labels?.cellActions ?? CELL_ACTIONS_LABEL}
+		onclose={bubble.close}
+		{focusDocument}
+	>
+		{#each actions as a (a.id)}
+			<!-- The registry label is state-independent ("Merge or split cells");
+			     the handle knows which arm applies, so the button names it. -->
+			{@const label = actionLabel(arm, a.label)}
+			<BubbleButton
+				action={{ ...a, label, icon: arm === 'split' ? TableCellsSplit : a.icon }}
+				{label}
+				dataTip={label}
+				onclick={() => fireAndForget(act(a))}
+			/>
+		{/each}
+	</TableBubble>
 {/if}

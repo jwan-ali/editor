@@ -237,8 +237,8 @@ Timing and stacking constants (`HOVER_CLOSE_GRACE_MS`, `TOOLTIP_DELAY_MS`,
 `TOUCH_FOCUS_QUIET_MS`, `SLASH_POPUP_Z_INDEX`) are named exports, not scattered literals, as are
 the surface gaps and tooltip width-estimate weights (`PANEL_GAP_PX`, `BUBBLE_GAP_PX`,
 `TABLE_BUBBLE_OFFSET_PX`, `TOOLTIP_GAP_PX`, `TOOLTIP_MAX_WIDTH_PX`). `TOOLTIP_MAX_WIDTH_PX`
-is the px mirror of the `--ed-tip-max-w` token — the estimate below it is px arithmetic while
-the pill's cap is CSS, so the two halves name each other in `placement.ts`. `COPY_FLASH_MS` is
+is the px twin of the kit's `--size-tooltip-max`, which caps the pill itself; it is used in the
+estimate made before the pill renders, and `placement.dom.test.ts` compares the two. `COPY_FLASH_MS` is
 deliberately NOT here — it is a copy-UI duration owned by `clipboard.ts`, and this module is
 geometry. Gap
 parameters are plain `number` (the old `AnchorGap` alias implied a branded type it never was and
@@ -261,8 +261,8 @@ literal anyway**, so the value had two homes and the class was the one nobody us
 
 Five tokens (`--ed-fs-xs`, `--ed-fs-sm`, `--ed-lh-sm`, `--ed-fw-medium`, `--ed-gap`) now cover 48
 sites, all inside the module and all with the four token scopes in their ancestry, so they carry no
-fallback. `--ed-ctl-h` and `--ed-tgrid-size` are the two that DO carry a fallback, and they are
-the two read on a surface a host can mount outside the wrap.
+fallback. `--ed-tgrid-size` is the one that DOES carry a fallback, because it is read on a surface
+a host can mount outside the wrap.
 
 ## The sticky toolbar and the document clamp
 

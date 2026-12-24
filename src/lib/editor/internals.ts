@@ -37,7 +37,7 @@ export {
   // The value type of `shell.palettes`. A host building its own palette panel
   // has to describe one to type its own prop.
   type PaletteConfig,
-} from "./state/shell.svelte";
+} from "./state/shell";
 export {
   createPanelState,
   // The palette VOCABULARY, not just the factory. `PALETTE_IDS` is the single
@@ -62,12 +62,7 @@ export { createToolbarState, type ToolbarState } from "./state/toolbar.svelte";
 // the page back to neutral `Ctrl`/`Control` labels with no way to recover.
 // Tests import it from `./state/toolbar.svelte` directly, which is where it
 // belongs.
-export {
-  kbShortcut,
-  ariaShortcut,
-  isPlatformReady,
-  markPlatformKnown,
-} from "./state/toolbar.svelte";
+export { kbShortcut, ariaShortcut, markPlatformKnown } from "./state/toolbar.svelte";
 export {
   createFindState,
   FIND_DEBOUNCE_MS,
@@ -156,11 +151,9 @@ export {
   isCellSelection,
   spanningCellTarget,
   mergeOrSplitEnabled,
-  // The header-toggle `aria-pressed` walk, shared by the two bubbles (the
-  // band-scoped and caret-scoped forms). A host rendering its own table
+  // The header-toggle `aria-pressed` walk. A host rendering its own table
   // actions needs it to give those toggles a state at all.
   headerPressedState,
-  caretHeaderPressedState,
   tableHandleCommands,
   // The MOVE half: an absolute band reorder (the drag path and the four band
   // actions' one-step wrappers), and the hit test that turns a pointer position
@@ -362,7 +355,6 @@ export { SafeLink } from "./safe-link";
 // this rewiring seam, which is where a host composing its own shell looks.
 export {
   isSafeHref,
-  isHttpOrRootRelativeUrl,
   safeHrefOrNull,
   normalizeUrl,
   openInNewTab,
@@ -538,7 +530,7 @@ export {
   missingContextTypeWarning,
   resolveMenuActionsMemo,
   // The guarded "which ids does this section carry" answer. Carried because
-  // `table-handle-actions.svelte.ts` had NO shape guard of its own and asked
+  // `table-handle-actions.ts` had NO shape guard of its own and asked
   // this question directly, so a partial host config threw inside a
   // `$derived`.
   // Anything re-deriving a menu from a host config reads it here instead.

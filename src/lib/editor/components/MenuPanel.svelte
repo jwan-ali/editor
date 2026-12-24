@@ -164,7 +164,7 @@
 		<!-- `tabindex="-1"` so the shared focus-on-open contract can put focus IN
 		     the panel for an empty catalog; nothing is claimed about it being a
 		     control. -->
-		<div class="ed-item-lbl ed-item--empty" tabindex="-1">{MENU_EMPTY_MESSAGE}</div>
+		<div class="ed-item-label ed-item--empty" tabindex="-1">{MENU_EMPTY_MESSAGE}</div>
 	{:else}
 		{#each items as item (item.key)}
 			{@const active = item.key === activeKey}
@@ -182,11 +182,12 @@
 				<span aria-hidden="true" class="ed-ic-wrap"
 					><item.icon class="ed-ic ed-dim"></item.icon></span
 				>
-				<span class="ed-item-lbl">{item.label}</span>
+				<span class="ed-item-label">{item.label}</span>
 				{#if active}
 					<span aria-hidden="true" class="ed-ic-wrap"><Check class="ed-ic"></Check></span>
 				{:else}
-					<span class="ed-ic ed-ic-sp" aria-hidden="true"></span>
+					<!-- Holds the checkmark's place, so every row stays aligned. -->
+					<span class="ed-ic" aria-hidden="true"></span>
 				{/if}
 			</button>
 		{/each}

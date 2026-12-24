@@ -4,7 +4,6 @@ import {
   HIGHLIGHT_COLORS,
   IMAGE_COMMAND_TITLE,
   MAX_IMAGE_BYTES,
-  MAX_IMAGE_MB,
   PALETTE_IDS,
   PLAIN_TEXT_INPUT_ATTRS,
   PROSE_INPUT_ATTRS,
@@ -77,11 +76,7 @@ describe("vocabulary lists are frozen at runtime", () => {
 });
 
 describe("size constants", () => {
-  it("MAX_IMAGE_MB is the byte cap divided, and the message quotes the byte cap", () => {
-    // `MAX_IMAGE_MB` is on the PUBLIC barrel, so editing `MAX_IMAGE_BYTES`
-    // would silently change a public value. The `constants.ts` comment says
-    // "tests pin this, not the division"; this is that pin.
-    expect(MAX_IMAGE_BYTES).toBe(MAX_IMAGE_MB * 1024 * 1024);
+  it("the oversize message quotes the byte cap", () => {
     // The oversize sentence must quote the BYTE cap (the guard it sits
     // behind), not a re-derived one — that is the whole reason
     // `oversizeMessage` takes the cap as an argument.

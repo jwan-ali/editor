@@ -466,7 +466,7 @@ neighbouring case does, the coalescer's deferral is invisible.
 ## 23. A duplicate key is a CRASH, and only one of two resolvers had been taught that
 
 `editor-menus.ts#resolveMenuActions` deduplicated its configured action ids with a `seen` Set.
-`table-handle-actions.svelte.ts#resolveBandActions` — the other resolver of the same host config —
+`table-handle-actions.ts#resolveBandActions` — the other resolver of the same host config —
 did not. `TableHandles.svelte` keys its bubble band as `{#each … as a (a.id)}`, so a config naming
 `deleteRow` twice reached Svelte's `each_key_duplicate`, which **unmounts the whole component**,
 in production as well as in dev.

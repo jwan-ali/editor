@@ -65,10 +65,9 @@
 		 * stamp `aria-busy="false"` on every proxy in the module.
 		 */
 		busy = undefined,
-		/** The glyph's own class — `.ed-ic-s` for the small toggles. */
+		/** The glyph's own class — `.ed-ic--sm` for the small toggles. */
 		iconClass = 'ed-ic',
-		onclick,
-		onkeydown = undefined
+		onclick
 	}: {
 		class: string;
 		/** The kit variant: `default` draws the bordered button. */
@@ -89,13 +88,6 @@
 		busy?: boolean | undefined;
 		iconClass?: string;
 		onclick: () => void;
-		/**
-		 * Forwarded to the WRAPPER (`TipWrap`), not to the inner button: the
-		 * disabled state's control is the proxy span, and a disabled button
-		 * dispatches no keydown. Escape only — Enter activates the button.
-		 * See docs/details/editor-accessibility.md.
-		 */
-		onkeydown?: (e: KeyboardEvent) => void;
 	} = $props();
 
 	const tipText = $derived(reason ?? tip ?? label);
@@ -128,7 +120,6 @@
 	{ariaControls}
 	{ariaKeyShortcuts}
 	{busy}
-	{onkeydown}
 >
 	<Button
 		{variant}

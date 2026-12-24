@@ -50,14 +50,6 @@
    rendering a bare fragment with no stylesheet, where the token is undeclared.
    Dark mode therefore needs no branch here: the ink over an authored pastel is
    constant across themes, which is why it is one token and not two. */
-[data-theme="dark"] .tiptap-wrap .tiptap [data-ed-color],
-.tiptap-wrap[data-theme="dark"] .tiptap [data-ed-color] {
-  /* Plain fallback first: without it a color-mix-less webview drops the
-	   authored colour entirely (the declaration is invalid at computed-value
-	   time, so `color` inherits instead of falling back to the light branch's
-	   --ed-fg). Same pair-then-enhancement idiom as every other mix here. */
-  color: var(--ed-fg);
-}
 @supports (color: color-mix(in srgb, red 50%, blue)) {
   [data-theme="dark"] .tiptap-wrap .tiptap [data-ed-color],
   .tiptap-wrap[data-theme="dark"] .tiptap [data-ed-color] {
@@ -215,9 +207,9 @@
 }
 /* The trigger's language label. It carried a class with NO rule in any module,
    so it looked right only by inheriting the button's mono 0.75rem — while the
-   menu rows' labels had a home (`.code-lang-opt-lbl`). Named here so the two
+   menu rows' labels had a home (`.code-lang-opt-label`). Named here so the two
    label elements share an owner instead of one of them meaning nothing. */
-.tiptap-wrap .tiptap .code-lang-btn .code-lang-lbl {
+.tiptap-wrap .tiptap .code-lang-btn .code-lang-label {
   white-space: nowrap;
 }
 /* Floating list, appended to document.body (outside .tiptap-wrap, hence
@@ -230,17 +222,12 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* The row's layout and button reset are shared with `.sc-item` in `tokens.css`; what
+   stays here is this menu's own scale. The ring below stays too: the menu mounts
+   inside `.tiptap-wrap`, where the chrome ring (`editor-chrome.css`) ties with it on
+   specificity, so it has to come from a later file. */
 .code-lang-opt {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: var(--ed-gap-lg);
   border-radius: var(--ed-radius-sm);
-  /* `font` reset first: the shorthand would otherwise re-reset
-	   font-size after it. The menu lives on document.body, outside
-	   .tiptap-wrap, so the wrap's `button { font: inherit }` reset
-	   does not reach it. */
-  font: inherit;
   /* Tight vertical rhythm for a compact, scrollable language list. `--ed-target`
 	   rather than a bare `1.5rem`: the coarse-pointer arm below re-declares this
 	   height at a LARGER value, so the value would otherwise have two homes and a
@@ -254,12 +241,6 @@
   padding: var(--ed-pad-2xs) var(--ed-pad-sm);
   font-size: var(--ed-fs-xs);
   line-height: var(--ed-lh-sm);
-  text-align: left;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  color: inherit;
-  transition: var(--ed-transition-quick);
 }
 .code-lang-opt:hover,
 .code-lang-opt:focus-visible,
@@ -293,7 +274,7 @@
 .code-lang-opt.is-on .code-lang-ic {
   visibility: visible;
 }
-.code-lang-opt-lbl {
+.code-lang-opt-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

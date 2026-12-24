@@ -38,7 +38,7 @@ in `$lib/server/image-type`, and `content.test.ts` pins the two against each oth
 The client upload format gate uses the same `SAFE_IMAGE_MIME_RE` — a shared
 allow-list, not a local deny-list.
 
-**The render and stored-content paths both build on `isHttpOrRootRelativeUrl`, and
+**The render and stored-content paths both build on `isFetchableImageUrl`, and
 only the inert `data:` case separates them**: `isSafeImageSource` (render) adds
 `data:`, `isStorableImageSource` (the audit and `parseHTML`) does not, because
 inline base64 is never persisted. Read the two together with a third gate rather

@@ -6,13 +6,6 @@ import { DEV } from "esm-env";
 /** Maximum image upload size — also enforced by /api/kb/images, which imports this. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
-/** Same limit in megabytes. NOT used to build the oversize message: that goes
- * through `imageTooLargeMessage` → `oversizeMessage(…, MAX_IMAGE_BYTES)`, so the
- * message and the guard can never quote different numbers (the cap is passed to
- * the message builder, never read by it). This exists as a readable constant for
- * hosts composing their own copy, and `surface.dom.test.ts` pins it on the barrel. */
-export const MAX_IMAGE_MB = MAX_IMAGE_BYTES / 1024 / 1024;
-
 /**
  * Ceiling for `EditorProps.changeDebounceMs`.
  *

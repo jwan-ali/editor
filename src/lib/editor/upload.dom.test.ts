@@ -45,7 +45,7 @@ describe("uploadImageFile", () => {
   });
 
   it("refuses a same-page fragment as an image url, on both transports", async () => {
-    // `#x` satisfies the LOOSER `isHttpOrRootRelativeUrl` (a `#` prefix is one
+    // `#x` satisfies the LOOSER link gate, `isSafeHref` (a `#` prefix is one
     // of the four shapes `isRelativeRef` accepts, because it is the correct
     // href for a jump link) but is the wrong answer for an image `src`: the
     // browser resolves it against the document URL exactly as `<img src="">`

@@ -4,13 +4,13 @@
 		SLASH_MENU_LABEL,
 		UPLOADING_IMAGE_MESSAGE,
 		UPLOADING_IMAGE_ROW_LABEL
-	} from './constants';
-	import { isImageUploadingRow } from './slash-command.svelte';
-	import { scrollItemIntoContainer } from './placement';
-	import { createTimeout } from './state/defer';
-	import { createFormIds } from './state/form-ids.svelte';
-	import LiveRegion from './components/LiveRegion.svelte';
-	import type { SlashCommandPopupState } from './slash-command.svelte';
+	} from '../constants';
+	import { isImageUploadingRow } from '../slash-command.svelte';
+	import { scrollItemIntoContainer } from '../placement';
+	import { createTimeout } from '../state/defer';
+	import { createFormIds } from '../state/form-ids.svelte';
+	import LiveRegion from './LiveRegion.svelte';
+	import type { SlashCommandPopupState } from '../slash-command.svelte';
 	// tokens.css only: all styling here is scoped; the editor's shared
 	// chrome (editor.css) is imported by Editor.svelte, not this popup.
 	//
@@ -20,7 +20,7 @@
 	// token block twice, with this chunk's copy landing after chrome/prose/
 	// floating. Two JS-side imports of the same file do deduplicate, so the
 	// token block is emitted once and stays first.
-	import './tokens.css';
+	import '../tokens.css';
 
 	// The prop is named `popup`, NOT `state`: a prop called `state` makes
 	// `$state` in this component's script parse as the legacy store subscription
@@ -277,34 +277,11 @@
 		   genuinely differs from the panel's. */
 	}
 	.sc-item {
-		display: flex;
-		width: 100%;
-		align-items: center;
-		/* The GAP axis, not the padding axis: `--ed-gap-lg` is the top of the
-		   gap scale, and the padding scale's `--ed-pad-md` (0.625rem) is a
-		   different number for a different axis. A re-skin that moves either
-		   axis leaves a cross-axis read behind. */
-		gap: var(--ed-gap-lg);
+		/* The row's layout and button reset are shared with `.code-lang-opt` in
+		   `tokens.css`; what stays here is this popup's own scale. */
 		border-radius: var(--ed-radius-md);
 		padding: var(--ed-pad-xs) var(--ed-pad-sm);
-		text-align: left;
-		/* `font` reset FIRST: the shorthand would otherwise re-reset font-size
-		   after the line below. The popup mounts on `document.body` under
-		   `.sc-portal`, OUTSIDE `.tiptap-wrap`, so the wrap's
-		   `:where(button) { font: inherit }` preflight
-		   (`editor-chrome.css`) never reaches these rows — and `tokens.css` sets
-		   no `font-family` on `.sc-pop` / `.sc-portal` either. Without this every
-		   command row renders in the UA default `<button>` typeface while the rest
-		   of the editor renders in the host's, which is visible as a one-typeface-
-		   off popup. Same fix, same reason, as `editor-prose.css`'s
-		   `.code-lang-opt`, the sibling body-portalled menu. */
-		font: inherit;
 		font-size: var(--ed-fs-sm);
-		color: inherit;
-		background: transparent;
-		border: none;
-		cursor: pointer;
-		transition: var(--ed-transition-quick);
 	}
 	.sc-item.is-on {
 		/* No literal fallbacks on these: both are THEME-BRANCHED (`tokens.css`

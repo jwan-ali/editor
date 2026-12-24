@@ -278,7 +278,7 @@ describe("selected image", () => {
 // The arrows move this selection and Enter runs it, so it has to be seen.
 describe("slash menu selection", () => {
   it("rings the selected row", () => {
-    const list = readSource(resolve(import.meta.dirname, "SlashCommandList.svelte"));
+    const list = readSource(resolve(import.meta.dirname, "components/SlashCommandList.svelte"));
     expect(list).toMatch(
       /\.sc-item\.is-on\s*\{[^}]*box-shadow:\s*inset 0 0 0 1px var\(--ed-ctl-border\);/,
     );

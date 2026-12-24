@@ -407,7 +407,9 @@ describe("forced-colors", () => {
     // :focus-visible` (0,3,0) and the `Highlight` focus ring never applied.
     // The arm therefore lives beside the rules it amends — the same shape
     // the popup's `(pointer: coarse)` arm already had, and the same reason.
-    const popup = componentStyleBlocks().find(([label]) => label === "SlashCommandList.svelte");
+    const popup = componentStyleBlocks().find(
+      ([label]) => label === "components/SlashCommandList.svelte",
+    );
     expect(popup, "the slash popup scoped sheet is in the read set").toBeDefined();
     const popupHcm = mediaBlock("(forced-colors: active)", popup![1]);
     expect(popupHcm, "the popup carries a forced-colors arm").not.toBe("");
@@ -735,9 +737,8 @@ describe("coarse pointer", () => {
     // token is a restatement, and a token pair that happens to hold the same
     // value is the same defect wearing a token.
     //
-    // `--ed-target` and `--ed-target-touch` cover the ICON boxes. The two
-    // CONTROL boxes at the coarse pitch are a THIRD pair: `--ed-ctl-h` in
-    // edit mode and `--ed-ctl-panel` here.
+    // `--ed-target` and `--ed-target-touch` cover the ICON boxes. The CONTROL
+    // boxes take `--ed-ctl-panel` here; the desktop height is the kit's.
     expect(wrapScoped).toMatch(/var\(--ed-target-touch\)/);
     expect(wrapScoped).not.toMatch(/var\(--ed-target\)/);
     const declared = (name: string) =>
@@ -745,11 +746,10 @@ describe("coarse pointer", () => {
     expect(declared("--ed-target-touch")).not.toBe("");
     expect(declared("--ed-target-touch")).not.toBe(declared("--ed-target"));
     expect(wrapScoped).toMatch(/min-height:\s*var\(--ed-ctl-panel\)/);
-    // …and the panel pitch must be a DIFFERENT value from the edit-mode
-    // control box, or the token is the restatement this fence exists to
-    // catch wearing a name.
+    // …and the panel pitch must be a DIFFERENT value from the icon target, or
+    // the token is the restatement this fence exists to catch wearing a name.
     expect(declared("--ed-ctl-panel")).not.toBe("");
-    expect(declared("--ed-ctl-panel")).not.toBe(declared("--ed-ctl-h"));
+    expect(declared("--ed-ctl-panel")).not.toBe(declared("--ed-target-touch"));
   });
 
   it("covers the sub-24px chrome, including the two that were missing", () => {
@@ -894,29 +894,23 @@ describe("dynamic viewport units", () => {
     }
   });
 
-  it("the dark token block does not re-declare the clamp with a vw value", () => {
+  it("the dark token block does not re-declare a viewport token", () => {
     // The hazard is narrow and specific: if the dark block ever adds
     // `--ed-clamp: calc(100vw …)`, it wins over the `@supports` override and
     // every DARK surface silently drops back to the layout viewport —
     // invisible in the light theme, which is where a clamp is least likely to
     // be checked. So the invariant is about what the dark block must NOT say.
     //
-    // The dark ROOT list also appears inside the `@supports` block, which this
-    // block deliberately repeats — so search the remainder, or the slice picks
-    // up the override it is trying to prove independent of.
+    // This is the ONLY guard: the `@supports` blocks do not repeat the dark
+    // roots, so a value declared in the dark block would win outright.
     const outsideGate = TOKENS_SRC.replace(supportsBlock(TOKENS_SRC), "");
     const darkAt = outsideGate.indexOf("[data-theme='dark'] .tiptap-wrap,");
     expect(darkAt, "the dark token block exists").toBeGreaterThan(-1);
     const darkEnd = outsideGate.indexOf("\n}", darkAt);
     const dark = outsideGate.slice(darkAt, darkEnd);
-    expect(dark, "the dark block must not restate the clamp").not.toMatch(/--ed-clamp/);
-    // …and the `@supports` block covers the dark roots explicitly anyway, so
-    // the override does not depend on the dark block declining to mention it.
-    const block = supportsBlock(TOKENS_SRC);
-    expect(block, "the dark roots are inside the gate too").toContain(
-      "[data-theme='dark'] .tiptap-wrap",
+    expect(dark, "the dark block must not restate a viewport token").not.toMatch(
+      /--ed-(?:clamp|vh)/,
     );
-    expect(block).toContain("[data-theme='dark'] .sc-portal");
   });
 
   it("no use site spends two declarations or names a retired token", () => {
@@ -1013,7 +1007,7 @@ describe("dynamic viewport units", () => {
     // that quietly stopped descending into `components/` cannot leave the
     // assertion below passing on nothing.
     expect(
-      sheets.find(([label]) => label === "SlashCommandList.svelte")?.[1] ?? "",
+      sheets.find(([label]) => label === "components/SlashCommandList.svelte")?.[1] ?? "",
       "the slash popup scoped sheet is in the read set",
     ).toContain("@media (pointer: coarse)");
 
@@ -1165,9 +1159,8 @@ describe("the shared form skeleton's action row is styled for EVERY form", () =>
   // pass `ed-form--compact`, so their action rows matched NO rule: no
   // `display: flex` (Cancel/Apply ran inline on a whitespace text node rather
   // than in a gapped row), no `justify-content: flex-end` (a 16rem form's row
-  // sat left-aligned beside the link dialog's right-aligned one), and none of
-  // the three `--ed-ctl-h` normalizations — so 2rem buttons sat against a 1.7rem
-  // input.
+  // sat left-aligned beside the link dialog's right-aligned one), and no
+  // height for the open-link anchor.
   //
   // A SHAPE fence, because that is the only half that can be decided: the defect
   // was a class being styled under a modifier the affected callers do not

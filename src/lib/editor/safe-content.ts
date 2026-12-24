@@ -209,7 +209,7 @@ export function clampTableSpans(root: unknown): boolean {
 const RASTER_FORMATS = "png|jpe?g|webp";
 
 /** An inert inline image: `data:` cannot reach the network, so rendering one is
- * safe. Distinct from the upload/insert gate — see `isHttpOrRootRelativeUrl`. */
+ * safe. Distinct from the upload/insert gate — see `isFetchableImageUrl`. */
 export const SAFE_DATA_IMAGE_RE = new RegExp(`^data:image/(?:${RASTER_FORMATS});`, "i");
 
 /** A plain `image/<format>` MIME type for one of the raster formats. */

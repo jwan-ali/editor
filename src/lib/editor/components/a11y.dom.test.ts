@@ -258,7 +258,7 @@ function emittedClasses(source: string): Set<string> {
   //    `--table` all ship. The class attribute pattern is `\bclass`, and in
   //    `extraClass` the `C` is capital, so it does not match.
   // 2. A string argument to a component or snippet invocation
-  //    (`toolDropdown(…, 'ed-trig--lbl')`), which is how a modifier reaches the
+  //    (`toolDropdown(…, 'ed-trig--label')`), which is how a modifier reaches the
   //    DOM without appearing in any attribute.
   //
   // Each is STRUCTURAL rather than a name list, so a further emission form is a
@@ -289,7 +289,7 @@ function emittedClasses(source: string): Set<string> {
   // index breaks the moment a parameter is inserted, which is silent. So the
   // test is "does this string argument LOOK like a class list" — every
   // whitespace-separated token carries one of the module's own class-name
-  // prefixes. `'blockType'` and `'Block type'` fail it; `'ed-trig--lbl'` passes.
+  // prefixes. `'blockType'` and `'Block type'` fail it; `'ed-trig--label'` passes.
   for (const call of callArguments(source, "toolDropdown")) {
     for (const [, value] of call.matchAll(/'([^']*)'/g)) {
       const tokens = value!.split(/\s+/).filter(Boolean);
@@ -717,13 +717,13 @@ describe("the readers these fences are built on", () => {
     //    parameter and appears in no attribute at all.
     expect([
       ...emittedClasses(
-        "{@render toolDropdown('blockType', 'Block type', a, kids, 'ed-trig--lbl')}",
+        "{@render toolDropdown('blockType', 'Block type', a, kids, 'ed-trig--label')}",
       ),
-    ]).toContain("ed-trig--lbl");
+    ]).toContain("ed-trig--label");
 
     // And the SHAPE test that makes #3 safe: a menu id and a label reach the DOM
     // as neither, and the first attempt reported both.
-    const call = "{@render toolDropdown('blockType', 'Block type', a, kids, 'ed-trig--lbl')}";
+    const call = "{@render toolDropdown('blockType', 'Block type', a, kids, 'ed-trig--label')}";
     expect([...emittedClasses(call)]).not.toContain("blockType");
     expect([...emittedClasses(call)]).not.toContain("Block");
   });

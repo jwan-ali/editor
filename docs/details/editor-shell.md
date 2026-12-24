@@ -1,6 +1,6 @@
 # Editor shell: the panel slot, hooks, and teardown
 
-`state/shell.svelte.ts` (`createEditorShellState`) builds the whole state graph —
+`state/shell.ts` (`createEditorShellState`) builds the whole state graph —
 panel, toolbar, find, bubble, caret tick, tooltip and table grid — plus their cross-wiring via
 panel hooks, the palette config map, and the shared `actions` dispatch surface.
 `Editor.svelte` keeps only the DOM bindings, the mount lifecycle and the template; every
@@ -66,7 +66,7 @@ closes from a continuation must name itself this way.
 on every OPEN (never on a close), so a dispatch that settles after the user has opened
 another surface compares the epoch it started on and stays silent. `closeMenu()` +
 `await` + `announce()` is otherwise a message written into whatever panel is up now —
-the palette picks in `state/shell.svelte.ts` are the shipped case, and the bubble's
+the palette picks in `state/shell.ts` are the shipped case, and the bubble's
 `stillOnTarget` is the same gate on its own identity.
 
 `setPanelHooks` returns an unsubscribe and the panel owns its own disposers, so the
@@ -172,7 +172,7 @@ Every write to `bubble.contextMenu` goes through the `setMenu` funnel:
 **There is ONE shared `LinkForm` and TWO independent render gates for it** — the
 panel slot in `Editor.svelte` and the bubble's own `contextLinkOpen` — and neither
 was aware of the other, so both could be true at once: two visible "Edit link"
-dialogs editing one URL, with `BubbleLinkForm`'s four `bind:`/`bind:this` targets
+dialogs editing one URL, with the form's two drafts and two inputs
 bound twice. Whichever unmounted first wrote `null` over the survivor's node, and
 `openLinkForm`'s post-tick focus landed in an arbitrary one — or nowhere, leaving the
 caret on `<body>`. This is reachable with **no document `pointerdown`**: Ctrl/Cmd+K
@@ -188,9 +188,8 @@ invariant above had a second hole the panel hook does not cover. The comment cla
 bubble opening with NO prior bubble must close the subordinate forms; the predicate was
 `menu.type === 'image'`. For a `text` or `link` target the forms were **not** reset, and
 `ContextBubble`'s `showForm` is true for exactly those two types — so the bubble rendered
-its own `LinkForm` while `PanelSwitch` still rendered the panel-slot `BubbleLinkForm`, both
-with `bind:linkUrl` / `bind:linkInput` / `bind:linkText` / `bind:linkTextInput` wired to
-the same four store fields. That is the state this section declares IMPOSSIBLE, one layer
+its own `LinkForm` while `PanelSwitch` still rendered the panel-slot one, both
+bound to the same four store fields. That is the state this section declares IMPOSSIBLE, one layer
 down. It is reachable with no pointer at all (`openTableMenu` via `Alt+Shift+T` or
 `Shift+F10` writes a `text` target) and through the `internals` rewire seam, whose
 justification for the neighbouring re-assertion arm is exactly those grounds.
@@ -204,7 +203,7 @@ reader could not have supplied. Two existing tests asserted the old behaviour as
 takeover"); they were rewritten to assert the invariant, because the continuation reading
 is what made the duplication look acceptable.
 
-**`BubbleLinkForm`'s `href` is a REQUIRED prop, and both callers pass a tracked
+**`LinkForm`'s `href` is a REQUIRED prop, and both callers pass a tracked
 expression.** It was `href = bubble.linkHref`, a prop DEFAULT — read once at component
 init — so the panel-slot form carried whatever `linkHref` held when it mounted while the
 bubble's form, which passes its own `liveHref` `$derived`, tracked it. Same store, same
@@ -223,13 +222,11 @@ the toolbar trigger and the preview card's Edit. Opens are generation-guarded
 (`linkFormEpoch`, the same pattern as find's `openEpoch`), so a rapid A → B re-open
 never lets A's tick focus or reseed B.
 
-**The shared link form is bound to the bubble state in exactly one file.**
-`components/BubbleLinkForm.svelte` owns the bind list; `LinkForm.dom.test.ts` reads both
-files' SOURCE and fails if a `$bindable` prop is unbound in the wrapper, or if a
-second component renders `LinkForm` directly. Only `href`'s expression and the
-bubble-only `variant`/`onclose` actually differ, and the duplication's failure mode
-is silent: add a fifth bindable, wire it in one caller, and the other surface's draft
-is permanently stale — no type error, because all four default to `''`/`null`.
+**The shared link form takes the bubble state, not one binding per field.**
+`components/LinkForm.svelte` reads and writes the drafts, the two inputs and
+`contextLinkHasLink` on the `bubble` it is given, so its two callers (`PanelSwitch` and
+`ContextBubble`) pass only what differs: `href`'s expression, `variant` and `onclose`. A new
+field is added in the store and the form, and neither caller can leave it unbound.
 
 ## Write protection
 
@@ -264,7 +261,7 @@ without changing the document or the result set, so the sentence is still true. 
 `find.dom.test.ts`'s "clears the outcome when the TERM changes, and keeps it across a step",
 which asserts both halves.
 
-`tableHover` sits in the same list and IS reset on the panel's `onOpen` hook (`shell.svelte.ts`),
+`tableHover` sits in the same list and IS reset on the panel's `onOpen` hook (`shell.ts`),
 because the hover survives a close (Escape mid-hover) and the hook is what resets it on the way back
 in. Its public setter therefore has a real production writer — the shell's `null` — which is worth
 recording because `clampCell`'s docstring used to name that setter as the path that could hand it a
@@ -434,7 +431,7 @@ the close path and the teardown path are two named spellings of one line rather 
 function trying to be both.
 
 **A store that REPORTS state has to stop reporting it.** `toolbar.destroy()` closed its
-latch and its coalescer and left `tb` and `platformReady` exactly as they were, and every
+latch and left `tb` and `platformReady` exactly as they were, and every
 sibling store releases its reported state on the way out. Because the latch closes first,
 nothing can ever republish them, so they freeze at the last live read — and
 `shell.palettes.color.current` IS `() => toolbar.tb.color`, meaning a destroyed shell
@@ -519,7 +516,7 @@ all** — so `insertTableFromGrid` still reached
 `focusedChain(editor).insertTable(...)` after teardown, the only editor-MUTATING call
 in the state layer (it now dispatches through `withEditor(…, { mutating: true })`, so a
 readonly document is refused too — see editor-tables.md). The latch is deliberately NOT reactive: `closed` is read inside
-imperative entry points and callbacks, never rendered. `shell.svelte.ts` is the one
+imperative entry points and callbacks, never rendered. `shell.ts` is the one
 exemption, because it fans out over the children that each latch themselves and holds
 nothing of its own — apart from the caret tick, whose latch travels with the counter it
 owns (see the paragraph above).

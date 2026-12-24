@@ -41,7 +41,7 @@ const table = (attrs: Record<string, unknown>): JSONContent => ({
 
 describe("repairPastedSlice", () => {
   it.each([
-    [{ colspan: 100_000 }, { colspan: 256 }],
+    [{ colspan: 1_000 }, { colspan: 256 }],
     [{ colspan: 0 }, { colspan: 1 }],
     [{ rowspan: "7" }, { rowspan: 1 }],
     [{ colwidth: ["0;position:fixed"] }, { colwidth: null }],

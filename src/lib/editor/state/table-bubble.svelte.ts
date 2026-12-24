@@ -2,21 +2,29 @@
 // `TableHandles` (the row/column band) and `TableCellHandle` (merge/split).
 //
 // What it owns is the part both surfaces wrote out identically: the trigger's
-// rect, the measured size and flip, the `aria-controls` wiring, the focus latch
-// and the close-time refocus. What stays in each component is whatever names its
-// own target — the band's handle and table, the cell handle's cell range — and
+// rect, the measured size and flip, the `aria-controls` wiring, the focus latch,
+// the document-level Escape and the close-time refocus. `TableBubble.svelte` is
+// its view. What stays in each component is whatever names its own target — the band's handle and table, the cell handle's cell range — and
 // the buttons it renders. See docs/details/editor-tables.md §The shared bubble.
 
 import type { Editor } from "@tiptap/core";
-import { isDetached, observeSize, setAriaControls } from "../menu-dom";
+import {
+  composedElementFromEvent,
+  isDetached,
+  observeSize,
+  pressIsForEditor,
+  setAriaControls,
+} from "../menu-dom";
 import { refocusIfSlotFree } from "../panel-focus";
-import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatchPair, focusEdge } from "../roving";
+import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatchPair, focusEdge, handleEscape } from "../roving";
 import { clampCenter, rectMidX, TABLE_BUBBLE_OFFSET_PX } from "../placement";
 import { tableBubbleFlipsBelow } from "../table-handles";
 import { createFormIds } from "./form-ids.svelte";
 import { createRafCoalescer } from "./raf-coalesce";
 import { track } from "./track";
 import { createViewportWatch } from "./viewport-watch.svelte";
+
+export type TableBubble = ReturnType<typeof createTableBubble>;
 
 export function createTableBubble(opts: {
   idPrefix: string;
@@ -167,6 +175,22 @@ export function createTableBubble(opts: {
           getOccupied: () => (rect ? "tbl" : null),
         });
       }
+    },
+    /**
+     * The document-level Escape: closes the open bubble while focus is elsewhere in
+     * the editor. A press inside the bubble is `BubbleShell`'s, and one the editor
+     * does not own is the host's. `closeSurface` is the caller's close, which clears
+     * its own target first.
+     */
+    onDocKeyDown(
+      e: KeyboardEvent,
+      container: HTMLElement | null | undefined,
+      closeSurface: () => void,
+    ) {
+      if (!rect) return;
+      const target = composedElementFromEvent(e);
+      if (el?.contains(target) || !pressIsForEditor(target, container)) return;
+      handleEscape(e, closeSurface, null);
     },
     destroy() {
       focusFrame.destroy();

@@ -188,11 +188,11 @@
 		onpointerleave={onStatusPointerLeave}
 	>
 		{#if isSuccess}
-			<CircleCheck class="ed-ic-s" aria-hidden="true"></CircleCheck>
+			<CircleCheck class="ed-ic ed-ic--sm" aria-hidden="true"></CircleCheck>
 		{:else if isError}
-			<CircleAlert class="ed-ic-s" aria-hidden="true"></CircleAlert>
+			<CircleAlert class="ed-ic ed-ic--sm" aria-hidden="true"></CircleAlert>
 		{:else}
-			<Info class="ed-ic-s" aria-hidden="true"></Info>
+			<Info class="ed-ic ed-ic--sm" aria-hidden="true"></Info>
 		{/if}
 		<!-- The visible message. NOT a live region: the announcement is made by
 			     the always-mounted pair above, which is what lets a success be spoken

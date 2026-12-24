@@ -89,7 +89,6 @@
   /* Layout rhythm — single home so the skeleton, loader and editor stay in
 	   sync and a re-skinned host cannot drift one surface. */
   --ed-doc-min-h: 400px;
-  --ed-ctl-h: 1.7rem;
   /* The compact popover's width, and the slash popup's height ceiling. The same
 	   16rem was written by hand on three surfaces — `.sc-pop` (its own scoped
 	   sheet), `.ed-form--compact` and `.ed-linkcard` — so a host widening one left
@@ -205,12 +204,6 @@
 	   `--ed-lh-sm` is the companion of `--ed-fs-xs` and is almost always set
 	   beside it — a small label at a fixed line box — so it moves with it.
 
-	   `--ed-fs-md` is the one that was left at the time: `0.8125rem` sat as a bare
-	   literal at exactly the two sites it governs (the small primary button and
-	   find's Replace / Replace-all), so a re-skin that moved the scale kept the
-	   buttons. Same shape as `.ed-gap` above and the same fix — a name, so the
-	   value has one home.
-
 	   **No site counts here, and that is the fix rather than a simplification.**
 	   A count beside a token is a claim about fan-out that goes stale on the next
 	   edit and is never checked; the structural argument — one name per value —
@@ -219,7 +212,6 @@
 	   removal rather than a corrected number". */
   --ed-fs-xs: var(--font-size-xs);
   --ed-fs-sm: var(--font-size-md);
-  --ed-fs-md: var(--font-size-sm);
   /* The two sizes BELOW the scale floor, which is what makes the claim "it is the
 	   only non-tokenised size left in the module" false: `0.625rem` and
 	   `0.6875rem` sat as bare literals at the three sites that use them (a
@@ -246,10 +238,9 @@
 	   `padding: 2px` at a fifth, with nothing in the scale below `--ed-gap` to
 	   point at — the same shape this axis had before it was tokenized at all. */
   --ed-gap-xs: var(--space-0h);
-  /* Durations. 120ms is the module-wide rhythm, 130ms the popup rhythm, 1s
-	   the spinner and 2s the skeleton pulse — all four were restated as bare
-	   literals at their use sites, so a re-skin that wanted a different feel had
-	   to find every one. The two reduced-motion overrides are tokens too, for
+  /* Durations. `-quick` is the module-wide rhythm and `-pop` the popup rhythm;
+	   both are the kit's `--duration-normal` by default and stay two names so a
+	   re-skin can retune one. The two reduced-motion overrides are tokens too, for
 	   the same reason: `1.8s` is a DECISION (slow the spinner rather than stop
 	   it) and it is quoted three lines above the rule that sets it. */
   --ed-dur-quick: var(--duration-normal);
@@ -277,17 +268,9 @@
 	   not need it. */
   --ed-target: 1.5rem;
   --ed-target-touch: 1.75rem;
-  /* The panel-pitch control box, and the one coarse-pointer block overrides.
-	   Eight rules stated `2rem` literally — the primary small button, the find
-	   bar's Replace/Replace-all, the link form's open/remove icon buttons, the
-	   table handle, and the three coarse-pointer minimums — while `--ed-ctl-h`
-	   (`1.7rem`) sat beside them naming the EDIT-mode control box. So a re-skin
-	   that moved the control pitch had to find eight literals, and the one place
-	   that DID tokenize it (`--ed-target-touch`) is a different value governing
-	   a different set of controls.
-
-	   A coarse-pointer block that wants 2rem instead of 1.75rem overrides this,
-	   which is why it is a separate name rather than a bump to `--ed-ctl-h`. */
+  /* The coarse-pointer control box: the minimum the touch block gives buttons
+	   and fields, and the table handle's touch height. Taller than
+	   `--ed-target-touch`, which governs the icon targets. */
   --ed-ctl-panel: 2rem;
   /* The TEXT-BUTTON min-width, which the find bar's Replace / Replace-all
 	   and the link form's Apply / Cancel are MEANT to share — the floating
@@ -296,11 +279,8 @@
 	   two rows the module calls 'one notch under the 2rem panel default'
 	   stopped matching. */
   --ed-ctl-text-min-w: 3.25rem;
-  /* The CONTEXTUAL control box: the base button rules read these, and a surface
-	   that needs a tighter pitch SETS them on itself (`.ed-panel--find`). Declared
-	   here so a use site's fallback has a value to agree with and a control outside
-	   any context still resolves. */
-  --ed-btn-h: var(--ed-ctl-panel);
+  /* The CONTEXTUAL text-button min-width: `button.ed-btn--find` reads it, and a
+	   surface that needs a tighter pitch SETS it on itself. */
   --ed-btn-min-w: var(--ed-ctl-text-min-w);
   /* The floating panels' own widths. They sat as literals in
 	   `editor-floating-panels.css` while the clamps beside them were tokens. */
@@ -309,10 +289,6 @@
   --ed-panel-h-code-lang: 10rem;
   --ed-panel-w-link: 22rem;
   --ed-panel-w-find: 27rem;
-  /* The extra-small control box. `--ed-ctl-panel` above was introduced to
-	   finish this axis, and `button.ed-btn--xs`'s `1.625rem` was the one literal
-	   left when it landed — a pitch a notch under the panel box, with no name. */
-  --ed-ctl-xs: 1.625rem;
   --ed-icon: 0.875rem;
   --ed-icon-sm: 0.75rem;
   /* `--ed-gap-lg`, for the same reason `--ed-gap` exists: six rules restated
@@ -382,9 +358,6 @@
 	   redefines both, and that no use site still spells the two-token pair.
 	   See docs/details/editor-styling.md. */
   --ed-clamp: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
-  /* The tooltip pill's width cap. `placement.ts#TOOLTIP_MAX_WIDTH_PX` mirrors
-	   this value in px for the pre-render estimate; change both together. */
-  --ed-tip-max-w: 20rem;
   --ed-clamp-lg: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
   /* The HEIGHT axis's `100vh`, which is the whole token — no margin, no
 	   `calc`. `--ed-clamp` had to be composed because it is a margin applied
@@ -424,12 +397,9 @@
   /* Elevation, shared by every surface in the module. --ed-shadow-sm: the
 	   hairline lift on small chrome (toolbar, code-lang trigger, table
 	   handles); --ed-shadow-pop: the floating-surface shadow (panels,
-	   bubbles, slash popup); --ed-shadow-tip: the tooltip's darker pair
-	   (flies over arbitrary content, unlike panels over the page card).
-	   Redefined below for dark (higher alphas). */
+	   bubbles, slash popup). The tooltip is the kit's and brings its own. */
   --ed-shadow-sm: var(--btn-shadow);
   --ed-shadow-pop: var(--shadow-overlay);
-  --ed-shadow-tip: var(--shadow-bubble);
   /* Print overrides (see the @media print block in editor-floating.css).
 	   Named rather than spelled as `#f5f5f5` / `#000` / `#fff` at the use
 	   site: those were byte-duplicates of `--ed-muted-bg` / a missing ink
@@ -480,22 +450,6 @@
     --ed-clamp: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
     --ed-clamp-lg: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
   }
-  /* Belt and braces: the dark roots re-declare the clamp tokens, so that a
-	   future dark block that declares one cannot leave the portalled surfaces
-	   on the un-enhanced value. Nothing below competes with this arm today — the
-	   dark block re-declares NONE of the clamp tokens — so the pairing is
-	   currently unnecessary and is kept as a guard. */
-  [data-theme="dark"] .tiptap-wrap,
-  [data-theme="dark"] .sc-pop,
-  [data-theme="dark"] .code-lang-menu,
-  [data-theme="dark"] .sc-portal,
-  .tiptap-wrap[data-theme="dark"],
-  .sc-pop[data-theme="dark"],
-  .sc-portal[data-theme="dark"],
-  .code-lang-menu[data-theme="dark"] {
-    --ed-clamp: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
-    --ed-clamp-lg: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
-  }
 }
 
 /* The height axis's twin, and a SEPARATE query rather than an `and` with the
@@ -515,16 +469,6 @@
   .sc-portal,
   .sc-pop,
   .code-lang-menu {
-    --ed-vh: 100dvh;
-  }
-  [data-theme="dark"] .tiptap-wrap,
-  [data-theme="dark"] .sc-pop,
-  [data-theme="dark"] .code-lang-menu,
-  [data-theme="dark"] .sc-portal,
-  .tiptap-wrap[data-theme="dark"],
-  .sc-pop[data-theme="dark"],
-  .sc-portal[data-theme="dark"],
-  .code-lang-menu[data-theme="dark"] {
     --ed-vh: 100dvh;
   }
 }
@@ -637,7 +581,7 @@
 }
 
 /* Shared entrance: panels, bubbles and the slash popup scale-fade
-   identically (130ms, from scale 0.97). Single home — editor.css and
+   identically (`--ed-dur-pop`, from scale 0.97). Single home — editor.css and
    SlashCommandList.svelte reference it; the tooltip keeps its own
    (from scale 0.95). The independent `scale` property preserves each
    surface's positioning transform while it animates. */
@@ -724,6 +668,30 @@
   overscroll-behavior: contain;
   /* Shared entrance (keyframes in this file, so the popup gets it too). */
   animation: ed-pop-in var(--ed-dur-pop) ease-out;
+}
+
+/* A menu ROW, shared by the two portalled menus for the reason above: the slash
+   popup's `.sc-item` (which imports only this file) and the code-language menu's
+   `.code-lang-opt`. Each keeps its own padding, radius and type scale.
+
+   The button reset is part of it because either menu can mount outside
+   `.tiptap-wrap`, where the wrap's preflight (`editor-chrome.css`) does not reach
+   and a row would render in the UA's `<button>` typeface. `font` is a shorthand
+   that resets `font-size`, so the per-menu sizes have to come later: this file
+   loads first. */
+.sc-item,
+.code-lang-opt {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--ed-gap-lg);
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: var(--ed-transition-quick);
 }
 
 /* Reduced motion: neutralize the module's transitions and entrance

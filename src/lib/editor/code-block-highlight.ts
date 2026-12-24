@@ -647,7 +647,7 @@ export function buildLanguageMenu(opts: {
     if (group) row.dataset.group = group;
     row.append(checkTpl.cloneNode(true));
     const lbl = document.createElement("span");
-    lbl.className = "code-lang-opt-lbl";
+    lbl.className = "code-lang-opt-label";
     lbl.textContent = label;
     row.append(lbl);
     row.addEventListener("click", () => opts.onPick(value));
@@ -809,7 +809,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
     trigger.setAttribute("aria-haspopup", "listbox");
     trigger.setAttribute("aria-expanded", "false");
     labelEl = document.createElement("span");
-    labelEl.className = "code-lang-lbl";
+    labelEl.className = "code-lang-label";
     trigger.append(buildChevron());
     trigger.prepend(labelEl);
     const initialLanguage = (node.attrs.language as string) ?? "";

@@ -274,7 +274,7 @@ export function createPanelState(opts: {
    * re-type both halves.
    *
    * The snapshot is load-bearing: a hook that registers or disposes another
-   * (`shell.svelte.ts`'s own teardown does) would otherwise mutate the array
+   * (`shell.ts`'s own teardown does) would otherwise mutate the array
    * mid-iteration and skip a hook. The guard is the other half: one hook
    * throwing must not starve the rest.
    */
@@ -634,7 +634,7 @@ export function createPanelState(opts: {
     destroy() {
       // Through `closeMenu`, not by hand: a hand-written reset cannot dispatch
       // `closeHooks` if the registry is emptied first, so the shipped path would
-      // depend on `shell.svelte.ts` calling `closeMenu()` before teardown — an
+      // depend on `shell.ts` calling `closeMenu()` before teardown — an
       // ordering enforced by prose across two files, where skipping it fails
       // silently. The ORDER is the load-bearing half.
       closeMenu();

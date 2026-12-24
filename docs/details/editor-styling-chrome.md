@@ -121,19 +121,15 @@ it to `.tiptap-wrap`, or give a portalled surface its own root.
 
 ## Contextual control sizing is a token, not a specificity fight
 
-A container that wants a tighter control pitch sets `--ed-btn-h` (and, for text
-buttons, `--ed-btn-min-w`) on ITSELF; the base rules in `editor-chrome.css` read
-`var(--ed-btn-h, var(--ed-ctl-panel))`. The find bar is the model: it declares
-`--ed-btn-h: var(--ed-ctl-h, 1.7rem)` on `.ed-panel--find` instead of restating a
-height at a higher specificity.
+The kit's `<Button size>` sets a button's height. What the module still sizes is the text buttons'
+minimum width: `button.ed-btn--find` reads `var(--ed-btn-min-w, var(--ed-ctl-text-min-w))`, so a
+container that wants a tighter pitch sets `--ed-btn-min-w` on ITSELF.
 
-The reason is the bug this replaced. The bar's size rule shared ONE selector list
-between its icon buttons and `button.ed-btn--find` — a TEXT control — so `width:
-1.7rem` applied to Replace / Replace all and their labels spilled out of their
-borders (the base rule's `min-width` set the box, not the label). A panel-scoped
-rule has to out-rank the base rule it overrides, and every subject added to that
-rule inherits the whole override; a token the base rule reads keeps the override to
-the one property the context means to change.
+A panel-scoped rule would have to out-rank the base rule it overrides, and every subject added to
+it inherits the whole override. That happened once: the find bar's size rule shared one selector
+list between its icon buttons and `button.ed-btn--find` — a TEXT control — so a fixed `width`
+applied to Replace / Replace all and their labels spilled out of their borders. A token the base
+rule reads keeps the override to the one property the context means to change.
 
 ## A destructive control needs a specificity of its own
 
@@ -258,18 +254,15 @@ claims a count is not.
 
 ## A class that EXISTS is not a class that is REACHED
 
-**A class that EXISTS is not a class that is REACHED.** `.ed-form-row .ed-btn--icon`
-(a DESCENDANT selector) normalises the action row's icon buttons to `--ed-ctl-h`, and the
-rule's own comment names "the open/remove icon buttons" as its targets. A child combinator
-misses one of the two it names: `LinkForm`'s bubble variant wraps its open-link button in
-`TipWrap`, which renders `span.ed-tbc > span.ed-tbc-inner > button`, so `>` would leave it on
-`--ed-ctl-panel` (2rem) while every sibling in the row sits at 1.7rem. The descendant form is
-the fix — `.ed-tbc-inner` is `display: contents`, so the button's box is unchanged and nothing
-shifts for the controls that match. `a11y.dom.test.ts` checks that every class in the markup is
-_defined_ by some stylesheet, which is the opposite direction and cannot see a selector that
-exists and does not apply. The fence asserts the ABSENCE of the child combinator and counts
-`TipWrap`'s two wrapper elements, so a third level of nesting is caught here rather than as a
-button quietly back at 2rem.
+**A class that EXISTS is not a class that is REACHED.** `.ed-form-row .ed-form-open` (a DESCENDANT
+selector) gives the open-link anchor the kit fields' height. `LinkForm`'s bubble variant wraps its
+open-link button in `TipWrap`, which renders `span.ed-tbc > span.ed-tbc-inner` around it, and an
+earlier child-combinator rule for that button never matched. The descendant form keeps the anchor
+covered if it gets the same wrapper; `.ed-tbc-inner` is `display: contents`, so the box is the same
+one either way. `a11y.dom.test.ts` checks that every class in the markup is _defined_ by
+some stylesheet, which is the opposite direction and cannot see a selector that exists and does not
+apply. The fence asserts the ABSENCE of the child combinator and counts `TipWrap`'s two wrapper
+elements, so a third level of nesting is caught here.
 
 ## The state classes have one spelling
 

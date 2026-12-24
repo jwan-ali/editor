@@ -33,7 +33,7 @@ popover in `Editor.svelte`.
 `resolveMenuActions(type, isReadonly, menus = editorMenus)` turns ids into registry entries.
 An unknown id, a missing section, or a missing/non-array list is DEV-warned per fault and
 dropped, so a config edit can never crash the renderer. The shape guard is
-`sectionActionIds`, shared with the table band's resolver — `table-handle-actions.svelte.ts`
+`sectionActionIds`, shared with the table band's resolver — `table-handle-actions.ts`
 read `config.table.edit` directly, so a partial host config (`{ enabled: true, table: { event:
 'handle' } }`) passed its enablement check and then threw `TypeError: undefined is not
 iterable` _inside_ `TableHandles`'s `$derived`, which blanked the band bubble and took the

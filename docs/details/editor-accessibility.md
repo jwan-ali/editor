@@ -590,7 +590,7 @@ boolean props" trap `BubbleShell` documents, and the boundary is a bespoke `clas
 data, not "has a text child".
 
 **`BubbleButton` is not a merge candidate either, and the refusal is worth recording because a
-reader who finds the two will ask.** Eight of its eleven props overlap `IconToggle`'s, but the
+reader who finds the two will ask.** Most of its props overlap `IconToggle`'s, but the
 four axes they differ on are all load-bearing: `BubbleButton` renders NO `TipWrap` wrapper, it
 carries `class:ed-danger` from the action registry, it falls back to `action.icon` and then a
 caller-supplied `fallbackIcon`, and it owns its tooltip through `data-tip` instead of a wrapper.
@@ -829,7 +829,7 @@ message names a rule rather than the site.
 ### A `<button>`'s Enter activation IS the keydown's default action
 
 Find's Replace button carried `onkeydown={(e) => e.key === 'Enter' && e.preventDefault()}` while
-advertising `kbd="Enter"`, and `IconToggle` forwards `onkeydown` to the inner `<button type="button">`.
+advertising `kbd="Enter"`, and `IconToggle` forwarded it to the inner `<button type="button">`.
 Cancelling the keydown cancels the activation, so `replaceCurrent()` never ran from the keyboard;
 Space still worked, which made it a broken ADVERTISED shortcut rather than an unreachable control,
 and `FindPanel.dom.test.ts` had no keydown case at all.
@@ -838,9 +838,8 @@ The handler's own justification was the thing to read: it existed to "keep the f
 of it", but the replace FIELD is a SIBLING of the button, so `findInputKeys` could never receive
 that keydown. There was nothing to keep out. The general rule is narrow and worth stating, because
 the pattern looks like defensive plumbing and is not: **if a control has a `kbd` chip, do not
-`preventDefault` its activation key on the control.** To deny Enter, use `disabled`. `IconToggle`'s
-`onkeydown` prop survives for `ImageForm`'s Escape handler, and its docstring now names that
-use — plus the trap, since Escape has no activation semantics to cancel.
+`preventDefault` its activation key on the control.** To deny Enter, use `disabled`. `IconToggle`
+no longer takes an `onkeydown`, so the mistake cannot be repeated there.
 
 **The replace fold is a DISCLOSURE, and it was wired as a toggle.** `IconToggle` renders
 `aria-pressed` when given a `pressed`, and the replace chevron is a button that shows and hides a

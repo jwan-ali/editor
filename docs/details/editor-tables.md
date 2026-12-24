@@ -9,25 +9,29 @@ pointer, caret, header, or focus math drift. Three files carry it:
 reorder gesture is its own store, `state/band-drag.svelte.ts` (see
 [the gesture's transport](#the-gestures-transport)).
 
-| File                                               | What it owns                                                                                                  |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `src/lib/editor/table-handles.ts`                  | Logical-column geometry, the band walk, the handle set's identity test, the band commands, `TABLE_BAND`       |
-| `src/lib/editor/components/TableHandles.svelte`    | Pointer choreography: the handle set, the preview band, the band's target and its bubble's buttons            |
-| `src/lib/editor/components/TableCellHandle.svelte` | The merge/split handle: its target, its one-button bubble, hover + selection sources (see §Merge and split)   |
-| `src/lib/editor/state/band-drag.svelte.ts`         | The reorder gesture: arm, threshold, drop band, commit, the click that follows, the keyboard move             |
-| `src/lib/editor/state/table-bubble.svelte.ts`      | The bubble both surfaces open: rect, measured size and flip, `aria-controls`, focus latch, close-time refocus |
-| `src/lib/editor/components/TableGrid.svelte`       | The size picker's view: the 10×10 grid, the typed size form, the two cursors, the pointer-only announcement   |
-| `src/lib/editor/state/table-grid.svelte.ts`        | The size picker's state: the cursor, the keydown arms, the insert, the teardown latch                         |
+| File                                               | What it owns                                                                                                                   |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `src/lib/editor/table-handles.ts`                  | Logical-column geometry, the band walk, the handle set's identity test, the band commands, `TABLE_BAND`                        |
+| `src/lib/editor/components/TableHandles.svelte`    | Pointer choreography: the handle set, the preview band, the band's target and its bubble's buttons                             |
+| `src/lib/editor/components/TableCellHandle.svelte` | The merge/split handle: its target, its one-button bubble, hover + selection sources (see §Merge and split)                    |
+| `src/lib/editor/state/band-drag.svelte.ts`         | The reorder gesture: arm, threshold, drop band, commit, the click that follows, the keyboard move                              |
+| `src/lib/editor/state/table-bubble.svelte.ts`      | The bubble both surfaces open: rect, measured size and flip, `aria-controls`, focus latch, document Escape, close-time refocus |
+| `src/lib/editor/components/TableBubble.svelte`     | That bubble's view: `BubbleShell` wired to the controller, shared by both surfaces                                             |
+| `src/lib/editor/components/TableGrid.svelte`       | The size picker's view: the 10×10 grid, the typed size form, the two cursors, the pointer-only announcement                    |
+| `src/lib/editor/state/table-grid.svelte.ts`        | The size picker's state: the cursor, the keydown arms, the insert, the teardown latch                                          |
 
 ## The shared bubble
 
 `createTableBubble` (`state/table-bubble.svelte.ts`) owns the part of a table bubble that
 `TableHandles` and `TableCellHandle` each used to write out: the trigger's rect, the measured
 width and flip, the `aria-controls` wiring (released on close and teardown), the focus latch
-(`bubbleFocusLatchPair`), the next-frame keyboard focus move, and the refocus-if-the-bubble-held-
+(`bubbleFocusLatchPair`), the document-level Escape (`onDocKeyDown`), the next-frame keyboard focus move, and the refocus-if-the-bubble-held-
 focus close. It returns a `placement` — `{ below, top, left, unmeasured }`, or `null` while
-closed — which both templates hand straight to `BubbleShell`, so the `below`/`top` pairing
+closed — which `components/TableBubble.svelte` hands to `BubbleShell`, so the `below`/`top` pairing
 against the CSS transform is decided in one place.
+
+`TableBubble` is the view both surfaces render: it takes the controller, a label, the surface's
+close and its buttons, and holds the `BubbleShell` wiring once.
 
 What stays in each component is whatever names its OWN target: the band's `openHandle`,
 `openTableEl` and preview, the cell handle's target and hover cell. Each component's
@@ -167,18 +171,6 @@ dozen `colSpan`/`rowSpan` property reads next to a forced layout is not the cost
 matters. If the pointer path ever stops forcing layout, the scan is worth revisiting —
 and with a merge-aware invalidation strategy, not an identity-keyed one.
 
-**It does get CARRIED, though, which is a different thing and not a cache.**
-`caretCellInfo` walks the table to resolve the logical column and hands the answer out as
-`info.spanned`, so the one caller that needs it a second time on the SAME table —
-`headerPressedState`, via `caretHeaderPressedState` — passes it in rather than scanning
-every cell again. That chain is a single call, a single table and a single question with
-the answer already in hand, and it was paying two full rows×cells walks per evaluation,
-per keystroke (counted: 13 `row.cells` reads on a 4×4, 9 after).
-
-`headerPressedState`'s fourth parameter is resolved in the body rather than as a default,
-because a default would evaluate `hasSpans(tableEl)` before the `!tableEl` guard and a null
-table is a documented input.
-
 `caretCellInfo` is the other per-keystroke / per-dispatch walk: it returns the resolved
 `cell` (both callers were re-deriving it) and exposes `cols` as a **lazy** getter, since it
 is a full-table walk that no production caller reads. It does still have three independent
@@ -233,7 +225,7 @@ was in the column; `pointerToCell` put the COLUMN HANDLE on the wrong column; an
 `focusCellAt` — which the band commands go through — returned false, so `deleteRow`,
 `addRowBefore`, `addRowAfter` and `toggleHeaderRow` on that row declined with "Action
 could not be completed". `caretCellInfo` reported the wrong column, so
-`caretHeaderPressedState` announced `aria-pressed` for the wrong one.
+`aria-pressed` was announced for the wrong one.
 
 **A second spelling of an answer is a shared definition not yet written**, and this one
 was written twice and drifted — the same argument the module makes about every other
@@ -357,10 +349,8 @@ and only one of them is a finding.** See
 [editor-accessibility.md](editor-accessibility.md#aria-pressed-needs-a-visible-class) for
 the CSS half.
 
-`headerPressedState` reads the band a handle owns. Its caret-scoped twin,
-`caretHeaderPressedState`, was the selection bubble's answer and now has NO production consumer:
-the header toggles are band actions, so that bubble never renders one (`SELECTION_TABLE_ACTION_IDS`).
-It stays on the `internals` seam for a host that rebuilds the bubble, and its tests stay with it.
+`headerPressedState` reads the band a handle owns. The selection bubble needs no caret-scoped
+form: the header toggles are band actions, so it never renders one (`SELECTION_TABLE_ACTION_IDS`).
 
 ## Handle set vs preview band
 
@@ -761,7 +751,7 @@ press — so a drag released off the button, which fires no click there, cannot 
 A keyboard activation (`detail === 0`) is never that release, so it clears the flag and falls
 through to the bubble instead of being swallowed by a previous drag.
 
-## Action resolution (`table-handle-actions.svelte.ts`)
+## Action resolution (`table-handle-actions.ts`)
 
 The band's ACTION RESOLUTION — the registry walk, the band filter and the unknown-id
 ledger — as pure functions of `(menus, handle)`. About 90 lines out of the module's

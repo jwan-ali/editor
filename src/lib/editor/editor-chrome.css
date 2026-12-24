@@ -110,10 +110,9 @@
   height: var(--ed-icon);
   flex-shrink: 0;
 }
-.tiptap-wrap .ed-ic-s {
+.tiptap-wrap .ed-ic--sm {
   width: var(--ed-icon-sm);
   height: var(--ed-icon-sm);
-  flex-shrink: 0;
 }
 /* Self-contained spinner lives in tokens.css (shared with the slash
    popup, which imports only tokens.css) — no local duplicate. Under
@@ -122,13 +121,6 @@
    events. See the guard in tokens.css. */
 .tiptap-wrap .ed-dim {
   color: var(--ed-muted-fg);
-}
-/* Placeholder spacer for menu items that lack a checkmark. It wears `.ed-ic`
-   for the box (same dimensions, so the row stays aligned) and adds only the
-   display the SVG root does not need. Scoped: always inside the wrap (MenuPanel
-   renders at the component root). */
-.tiptap-wrap .ed-ic-sp {
-  display: inline-block;
 }
 /* Visually-hidden labels live in tokens.css (shared with the slash popup's
    .sc-live — one declaration, two names). */
@@ -210,7 +202,7 @@ button.ed-cmb:has(.ed-cmb-text) {
   min-width: var(--ed-target-touch);
   padding: 0 var(--ed-pad-xs, 0.375rem);
 }
-button.ed-trig--lbl {
+button.ed-trig--label {
   width: auto;
   gap: var(--ed-pad-2xs);
   padding: 0 var(--ed-pad-xs, 0.375rem);
@@ -455,8 +447,8 @@ button.ed-linkcard-act.ed-danger {
 }
 /* The `disabled` editor. The controls dim rather than the bar, which is sticky and has to
    stay opaque over the document. */
-.tiptap-wrap.ed-disabled > .ed-tb > *,
-.tiptap-wrap.ed-disabled > .tiptap-editor {
+.tiptap-wrap.is-disabled > .ed-tb > *,
+.tiptap-wrap.is-disabled > .tiptap-editor {
   opacity: var(--opacity-disabled);
   cursor: not-allowed;
 }
@@ -511,10 +503,10 @@ button.ed-linkcard-act.ed-danger {
    AND the find panel, so one definition in the module that loads first is
    what keeps the two from drifting.
 
-   WRAP-SCOPED like every other utility in the module (`.tiptap-wrap .ed-w-40`
-   and friends above). It was bare, and a bare `ed-*` utility is the class of
-   collision the `hidden lg:block` incident was: it matches any element carrying
-   the class, in a host's page as much as in the editor. Every use is inside the
+   WRAP-SCOPED like every other utility in the module (`.tiptap-wrap .ed-gap`).
+   It was bare, and a bare `ed-*` utility is the class of collision the
+   `hidden lg:block` incident was: it matches any element carrying the class, in
+   a host's page as much as in the editor. Every use is inside the
    editor's own chrome, which is what makes the wrap scope sufficient as well as
    correct — and `.ed-gap` is scoped the same way in
    `editor-floating-panels.css`. See docs/details/editor-styling.md. */

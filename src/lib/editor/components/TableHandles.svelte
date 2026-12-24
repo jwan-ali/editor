@@ -9,7 +9,6 @@
 		eventInsideContainer,
 		isContainingShadowHost,
 		observeSize,
-		pressIsForEditor,
 		scrollMovesContainer
 	} from '../menu-dom';
 	import {
@@ -51,8 +50,8 @@
 		type HandleSide
 	} from '../table-handles';
 	import BubbleButton from './BubbleButton.svelte';
-	import BubbleShell from './BubbleShell.svelte';
-	import { createTableHandleActions } from '../table-handle-actions.svelte';
+	import TableBubble from './TableBubble.svelte';
+	import { createTableHandleActions } from '../table-handle-actions';
 
 	let {
 		editor = null,
@@ -208,7 +207,7 @@
 	// excluded, not unknown. Everything else in menus.table.edit (mergeOrSplit,
 	// etc.) stays reachable through the selection-bubble path.
 	//
-	// The band's ACTION RESOLUTION lives in `table-handle-actions.svelte.ts`:
+	// The band's ACTION RESOLUTION lives in `table-handle-actions.ts`:
 	// `resolveTableAction`, `handlesEnabled`, `resolveBandActions` and the
 	// `bubbleButtons` derivation answer questions about `menus` and a handle
 	// POSITION, so they are testable without mounting this component, driving a
@@ -219,7 +218,7 @@
 	const { handlesEnabled, resolveBubbleButtons } = createTableHandleActions(() => menus);
 
 	// Resolved once per config/handle change, not per render. The `$derived` lives
-	// HERE rather than in `table-handle-actions.svelte.ts` because a `$derived`
+	// HERE rather than in `table-handle-actions.ts` because a `$derived`
 	// reading state it does not own through a getter goes STALE — the bubble would
 	// render its `deleteTable` button and none of its row actions, with nothing
 	// logged. `onHandleClick` deliberately bypasses it before its own write (this
@@ -755,11 +754,6 @@
 		previewHandleBand(handle);
 	}
 
-	// The bubble's focus latch, one pair for both table surfaces. Destructured to
-	// NAMED locals: the names say which half goes to `onfocus` and which to
-	// `onfocusout`, and swapping two `on…` props compiles.
-	const { onFocusIn: onBubbleFocusIn, onFocusOut: onBubbleFocusOut } = bubble;
-
 	/**
 	 * Where a handle's FOCUSOUT left focus, asked before anything is torn down:
 	 * dropping the set here unmounts the button the browser is about to focus, and
@@ -975,15 +969,9 @@
 		return axis ? headerPressed[axis] : undefined;
 	}
 
-	// The keyboard contract is `BubbleShell`'s, which owns the `onkeydown`
-	// bridge for both floating surfaces. What stays is the `keys` object above it
-	// takes, whose `container` is the bubble's own element (`bubble.el`) — so passing
-	// `e.currentTarget` at the call site is the same element a second time.
-	//
-	// Both bubbles rove: Escape closes and refocuses, Tab dismisses, both arrow
-	// axes move, Home/End jump to first/last. `focusDocument` is the reclaim
-	// below; the table bubble needs no `itemSelector` because it has no
-	// link-preview card to lead with.
+	// The bubble's keyboard contract is `BubbleShell`'s, reached through
+	// `TableBubble`: Escape closes and refocuses, Tab dismisses, both arrow axes
+	// move, Home/End jump to first/last. `focusDocument` is the reclaim below.
 
 	// `focusDocument` comes from `makeEditorSeam` at the top of the file: it reads
 	// `activeEditor()`, like every other editor touchpoint in this file, so the
@@ -1020,10 +1008,7 @@
 			handleEscape(e, cancelDrag, null);
 			return;
 		}
-		if (!openHandle) return;
-		const target = composedElementFromEvent(e);
-		if (bubble.el?.contains(target) || !pressIsForEditor(target, getContainerEl?.())) return;
-		handleEscape(e, closeBubble, null);
+		bubble.onDocKeyDown(e, getContainerEl?.(), closeBubble);
 	}
 
 	function cancelDrag() {
@@ -1248,26 +1233,12 @@
 			></div>
 		{/if}
 	</div>
-	{@const placement = bubble.placement}
-	{#if openHandle && placement && bubbleButtons}
-		<!-- `placement` carries the `below`/`top` pairing (see
-		     `state/table-bubble.svelte.ts`), checked behaviourally by the
-		     `below/top compose against the CSS transform` block in
-		     `TableHandles.dom.test.ts`. -->
-		<BubbleShell
-			bind:element={bubble.el}
-			extraClass="tbl-bubble"
-			id={bubble.ids.uid ?? undefined}
-			tabindex={-1}
+	{#if openHandle && bubbleButtons}
+		<TableBubble
+			{bubble}
 			label={labels?.tableActions ?? TABLE_ACTIONS_LABEL}
-			below={placement.below}
-			left={placement.left}
-			top={placement.top}
-			unmeasured={placement.unmeasured}
-			pointer="stop"
-			onfocus={onBubbleFocusIn}
-			onfocusout={onBubbleFocusOut}
-			keys={{ container: bubble.el, close: () => closeBubble(), focusDocument }}
+			onclose={closeBubble}
+			{focusDocument}
 		>
 			{#each bubbleButtons.band as a (a.id)}
 				{@render bubbleButton({ action: a, pressed: headerPressedFor(a.id) })}
@@ -1285,6 +1256,6 @@
 				{/if}
 				{@render bubbleButton({ action: del, fallbackIcon: Table2 })}
 			{/if}
-		</BubbleShell>
+		</TableBubble>
 	{/if}
 {/if}

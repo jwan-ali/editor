@@ -19,7 +19,7 @@
 		reportDegradation
 	} from './state/defer';
 	import { track } from './state/track';
-	import { createEditorShellState } from './state/shell.svelte';
+	import { createEditorShellState } from './state/shell';
 	import {
 		assertPropsCovered,
 		createMountOnlyGuard
@@ -44,7 +44,7 @@
 	// barrel — so a module can never win a cascade against a token it reads.
 	//
 	// **Not from inside `editor.css`.** A CSS-native `@import` is INLINED by
-	// the CSS pipeline, while `SlashCommandList.svelte`'s `import './tokens.css'`
+	// the CSS pipeline, while `SlashCommandList.svelte`'s `import '../tokens.css'`
 	// is a JS-side import — and the two cannot be deduplicated, so the built
 	// client carried the whole token block TWICE: once in the editor's CSS chunk
 	// and once in the slash chunk's, and the slash chunk's copy landed AFTER
@@ -610,7 +610,7 @@
 <div
 	bind:this={wrapEl}
 	class="tiptap-wrap {readonly ? 'tiptap-view' : 'tiptap-edit'} {className ?? ''}"
-	class:ed-disabled={disabled}
+	class:is-disabled={disabled}
 	tabindex="-1"
 	style:--ed-header-h={chromeHeight + 'px'}
 	style:--ed-toolbar-h={toolbarHeight && !viewOnly ? `${toolbarHeight}px` : undefined}

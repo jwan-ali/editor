@@ -4,11 +4,11 @@ import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { mount, unmount, tick } from "svelte";
 import SlashCommandList from "./SlashCommandList.svelte";
-import { UPLOADING_IMAGE_MESSAGE, UPLOADING_IMAGE_ROW_LABEL } from "./constants";
-import { slashCommands } from "./slash-command.svelte";
-import type { SlashCommandPopupState } from "./slash-command.svelte";
-import { blankSourceComments } from "./testing/fence-blank";
-import { readSource } from "./testing/read-source";
+import { UPLOADING_IMAGE_MESSAGE, UPLOADING_IMAGE_ROW_LABEL } from "../constants";
+import { slashCommands } from "../slash-command.svelte";
+import type { SlashCommandPopupState } from "../slash-command.svelte";
+import { blankSourceComments } from "../testing/fence-blank";
+import { readSource } from "../testing/read-source";
 
 function mountList(items: SlashCommandPopupState["items"]) {
   // Plain object (not $state — runes don't transform in .test.ts): the
@@ -260,37 +260,49 @@ describe("SlashCommandList", () => {
  * controls — and the host page — rendered in the host's.
  */
 describe("the portalled rows carry their own font reset", () => {
-  // Comments are BLANKED first, not stripped around: the module's own rule is
-  // that a fence's reader is a fence, and a prose comment that happens to
-  // contain a brace (`{ font: inherit }`) silently truncates any regex reading
-  // the stylesheet below it. `blankSourceComments` is the shared helper for
-  // exactly this; see `fence-blank.ts`.
-  function rowStyleRules(): string {
-    return blankSourceComments(
-      readSource(resolve(process.cwd(), "src/lib/editor/SlashCommandList.svelte")),
-    );
-  }
+  // Comments are BLANKED first: a prose comment that contains a brace silently
+  // truncates any regex reading the stylesheet below it. See `fence-blank.ts`.
+  const sheet = (name: string): string =>
+    blankSourceComments(readSource(resolve(process.cwd(), "src/lib/editor", name)));
 
-  it("declares `font: inherit` on .sc-item, BEFORE the font-size that would undo it", () => {
-    const source = rowStyleRules();
-    // `.sc-item` has more than one rule — the `@media (pointer: coarse)`
-    // override is a second. The BASE rule is the one carrying the layout, so
-    // the test names it rather than taking whichever the regex finds first.
-    const base = [...source.matchAll(/\.sc-item\s*\{([^}]*)\}/g)]
-      .map((m) => m[1])
-      .find((body) => body!.includes("display: flex"));
-    expect(base, "the base .sc-item rule exists").toBeTruthy();
-    const block = base!;
-    expect(block, "the row inherits the host typeface").toMatch(/font:\s*inherit/);
+  it("the shared row rule in tokens.css inherits the host typeface", () => {
+    const row = /\.sc-item,\s*\.code-lang-opt\s*\{([^}]*)\}/.exec(sheet("tokens.css"))?.[1];
+    expect(row, "one rule for both portalled rows").toBeTruthy();
+    expect(row).toMatch(/font:\s*inherit/);
+    // The `font` SHORTHAND resets font-size, so the sizes are per-menu and come
+    // from a later sheet. One declared here would be the first step back to a
+    // second home for each menu's scale.
+    expect(row).not.toMatch(/font-size:/);
+  });
 
-    // The `font` SHORTHAND resets font-size to the inherited value, so it has
-    // to be declared first or the `--ed-fs-sm` line below it is dead. This is
-    // the ordering `editor-prose.css`'s `.code-lang-opt` calls out by name.
-    const fontAt = block!.indexOf("font: inherit");
-    const sizeAt = block!.indexOf("font-size:");
-    expect(fontAt, "font: inherit precedes font-size").toBeGreaterThan(-1);
-    expect(sizeAt, "font-size is declared at all").toBeGreaterThan(-1);
-    expect(fontAt, "font: inherit comes FIRST").toBeLessThan(sizeAt);
+  it("each menu declares its font-size, and does not reset `font` after it", () => {
+    for (const [name, selector] of [
+      ["components/SlashCommandList.svelte", "sc-item"],
+      ["editor-prose.css", "code-lang-opt"],
+    ] as const) {
+      const rules = [
+        ...sheet(name).matchAll(new RegExp(`\\.${selector}\\s*\\{([^}]*)\\}`, "g")),
+      ].map((m) => m[1]!);
+      expect(
+        rules.some((body) => /font-size:/.test(body)),
+        `${name} sizes its rows`,
+      ).toBe(true);
+      expect(
+        rules.some((body) => /(^|[\s;])font:/.test(body)),
+        `${name} resets font in the later sheet`,
+      ).toBe(false);
+    }
+  });
+
+  it("the shared sheet loads before the one that sizes the rows", () => {
+    // `.code-lang-opt` is (0,1,0) in both sheets, so ORDER is all that lets its
+    // font-size survive the shared `font: inherit`. The popup's own sheet is
+    // scoped and outranks the shared rule whatever the order.
+    expect(sheet("editor.css")).toContain("editor-prose.css");
+    const shell = sheet("Editor.svelte");
+    const tokensAt = shell.indexOf("import './tokens.css'");
+    expect(tokensAt).toBeGreaterThan(-1);
+    expect(shell.indexOf("import './editor.css'")).toBeGreaterThan(tokensAt);
   });
 });
 

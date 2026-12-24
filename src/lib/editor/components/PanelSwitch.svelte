@@ -5,7 +5,7 @@
 	import type { FindState } from '../state/find.svelte';
 	import type { TableGridState } from '../state/table-grid.svelte';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
-	import type { PaletteConfig, PaletteId } from '../state/shell.svelte';
+	import type { PaletteConfig, PaletteId } from '../state/shell';
 	import type { WithEditor } from '../actions';
 	import type { EditorLabels, ToolbarActionLabelId } from '../types';
 	import { isPaletteMenu } from '../state/panel.svelte';
@@ -22,7 +22,7 @@
 	import TableGrid from './TableGrid.svelte';
 	import FindPanel from './FindPanel.svelte';
 	import PanelShell from './PanelShell.svelte';
-	import BubbleLinkForm from './BubbleLinkForm.svelte';
+	import LinkForm from './LinkForm.svelte';
 
 	/**
 	 * The single-slot panel dispatcher: one lookup in place of six
@@ -298,8 +298,7 @@
 {:else if panel.openMenu === 'link'}
 	<!-- Toolbar-opened link form: anchored at its trigger like Find/Align, but
 	     rendering the SAME shared LinkForm (state lives in the bubble). Shared
-	     chrome via PanelShell (same as MenuPanel/PalettePanel), and the bind list
-	     lives in `BubbleLinkForm`, shared with the bubble's own Edit form. -->
+	     chrome via PanelShell (same as MenuPanel/PalettePanel). -->
 	<PanelShell
 		{panel}
 		role="dialog"
@@ -311,11 +310,11 @@
 		     fallback the form should know about, and stating it here is what lets
 		     `LinkForm` drop the `panel` prop entirely. -->
 		<!-- `href={bubble.linkHref}`, read HERE rather than defaulted inside
-		     `BubbleLinkForm`: a prop default is evaluated once at init, so the form
+		     `LinkForm`: a prop default is evaluated once at init, so the form
 		     would carry the link the document had when the panel opened rather than
 		     the one it has now. `ContextBubble` passes its `liveHref` derived for the
-		     same reason — see `BubbleLinkForm`'s prop. -->
-		<BubbleLinkForm
+		     same reason — see `LinkForm`'s prop. -->
+		<LinkForm
 			{bubble}
 			{withEditor}
 			href={bubble.linkHref}

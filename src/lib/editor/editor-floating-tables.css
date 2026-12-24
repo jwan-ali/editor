@@ -174,16 +174,8 @@
   }
 }
 /* Dark: 8% primary wash is near-invisible on dark tables — mirror the
-   selectedCell dark lift. */
-[data-theme="dark"] .tiptap-wrap .tbl-preview,
-.tiptap-wrap[data-theme="dark"] .tbl-preview {
-  /* The same pair the light block above declares. Without it a
-	   color-mix-less webview in DARK mode loses the band preview's background
-	   AND its outline: the feature becomes invisible, which is worse there than
-	   in light mode. */
-  background: var(--ed-accent-bg);
-  outline: var(--ed-hairline-outline, 1px solid var(--ed-ring));
-}
+   selectedCell dark lift. Only the `color-mix()` half: the plain fallback above
+   reads theme tokens, so it already answers for dark. */
 @supports (color: color-mix(in srgb, red 50%, blue)) {
   [data-theme="dark"] .tiptap-wrap .tbl-preview,
   .tiptap-wrap[data-theme="dark"] .tbl-preview {
@@ -196,11 +188,11 @@
    says "this is where it lands" where the solid tint says "this is the band
    under the pointer".
 
-   Declared AFTER the plain and dark blocks above, and repeated for dark, for a
-   specificity reason rather than a taste one: `:is(.dark, …) .tiptap-wrap
-   .tbl-preview` is (0,3,0) and this rule is (0,2,0), so a single light-scoped
-   block here lost its outline in dark mode — the plain halves of the dark
-   block would win regardless of this rule's position. */
+   Declared AFTER the blocks above: the dark `.tbl-preview` arm and this rule are
+   both (0,3,0), so order decides between them. The dark arm below repeats the
+   plain half because the forced-colors block's dark `.tbl-preview` rule is
+   (0,3,0) and later still: without it that solid outline replaces the dashed
+   one in an engine with no `color-mix()`. */
 .tiptap-wrap .tbl-preview.is-drop {
   background: var(--ed-accent-bg);
   outline: 2px dashed var(--ed-ring);

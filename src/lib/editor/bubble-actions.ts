@@ -1,7 +1,7 @@
 // The selection bubble's per-action PREDICATES — what a row's pressed state is,
 // whether it is disabled, and the identity a copy flash is keyed on.
 //
-// The boundary is the one `table-handle-actions.svelte.ts` was cut on: **what
+// The boundary is the one `table-handle-actions.ts` was cut on: **what
 // moves is what has no browser in it.** `rowActions`, `actions` and
 // `tableActions` stay in the component — they are `$derived`s over state the
 // component owns, and a `$derived` that reads state it does not own does not
@@ -92,7 +92,7 @@ export function createBubbleActionPredicates(opts: {
    * The band's header-toggled state, or `null` when this bubble has no table
    * section. A GETTER because it is a `$derived` that must stay with the state
    * it derives from; reading it at call time is what keeps this module free of
-   * the staleness `table-handle-actions.svelte.ts` documents.
+   * the staleness `table-handle-actions.ts` documents.
    */
   getHeaderState: () => Partial<Record<HeaderAxis, boolean>> | null;
   /**

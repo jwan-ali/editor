@@ -369,7 +369,7 @@ describe("createCodeBlockNodeView", () => {
       editor: editor as never,
       getPos,
     });
-    const labelEl = view.dom.querySelector<HTMLElement>(".code-lang-lbl");
+    const labelEl = view.dom.querySelector<HTMLElement>(".code-lang-label");
     expect(labelEl).not.toBeNull();
     const { el } = buildLanguageMenu({
       currentLanguage: "javascript",
@@ -379,14 +379,14 @@ describe("createCodeBlockNodeView", () => {
     });
     // Matched by VALUE rather than a hard-coded string: a re-skinned label
     // cannot make this fail spuriously, and a genuine disagreement still does.
-    const menuLabel = [...el.querySelectorAll<HTMLElement>(".code-lang-opt-lbl")]
+    const menuLabel = [...el.querySelectorAll<HTMLElement>(".code-lang-opt-label")]
       .map((l) => l.textContent)
       .find((t) => t === labelEl?.textContent);
     expect(menuLabel).toBe(labelEl?.textContent);
     // …and the value really is in the menu, so the match above is not vacuous
     // (an `undefined` label would match nothing at all).
     expect(
-      [...el.querySelectorAll<HTMLElement>(".code-lang-opt-lbl")].map((l) => l.textContent),
+      [...el.querySelectorAll<HTMLElement>(".code-lang-opt-label")].map((l) => l.textContent),
     ).toContain(labelEl?.textContent);
 
     // An id lowlight does not know keeps the raw value, and does not throw.
@@ -395,7 +395,7 @@ describe("createCodeBlockNodeView", () => {
       editor: editor as never,
       getPos,
     });
-    expect(unknown.dom.querySelector(".code-lang-lbl")?.textContent).toBe("not-a-grammar");
+    expect(unknown.dom.querySelector(".code-lang-label")?.textContent).toBe("not-a-grammar");
   });
 
   it("mounts the language menu inside the editor wrap within a shadow root", () => {
@@ -438,7 +438,7 @@ describe("createCodeBlockNodeView", () => {
         editor: editor as never,
         getPos,
       });
-      const label = view.dom.querySelector(".code-lang-lbl")!;
+      const label = view.dom.querySelector(".code-lang-label")!;
       // Before the update the label text is whatever rows resolve to.
       const ok = view.update({ type: { name: "codeBlock" }, attrs: { language: "python" } });
       expect(ok).toBe(true);

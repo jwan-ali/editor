@@ -71,8 +71,7 @@ A name here can break an app when it changes, so messages, timings, colour and l
 input attribute sets, resolvers and the extension factories are not on it. The factories are on
 `@ja/editor/content`. `./pure` still carries the two timings an app's own button reads.
 
-**Two href gates are NOT on the barrel**: `isHttpOrRootRelativeUrl` (the image-`src` shape gate)
-and `safeHrefOrNull` (the two-step link gate). They are on `internals`, along with the
+**The two-step link gate, `safeHrefOrNull`, is NOT on the barrel.** It is on `internals`, along with the
 image-shape pair (`isSafeImageSource`/`isStorableImageSource`) and `createFormIds`, since a host
 rewiring a custom image path or any form surface needs all of them. `SafeLink` is on `internals`
 too, because it is a tiptap `Mark` and its `Link` import would pull `@tiptap/core` into the eager
@@ -360,7 +359,7 @@ renderer guessing from id prefixes. `editorMenus` is deep-frozen.
 
 - `panel-focus.ts#resolveActiveEditor` — the prop-then-getter instance accessor the two floating
   surfaces that declare their own.
-- `state/shell.svelte.ts#PaletteConfig` — exported because `PanelSwitch` types the record it is
+- `state/shell.ts#PaletteConfig` — exported because `PanelSwitch` types the record it is
   handed, and a structural copy of that shape would be a second definition of the palette config,
   which is the thing the `palettes` map exists to stop.
 - `state/form-ids.svelte.ts#nextFormUid` — the id sequence for a surface with no `onMount` to hang

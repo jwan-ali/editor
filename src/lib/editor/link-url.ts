@@ -335,48 +335,24 @@ export function isRenderableHref(raw: string | null | undefined): boolean {
 }
 
 /**
- * Whether `url` is safe to use as an `<img src>`: an absolute `http(s)` URL,
- * or a document-relative path the parser will not read as protocol-relative.
+ * The normalised parser VIEW of an absolute `http(s)` URL or a document-relative
+ * path, or `null` for anything else — including a protocol-relative one.
  *
  * Deliberately stricter than `isSafeHref`, which allows `//host/…` for links —
  * a navigation the user can see and back out of. An image `src` is a silent
  * subresource fetch, so a protocol-relative one hands the reader's IP and
- * Referer to a third party with no visible destination. The upload/insert path
- * uses this gate; the link path uses `isSafeHref`.
+ * Referer to a third party with no visible destination.
  *
- * "Document-relative" — not literally "root-relative" as the name's second
- * half suggests — because the shared `isRelativeRef` prefix set also admits
- * `#anchor`, `./x` and `../x`. `./x` and `../x` resolve same-origin, so the
- * leak this predicate exists to stop (a third-party host) is still stopped.
- * `#anchor` is admitted HERE for the LINK path and rejected by
- * {@link isFetchableImageUrl} for the image path — see its docstring for why
- * the same prefix cannot serve both. The name is kept because it is the name
- * the public surface and the docs use; the accepted shape is spelled out here
- * so nobody tightens the prefix set by accident.
+ * "Document-relative" includes `#anchor`, `./x` and `../x`, because the prefix
+ * set is `isRelativeRef`, shared with the link gate. {@link isFetchableImageUrl}
+ * takes `#anchor` back off.
  *
- * Named for the *shape* it accepts, not an origin comparison: it deliberately
- * permits any `https` host (the server answers for a CDN, and rejecting
- * off-origin images would break every hosted asset). It rejects the
- * scheme-less and protocol-relative shapes, which is the whole point.
- */
-export function isHttpOrRootRelativeUrl(raw: string | null | undefined): boolean {
-  return relativeUrlView(raw) !== null;
-}
-
-/**
- * The normalised parser VIEW for a relative-or-http(s) URL, or `null`.
+ * It judges the *shape*, not the origin: any `https` host passes, because the
+ * server answers for a CDN and rejecting off-origin images would break every
+ * hosted asset.
  *
- * Split out of {@link isHttpOrRootRelativeUrl} because two of its three callers
- * need the view itself and were rebuilding it: `isFetchableImageUrl` called
- * `parserView(raw.trim())` a second time to test for a `#` fragment, which on a
- * document with many stored image `src`s walks every one of them twice with two
- * extra whole-string allocations. The predicate is not long enough to justify
- * that, and its own docstring claims the module "decides on the `parserView`
- * … rather than the raw string" — so the view is now returned by the one
- * function that already built it.
- *
- * Not exported on the module barrel: it is an internal seam between two
- * predicates in this file, and `surface.dom.test.ts` fences the barrel's surface.
+ * Returns the view rather than a boolean so its caller does not normalise the
+ * same string twice.
  */
 function relativeUrlView(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -627,12 +603,11 @@ export function applyLink(
 }
 
 /**
- * `isHttpOrRootRelativeUrl`, MINUS the same-page anchor.
+ * Whether `url` is safe to use as an `<img src>`: `relativeUrlView`'s shapes,
+ * MINUS the same-page anchor.
  *
  * The prefix set is shared with the link gate on purpose — one list, so the two
- * cannot drift — but `#anchor` has to come back off for an image, and
- * `isHttpOrRootRelativeUrl` is used by BOTH paths, so the exclusion lives here
- * rather than in the shared predicate.
+ * cannot drift — but `#anchor` has to come back off for an image.
  *
  * `<img src="#x">` resolves against the document URL exactly as `<img src="">`
  * does: the browser fetches the current page and tries to decode it as an

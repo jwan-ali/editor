@@ -32,7 +32,6 @@ import { createHoverTracker } from "./hover";
 import { createImageAltFormState } from "./image-alt-form.svelte";
 import { createLinkFormState } from "./link-form.svelte";
 import { createCaretTick, type CaretTickStore } from "./caret-tick.svelte";
-import { createRafCoalescer } from "./raf-coalesce";
 import { createLatch, fireAndForget, reportDegradation } from "./defer";
 import { createLiveMessage } from "./live-message.svelte";
 import { FIND_SEED_MAX_CHARS, SEED_POSITIONS_PER_CHAR } from "../constants";
@@ -839,27 +838,6 @@ export function createContextMenuState(opts: {
     }
   }
 
-  const refreshCoalescer = createRafCoalescer();
-
-  /** Coalesced to next frame — the rewiring seam for a host that wires the
-   * per-keystroke read itself. NO production caller: `mount-editor.ts`
-   * coalesces `transaction`/`selectionUpdate` through its own shared
-   * `scheduleUiRefresh`, which calls the IMMEDIATE `refreshContextMenu` so
-   * the bubble read and the toolbar read land in the same frame. It is kept
-   * for the host that replaces the shell, and it is pinned as a name by
-   * `surface.dom.test.ts`.
-   *
-   * Same shared `createRafCoalescer` as the toolbar — and, like it, ALLOCATED
-   * PER MOUNT whether or not anything calls it. Every OTHER store's coalescer
-   * backs a live path, so nobody should add a SECOND coalescing layer on top
-   * of this one, which is the one mistake its existence invites.
-   *
-   * No latch check inside: the coalescer's own latch already refuses to run a
-   * queued frame after teardown, and `refreshContextMenu` guards its own entry. */
-  function refreshContextMenuDeferred() {
-    refreshCoalescer.schedule(refreshContextMenu);
-  }
-
   /**
    * Floating surfaces may only follow their anchor while the anchor is
    * visible inside the viewport AND the editor container. The viewport check
@@ -1445,7 +1423,6 @@ export function createContextMenuState(opts: {
     close,
     openTableMenu,
     refreshContextMenu,
-    refreshContextMenuDeferred,
     destroy() {
       keepOpenForKeyboardFocus = false;
       selectionBlock = null;
@@ -1468,7 +1445,6 @@ export function createContextMenuState(opts: {
       // close and the wrong one for a TEARDOWN.
       link.beginTeardown();
       imageAlt.beginTeardown();
-      refreshCoalescer.destroy();
       // The channel's own teardown drops a queued repaint and blanks the region,
       // so nothing it queued can outlive the store whose region reads it.
       live.destroy();

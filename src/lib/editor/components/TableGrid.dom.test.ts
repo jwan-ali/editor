@@ -135,7 +135,7 @@ describe("the typed size form", () => {
     // button's own name now says which size THIS action uses.
     cell(7, 2).dispatchEvent(new MouseEvent("mouseenter"));
     await tick();
-    expect(document.body.querySelector(".ed-tgrid-lbl")?.textContent?.trim()).toBe(
+    expect(document.body.querySelector(".ed-tgrid-label")?.textContent?.trim()).toBe(
       "Insert 7 × 2 table",
     );
     expect(submit.textContent?.trim()).toBe("Insert 4 × 3");

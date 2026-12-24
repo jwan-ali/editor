@@ -1039,7 +1039,7 @@ describe("context-menu state", () => {
     // when a bubble opens with no prior bubble, precisely so the panel-slot
     // form can sit open behind it, so opening the bubble's form on top of a
     // live panel form mounted BOTH: two visible "Edit link" dialogs editing
-    // one URL, with `BubbleLinkForm`'s four `bind:`/`bind:this` targets bound
+    // one URL, with one pair of drafts and inputs bound
     // twice. Whichever unmounted first then wrote `null` over the
     // survivor's node.
     //
@@ -1297,7 +1297,7 @@ describe("context-menu state", () => {
     // when a bubble opens with no prior bubble, precisely so the panel-slot
     // form can sit open behind it, so opening the panel's form on top of a
     // live bubble mounted BOTH: two visible "Edit link" dialogs editing one
-    // URL, with `BubbleLinkForm`'s four `bind:`/`bind:this` targets bound
+    // URL, with one pair of drafts and inputs bound
     // twice. Whichever unmounted first then wrote `null` over the
     // survivor's node.
     //
@@ -1550,47 +1550,6 @@ describe("context-menu state", () => {
       }),
     ).not.toThrow();
     expect(s.contextMenu).not.toBeNull();
-  });
-
-  describe("refreshContextMenuDeferred", () => {
-    it("coalesces a burst into one pass and drops the frame on destroy", () => {
-      // The rewiring seam: a host that wires its own `transaction` /
-      // `selectionUpdate` handlers instead of going through mount-editor.
-      const realRaf = globalThis.requestAnimationFrame;
-      const realCancel = globalThis.cancelAnimationFrame;
-      const frames: FrameRequestCallback[] = [];
-      globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
-        frames.push(cb);
-        return frames.length;
-      }) as typeof requestAnimationFrame;
-      const cancelled: number[] = [];
-      globalThis.cancelAnimationFrame = ((handle: number) => {
-        cancelled.push(handle);
-      }) as typeof cancelAnimationFrame;
-      try {
-        const store = createContextMenuState({
-          getEditor: () => null,
-          getContainerEl: () => null,
-          getReadonly: () => true,
-          getOpenMenu: () => null,
-        });
-        store.refreshContextMenuDeferred();
-        store.refreshContextMenuDeferred();
-        store.refreshContextMenuDeferred();
-        expect(frames).toHaveLength(1);
-        expect(() => frames[0]?.(0)).not.toThrow();
-
-        store.refreshContextMenuDeferred();
-        store.destroy();
-        expect(cancelled).not.toHaveLength(0);
-        // The coalescer's latch refuses to RUN a queued frame after
-        // teardown, so the callback needs no per-site destroyed guard.
-        expect(() => frames[1]?.(0)).not.toThrow();
-      } finally {
-        globalThis.requestAnimationFrame = realRaf;
-        globalThis.cancelAnimationFrame = realCancel;
-      }
-    });
   });
 });
 

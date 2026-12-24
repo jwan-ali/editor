@@ -1677,7 +1677,7 @@ describe("TableHandles.svelte", () => {
   // `menus.table.event` is still `handle` — so the click has to be REFUSED.
   describe("a band with no configured actions", () => {
     /** The default config narrowed to one band-less action, per
-     * `table-handle-actions.svelte.ts`'s `resolveBubbleButtons` docstring. */
+     * `table-handle-actions.ts`'s `resolveBubbleButtons` docstring. */
     const NO_BAND_ACTIONS: EditorMenusConfig = {
       ...editorMenus,
       table: { ...editorMenus.table, edit: ["mergeOrSplit"] },

@@ -71,7 +71,7 @@ describe("table-grid state", () => {
     // keydown landing in the frame after the slot changed hands therefore closed
     // nothing and then yanked focus onto the panel that had REPLACED this grid.
     //
-    // The scoping lives at the WIRING site (`shell.svelte.ts`), which is the only
+    // The scoping lives at the WIRING site (`shell.ts`), which is the only
     // place that knows which menu id this grid is — the same reason `panelKeys`
     // captures its owner inside `panel.svelte.ts`.
     let openMenu: string | null = "find"; // the grid no longer owns the slot

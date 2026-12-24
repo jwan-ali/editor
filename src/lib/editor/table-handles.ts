@@ -392,11 +392,6 @@ export function caretCellInfo(editor: Editor): {
   /** 1-based */
   col: number;
   rows: number;
-  /** Did the table have any `rowSpan`/`colSpan` above 1? Carried out of the
-   * walk that resolves the logical column, so a caller that needs it a second
-   * time on the SAME table does not pay for it again. Not a cache: it is a
-   * value for THIS call, so a merge cannot make it stale. */
-  readonly spanned: boolean;
   /** Lazy: a full table walk. No production caller reads it on a hot path. */
   readonly cols: number;
 } | null {
@@ -407,10 +402,8 @@ export function caretCellInfo(editor: Editor): {
   // bubble refresh and from the handle hover path, so it allocates nothing.
   const rowIndex = Array.prototype.indexOf.call(tableEl.rows, rowEl);
   // One `hasSpans` walk for the whole table, so the common unmerged case
-  // skips the per-row `Set` walk entirely, carried on the result for the
-  // callers that ask a second question about the same table.
-  const spanned = hasSpans(tableEl);
-  const indices = cellIndices(tableEl, rowEl, cellEl, rowIndex, spanned);
+  // skips the per-row `Set` walk entirely.
+  const indices = cellIndices(tableEl, rowEl, cellEl, rowIndex, hasSpans(tableEl));
   if (!indices) return null;
   return {
     tableEl,
@@ -418,7 +411,6 @@ export function caretCellInfo(editor: Editor): {
     row: indices.rowIndex + 1,
     col: indices.colIndex,
     rows: tableEl.rows.length,
-    spanned,
     get cols() {
       return tableLogicalCols(tableEl);
     },
@@ -463,16 +455,10 @@ export function headerPressedState(
   tableEl: HTMLTableElement,
   row: number,
   col: number,
-  /** The caller's `hasSpans` answer, when it already has one — `caretCellInfo`
-   * walks the table to resolve the logical column and carries the result, and
-   * this function needs the same answer. A parameter with a DEFAULT would be
-   * evaluated before the `!tableEl` guard below, and a null table is a
-   * documented input — `hasSpans(null)` throws. Resolved in the body. */
-  spannedAnswer?: boolean,
 ): { row?: boolean; column?: boolean } {
   const none: { row?: boolean; column?: boolean } = {};
   if (!tableEl) return none;
-  const spanned = spannedAnswer ?? hasSpans(tableEl);
+  const spanned = hasSpans(tableEl);
   try {
     const rowEl = row > 0 ? tableEl.rows[row - 1] : null;
     if (rowEl && rowEl.cells.length > 0) {
@@ -522,26 +508,6 @@ export function headerPressedState(
     return {};
   }
   return none;
-}
-
-/** The caret-scoped form of {@link headerPressedState}. Null outside a table, or
- * when the caret's cell cannot be located.
- *
- * **No production consumer since the selection bubble narrowed to
- * `mergeOrSplit`** (`SELECTION_TABLE_ACTION_IDS`): the header toggles are band
- * actions, so that bubble never renders one and `TableHandles` uses the
- * band-anchored `headerPressedState` above. Kept on the `internals` seam for a
- * host that rebuilds the bubble, with its tests. */
-export function caretHeaderPressedState(
-  editor: Editor,
-): { row?: boolean; column?: boolean } | null {
-  const info = caretCellInfo(editor);
-  if (!info) return null;
-  // `caretCellInfo` reports `row` AND `col` 1-based, matching
-  // `cellAtLogicalColumn`'s column argument — no re-basing here. `info.spanned`
-  // is the same table's answer to the question `headerPressedState` would
-  // otherwise walk every cell to answer again.
-  return headerPressedState(info.tableEl, info.row, info.col, info.spanned);
 }
 
 /**

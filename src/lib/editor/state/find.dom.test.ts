@@ -887,7 +887,7 @@ describe("find state", () => {
       getReadonly: () => false,
       getPanel: () => panel,
     });
-    // Registered the way `shell.svelte.ts` does, so the close below really is
+    // Registered the way `shell.ts` does, so the close below really is
     // the path Escape and the ✕ button take rather than a direct call.
     panel.setPanelHooks(s.panelHooks);
     s.setReplaceTerm("draft replacement");

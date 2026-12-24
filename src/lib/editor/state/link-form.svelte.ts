@@ -436,7 +436,7 @@ export function createLinkFormState(opts: {
       // There is one shared `LinkForm` behind two independent render gates —
       // the panel-slot one and the bubble's own — and both being true at
       // once means two visible "Edit link" dialogs editing one URL, with
-      // `BubbleLinkForm`'s bind targets bound twice.
+      // `LinkForm`'s two inputs bound to one pair of fields.
       //
       // Reachable without a document `pointerdown` (which would have closed
       // the bubble for us): Ctrl/Cmd+K over a selection, or a tap on a link

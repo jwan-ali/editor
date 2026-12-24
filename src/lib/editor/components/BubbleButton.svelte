@@ -35,7 +35,6 @@
 		fallbackIcon: FallbackIcon = undefined,
 		iconClass = '',
 		dataTip = undefined,
-		class: className = 'ed-cmb',
 		onclick
 	}: {
 		action: Pick<MenuAction, 'id' | 'label' | 'danger' | 'icon'>;
@@ -62,22 +61,6 @@
 		 * and passes it, which is also why it is allowed to skip `TipWrap`.
 		 */
 		dataTip?: string;
-		/**
-		 * The button's class, defaulting to `ed-cmb`.
-		 *
-		 * A PARAMETER, not a fixed value, and the reason is functional rather than
-		 * cosmetic: `roving.ts`'s `BUBBLE_ROVE_SELECTOR` keys this module's
-		 * arrow-key navigation on `.ed-cmb` / `.ed-linkcard-act` / `.ed-tbc`, so a
-		 * control that needs to be part of that set has to carry the matching
-		 * class. With the class hardcoded, a link-card action button had to
-		 * hand-write its whole button rather than use this component — and the
-		 * palette trigger had to STEAL `ed-cmb` to join the roving set, so a
-		 * dropdown trigger was styled as an action button as a side effect of
-		 * being keyboard-reachable.
-		 *
-		 * `IconToggle` already takes its class the same way, for the same reason.
-		 */
-		class?: string;
 		onclick: () => void;
 	} = $props();
 </script>
@@ -90,7 +73,7 @@
 	variant="ghost"
 	size="sm"
 	type="button"
-	class={[className, pressed === true && 'is-on', action.danger && 'ed-danger'].filter(Boolean).join(' ')}
+	class={['ed-cmb', pressed === true && 'is-on', action.danger && 'ed-danger'].filter(Boolean).join(' ')}
 	aria-label={label}
 	aria-pressed={pressed}
 	data-tip={dataTip}

@@ -110,7 +110,7 @@ comments are what a reader trusts:
 - **The destructive actions.** `button.ed-danger` paints `color: var(--ed-destructive)` and
   nothing else, and `color` is forced — so without a counterpart rule every destructive control
   renders in `CanvasText`, indistinguishable from every other button. The block covers purely
-  STATEFUL differences and even purely decorative ones (`.ed-skel-bar`), so
+  STATEFUL differences and even purely decorative ones, so
   the one SEMANTIC difference is the one it has to carry. It uses `Mark` (the system colour HCM
   reserves for a region of text the user needs to pick out) rather than `Highlight`, which means
   "selected". `Mark` is a BACKGROUND colour, so it goes behind with `MarkText` on it; as a text

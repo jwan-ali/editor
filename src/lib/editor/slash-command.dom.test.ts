@@ -57,7 +57,7 @@ vi.mock("@lucide/svelte", () => {
     },
   );
 });
-vi.mock("./SlashCommandList.svelte", () => ({ default: {} }));
+vi.mock("./components/SlashCommandList.svelte", () => ({ default: {} }));
 import { readSource } from "./testing/read-source";
 
 const items: SlashCommandItem[] = [
