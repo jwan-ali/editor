@@ -799,7 +799,7 @@ describe("the readers these fences are built on", () => {
     // So the invariant is pinned where it actually matters — against the module's
     // OWN emitted vocabulary, taken from the readers above rather than from CSS
     // text. Deriving the prefix list by scanning the stylesheets was tried and
-    // rejected: it cannot tell a class from a `--ed-find-rgb` custom property or
+    // rejected: it cannot tell a class from a `--ed-find-match` custom property or
     // a `tiptap-*` class the framework owns, and it splits `code-lang-menu` at the
     // first hyphen, so it produces a list that does not match the one it is
     // checking. This test asks the question that actually matters instead: does

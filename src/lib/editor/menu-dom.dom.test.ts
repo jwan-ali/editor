@@ -2,6 +2,9 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from "vitest";
+import { Editor } from "@tiptap/core";
+import { StarterKit } from "@tiptap/starter-kit";
+import { TableKit } from "@tiptap/extension-table";
 import { existsSync } from "node:fs";
 import { blankSourceComments, moduleSources as walkModule } from "./testing/fence-blank";
 import { join } from "node:path";
@@ -72,6 +75,53 @@ describe("selectElement", () => {
     const broken = makeEditor({ pos: new TypeError("bug") });
     expect(() => selectElement(broken.editor, document.createElement("a"))).not.toThrow();
     expect(broken.chain.setTextSelection).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a paragraph", [{ type: "paragraph" }], "paragraph"],
+    [
+      "a list",
+      [
+        {
+          type: "bulletList",
+          content: [{ type: "listItem", content: [{ type: "paragraph" }] }],
+        },
+      ],
+      "paragraph",
+    ],
+    [
+      "a divider",
+      [{ type: "horizontalRule" }, { type: "heading", attrs: { level: 2 } }],
+      "heading",
+    ],
+  ])("puts the caret in the first text of a cell that starts with %s", (_what, first, name) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const cell = (content: object[]) => ({ type: "tableCell", content });
+    const editor = new Editor({
+      element: document.body.appendChild(document.createElement("div")),
+      extensions: [StarterKit, TableKit],
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "table",
+            content: [{ type: "tableRow", content: [cell([{ type: "paragraph" }]), cell(first)] }],
+          },
+        ],
+      },
+    });
+    try {
+      const target = editor.view.dom.querySelectorAll("td")[1]!;
+      expect(selectElement(editor, target)).toBe(true);
+      const { $from, empty } = editor.state.selection;
+      expect(empty).toBe(true);
+      expect($from.parent.type.name).toBe(name);
+      expect(target.contains(editor.view.domAtPos($from.pos).node)).toBe(true);
+      expect(warn.mock.calls.flat().join()).not.toContain("TextSelection");
+    } finally {
+      editor.destroy();
+      warn.mockRestore();
+    }
   });
 
   it("reports a failed selection command", () => {

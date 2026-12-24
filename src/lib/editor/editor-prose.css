@@ -18,20 +18,7 @@
   overflow-wrap: break-word;
 }
 .tiptap-wrap .tiptap [data-ed-color] {
-  color: var(--ed-fg);
-}
-/* The `color-mix()` half is an ENHANCEMENT behind a feature query, not a
-   second declaration in the same rule. A two-declaration pair is INERT when
-   the plain half contains a `var()`: both halves are then unchecked at parse
-   time, the cascade discards the plain one outright, and only the winner's
-   value is computed — where the unsupported function makes it invalid at
-   computed-value time, which resolves to `unset` rather than to the fallback.
-   The authored colour would have VANISHED (inherited) in exactly the engines
-   the pair exists to serve. See docs/details/editor-styling.md. */
-@supports (color: color-mix(in srgb, red 50%, blue)) {
-  .tiptap-wrap .tiptap [data-ed-color] {
-    color: color-mix(in srgb, var(--ed-authored-color) 90%, #000);
-  }
+  color: color-mix(in srgb, var(--ed-authored-color) 90%, #000);
 }
 /* 4.5:1 by OKLCH lightness, keeping hue: capped on light, floored on dark (further down). */
 @supports (color: oklch(from red min(l, 0.5) c h)) {
@@ -50,11 +37,9 @@
    rendering a bare fragment with no stylesheet, where the token is undeclared.
    Dark mode therefore needs no branch here: the ink over an authored pastel is
    constant across themes, which is why it is one token and not two. */
-@supports (color: color-mix(in srgb, red 50%, blue)) {
-  [data-theme="dark"] .tiptap-wrap .tiptap [data-ed-color],
-  .tiptap-wrap[data-theme="dark"] .tiptap [data-ed-color] {
-    color: color-mix(in srgb, var(--ed-authored-color) 72%, #fff);
-  }
+[data-theme="dark"] .tiptap-wrap .tiptap [data-ed-color],
+.tiptap-wrap[data-theme="dark"] .tiptap [data-ed-color] {
+  color: color-mix(in srgb, var(--ed-authored-color) 72%, #fff);
 }
 @supports (color: oklch(from color-mix(in srgb, red 50%, blue) max(l, 0.5) c h)) {
   [data-theme="dark"] .tiptap-wrap .tiptap [data-ed-color],
@@ -465,73 +450,28 @@
   content: none;
 }
 
-/* Decorations from the FindAndReplace extension; amber = any match,
-   deeper = current. Plain rgb first (older webviews), color-mix over the
-   dedicated find tokens second — `--ed-amber` is the body TEXT amber, not a
-   highlight tint, and its value is a different hue in each theme.
-
-   The plain rgb lines read `--ed-find-rgb`, the CHANNEL triplet of the same
-   two theme tokens, so there is no literal here to fall out of step with
-   `--ed-find-match` — which is what a bare `rgb(245 158 11 / α)` did, and it
-   was invisible to `placement.dom.test.ts`, whose fallback fence only reads
-   `var(--ed-*, <fallback>)`. Retuning the token moved the `color-mix` line and
-   left the fallback beside it on the previous hue, in precisely the
-   color-mix-less webview the fallback exists to serve.
-
-   The `color-mix()` half is an ENHANCEMENT behind a feature query, not a
-   second declaration in the same rule. A two-declaration pair is INERT when
-   the plain half contains a `var()` — and BOTH of these plain halves do
-   (`rgb(var(--ed-find-rgb) / α)`), so both halves were unchecked at parse
-   time, the cascade discarded the plain ones outright, and only the winners'
-   values were computed, where the unsupported function made them invalid at
-   computed-value time → `unset`. The find highlight was then a TRANSPARENT
-   background with NO box-shadow: the bar reported "3 matches" and the
-   document showed none. See docs/details/editor-styling.md. */
+/* Decorations from the FindAndReplace extension; amber = any match, deeper =
+   current. The dedicated find tokens, not `--ed-amber`: that is the body TEXT
+   amber, and its value is a different hue in each theme. */
 .tiptap-wrap .find-and-replace-result {
   border-radius: var(--ed-radius-xs);
-  background: rgb(var(--ed-find-rgb) / 0.35);
-  box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 0.45);
-}
-@supports (color: color-mix(in srgb, red 50%, blue)) {
-  .tiptap-wrap .find-and-replace-result {
-    background: color-mix(in srgb, var(--ed-find-match) 35%, transparent);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-match) 45%, transparent);
-  }
+  background: color-mix(in srgb, var(--ed-find-match) 35%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-match) 45%, transparent);
 }
 .tiptap-wrap .find-and-replace-result-current {
   border-radius: var(--ed-radius-xs);
-  background: rgb(var(--ed-find-rgb) / 0.7);
-  box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 0.85);
-}
-@supports (color: color-mix(in srgb, red 50%, blue)) {
-  .tiptap-wrap .find-and-replace-result-current {
-    background: color-mix(in srgb, var(--ed-find-current) 70%, transparent);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-current) 85%, transparent);
-  }
+  background: color-mix(in srgb, var(--ed-find-current) 70%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-current) 85%, transparent);
 }
 /* Dark: stronger alpha + dark text stays legible over code/pre surfaces. */
 [data-theme="dark"] .tiptap-wrap .find-and-replace-result,
 .tiptap-wrap[data-theme="dark"] .find-and-replace-result {
-  background: rgb(var(--ed-find-rgb) / 0.45);
-  box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 0.6);
-}
-@supports (color: color-mix(in srgb, red 50%, blue)) {
-  [data-theme="dark"] .tiptap-wrap .find-and-replace-result,
-  .tiptap-wrap[data-theme="dark"] .find-and-replace-result {
-    background: color-mix(in srgb, var(--ed-find-match) 45%, transparent);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-match) 60%, transparent);
-  }
+  background: color-mix(in srgb, var(--ed-find-match) 45%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-match) 60%, transparent);
 }
 [data-theme="dark"] .tiptap-wrap .find-and-replace-result-current,
 .tiptap-wrap[data-theme="dark"] .find-and-replace-result-current {
-  background: rgb(var(--ed-find-rgb) / 0.85);
-  box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 1);
+  background: color-mix(in srgb, var(--ed-find-current) 85%, transparent);
+  box-shadow: 0 0 0 1px var(--ed-find-current);
   color: var(--ed-on-tint);
-}
-@supports (color: color-mix(in srgb, red 50%, blue)) {
-  [data-theme="dark"] .tiptap-wrap .find-and-replace-result-current,
-  .tiptap-wrap[data-theme="dark"] .find-and-replace-result-current {
-    background: color-mix(in srgb, var(--ed-find-current) 85%, transparent);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-current) 100%, transparent);
-  }
 }

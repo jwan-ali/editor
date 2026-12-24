@@ -175,6 +175,10 @@ parent, and it costs the two rects a caller already had. A row TALLER than the
 container is aligned to the container's TOP rather than its bottom: bottom
 aligning would scroll the row's beginning — where the user's eye is — out of view.
 
+**The distance is divided by the container's scale.** The slash palette opens with a scale animation,
+and rects read during it are in scaled pixels while `scrollTop` is not. Pressing End at once left the
+last row clipped by up to 6px, and nothing scrolled again when the animation ended.
+
 ## `getViewport()` takes a fresh reading, and its preference test is POSITIVE
 
 A stale width would clamp a surface against a viewport that no longer exists, so `getViewport()`

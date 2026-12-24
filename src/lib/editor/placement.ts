@@ -340,19 +340,24 @@ export function anchorVisibleInContainer(
  *
  * A row taller than the container is aligned to the container's TOP rather
  * than its bottom: bottom-aligning would scroll the row's beginning, which is
- * where the user's eye is, out of view. See
+ * where the user's eye is, out of view.
+ *
+ * A list can be measured while its opening animation still scales it. Rects are then in scaled
+ * pixels and `scrollTop` is not, so the distance is converted; without that the row stayed
+ * clipped once the animation ended. See
  * docs/details/editor-placement.md §scrollItemIntoContainer.
  */
 export function scrollItemIntoContainer(container: HTMLElement, item: HTMLElement): boolean {
   try {
     const box = container.getBoundingClientRect();
     const rect = item.getBoundingClientRect();
+    const scale = (container.offsetHeight && box.height / container.offsetHeight) || 1;
     if (rect.top < box.top) {
-      container.scrollTop -= box.top - rect.top;
+      container.scrollTop -= (box.top - rect.top) / scale;
       return true;
     }
     if (rect.bottom > box.bottom) {
-      container.scrollTop += Math.min(rect.bottom - box.bottom, rect.top - box.top);
+      container.scrollTop += Math.min(rect.bottom - box.bottom, rect.top - box.top) / scale;
       return true;
     }
     return false;

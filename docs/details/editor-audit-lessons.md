@@ -101,7 +101,7 @@ that had stopped reading.
 The general fix is structural rather than a denylist — an opener must be preceded only by
 whitespace on its line, which a string literal can never satisfy. The residual rule: **a fence that
 reports every operand is a fence nobody keeps**, and its filter cannot be derived from the
-stylesheets either (it cannot tell a class from a `--ed-find-rgb` custom property or a framework-owned
+stylesheets either (it cannot tell a class from a `--ed-find-match` custom property or a framework-owned
 `tiptap-*` class).
 
 ## 5. A fence can confirm the bug
@@ -565,8 +565,9 @@ then re-learned by the same module is a lesson about something the module's own 
 **the mechanism lives in a comment about a different pair, and a reader looking for the pattern
 finds the FIXED examples and assumes the shape is the rule.** The shape was never the rule; the
 rule was "the un-enhanced browser must never see the unsupported value", and only `@supports`
-states that. The fence that now holds it is on the SHAPE THAT MATTERS — "a `color-mix()` outside an
-`@supports` block" — because that is the property whose absence has an observable consequence.
+states that. The module now uses `color-mix()` without a fallback, and the fence holds the same shape
+for relative colours — "a relative colour outside an `@supports` block" — because that is the
+property whose absence has an observable consequence.
 
 ## 27. An epoch guards a CONTINUATION; a latch guards ENTRY POINTS, and they are not substitutes
 

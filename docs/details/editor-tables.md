@@ -330,6 +330,9 @@ move commands do not use `exact`: they take the source cell's position and
 `moveTableRow`/`moveTableColumn` refuse a move that crosses a merged cell on their own (announced as
 a decline).
 
+`selectElement` then puts the caret in the first text block of that cell. `posAtDOM(cell, 0)` is the
+spot before the cell's paragraph, and ProseMirror warns about a text cursor there.
+
 ## `headerPressedState` answers in three states
 
 It returns `{ row?, column? }` with each entry possibly ABSENT, and absent is not `false`:

@@ -26,28 +26,6 @@
    you are editing, not from this sentence. See
    docs/details/editor-styling.md. */
 
-/* Progressive enhancement: a `color-mix()` value is an ENHANCEMENT behind a
-   feature query, never a second declaration in the same rule.
-
-   A two-declaration pair ("plain first, `color-mix()` second") is INERT whenever
-   the plain half contains a `var()` — which is every case in this module,
-   because the plain half is a token read. Both halves are then unchecked at
-   parse time; the cascade discards the plain one outright, so it never becomes
-   a candidate; and only the winner's value is computed, where the unsupported
-   function makes the declaration invalid at computed-value time → `unset` →
-   `initial`. The plain value never paints.
-
-   The measured consequences, in an engine without `color-mix()`: the find
-   highlight was a TRANSPARENT background with no box-shadow (the bar reported
-   "3 matches" and the document showed none), the loading skeleton card was
-   transparent, the primary button's hover fill vanished, and the table
-   band preview lost its background AND its outline.
-
-   The feature query is `@supports (color: color-mix(in srgb, red 50%, blue))`
-   at every site: `color-mix()` is a `<color>` function, so an engine that
-   supports it accepts it wherever a colour is accepted, and one query shape
-   is one spelling of the answer. See docs/details/editor-styling.md. */
-
 /* Button reset. The wrap is a REAL class and the element is `:where`d, so this
    sits at the file's stated single-class (0,1,0) target and every `button.ed-*`
    rule below (0,1,1) still wins without a specificity ladder.
@@ -367,8 +345,8 @@ button.ed-linkcard-act.ed-danger {
 
    The relative-colour gradient is an ENHANCEMENT behind a feature query, not
    a second declaration in the same rule. Relative colour syntax is NEWER than
-   `color-mix()`, so an engine that has one but not the other is the case the
-   pair exists for — and a two-declaration pair cannot express it: both halves
+   `color-mix()`, which the module uses unguarded, so an engine without it still
+   gets the editor — and a two-declaration pair cannot serve it: both halves
    contain a `var()`, so neither is checked at parse time, the cascade discards
    the plain one outright, and only the winner's value is computed, where the
    unsupported relative-colour syntax makes the whole `background` shorthand

@@ -722,6 +722,27 @@ function positionInDoc(size: number | undefined, pos: number): boolean {
   return size === undefined || (pos >= 0 && pos <= size);
 }
 
+/**
+ * `pos`, moved into the first text block after it when it sits between blocks.
+ *
+ * `posAtDOM` of a table cell is the spot BEFORE the cell's paragraph, which is no place for a
+ * text cursor, and ProseMirror warns about one there. A cell may start with a list or an image, hence the search. A position already in text, as a
+ * link's is, stays.
+ */
+function textPosition(editor: Editor, pos: number): number {
+  // Optional for the reason `docSize` gives: a test double may have no document.
+  const $pos = (editor.state as Editor["state"] | undefined)?.doc?.resolve?.(pos);
+  if (!$pos || $pos.parent.inlineContent) return pos;
+  let found: number | null = null;
+  $pos.parent.descendants((node, offset) => {
+    if (found !== null) return false;
+    const at = $pos.start() + offset;
+    if (node.inlineContent && at >= pos) found = at + 1;
+    return !node.inlineContent;
+  });
+  return found ?? pos;
+}
+
 export const selectElement = (editor: Editor, el: HTMLElement, warn = true): boolean => {
   // The bubble's anchor can detach between open and click (scroll-away,
   // re-render): `posAtDOM` throws on detached nodes, so a stale anchor is a
@@ -736,7 +757,7 @@ export const selectElement = (editor: Editor, el: HTMLElement, warn = true): boo
   }
   if (!positionInDoc(docSize(editor), pos)) return false;
   try {
-    return focusedChain(editor).setTextSelection(pos).run() !== false;
+    return focusedChain(editor).setTextSelection(textPosition(editor, pos)).run() !== false;
   } catch (error) {
     reportDegradation("caret placement failed.", error);
     return false;

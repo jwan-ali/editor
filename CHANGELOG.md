@@ -49,21 +49,14 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   about `onUpdate` on a large document is gone.
 - `readonly`, `aria-label` and `aria-labelledby` take effect when they change. Remove a
   `{#key readonly}` around the editor: it throws away the undo history.
-- `internals`: `wireEditorInstance` takes getters (`getReadonly`, `getDisabled`, `getSurface`,
-  `getOnChange`, `getChangeDebounceMs`) instead of `readonly`, `ariaLabel`, `ariaLabelledby`,
-  `getOnUpdate` and `getUpdateDebounceMs`. The returned instance also has `handle` and `sync`.
-- `internals`: `isHttpOrRootRelativeUrl` (use `isStorableImageSource`, which also
-  refuses `#anchor`), `caretHeaderPressedState` (use `headerPressedState` with `caretCellInfo`) and
-  `isPlatformReady` (use a store's `platformReady`) are gone. So are the store methods
-  `refreshToolbarDeferred` and `refreshContextMenuDeferred`: schedule `refreshToolbar` and
-  `refreshContextMenu` on a `createRafCoalescer`. `caretCellInfo` no longer returns `spanned`, and
-  `headerPressedState` no longer takes a fourth argument.
-- `internals`: `TOOLTIP_MAX_WIDTH_PX` is 280 instead of 320, to match the kit's
-  `--size-tooltip-max`. If you relied on the old width, use your own number.
 - CSS properties the editor declared but no longer used are gone; setting them had no effect. If
   your own CSS reads one, use the kit's token: `--ed-fs-md` → `--font-size-sm`,
   `--ed-shadow-tip` → `--shadow-bubble`, `--ed-tip-max-w` → `--size-tooltip-max`,
   `--ed-ctl-h`, `--ed-ctl-xs` and `--ed-btn-h` → `--size-input-sm`, the nearest (28px).
+- `--ed-find-rgb` and `--ed-hairline-outline` are gone. Set `--ed-find-match` and `--ed-find-current`
+  for the find highlight; the outline was never visible in a browser with `color-mix()`.
+- Browsers without `color-mix()` (before Chrome 111, Safari 16.2 and Firefox 113) no longer get plain
+  colours instead, so tints such as the find highlight are missing there.
 - Class names, if your own CSS targets the editor's: `ed-disabled` → `is-disabled`, `ed-ic-s` →
   `ed-ic--sm` (now beside `ed-ic`), `ed-item-lbl` → `ed-item-label`, `ed-tgrid-lbl` →
   `ed-tgrid-label`, `ed-trig--lbl` → `ed-trig--label`, `code-lang-lbl` → `code-lang-label` and
@@ -91,11 +84,6 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   editor's own copy.
 - Pasted text is no longer turned into formatting: `**bold**`, `__init__` or `*x*` stay as
   pasted. Links are still detected, and typing the same characters still formats.
-- `internals`: `setSlashUploadHandler`, `setSlashProgressHandler`, `setSlashErrorHandler` and
-  their getters are gone. Register one `setSlashImageHandler(editor, pickImage)` instead, with
-  `pickImage` from `createUploadState`. Its `reportProgress` is gone too.
-- `internals`: `wireEditorInstance` no longer takes `uploadImage` or `uploadProgress`. Pass
-  `pickImage`.
 - `ContextMenuAction.run` may return a promise that resolves to nothing. Code that calls `run`
   itself and types the result `Promise<boolean>` must accept `Promise<boolean | void>`; only
   `false` means the action failed.
@@ -170,6 +158,8 @@ Fixed:
 
 ### Fixed
 
+- Pressing End while the slash menu opens no longer leaves the last row partly hidden.
+- Inserting a table row or column no longer logs a ProseMirror "TextSelection endpoint" warning.
 - Typing just after an image was uploaded could replace it.
 - A finishing upload pulled the caret away from where the user was typing.
 - Several pasted or dropped images were inserted in reverse order.

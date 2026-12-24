@@ -42,9 +42,8 @@
   /* Find-and-replace decorations are a HIGHLIGHT tint, not body text, so
 	   they cannot borrow `--ed-amber` (which is a readable text amber:
 	   #b45309 light / #fbbf24 dark). Their own pair, with a real light and
-	   dark value each — a literal fallback that matched NEITHER branch would
-	   render a different hue in a `color-mix`-less webview than every modern
-	   engine, and a host changing `--ed-amber` would move the wrong surface.
+	   dark value each: a host changing `--ed-amber` would otherwise move the
+	   wrong surface.
 
 	   **TWO names, ONE value, and the split is the API rather than a leftover:**
 	   `-match` tints every result and `-current` the one under the cursor. They
@@ -53,16 +52,6 @@
 	   difference, so neither name may be collapsed into the other. */
   --ed-find-match: #f59e0b;
   --ed-find-current: #f59e0b;
-  /* The same two values as CHANNEL triplets, for the `rgb(var(--ed-find-rgb) / α)`
-	   plain fallbacks in editor-prose.css. Declared here, inside the theme
-	   branch, because that is the only place a hue change has to be made twice
-	   — a literal fallback beside the `color-mix` line is the one duplication in
-	   the module a token edit can silently desynchronize, since
-	   `placement.dom.test.ts`'s fallback fence reads `var(--ed-*, <fallback>)` and
-	   these are not `var()` at all. Retuning `--ed-find-match` would move the
-	   `color-mix` line while the fallback beside it kept the old hue, in exactly
-	   the color-mix-less webview the fallback exists to serve. */
-  --ed-find-rgb: 245 158 11;
   /* Ink over an authored highlight tint. Constant across themes by design:
 	   every `HIGHLIGHT_COLORS` entry is a light pastel, so the text on top of
 	   one stays dark even in dark mode. (Distinct from `--ed-primary`, which
@@ -184,14 +173,6 @@
 	   forced-colors arm. It was spelled `1px` at nine sites across three files —
 	   the same shape as the token above, and the same fix: one home. */
   --ed-ring-outset: var(--ring-offset);
-  /* A 1px ring, for the surfaces that must show a boundary WITHOUT the focus
-	   ring's weight — the table handles' band preview is a large translucent
-	   rectangle, and a 2px outline on it reads as a focus state it is not. Same
-	   colour, half the width. It was spelled as a bare `outline: 1px solid
-	   var(--ed-ring)` at two sites in the light/dark pair in editor-floating.css
-	   (`.tbl-preview`), so the value had two homes; this is the single one, and
-	   it is fenced like `--ed-ring-outline` by the `var()`-fallback test. */
-  --ed-hairline-outline: 1px solid var(--ed-ring);
   --ed-disabled-opacity: var(--opacity-disabled);
   /* Type + spacing scale. This is the one scale that was never tokenized while
 	   radius, duration, shadow and z-index all were, and the same rule applies:
@@ -488,7 +469,6 @@
   color-scheme: dark;
   --ed-find-match: #fbbf24;
   --ed-find-current: #fbbf24;
-  --ed-find-rgb: 251 191 36;
   /* Code semantics, dark branch — see the light block's note. `attr` and
 	   `builtin` collapse onto ONE amber here: the light pair (`#953800` brown /
 	   `#116329` green) is unreadable on `#262626`, and GitHub's dark theme draws

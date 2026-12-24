@@ -169,6 +169,17 @@ describe("scrollItemIntoContainer", () => {
     expect(container.scrollTop).toBe(280);
   });
 
+  it.each([
+    ["down", { top: 0, bottom: 150 }, { top: 145, bottom: 155 }, 10],
+    ["up", { top: 0, bottom: 150 }, { top: -10, bottom: 0 }, -20],
+  ])("scrolls %s by the unscaled distance while the list is scaled", (_way, box, row, by) => {
+    // Drawn at half size: 5px on screen is 10px of scroll.
+    const { container, item } = pair({ ...box, height: 150 }, row);
+    Object.defineProperty(container, "offsetHeight", { value: 300 });
+    expect(scrollItemIntoContainer(container, item)).toBe(true);
+    expect(container.scrollTop).toBe(by);
+  });
+
   it("reports false rather than throwing when a rect cannot be read", () => {
     const container = document.createElement("div");
     const item = document.createElement("div");
@@ -596,13 +607,9 @@ describe("every var() fallback quotes a value tokens.css declares", () => {
 describe("no raw colour literal copies a token it could read", () => {
   // The fence above reads `var(--ed-*, <fallback>)` and nothing else, so the
   // one form of token-drift it structurally cannot see is a bare literal. The
-  // find decorations were eight of them: `rgb(245 158 11 / α)` beside
-  // `color-mix(in srgb, var(--ed-find-match) α, transparent)`, where
-  // `245 158 11` IS `--ed-find-match`'s light value. Retuning the token moves
-  // the color-mix line and strands the fallback beside it on a stale hue — in
-  // precisely the color-mix-less webview the fallback exists to serve, which is
-  // also the one nobody tests in. Fixed by declaring `--ed-find-rgb` (the
-  // channel triplet) in the theme branch, so the hue is written once.
+  // find decorations were eight of them: `rgb(245 158 11 / α)`, where
+  // `245 158 11` IS `--ed-find-match`'s light value, so retuning the token left
+  // those rules on the old hue.
   //
   // The rule is deliberately narrow, because a broad "no literals in CSS" ban
   // would fail on work the module has already reasoned about: the `color-mix`
@@ -1274,39 +1281,19 @@ describe("resolveContentCap", () => {
 });
 
 /**
- * Every `color-mix()` value is an ENHANCEMENT behind a feature query.
+ * Every relative colour (`oklch(from …)`, `rgb(from …)`) is an ENHANCEMENT behind a feature query.
  *
- * **A two-declaration pair ("plain first, `color-mix()` second") is INERT
- * whenever the plain half contains a `var()` — and in this module it always
- * does, because the plain half is a token read.**
- *
- * The mechanism, which is the same one the module already recorded for the
- * `vh`/`dvh` pair in `editor-chrome.css` and fixed there by moving the value
- * into a token behind `@supports`: both halves are then unchecked at PARSE
- * time (a declaration containing `var()` is not grammar-checked until its
- * value is computed), so the cascade discards the plain half outright and it
- * never becomes a candidate; only the winner's value is computed, and there
- * the unsupported function makes the declaration invalid AT COMPUTED-VALUE
- * TIME → `unset` → `initial`. The plain value never paints.
- *
- * The measured consequences, in an engine without `color-mix()`: the
- * find-and-replace highlight was a TRANSPARENT background with no box-shadow
- * (the bar reported "3 matches" and the document showed none), the loading
- * skeleton card was transparent, the primary button's hover fill vanished,
- * and the table band preview lost its background AND its outline.
- *
- * So the fence is on the SHAPE of the mechanism — "every `color-mix()` is
- * inside an `@supports` block" — because that is the property whose absence
- * has an observable consequence, and because the pair-shape alternative
- * ("the plain half must not contain a `var()`") would be satisfied by a
- * fallback that reads a literal, which is the drift the token fence above
- * exists to prevent.
+ * It is newer than `color-mix()`, which the module uses unguarded as the kit does, so a browser can
+ * have one without the other. **A plain declaration beside it in the same rule does not help
+ * whenever either contains a `var()`:** neither is checked at PARSE time, the cascade discards the
+ * plain one, and the winner turns invalid AT COMPUTED-VALUE TIME → `unset`. The authored text
+ * colour or the scroll hint's fade would vanish, not fall back.
  *
  * It reads the module's stylesheets DERIVED from the directory, for the reason
  * `media-queries.test.ts` gives: a fence over an enumerated list has checked
  * the list, not the space.
  */
-describe("every color-mix() is behind a feature query", () => {
+describe("every relative colour is behind a feature query", () => {
   /** The stylesheets, DERIVED from the directory rather than enumerated. */
   function stylesheets(): { path: string; source: string }[] {
     const dir = resolve(process.cwd(), "src/lib/editor");
@@ -1320,7 +1307,7 @@ describe("every color-mix() is behind a feature query", () => {
   }
 
   /**
-   * One `color-mix()` occurrence, with the line it is on and whether it is
+   * One relative colour, with the line it is on and whether it is
    * inside an `@supports` block (or IS an `@supports` condition).
    *
    * A SCANNER and not a regex, because the question is a question about
@@ -1328,30 +1315,26 @@ describe("every color-mix() is behind a feature query", () => {
    * inside the block while the block's own CONDITION is not. A regex cannot
    * count braces.
    */
-  function colorMixOccurrences(source: string): { line: number; insideSupports: boolean }[] {
+  function relativeColours(source: string): { line: number; insideSupports: boolean }[] {
     const out: { line: number; insideSupports: boolean }[] = [];
     const supportsStack: boolean[] = [];
     let buf = "";
     let line = 1;
-    let recent = "";
     for (let i = 0; i < source.length; i += 1) {
       const ch = source[i];
       if (ch === "{") {
         supportsStack.push(/^@supports\b/.test(buf.trim()));
         buf = "";
-        recent = "";
         continue;
       }
       if (ch === "}") {
         supportsStack.pop();
         buf = "";
-        recent = "";
         continue;
       }
       if (ch === "\n") line += 1;
       buf += ch;
-      recent = (recent + ch).slice(-"color-mix(".length);
-      if (recent === "color-mix(") {
+      if (/\(\s*from\s$/.test(buf)) {
         // Inside an `@supports` block, OR the condition of one: the
         // condition is written BEFORE the block's `{`, so the block is
         // not on the stack yet and the accumulated text is what says
@@ -1365,11 +1348,11 @@ describe("every color-mix() is behind a feature query", () => {
     return out;
   }
 
-  it("has no color-mix() outside an @supports block", () => {
+  it("has no relative colour outside an @supports block", () => {
     const offenders: string[] = [];
     let total = 0;
     for (const sheet of stylesheets()) {
-      for (const occurrence of colorMixOccurrences(sheet.source)) {
+      for (const occurrence of relativeColours(sheet.source)) {
         total += 1;
         if (!occurrence.insideSupports) {
           offenders.push(`${sheet.path}:${occurrence.line}`);
@@ -1378,12 +1361,12 @@ describe("every color-mix() is behind a feature query", () => {
     }
     expect(
       offenders,
-      "a color-mix() outside an @supports block is INERT wherever the plain half is a token read",
+      "without @supports, a browser that lacks relative colours gets no colour at all",
     ).toEqual([]);
     // Non-vacuity: the scan has to have found the construct at all. A
     // scanner that matched nothing would report an empty offender list and
     // pass — the shape of a fence that cannot fail.
-    expect(total, "the scanner found color-mix() declarations").toBeGreaterThan(8);
+    expect(total, "the scanner found relative colours").toBeGreaterThan(4);
   });
 
   it("reads every stylesheet, so a new one is covered for free", () => {

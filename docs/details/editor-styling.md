@@ -412,13 +412,10 @@ separate one.
 
 ## A token is a decision, not a name
 
-**`--ed-hairline-outline` exists because a focus ring is not every outline.**
-`.tbl-preview` draws a 1px outline around a large translucent rectangle; routing
-it through `--ed-ring-outline` would give it 2px, which on a band highlight
-reads as a focus state it is not — so it has its own token at the same
-`1px`, and the duplication is gone without the rendering changing. The rule:
-**a token is not a name for a value, it is a name for a DECISION.** Two surfaces
-wanting the same colour is not a reason to share the token.
+**A token is not a name for a value, it is a name for a DECISION.** Two surfaces wanting the same
+colour is not a reason to share the token. `.tbl-preview` draws a 1px outline around a large
+translucent rectangle; routing it through `--ed-ring-outline` would give it 2px, which on a band
+highlight reads as a focus state it is not, so it writes its own.
 
 ## Authored text colour
 
@@ -480,45 +477,21 @@ host's own value a no-op. `TABLE_GRID_SIZE` keeps the TS source of truth and
 
 ## The fallback pairs
 
-**A `color-mix()` value is an ENHANCEMENT behind a feature query, never a
-second declaration in the same rule.** The old policy was a two-declaration
-pair — plain first, `color-mix()` second — and the module documented it as
-"every `color-mix()` site honours it, because an invalid declaration is
-dropped WHOLE and the later one never paints". That reasoning is wrong, and
-wrong in the way the `vh`/`dvh` pair was wrong.
+**`color-mix()` is used without a fallback, as in the kit.** Every browser released since May 2023
+has it (Chrome 111, Safari 16.2, Firefox 113). An older one loses the tints, the find highlight
+included.
 
-**A two-declaration pair is INERT whenever the plain half contains a `var()` —
-and in this module it always does, because the plain half is a token read.**
-Both halves are then unchecked at PARSE time (a declaration containing `var()`
-is grammar-checked only when its value is computed), so the cascade discards
-the plain half outright and it never becomes a candidate; only the winner's
-value is computed, and there the unsupported function makes the declaration
-invalid AT COMPUTED-VALUE TIME → `unset` → `initial`. The plain value never
-paints.
+**A relative colour (`oklch(from …)`, `rgb(from …)`) is newer, so it is an ENHANCEMENT behind a
+feature query, never a second declaration in the same rule.** A two-declaration pair is INERT
+whenever either half contains a `var()`: neither is checked at PARSE time (a declaration
+containing `var()` is grammar-checked only when its value is computed), so the cascade discards
+the plain half outright; only the winner's value is computed, and there the unsupported function
+makes the declaration invalid AT COMPUTED-VALUE TIME → `unset`. The plain value never paints.
+Measured in Chromium, `.ed-scrollmore`'s fade written that way became `background-image: none`.
 
-The pair only works when the plain half contains **no** `var()` — then the
-`color-mix()` declaration is grammar-checked at parse time, found invalid, and
-DROPPED, so the plain one survives. That is a spelling rule, not a policy, and
-the module's own values cannot satisfy it: the fallbacks are token reads.
-
-Measured in Chromium, with the `color-mix()` function made unavailable:
-
-| rule                       | intended              | actual                                                                                                |
-| -------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------- |
-| `.find-and-replace-result` | amber match highlight | `background: transparent`, `box-shadow: none` — the bar said "3 matches" and the document showed none |
-| `.ed-skel`                 | the loading card      | `transparent`                                                                                         |
-| `.tbl-preview`             | the band preview      | no background AND no outline                                                                          |
-| `.ed-scrollmore`           | a fade to the surface | `background-image: none` — not even the hard cut                                                      |
-
-So the shape is now: the plain declaration in the rule, and the `color-mix()`
-(or relative-colour) declaration in an `@supports` block immediately after it.
-`@supports` is the only place the enhancement can live, because it is the only
-place the un-enhanced browser never sees the value at all. The query is
-`@supports (color: color-mix(in srgb, red 50%, blue))` at every site:
-`color-mix()` is a `<color>` function, so an engine that supports it accepts it
-wherever a colour is accepted, and one query shape is one spelling of the
-answer. `placement.dom.test.ts` fences the shape: a `color-mix()` outside an
-`@supports` block fails the suite.
+So the plain declaration sits in the rule and the relative colour in an `@supports` block after it,
+the only place a browser without it never sees the value. `placement.dom.test.ts` fences the shape:
+a relative colour outside an `@supports` block fails the suite.
 
 **A `var()` fallback is a DUPLICATE of the token's value, and the duplicate is
 what rots.** The `var(--ed-*, <fallback>)` second argument exists for a host that
@@ -537,14 +510,9 @@ being checked; the literal is.
 
 **And the same drift in the one form that fence structurally cannot read is
 fenced separately.** A `var(--ed-*, <fallback>)` is what the fence parses, so a BARE
-literal beside it is invisible — and the find decorations are eight of them,
-`rgb(245 158 11 / α)` sitting next to
-`color-mix(in srgb, var(--ed-find-match) α, transparent)` where `245 158 11` **is**
-`--ed-find-match`'s light value. Retuning the token moves the `color-mix` line
-and leaves the fallback beside it on the previous hue, in precisely the
-`color-mix`-less webview the fallback exists to serve, which is also the one
-nobody tests in. The hue is written once, in `--ed-find-rgb` (the channel triplet)
-declared in the theme branch. The companion fence in
+literal is invisible to it. The find decorations had eight, `rgb(245 158 11 / α)`, where
+`245 158 11` **is** `--ed-find-match`'s light value, so retuning the token left them on the
+previous hue. The companion fence in
 `placement.dom.test.ts` walks the same files and fails on any bare `#hex`/`rgb()`
 whose channels equal a value `tokens.css` declares, and its two exclusions are
 STRUCTURAL rather than a name list, because a name list is how a fence of that shape backtracks
