@@ -37,7 +37,9 @@ import {
   Text,
 } from "@lucide/svelte";
 import SlashCommandList from "./components/SlashCommandList.svelte";
+import { runSettled } from "./actions";
 import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_MESSAGE } from "./constants";
+import { warnOnce } from "./editor-menus";
 import { asElement, syncPortalTheme } from "./menu-dom";
 import { liveEditor } from "./panel-focus";
 import { isRovingNavKey, wrapIndex } from "./roving";
@@ -47,9 +49,11 @@ import { getSlashImageHandler } from "./slash-handlers";
 import { focusedChain } from "./menu-dom";
 import { isUploadInFlight } from "./upload-lock";
 import { fireAndForget } from "./state/defer";
+import type { SlashCommandAction } from "./types";
 
 export type SlashCommandItem = {
   title: string;
+  /** `""` for a host command without one: the row then has no second line. */
   description: string;
   keywords?: string[];
   icon?: Component;
@@ -291,6 +295,61 @@ export const slashCommands: SlashCommandItem[] = [
     },
   },
 ];
+
+/**
+ * A host's `slashCommands` as catalog rows. A plain-JS host can pass anything, and one bad entry
+ * must not take the menu down, so an unusable one is dropped with a warning.
+ *
+ * The rows carry no `id`: that field is the Image row's sentinel, and a host may well call its
+ * own command `ed.image`.
+ */
+function hostCommandRows(
+  list: readonly SlashCommandAction[],
+  onFailed: (() => void) | undefined,
+): SlashCommandItem[] {
+  const rows = new Map<string, SlashCommandItem>();
+  for (const action of list) {
+    const usable =
+      typeof action?.id === "string" &&
+      action.id !== "" &&
+      typeof action.label === "string" &&
+      action.label.trim() !== "" &&
+      typeof action.run === "function";
+    if (!usable) {
+      warnOnce(
+        `invalid-slash-command:${action?.id}`,
+        `Editor: slash command "${action?.id}" needs an id, a label and a run — dropped.`,
+      );
+      continue;
+    }
+    if (rows.has(action.id)) {
+      warnOnce(
+        `duplicate-slash-command:${action.id}`,
+        `Editor: slash command "${action.id}" is repeated.`,
+      );
+      continue;
+    }
+    rows.set(action.id, {
+      title: action.label,
+      description: typeof action.description === "string" ? action.description : "",
+      keywords: Array.isArray(action.keywords)
+        ? action.keywords.filter((word) => typeof word === "string")
+        : undefined,
+      icon: action.icon,
+      command: ({ editor, range }) => {
+        runBlockCommand(editor, range, () => {
+          const outcome = runSettled(action.id, () => action.run({ editor }));
+          fireAndForget(
+            Promise.resolve(outcome).then((ok) => {
+              if (!ok) onFailed?.();
+            }),
+          );
+        });
+      },
+    });
+  }
+  return [...rows.values()];
+}
 
 /** Matched against title, description and keywords; exported for tests.
  * Ranked best-first so keyboard selection lands on the closest match:
@@ -621,7 +680,14 @@ function setPopupUploading(
   if (s) s.uploading = uploading;
 }
 
-export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
+type SlashCommandOptions = {
+  commands: SlashCommandItem[];
+  /** This editor's own commands, shown after `commands`. */
+  getHostCommands?: () => readonly SlashCommandAction[] | undefined;
+  onHostCommandFailed?: () => void;
+};
+
+export const SlashCommand = Extension.create<SlashCommandOptions>({
   name: "slashCommand",
 
   addOptions() {
@@ -636,6 +702,20 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
   },
 
   addProseMirrorPlugins() {
+    // Rebuilt only for a new array: rows are keyed by identity, and the filter's cache by the
+    // list's. Held per editor, because a row reports its failure to the editor it ran in.
+    let host: readonly SlashCommandAction[] | undefined;
+    let catalog = this.options.commands;
+    const currentCatalog = (): SlashCommandItem[] => {
+      const next = this.options.getHostCommands?.();
+      if (next !== host) {
+        host = next;
+        catalog = Array.isArray(next)
+          ? [...this.options.commands, ...hostCommandRows(next, this.options.onHostCommandFailed)]
+          : this.options.commands;
+      }
+      return catalog;
+    };
     return [
       Suggestion<SlashCommandItem>({
         editor: this.editor,
@@ -646,7 +726,7 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
         command: ({ editor, range, props }) => {
           props.command({ editor, range });
         },
-        items: ({ query }) => filterCommands(this.options.commands, query),
+        items: ({ query }) => filterCommands(currentCatalog(), query),
         render: () => {
           // Rendered once per editor; the object below runs per popup
           // open/close, so the mounted component and props must reset in

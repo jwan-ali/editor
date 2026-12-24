@@ -22,6 +22,7 @@
 import { DEV } from "esm-env";
 import type { Extensions, InputRule, MarkdownParseHelpers, MarkdownToken } from "@tiptap/core";
 import type { DOMOutputSpec } from "@tiptap/pm/model";
+import type { EditorProps } from "./types";
 import { isSafeCssColor, MAX_SHAPE_TEST_LENGTH } from "./constants";
 import { markdownAlt, markdownDestination, markdownTitle, safeHrefOrNull } from "./link-url";
 import { withGatedCodeLanguage } from "./code-block-language";
@@ -667,6 +668,10 @@ type ClientExtensionOpts = {
   initialContent?: string | null;
   /** The host's wording for the two empty-document hints, read at render. */
   getHints?: () => { placeholder?: string; emptyDocument?: string };
+  /** The host's own slash commands, read on every keystroke of the query. */
+  getSlashCommands?: () => EditorProps["slashCommands"];
+  /** One of them failed. */
+  onSlashCommandFailed?: () => void;
 };
 
 /**
@@ -793,7 +798,12 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
   ];
 
   if (slashMod) {
-    extensions.push(slashMod.SlashCommand);
+    extensions.push(
+      slashMod.SlashCommand.configure({
+        getHostCommands: opts.getSlashCommands,
+        onHostCommandFailed: opts.onSlashCommandFailed,
+      }),
+    );
   }
 
   return extensions;

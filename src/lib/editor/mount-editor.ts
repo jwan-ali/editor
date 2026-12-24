@@ -32,6 +32,7 @@ import { cleanPastedHtml, countRefusedImages, isOfficeHtml } from "./paste-clean
 import { reseatCaret } from "./reseat-caret";
 import { createStoredDocument, isBlankDocument } from "./stored-document";
 import {
+  ACTION_FAILED_MESSAGE,
   CODE_LANG_MENU_CLASS,
   droppedImagesMessage,
   EDITOR_OWNER_ATTR,
@@ -93,6 +94,8 @@ type EditorInstanceDeps = {
   /** Live read (same getter idiom as the shell/hover states): the readonly
    * click fallback honors a swapped config without remounting. */
   getMenus: () => EditorMenusConfig;
+  /** Live read of the host's own slash commands. */
+  getSlashCommands?: () => EditorProps["slashCommands"];
   containerEl: HTMLDivElement | undefined;
   /** Readonly anchors the find bar at the wrapper (it has no toolbar trigger). */
   wrapEl: HTMLDivElement | undefined;
@@ -1009,6 +1012,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     withSlash: true,
     initialContent: deps.initialValue,
     getHints: deps.getHints,
+    getSlashCommands: deps.getSlashCommands,
+    // The menu is gone by then, so the failure goes to a region that is always mounted.
+    onSlashCommandFailed: () => panel.announce(ACTION_FAILED_MESSAGE),
   });
   if (!deps.isAlive()) return null;
 

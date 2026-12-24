@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Card, Dialog, Drawer, PageHeader, SegmentedControl, Switch } from "@ja/ui";
-  import Editor from "$lib/index";
+  import Editor, { type SlashCommandAction } from "$lib/index";
 
   const content = JSON.stringify({
     type: "doc",
@@ -23,6 +23,16 @@
 
   // Served by the dev server: see `playgroundUploads` in vite.config.ts.
   const uploadUrl = "/playground-upload";
+
+  const slashCommands: SlashCommandAction[] = [
+    {
+      id: "signature",
+      label: "Signature",
+      description: "A command added by the app",
+      keywords: ["regards"],
+      run: ({ editor }) => editor.chain().focus().insertContent("Kind regards").run(),
+    },
+  ];
 
   let theme = $state(document.documentElement.getAttribute("data-theme") ?? "light");
   let readonly = $state(false);
@@ -54,7 +64,13 @@
 
 <Card>
   {#key readonly}
-    <Editor initialValue={content} {readonly} {uploadUrl} aria-label="Document" />
+    <Editor
+      initialValue={content}
+      {readonly}
+      {uploadUrl}
+      {slashCommands}
+      aria-label="Document"
+    />
   {/key}
 </Card>
 

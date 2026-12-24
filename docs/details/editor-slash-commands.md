@@ -40,9 +40,29 @@ Suggestion<SlashCommandItem>({
 `description`, optional `keywords`, an optional lucide `icon`, and a `command`
 receiving `{ editor, range }`.
 
-**A host supplies its own list through `addOptions`' `commands`,** and the
-shipped catalog is only the default. Two facts make that extension point
-awkward enough to be worth stating:
+**An app adds commands through the `slashCommands` prop,** an array of
+`SlashCommandAction` (`id`, `label`, `run`, and optional `description`, `keywords`
+and `icon`). `createClientExtensions` hands the extension a getter, so nothing is
+shared between editors and a new array shows on the next keystroke.
+`hostCommandRows` turns them into catalog rows after the built-in ones:
+
+- **An unusable or repeated entry is dropped with a warning.** A plain-JS host can
+  pass anything, and one bad `keywords` would otherwise throw in the filter and
+  empty the menu.
+- **The rows carry no `id`,** so an app's `ed.image` cannot become the Image row
+  (see below).
+- **The query is deleted before `run`,** through the block commands' own helper.
+  `runSettled` contains a throw or a rejection, and a failure is announced in the
+  panel's live region: the menu is gone by then.
+- **The list is rebuilt only for a new array,** because rows are keyed by identity
+  and the filter's cache by the list's. It is held per editor, not per array: two
+  editors may share one array, and each row reports its failure to its own editor.
+- **A row without an icon keeps the icon's place, and one without a description
+  renders no description span** and no `aria-describedby`.
+
+**A host composing its own extension set replaces the whole list through
+`addOptions`' `commands`,** and the shipped catalog is only the default. Two facts
+make that extension point awkward enough to be worth stating:
 
 - **`internals.ts` re-exports `slashCommands`,** so a host can also push onto
   the exported array itself. Nothing type-checks either input: `addOptions`

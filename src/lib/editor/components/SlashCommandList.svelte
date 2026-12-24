@@ -190,6 +190,7 @@
 				     are the same value, and spelling the expression twice made that a
 				     promise the two call sites have to keep. -->
 				{@const rowId = rowIds.id(String(i))}
+				{@const description = uploadingRow ? UPLOADING_IMAGE_MESSAGE : item.description}
 				<!-- Hover highlights visually only (selectedIndex): the live region
 				     and the scroll effect follow announcedIndex (keyboard selection)
 				     so mouse browsing never spams announcements. The uploading Image
@@ -203,7 +204,7 @@
 					class:is-on={i === popup.selectedIndex}
 					aria-disabled={uploadingRow || undefined}
 					aria-label={uploadingRow ? UPLOADING_IMAGE_ROW_LABEL : item.title}
-					aria-describedby={rowId}
+					aria-describedby={description ? rowId : undefined}
 					onmouseenter={() => {
 						if (!uploadingRow) popup.selectedIndex = i;
 					}}
@@ -215,6 +216,9 @@
 				>
 					{#if item.icon}
 						<item.icon class="sc-ic {uploadingRow ? 'ed-spin' : ''}" aria-hidden="true"></item.icon>
+					{:else}
+						<!-- Holds the icon's place, so every title lines up. -->
+						<span class="sc-ic" aria-hidden="true"></span>
 					{/if}
 					<span class="sc-txt">
 						<span class="sc-title">{item.title}</span>
@@ -232,9 +236,9 @@
 						     that state belongs to the row that owns it, not to the popup's atomic,
 						     popup-global live region, which announced it against whichever row the
 						     arrows were on (see that region's comment). -->
-						<span id={rowId} class="sc-desc"
-							>{uploadingRow ? UPLOADING_IMAGE_MESSAGE : item.description}</span
-						>
+						{#if description}
+							<span id={rowId} class="sc-desc">{description}</span>
+						{/if}
 					</span>
 				</button>
 			{/each}

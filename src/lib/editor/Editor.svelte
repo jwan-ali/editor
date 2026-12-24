@@ -88,6 +88,7 @@
 		labels,
 		menus = editorMenus,
 		actions: hostActions,
+		slashCommands,
 		placeholder,
 		maxImageBytes,
 		headerHeight,
@@ -124,6 +125,7 @@
 			labels,
 			menus,
 			actions: hostActions,
+			slashCommands,
 			placeholder,
 			maxImageBytes,
 			headerHeight,
@@ -522,6 +524,7 @@
 					required
 				}),
 				getMenus: () => activeMenus,
+				getSlashCommands: () => slashCommands,
 				containerEl,
 				wrapEl,
 				focusTableHandle: () => tableHandles?.focusCaretHandle() ?? false,

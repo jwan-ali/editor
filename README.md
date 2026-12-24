@@ -94,8 +94,37 @@ new array to change them.
 | `danger`        | Destructive styling.                                                 |
 
 `run` may return `false`, or a promise of it, to report failure. It receives the raw Tiptap
-`editor` as `ctx.editor`: the one place the API hands it out, so it follows Tiptap's versions.
-An action with a built-in's `id` takes its place. `menus` reorders or removes the built-ins.
+`editor` as `ctx.editor`, as a slash command's does: the API hands it out nowhere else, and it
+follows Tiptap's versions. An action with a built-in's `id` takes its place. `menus` reorders or
+removes the built-ins.
+
+## Your own slash commands
+
+`slashCommands` adds commands to this editor's `/` menu, after the built-in ones. Pass a new array
+to change them.
+
+```svelte
+<script lang="ts">
+  import type { SlashCommandAction } from "@ja/editor";
+
+  const slashCommands: SlashCommandAction[] = [
+    {
+      id: "signature",
+      label: "Signature",
+      description: "Insert my signature",
+      keywords: ["sign", "name"],
+      run: ({ editor }) => editor.chain().focus().insertContent("Kind regards").run(),
+    },
+  ];
+</script>
+
+<Editor {slashCommands} />
+```
+
+`description`, `keywords` and `icon` (a Svelte component) are optional; typing after the `/`
+searches the label, description and keywords. The typed text is removed before `run`, which may
+return `false`, or a promise of it, to report failure. It can insert only what the editor already
+supports. The built-in commands cannot be hidden or replaced.
 
 ## Wording
 

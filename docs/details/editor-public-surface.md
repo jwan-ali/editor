@@ -59,7 +59,8 @@ becomes barrel-reachable fails one of the two.
 
 ## What the barrel exports
 
-`Editor.svelte` and its types (`EditorProps`, `EditorHandle`, `EditorLabels`); the menu config
+`Editor.svelte` and its types (`EditorProps`, `EditorHandle`, `EditorLabels`,
+`SlashCommandAction`); the menu config
 (`editorMenus`, with the types `EditorMenusConfig`, `ContextMenuAction`, `ContextMenuActionCtx`,
 `MenuTargetType`); link helpers (`normalizeUrl`, `openInNewTab`, `isSafeHref`, `isRenderableHref`,
 `applyLink`, `SAFE_PROTOCOLS`, `FILE_PROTOCOL`); copy and download (`copyText`,
@@ -338,13 +339,15 @@ so `onchange` never fires for `setJSON`.
 
 ## Extension points
 
-A host extends the editor through props: `actions` adds its own menu buttons, `menus` reorders or
-removes the built-in ones, and `uploadImage` replaces the upload. `actions` belongs to one editor;
-see [editor-context-menus.md](editor-context-menus.md#a-hosts-own-actions).
+A host extends the editor through props: `actions` adds its own menu buttons, `slashCommands` its
+own `/` commands, `menus` reorders or removes the built-in buttons, and `uploadImage` replaces the
+upload. Each belongs to one editor; see
+[editor-context-menus.md](editor-context-menus.md#a-hosts-own-actions) and
+[editor-slash-commands.md](editor-slash-commands.md#the-catalog-and-how-a-host-extends-it).
 
-`ContextMenuAction.run` and `pressed` receive the raw Tiptap `Editor`. That is the one place the
-public API hands it out, and it follows Tiptap's versions, not this package's. There is no prop
-for custom Tiptap extensions.
+`ContextMenuAction.run` and `pressed`, and `SlashCommandAction.run`, receive the raw Tiptap
+`Editor`. The public API hands it out nowhere else, and it follows Tiptap's versions, not this
+package's. There is no prop for custom Tiptap extensions.
 
 `needsSafeHref` disables a row on an unsafe link. It has to be a flag per action: one test applied
 to every row once disabled `editLink` and `removeLink` too, the only in-place ways to fix or delete

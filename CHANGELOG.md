@@ -15,6 +15,8 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 - `initialValue={null}` is accepted and means an empty document.
 - `actions`: your own buttons for one editor's text, link or image menu, with optional
   `pressed`, `copies`, `needsSafeHref` and `readonly`.
+- `slashCommands`: your own commands in one editor's `/` menu, with the type
+  `SlashCommandAction`.
 - Props `placeholder` and `maxImageBytes`. `uploadImageFile` and `uploadAndInsertImage` take the
   limit as a new last argument.
 - `labels` also translates `loading`, `loadFailed`, `retry`, `moreBelow` and `emptyDocument`.

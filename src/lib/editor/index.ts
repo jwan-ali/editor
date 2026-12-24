@@ -12,7 +12,7 @@
 
 export { default } from "./Editor.svelte";
 export { default as Editor } from "./Editor.svelte";
-export type { EditorHandle, EditorProps, EditorLabels } from "./types";
+export type { EditorHandle, EditorProps, EditorLabels, SlashCommandAction } from "./types";
 
 // Menus and a host's own buttons.
 export { editorMenus } from "./editor-menus";

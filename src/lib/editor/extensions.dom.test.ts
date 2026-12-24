@@ -19,21 +19,12 @@ import { readSource } from "./testing/read-source";
 // assert) but stub its heavy leaves — @lucide/svelte compiles ~12 individual
 // icon components and SlashCommandList pulls the svelte mount runtime — which
 // made this file time out when run in isolation (cold vitest transform cache).
-vi.mock("@lucide/svelte", () => ({
-  Heading1: {},
-  Heading2: {},
-  Heading3: {},
-  Heading4: {},
-  Image: {},
-  List: {},
-  ListChecks: {},
-  ListOrdered: {},
-  Minus: {},
-  Quote: {},
-  SquareCode: {},
-  Table2: {},
-  Text: {},
-}));
+// Any name resolves: the menu registry the slash module reaches binds many more.
+vi.mock(
+  "@lucide/svelte",
+  () =>
+    new Proxy({}, { get: (_target, name) => (name === "then" ? undefined : {}), has: () => true }),
+);
 // The kit barrel is a heavy leaf too: it compiles every component.
 vi.mock("@ja/ui", () => ({ claimEscape: () => {} }));
 vi.mock("./components/SlashCommandList.svelte", () => ({ default: {} }));

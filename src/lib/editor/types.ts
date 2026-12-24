@@ -5,6 +5,8 @@
 // typed as EditorProps (kept structurally in sync — see that type's doc) to avoid
 // a circular runtime import.
 
+import type { Editor } from "@tiptap/core";
+import type { Component } from "svelte";
 import type { HTMLAttributes } from "svelte/elements";
 import type { ContextMenuAction, EditorMenusConfig } from "./editor-menus";
 import type { UploadProgress, UploadResult } from "./upload";
@@ -16,6 +18,19 @@ import type {
   LINK_FORM_LABELS,
   TOOLBAR_ACTION_LABELS,
 } from "./constants";
+
+/** A host's own row in the slash menu, passed to one editor through its `slashCommands` prop. */
+export type SlashCommandAction = {
+  id: string;
+  label: string;
+  /** Shown under the label, and searched. */
+  description?: string;
+  /** More words that find it. */
+  keywords?: string[];
+  icon?: Component;
+  /** Runs once the typed `/…` text is gone. `false` means it failed. */
+  run: (ctx: { editor: Editor }) => void | boolean | Promise<void | boolean>;
+};
 
 /** The handle `onready` and `onchange` pass to the host. After unmount the getters still return
  * the final document, and `setJSON` and `focus` are silent no-ops. */
@@ -251,6 +266,11 @@ export type EditorProps = {
    * Pass a new array to change them.
    */
   actions?: ContextMenuAction[];
+  /**
+   * Your own commands for this editor's slash menu, after the built-in ones. Pass a new array
+   * to change them; an open menu follows on the next keystroke.
+   */
+  slashCommands?: SlashCommandAction[];
   /** The empty editor's hint while it can be edited. Default: the slash-menu hint. */
   placeholder?: string;
   /**
