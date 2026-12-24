@@ -6,8 +6,7 @@
 // images). The HTML then goes through the SAME converter pipeline as the
 // WordPress import — `htmlToMarkdown` (turndown) → `markdownToPageContent`
 // (the editor's headless tiptap parser into the stored ProseMirror JSON
-// document) — so the produced node types match the editor's schema. See
-// docs/details/kb-word-import-export.md.
+// document) — so the produced node types match the editor's schema.
 //
 // Images are embedded inside the .docx (media parts), never referenced by
 // URL, so they are extracted with mammoth's `convertImage` handler and written

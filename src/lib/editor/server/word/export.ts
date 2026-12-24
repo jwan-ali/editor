@@ -6,8 +6,7 @@
 // same extensions as the editor — mirroring how the WordPress import parses
 // markdown with the editor's own parser, see ../to-json.ts), then the
 // HTML is converted to a .docx buffer by `html-to-docx`. Both are pure JS and
-// dynamically imported so they only load when an export actually runs. See
-// docs/details/kb-word-import-export.md.
+// dynamically imported so they only load when an export actually runs.
 //
 // See docs/details/editor-docx.md.
 // ---------------------------------------------------------------------------
