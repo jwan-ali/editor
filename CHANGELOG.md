@@ -26,6 +26,16 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   to return `''`, so a save from `onDestroy` could overwrite a stored document with nothing.
 - `DEFAULT_WEBLARS_UPLOAD_URL` is gone. Pass `uploadUrl` or `uploadImage`.
 - Dark mode is `data-theme="dark"`. The `.dark` class and `data-ed-theme` are no longer read.
+- `setJSON` now cancels uploads in progress and drops a pending Retry, even when the new document
+  equals the current one. Instead of echoing a saved document back through `setJSON`, keep the
+  editor's own copy.
+- Pasted text is no longer turned into formatting: `**bold**`, `__init__` or `*x*` stay as
+  pasted. Links are still detected, and typing the same characters still formats.
+- `internals`: `setSlashUploadHandler`, `setSlashProgressHandler`, `setSlashErrorHandler` and
+  their getters are gone. Register one `setSlashImageHandler(editor, pickImage)` instead, with
+  `pickImage` from `createUploadState`. Its `reportProgress` is gone too.
+- `internals`: `wireEditorInstance` no longer takes `uploadImage` or `uploadProgress`. Pass
+  `pickImage`.
 
 ### Security
 
@@ -66,8 +76,22 @@ Fixed:
   `createExportExtensions()`.
 - Markdown import no longer refuses a whole file over an empty quote or numbered item.
 
+### Added
+
+- `onUploadingChange`, called when an image upload starts or ends. Hold a save while it is
+  `true`, or the saved document lacks the image.
+
 ### Changed
 
+- A dropped image lands where it was dropped, not at the caret.
+- `/image` shows progress, Cancel and Retry, like the toolbar button.
+- The 30 s upload ceiling now counts from the last progress, so a slow upload that keeps moving
+  is not cut off.
+- A paste from Word or Excel takes the text and ignores the picture of it on the clipboard.
+- An uploaded image is no longer left selected. If the caret has not moved, it goes to the line
+  after the image, and an empty paragraph is added when there is none; otherwise the selection is
+  left alone. This applies to `uploadAndInsertImage` too, which takes a new optional seventh
+  argument that the batch path uses.
 - Code highlighting re-reads only the block you edit. A block with no language keeps the
   detected one while you type and is detected again after a half-second pause, so a new block
   has no colours until then.
@@ -81,6 +105,18 @@ Fixed:
 
 ### Fixed
 
+- Typing just after an image was uploaded could replace it.
+- A finishing upload pulled the caret away from where the user was typing.
+- Several pasted or dropped images were inserted in reverse order.
+- An upload still running during `setJSON` put its image into the new document.
+- Pasting deleted `*`, `_`, `~`, `=` and backtick characters that looked like Markdown.
+- Lists pasted from Word arrived as paragraphs with typed bullets.
+- Highlights from Word and Google Docs, and Google Docs checklists, were lost on paste.
+- Pasted images that could not be kept disappeared without a word.
+- Dropping a file that is not an image, or any file on the toolbar, opened it in the browser.
+- A file too large or of the wrong format offered a Retry that could not succeed. One just over
+  the limit read "5.0 MB — maximum 5 MB".
+- After a divider was added to an empty document, Chrome typed above it.
 - PowerShell, Dockerfile and nginx blocks are recoloured when their grammars finish loading.
 - On a narrow screen, the table-size panel's Insert button no longer sticks out past the panel.
 - Editing a link from its preview card no longer inserts a second link beside it. It did so

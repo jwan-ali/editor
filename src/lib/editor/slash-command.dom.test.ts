@@ -2,15 +2,10 @@
  */
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { isUploadInFlight } from "./upload-lock";
 import { filterCommands, slashCommands, type SlashCommandItem } from "./slash-command.svelte";
 // Canonical home for the handler registry — deliberately NOT re-exported from
 // `./slash-command.svelte`, which would drag @tiptap/core into an eager graph.
-import {
-  setSlashErrorHandler,
-  setSlashProgressHandler,
-  setSlashUploadHandler,
-} from "./slash-handlers";
+import { setSlashImageHandler } from "./slash-handlers";
 import { BLOCK_TYPES } from "./state/toolbar.svelte";
 
 // Icons are the heavy leaves of the module; this suite only exercises filtering,
@@ -63,13 +58,6 @@ vi.mock("@lucide/svelte", () => {
   );
 });
 vi.mock("./SlashCommandList.svelte", () => ({ default: {} }));
-// The Image command's picker/upload core is stubbed: this suite pins the
-// single-upload guard, not the picker lifecycle (covered by upload.dom.test.ts).
-vi.mock("./upload", () => ({
-  pickImageFile: vi.fn(),
-  uploadAndInsertImage: vi.fn(),
-}));
-import { pickImageFile, uploadAndInsertImage } from "./upload";
 import { readSource } from "./testing/read-source";
 
 const items: SlashCommandItem[] = [
@@ -337,80 +325,39 @@ describe("filterCommands", () => {
   });
 });
 
-describe("slash image single-upload guard", () => {
-  function stubEditor() {
+describe("the slash Image row", () => {
+  function stubEditor(deleted = vi.fn(() => true)) {
     return {
       isDestroyed: false,
-      // `run()` answers `true`: `deleteSlashQuery` reads it as "the query
-      // text was deleted", and a falsy answer stops the upload before it
-      // starts.
-      chain: () => ({ focus: () => ({ deleteRange: () => ({ run: () => true }) }) }),
-      // A truthy wrap keeps the container resolution off document.body
-      // (this suite runs without jsdom).
-      view: { dom: { closest: () => ({}), getRootNode: () => null } },
-      on: vi.fn(),
-      off: vi.fn(),
+      chain: () => ({ focus: () => ({ deleteRange: () => ({ run: deleted }) }) }),
     } as never;
   }
+  const image = slashCommands.find((c) => c.title === "Image")!;
 
-  it("a second Image pick while one is in flight reports instead of racing", async () => {
-    const image = slashCommands.find((c) => c.title === "Image")!;
-    const editor = stubEditor();
-    const onError = vi.fn();
-    setSlashErrorHandler(editor, onError);
-    setSlashUploadHandler(editor, async () => ({ url: "/u.png" }));
+  // ONE upload path: the host's picker owns the lease, the transport, progress, Cancel
+  // and Retry, so the palette has nothing of its own to keep in step with the toolbar.
+  it("hands the pick to the host, which deletes the query once a file is chosen", async () => {
+    const deleted = vi.fn(() => true);
+    const editor = stubEditor(deleted);
+    const pick = vi.fn(async (beforeUpload: () => boolean) => {
+      expect(deleted, "the query stays while the dialog is open").not.toHaveBeenCalled();
+      expect(beforeUpload()).toBe(true);
+    });
+    setSlashImageHandler(editor, pick);
     try {
-      let resolvePick!: (f: null) => void;
-      vi.mocked(pickImageFile).mockImplementationOnce(
-        () => new Promise((resolve) => (resolvePick = resolve as (f: null) => void)),
-      );
       image.command({ editor, range: { from: 1, to: 2 } });
-      expect(isUploadInFlight(editor)).toBe(true);
-      // Second pick: no second picker, error routed to this editor's handler.
-      image.command({ editor, range: { from: 1, to: 2 } });
-      expect(onError).toHaveBeenCalledWith(expect.stringContaining("picker is already open"));
-      expect(pickImageFile).toHaveBeenCalledTimes(1);
-      // Settling the pick (cancel) releases the guard.
-      resolvePick(null);
-      await vi.waitFor(() => expect(isUploadInFlight(editor)).toBe(false));
+      expect(pick).toHaveBeenCalledTimes(1);
+      expect(deleted).toHaveBeenCalledTimes(1);
     } finally {
-      setSlashErrorHandler(editor, null);
-      setSlashUploadHandler(editor, null);
-      vi.mocked(pickImageFile).mockReset();
+      setSlashImageHandler(editor, null);
     }
   });
 
-  it("the palette hands the upload path a PROGRESS channel, so it runs the same transport as every other upload surface", async () => {
-    // The transport READS its progress argument to CHOOSE its transport — the
-    // XHR arm with real progress, or the `fetch` arm without. The palette
-    // used to call `uploadAndInsertImage` with no channel, so the host's
-    // `uploadImage` was invoked as `upload(file, signal)` and the built-in
-    // uploader took the `fetch` arm: a different transport, with different
-    // cancel and timeout semantics, on ONE surface only.
-    //
-    // The channel's sink is the component-owned upload state, which the
-    // extension cannot reach — so it arrives through the per-editor
-    // registry.
-    //
-    // THE MUTATION: dropping the sixth argument of `uploadAndInsertImage`
-    // (or the `setSlashProgressHandler` registration) fails this.
-    const image = slashCommands.find((c) => c.title === "Image")!;
-    const editor = stubEditor();
-    const onProgress = vi.fn();
-    setSlashUploadHandler(editor, async () => ({ url: "/u.png" }));
-    setSlashProgressHandler(editor, onProgress);
-    try {
-      const file = new File(["x"], "a.png", { type: "image/png" });
-      vi.mocked(pickImageFile).mockImplementationOnce(async () => file);
-      image.command({ editor, range: { from: 1, to: 2 } });
-      await vi.waitFor(() => expect(uploadAndInsertImage).toHaveBeenCalled());
-      const call = vi.mocked(uploadAndInsertImage).mock.calls.at(-1)!;
-      expect(call[5], "the channel is the sixth argument").toBe(onProgress);
-    } finally {
-      setSlashUploadHandler(editor, null);
-      setSlashProgressHandler(editor, null);
-      vi.mocked(pickImageFile).mockReset();
-    }
+  it("says so when no host handler is registered", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    image.command({ editor: stubEditor(), range: { from: 1, to: 2 } });
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("not configured"));
+    error.mockRestore();
   });
 });
 
@@ -564,16 +511,6 @@ describe("every block command runs only after a successful query delete", () => 
         /command:[\s\S]{0,200}?if \(!deleteSlashQuery\(editor, range\)\) return;\s*try \{/g,
       ) ?? [];
     expect(inline, "no command body re-spells guard + try").toHaveLength(0);
-  });
-
-  it("the image row is the one documented exception", () => {
-    const src = source();
-    // Its delete is guarded by liveness + abort FIRST, which is the shape the
-    // block commands do not need — the assertion exists so that if this row
-    // is ever rewritten to the shared helper, the missing guards are noticed.
-    expect(src).toMatch(
-      /if \(!file \|\| !liveEditor\(editor\) \|\| controller\.signal\.aborted\) return;\s*if \(!deleteSlashQuery\(editor, range\)\) return;/,
-    );
   });
 });
 

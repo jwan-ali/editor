@@ -37,65 +37,16 @@ import {
   Text,
 } from "@lucide/svelte";
 import SlashCommandList from "./SlashCommandList.svelte";
-import { pickImageFile, uploadAndInsertImage } from "./upload";
 import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_MESSAGE } from "./constants";
-import { asElement, editorMount, lastResortMount, syncPortalTheme } from "./menu-dom";
+import { asElement, syncPortalTheme } from "./menu-dom";
 import { liveEditor } from "./panel-focus";
 import { isRovingNavKey, wrapIndex } from "./roving";
 import { SLASH_POPUP_Z_INDEX } from "./placement";
-import {
-  getSlashErrorHandler,
-  getSlashProgressHandler,
-  getSlashUploadHandler,
-} from "./slash-handlers";
+import { getSlashImageHandler } from "./slash-handlers";
 
 import { focusedChain } from "./menu-dom";
-import {
-  acquireUploadLock,
-  isUploadInFlight,
-  releaseUploadLock,
-  setUploadLockPhase,
-  uploadLockRefusedMessage,
-} from "./upload-lock";
-
-// NOTE: `setSlashErrorHandler` / `setSlashUploadHandler` are deliberately
-// NOT re-exported here. Their canonical home is `./slash-handlers`, which both
-// production callers already import — re-exporting them from this module (which
-// statically pulls @tiptap/core, @tiptap/suggestion and SlashCommandList.svelte)
-// would hand any consumer a path that silently undoes the deferred-import
-// contract in mount-editor.ts.
-
-// Thin wrapper over the shared uploadAndInsertImage: failures route to this
-// editor's registered handler (see setSlashErrorHandler), upload goes via
-// per-editor handler (Editor.svelte's doUpload). Without one the portable
-// default is "not configured" — same path as Editor.svelte's doUpload when
-// no uploadUrl/uploadImage is supplied, instead of posting to a WebLARS path.
-//
-// The progress channel is the palette's HALF of the upload contract: the
-// transport reads its third argument to CHOOSE its transport (XHR with real
-// progress, or `fetch` without), so a palette that omitted it ran a
-// DIFFERENT transport from the paste/drop path — different cancel and timeout
-// semantics on one surface only. The sink is the component-owned upload
-// state, which the extension cannot reach, so it arrives through the
-// per-editor registry (see `setSlashProgressHandler`).
-async function uploadViaHost(editor: Editor, file: File, signal?: AbortSignal): Promise<void> {
-  const upload =
-    getSlashUploadHandler(editor) ?? (async () => ({ error: UPLOAD_NOT_CONFIGURED_MESSAGE }));
-  const report = getSlashProgressHandler(editor);
-  await uploadAndInsertImage(
-    editor,
-    file,
-    upload,
-    (message) => {
-      if (!liveEditor(editor)) return;
-      const onError = getSlashErrorHandler(editor);
-      if (onError) onError(message);
-      else console.error(message);
-    },
-    signal,
-    report,
-  );
-}
+import { isUploadInFlight } from "./upload-lock";
+import { fireAndForget } from "./state/defer";
 
 export type SlashCommandItem = {
   title: string;
@@ -120,13 +71,6 @@ export type SlashCommandItem = {
 };
 
 const slashCommandKey = new PluginKey("slashCommand");
-
-/** Shadow-root-safe mount for transient nodes (picker input): single home in
- * `menu-dom.ts:editorMount` (shared with `editor-menus.ts`) so the rule
- * cannot drift. Falls back to body when the mount is null (SSR). */
-function slashMountRoot(editor: Editor): HTMLElement | DocumentFragment | null {
-  return lastResortMount(editorMount(editor));
-}
 
 /** Delete the slash query, tolerating a stale range (popup outlived an edit).
  * Returns false when the range cannot be applied — callers must not run
@@ -323,50 +267,18 @@ export const slashCommands: SlashCommandItem[] = [
     id: IMAGE_COMMAND_ID,
     command: ({ editor, range }) => {
       if (!liveEditor(editor)) return;
-      if (isUploadInFlight(editor)) {
-        const message = uploadLockRefusedMessage(editor);
-        const onError = getSlashErrorHandler(editor);
-        if (onError) onError(message);
-        else console.error(message);
+      const pick = getSlashImageHandler(editor);
+      if (!pick) {
+        console.error(UPLOAD_NOT_CONFIGURED_MESSAGE);
         return;
       }
-      const controller = acquireUploadLock(editor, "pick");
-      if (!controller) return;
       const popupState = popupStates.get(editor) ?? null;
-      const container = slashMountRoot(editor);
-      const abortOnDestroy = () => controller.abort();
-      try {
-        editor.on("destroy", abortOnDestroy);
-      } catch {
-        releaseUploadLock(editor, controller);
-        return;
-      }
       setPopupUploading(editor, true, popupState);
-      let pickPromise: Promise<File | null>;
-      try {
-        pickPromise = pickImageFile("image/*", container, controller.signal);
-      } catch {
-        releaseUploadLock(editor, controller);
-        setPopupUploading(editor, false, popupState);
-        return;
-      }
-      pickPromise
-        .then((file) => {
-          if (!file || !liveEditor(editor) || controller.signal.aborted) return;
-          if (!deleteSlashQuery(editor, range)) return;
-          setUploadLockPhase(editor, controller, "upload");
-          return uploadViaHost(editor, file, controller.signal);
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          releaseUploadLock(editor, controller);
-          setPopupUploading(editor, false, popupState);
-          try {
-            editor.off("destroy", abortOnDestroy);
-          } catch {
-            return;
-          }
-        });
+      const settled = pick(() => !!liveEditor(editor) && deleteSlashQuery(editor, range));
+      // Read back rather than `false`: a refused pick leaves the other upload running.
+      fireAndForget(
+        settled.finally(() => setPopupUploading(editor, isUploadInFlight(editor), popupState)),
+      );
     },
   },
   {

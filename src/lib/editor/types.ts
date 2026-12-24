@@ -31,7 +31,8 @@ export type EditorFns = {
    * The replacement applies with `emitUpdate: false`, so `onUpdate` does
    * NOT fire for it: a programmatic restore never flips the host's dirty
    * flag. A pending `onUpdate` for the OUTGOING document runs first, from inside this
-   * call, so change the record it saves to after `setJSON` returns. Undo still returns to the previous document (it is a normal
+   * call, so change the record it saves to after `setJSON` returns. It also cancels uploads in
+   * progress and drops a pending Retry. Undo still returns to the previous document (it is a normal
    * undoable transaction, just without the update event). */
   setJSON: (json: string) => void;
 };
@@ -197,12 +198,13 @@ export type HostProps = {
    * document and hands the message here; omit to fall back to a console.warn
    * breadcrumb. `getMarkdown()` is `''` while locked, so do not save it then. */
   onContentError?: (message: string) => void;
+  /** An image upload started (`true`) or ended, the file dialog excluded. `getJSON()` lacks
+   * the image until it ends, so hold a save while `true`. Also `false` on unmount. */
+  onUploadingChange?: (uploading: boolean) => void;
   /** Override image upload. Receives the upload-session signal (the built-in fetch
-   * aborts on teardown; a late result is dropped). **The returned promise must
-   * SETTLE, including after an abort** — every built-in wait here has a deadline,
-   * a host's cannot, so a callback that never settles holds the upload lease for the
-   * life of the editor and later uploads are refused. Honour the signal, settle with
-   * `{ ok: false }` (or reject). See docs/details/editor-upload.md §"The host transport". */
+   * aborts on teardown; a late result is dropped). Settle after an abort, with
+   * `{ ok: false }` or by rejecting. The editor stops waiting after 30 s without
+   * progress. See docs/details/editor-upload.md §"The transport split". */
   uploadImage?: (
     file: File,
     signal?: AbortSignal,

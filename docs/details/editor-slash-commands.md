@@ -227,6 +227,9 @@ Escape handler closes bubbles and panels.
 
 ## The unavailable row
 
+The Image command only calls the handler the host registered (`slash-handlers.ts`); the upload
+itself is [editor-upload.md](editor-upload.md)'s.
+
 The Image row is the one row that can be unavailable: while a pick and upload
 are in flight, `state.uploading` is true and the row must not be run.
 

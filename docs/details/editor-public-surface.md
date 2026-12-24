@@ -30,10 +30,8 @@ same kind of thing: the find bar's regex gate has to be the extension's own comp
 compiler is a `@tiptap/*` value — so a static import in the state layer would put the tiptap graph
 in the eager host barrel, and a DEEP import is the path `index.ts` calls unsupported. The seam is
 filled by `mount-editor.ts` from the deferred graph it already loads, and the state layer reads it
-through the seam. `slash-handlers.ts` is the precedent, and its registry exports ALL SIX of its
-functions on `internals` — the progress pair was missing, so `mount-editor.ts` deep-imported it,
-which is the exact situation the seam exists to prevent. A fence that pins a hand-written list of
-names cannot see an omission in it: the list was the thing the fence read.
+through the seam. `slash-handlers.ts` is the precedent, and `internals` exports both of its
+functions.
 
 **The barrel's "tiptap-free at load time" is fenced by a GRAPH walk, because a list of files
 cannot answer a question about a graph.** `index.ts` re-exports the extension factories from
@@ -101,8 +99,8 @@ The rewire seams: state factories, placement/roving math, dispatch actions. It e
 selectors (`ROVE_BUTTON_SELECTOR`, `BUBBLE_ROVE_SELECTOR`) and the slash-palette extension plus its
 selection helpers, so a host rewiring the toolbar, the bubble, or the extension set does not have to
 deep-import `../roving` or `../slash-command.svelte` — the one thing the seam exists to prevent. It
-also carries the slash palette's _handler registry_ (`setSlashErrorHandler`/`setSlashUploadHandler`
-and their getters), which was reachable only by the deep import the same doc calls unsupported —
+also carries the slash palette's image handler (`setSlashImageHandler`
+and its getter), which was reachable only by the deep import the same doc calls unsupported —
 which is not what "canonical home" should mean.
 
 Also: the whole-graph `createEditorShellState` + its `EditorShellState` return type, for a host
@@ -296,7 +294,8 @@ the wait short, because after any of them the edit may never be reported:
 - **Teardown**, before the editor is destroyed. Svelte hands a teardown the PREVIOUS values of
   what changed, so under `{#key id}` the host's callback still reads the old `id`.
   `Editor.svelte` releases the `onError` sink after this, so a throw from the handler is reported.
-- **`setJSON`**, before the document is replaced. It runs inside the host's call, so no teardown
+- **`setJSON`**, before the document is replaced (and before its uploads are abandoned, see
+  [editor-upload.md](editor-upload.md#setjson-during-an-upload)). It runs inside the host's call, so no teardown
   rule protects the host here: it must change the record it saves to after `setJSON` returns.
   The flush is `untrack`ed, so an effect that calls `setJSON` does not subscribe to what the
   handler reads.

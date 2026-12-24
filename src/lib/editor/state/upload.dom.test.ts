@@ -944,7 +944,9 @@ describe("uploadAndInsert guards its whole post-await block", () => {
     const guard = b.indexOf(HOIST);
     expect(guard, "the guard exists").toBeGreaterThan(-1);
     // …and it sits above BOTH writes, which is the whole claim.
-    expect(b.indexOf("failedFiles = [file];"), "the retry write").toBeGreaterThan(guard);
+    expect(b.indexOf("failedFiles = uploadRefusalFor(file)"), "the retry write").toBeGreaterThan(
+      guard,
+    );
     expect(b.indexOf("failedFiles = [];"), "the success clear").toBeGreaterThan(guard);
     expect(
       b.indexOf("showImageStatus(IMAGE_INSERTED_MESSAGE"),

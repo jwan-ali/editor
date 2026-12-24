@@ -14,16 +14,12 @@ import { DEV } from "esm-env";
 import { untrack } from "svelte";
 import type { Editor, EditorOptions } from "@tiptap/core";
 import type { Node as ProseNode } from "@tiptap/pm/model";
+import type { EditorView } from "@tiptap/pm/view";
 import type { EditorMenusConfig } from "./editor-menus";
-import {
-  setSlashErrorHandler,
-  setSlashProgressHandler,
-  setSlashUploadHandler,
-} from "./slash-handlers";
+import { setSlashImageHandler } from "./slash-handlers";
 import { isPaletteMenu } from "./state/panel.svelte";
 import { setFindRegexValidator } from "./find-regex";
 import type { EditorFns } from "./types";
-import type { UploadProgress, UploadResult } from "./upload";
 import type { PanelState } from "./state/panel.svelte";
 import type { ContextMenuState } from "./state/context-menu.svelte";
 import type { ToolbarState } from "./state/toolbar.svelte";
@@ -32,8 +28,16 @@ import { createRafCoalescer } from "./state/raf-coalesce";
 import { callHostCallback, fireAndForget, reportDegradation } from "./state/defer";
 import { createUpdateDelivery } from "./state/update-delivery";
 import { repairPastedSlice } from "./paste-guard";
+import { cleanPastedHtml, countRefusedImages, isOfficeHtml } from "./paste-cleanup";
+import { reseatCaret } from "./reseat-caret";
 import { createStoredDocument, isBlankDocument } from "./stored-document";
-import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR, UPDATE_DEBOUNCE_MAX_MS } from "./constants";
+import {
+  CODE_LANG_MENU_CLASS,
+  droppedImagesMessage,
+  EDITOR_OWNER_ATTR,
+  NON_IMAGE_MESSAGE,
+  UPDATE_DEBOUNCE_MAX_MS,
+} from "./constants";
 import { CONTENTEDITABLE_SELECTOR, isComposing, TEXT_FIELD_SELECTOR } from "./roving";
 import { liveEditor } from "./panel-focus";
 import {
@@ -86,25 +90,12 @@ type EditorInstanceDeps = {
   bubble: ContextMenuState;
   toolbar: ToolbarState;
   find: FindState;
-  onImageFiles: (files: File[]) => void;
-  /** Host upload path (WebLARS passes uploadUrl or uploadImage via Editor; portable default warns).
-   * Receives the slash upload-session signal; custom hosts may ignore it. */
-  uploadImage?: (
-    file: File,
-    signal?: AbortSignal,
-    /** Real upload progress, when the host has a channel to give. Forwarded
-     * verbatim; omitting it means the status row shows an indeterminate bar. */
-    onProgress?: (p: UploadProgress) => void,
-  ) => Promise<UploadResult>;
-  /** Where the slash palette's upload progress goes.
-   *
-   * The palette runs inside the tiptap extension and cannot reach the
-   * component-owned upload state, so the state hands the channel over
-   * through here. Without it the palette's transport got NO progress
-   * argument — and the transport READS that argument to choose between the
-   * XHR arm (real progress) and the `fetch` arm, so the palette ran a
-   * different transport from every other upload surface. */
-  uploadProgress?: (p: UploadProgress) => void;
+  /** `at` is the drop point; a paste has none. */
+  onImageFiles: (files: File[], at?: number) => void;
+  /** `setJSON` is about to replace the document. */
+  onDocumentReplace?: () => void;
+  /** The slash palette's Image row: see `slash-handlers.ts`. */
+  pickImage?: (beforeUpload: () => boolean) => Promise<void>;
   /** Focus the row handle of the caret's table cell; `false` when there is none. */
   focusTableHandle?: () => boolean;
   /** False once the component has unmounted; aborts the async-load race. */
@@ -128,7 +119,7 @@ type EditorInstanceDeps = {
 /** The created editor plus everything teardown needs for it. */
 export type EditorInstance = {
   editor: Editor;
-  /** Unbinds keydown, clears the slash error handler, destroys the editor. */
+  /** Unbinds keydown, clears the slash handler, destroys the editor. */
   teardown: () => void;
 };
 
@@ -213,16 +204,38 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
 function takeImagePayload(
   data: DataTransfer | null | undefined,
   deps: EditorInstanceDeps,
+  at?: number,
 ): boolean {
   const images = imageFiles(data?.files);
   if (!images[0]) return false;
+  const text = hasTextPayload(data);
+  // Office's bitmap is a picture of the text being pasted, not a second thing.
+  if (text && isOffice(data)) return false;
   // The WHOLE batch, at once: one upload lock for the batch is the point.
   // `callHostCallback`, like every other host callback in this file: this is
   // third-party code by definition, and a host handler written `async` would
   // have its rejection escape as an unhandled rejection. `onUpdate` and
   // `onContentError` are both guarded; this one was the odd member out.
-  callHostCallback("image-files handler", () => deps.onImageFiles(images));
-  return !hasTextPayload(data);
+  callHostCallback("image-files handler", () => deps.onImageFiles(images, at));
+  return !text;
+}
+
+function isOffice(data: DataTransfer | null | undefined): boolean {
+  try {
+    return isOfficeHtml(data?.getData?.("text/html") ?? "");
+  } catch {
+    // Named cause: an unreadable clipboard, which `hasTextPayload` has already reported.
+    return false;
+  }
+}
+
+/** Say so when a paste is about to leave images behind. */
+function reportRefusedImages(data: DataTransfer | null, deps: EditorInstanceDeps): void {
+  if (!data) return;
+  // Image files on the clipboard are the images and upload, Office's bitmap aside.
+  if (imageFiles(data.files).length && !(isOffice(data) && hasTextPayload(data))) return;
+  const count = countRefusedImages(cleanPastedHtml(data.getData?.("text/html") ?? ""));
+  if (count) deps.showImageStatus(droppedImagesMessage(count));
 }
 
 /** Surface a corrupt-content message to the host callback, else a breadcrumb. */
@@ -373,6 +386,8 @@ function buildEditorOptions(
     extensions,
     contentType: "json",
     ...stored.options(initialValue),
+    // Markdown-style paste rules delete characters (`__init__`, `2 * 3 * 4`). Typing keeps them.
+    enablePasteRules: ["link"],
     coreExtensionOptions: { tabindex: { value: readonly ? "0" : undefined } },
     enableContentCheck: true,
     editorProps: {
@@ -469,19 +484,30 @@ function buildEditorOptions(
         bubble.openContextMenu(target.type, target.el);
         return true;
       },
+      transformPastedHTML: cleanPastedHtml,
       transformPasted: repairPastedSlice,
       handlePaste: (_view: unknown, event: ClipboardEvent) => {
         if (readonly) return false;
+        reportRefusedImages(event.clipboardData, deps);
         return takeImagePayload(event.clipboardData, deps);
       },
-      handleDrop: (_view: unknown, event: DragEvent, _slice: unknown, moved: boolean) => {
+      handleDrop: (view: unknown, event: DragEvent, _slice: unknown, moved: boolean) => {
         // `moved`: tiptap reports a drag WITHIN the document as a drop
         // too, and re-uploading the moved slice's files would be wrong.
         if (readonly || moved) return false;
-        return takeImagePayload(event.dataTransfer, deps);
+        const data = event.dataTransfer;
+        // Consumed, or the browser opens the file and leaves the page.
+        if (data?.files.length && !imageFiles(data.files).length && !hasTextPayload(data)) {
+          deps.showImageStatus(NON_IMAGE_MESSAGE);
+          return true;
+        }
+        const point = { left: event.clientX, top: event.clientY };
+        const at = (view as Partial<EditorView> | undefined)?.posAtCoords?.(point)?.pos;
+        return takeImagePayload(data, deps, at);
       },
     },
     onUpdate: ({ editor: ed }: { editor: Editor }) => {
+      reseatCaret(ed);
       // Coalesced to one frame, because `getMarkdown()` walks the WHOLE
       // document and a burst of transactions (an IME composition, a
       // multi-step command) would pay that walk per step while only the
@@ -1037,15 +1063,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     return null;
   }
 
-  // Route slash-palette upload through the host path (so /api/kb/images is
-  // not baked into slash) and its failures to this editor's own status UI.
-  if (deps.uploadImage) setSlashUploadHandler(editor, deps.uploadImage);
-  setSlashErrorHandler(editor, (msg) => deps.showImageStatus(msg));
-  // The palette's progress channel, beside its upload handler for the same
-  // reason: the transport reads its third argument to CHOOSE its transport,
-  // so a palette that got no channel ran the `fetch` arm while every other
-  // upload surface ran the XHR one.
-  if (deps.uploadProgress) setSlashProgressHandler(editor, deps.uploadProgress);
+  if (deps.pickImage) setSlashImageHandler(editor, deps.pickImage);
 
   // One shared rAF for bubble + toolbar refreshes: selectionUpdate always
   // arrives on a transaction in tiptap, so separate deferreds would schedule
@@ -1148,6 +1166,17 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     signal: listeners.signal,
   });
   if (!readonly) {
+    // A file dropped on the editor's chrome would open in the browser and leave the page.
+    const refuseFiles = (e: DragEvent) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "none";
+    };
+    wrapEl?.addEventListener("dragover", refuseFiles as EventListener, {
+      signal: listeners.signal,
+    });
+  }
+  if (!readonly) {
     const flushWhenHidden = () => {
       if (document.visibilityState === "hidden") updates.flush();
     };
@@ -1239,9 +1268,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     refreshCoalescer.destroy();
     taskObserver?.disconnect();
     taskObserver = null;
-    setSlashUploadHandler(editor, null);
-    setSlashErrorHandler(editor, null);
-    setSlashProgressHandler(editor, null);
+    setSlashImageHandler(editor, null);
     // Releases the keydown pair, both capture-phase `rememberReadonlyOwner`
     // listeners and the portal keydown, in one statement. `abort()` is
     // synchronous and idempotent, and it cannot miss a listener the way a
@@ -1276,7 +1303,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
         if (!alive()) return;
         // Report the outgoing edit first. `untrack`: a caller's effect must not subscribe.
         untrack(updates.flush);
-        if (alive()) stored.load(editor, json);
+        if (!alive()) return;
+        untrack(() => deps.onDocumentReplace?.());
+        stored.load(editor, json);
       },
     }),
   );

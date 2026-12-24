@@ -332,22 +332,7 @@ export {
 // already statically pulls the whole suggestion graph, so routing the registry
 // through `slash-handlers` is a win in MODULE HYGIENE, not in bytes. The barrel
 // split that actually saves bytes is `pure`, not this.
-//
-// ALL SIX of the registry's functions, and the list is the module's OWN
-// export list rather than a hand-written subset: the progress pair
-// (`setSlashProgressHandler` / `getSlashProgressHandler`) was missing, and
-// `mount-editor.ts` deep-imports them — which is the exact situation this
-// block's own comment rejects. `surface.dom.test.ts` pins the list, so the
-// omission was invisible to the fence: the fence read the four names it was
-// given, not the six the module has.
-export {
-  setSlashErrorHandler,
-  setSlashUploadHandler,
-  setSlashProgressHandler,
-  getSlashErrorHandler,
-  getSlashUploadHandler,
-  getSlashProgressHandler,
-} from "./slash-handlers";
+export { setSlashImageHandler, getSlashImageHandler } from "./slash-handlers";
 export {
   SlashCommand,
   slashCommands,

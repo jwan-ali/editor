@@ -28,7 +28,9 @@ for a blank document. Markdown is a one-way export.
 
 An `onUpdate` still waiting (next frame, or `onUpdateDebounceMs`) runs at once on unmount, before
 `setJSON`, and when the page is hidden or closed. Change the record it saves to only after
-`setJSON` returns. A request made while the page closes is cancelled unless it can outlive the
+`setJSON` returns. While an image uploads, `getJSON()` does not have it yet, so hold the save until
+`onUploadingChange` reports `false`. `setJSON` also cancels uploads in progress, so do not echo a saved document back
+through it. A request made while the page closes is cancelled unless it can outlive the
 page: use `fetch` with `keepalive: true` (body limit 64 KiB) or `navigator.sendBeacon`. After
 unmount the getters still return the final document.
 

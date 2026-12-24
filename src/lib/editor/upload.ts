@@ -19,7 +19,8 @@ import {
 } from "./constants";
 import { SAFE_IMAGE_MIME_RE } from "./safe-content";
 import { liveEditor } from "./panel-focus";
-import { focusedChainIfFocused, lastResortMount } from "./menu-dom";
+import { lastResortMount } from "./menu-dom";
+import { createInsertAnchor, type InsertAnchor } from "./insert-anchor";
 import { callHostCallback, createTimeout } from "./state/defer";
 
 /**
@@ -466,6 +467,21 @@ function uploadImageFileViaXhr(
   });
 }
 
+/** The ceiling is on SILENCE: each advance in bytes sent starts it over. */
+function rearmOnProgress(
+  arm: () => void,
+  onProgress: (p: UploadProgress) => void,
+): (p: UploadProgress) => void {
+  let sent = 0;
+  return (p) => {
+    if (p.loaded > sent) {
+      sent = p.loaded;
+      arm();
+    }
+    onProgress(p);
+  };
+}
+
 /**
  * The client-side upload ceiling: the refusal message for `file`, or `null` when
  * it is acceptable.
@@ -482,7 +498,7 @@ function uploadImageFileViaXhr(
  * rather than a local deny-list, and SVG keeps its own message.
  * See docs/details/editor-upload.md §The format and size gates.
  */
-function uploadRefusalFor(file: File): string | null {
+export function uploadRefusalFor(file: File): string | null {
   const mime = file.type.toLowerCase();
   if (mime === "image/svg+xml") return SVG_NOT_SUPPORTED_MESSAGE;
   if (mime && !mime.startsWith("image/")) return NON_IMAGE_MESSAGE;
@@ -515,17 +531,20 @@ export async function uploadImageFile(
   const abortRequest = () => requestController.abort();
   signal?.addEventListener("abort", abortRequest, { once: true });
   const uploadTimeout = createTimeout();
-  uploadTimeout.set(() => {
-    timedOut = true;
-    requestController.abort();
-  }, UPLOAD_FETCH_TIMEOUT_MS);
+  const armTimeout = () =>
+    uploadTimeout.set(() => {
+      timedOut = true;
+      requestController.abort();
+    }, UPLOAD_FETCH_TIMEOUT_MS);
+  armTimeout();
   // ONE release for both transports: a `finally` per arm is the same two
   // statements written twice in one function. The `removeEventListener` half is
   // the one that leaks — a caller-supplied signal that keeps a live listener
   // after the upload resolves holds `abortRequest`, which closes over
   // `requestController`, which closes over `timedOut`.
   const release = () => {
-    uploadTimeout.clear();
+    // `destroy`, so a late progress event cannot arm it again.
+    uploadTimeout.destroy();
     signal?.removeEventListener("abort", abortRequest);
   };
   try {
@@ -549,7 +568,7 @@ export async function uploadImageFile(
         requestController.signal,
         () => timedOut,
         () => Boolean(signal?.aborted),
-        onProgress,
+        rearmOnProgress(armTimeout, onProgress),
       );
     }
     const fd = new FormData();
@@ -606,8 +625,8 @@ export async function uploadImageFile(
  * and no insert.
  *
  * A host callback is bounded by the same ceiling the built-in fetch is, and
- * `detach()` runs in a `finally` either way — without both, a callback that
- * never settles leaves `imageUploading` pinned true for the editor's lifetime.
+ * the anchor is released in a `finally`. Without the ceiling, a callback that never
+ * settles leaves `imageUploading` pinned true for the editor's lifetime.
  * See docs/details/editor-upload.md.
  */
 export async function uploadAndInsertImage(
@@ -629,6 +648,8 @@ export async function uploadAndInsertImage(
   /** Forwarded to `upload` verbatim. `undefined` means the caller wants no bar,
    * and the built-in uploader then runs its `fetch` path unchanged. */
   onProgress?: (p: UploadProgress) => void,
+  /** Shared by a batch, so its images keep their order. The caller releases it. */
+  shared?: InsertAnchor,
 ): Promise<boolean> {
   if (signal?.aborted) return false;
   // The ceiling, applied to the HOST's transport too. This is the half
@@ -646,176 +667,107 @@ export async function uploadAndInsertImage(
     callHostCallback("image upload error handler", () => onError(refused));
     return false;
   }
-  let insertAt: number | null = null;
+  const anchor = shared ?? createInsertAnchor(editor);
   try {
-    const from = editor.state.selection.from;
-    if (typeof from === "number" && Number.isFinite(from)) insertAt = from;
-  } catch (error) {
-    // Named cause, and it is NOT the benign one it looks like. `editor.state`
-    // throws once the instance is destroyed, and a destroyed editor can still
-    // be reached here — the caller resolved it before the `signal` check.
-    //
-    // `insertAt = null` is the right RECOVERY (it routes to the
-    // `position === null` branch below, which re-reads the selection at insert
-    // time), but it is indistinguishable from "the caret was already past the
-    // end", so the fact that a position could not be captured is worth a DEV
-    // breadcrumb: an upload landing at a different place than the one the
-    // user picked at is otherwise invisible.
-    if (DEV) {
-      console.warn("Editor: could not capture the caret position for the upload.", error);
-    }
-    insertAt = null;
-  }
-  const onTransaction = (payload: {
-    transaction: { mapping: { map: (pos: number, assoc?: number) => number } };
-  }) => {
-    if (insertAt === null) return;
-    // The initial value is `Number.isFinite`-checked; every remap must be
-    // too. A `NaN` reaches `insertContentAt` as a position — the clamp is
-    // `Math.max(0, Math.min(NaN, size))`, which is `NaN` — and the blanket
-    // catch would report a misleading `IMAGE_INSERT_FAILED` for what is not
-    // an error.
-    const mapped = payload.transaction.mapping.map(insertAt, -1);
-    if (Number.isFinite(mapped)) insertAt = mapped;
-  };
-  try {
-    editor.on("transaction", onTransaction);
-  } catch (error) {
-    // Named benign cause: minimal editor doubles may not expose event APIs.
-    // That is the ONLY case this guard exists for — a registration failure
-    // on a real editor means `insertAt` is captured once and never remapped,
-    // so an upload the user keeps typing through lands at a stale offset:
-    // the wrong paragraph, or past the end, where `insertContentAt` throws
-    // and gets reported as a misleading IMAGE_INSERT_FAILED. A degradation
-    // that misplaces content earns a DEV breadcrumb, not a silent
-    // degradation.
-    if (DEV) {
-      console.warn(
-        "Editor: position remapping unavailable; inserting at the captured caret.",
-        error,
-      );
-    }
-  }
-  const detach = () => {
+    // Untrusted until the guard below: the host's callback is third-party code
+    // that may resolve with anything at all, whatever its TypeScript signature
+    // says. `unknown` is the honest type for a value from that boundary, and it
+    // is what lets the guard narrow instead of the caller casting.
+    let result: unknown;
     try {
-      editor.off("transaction", onTransaction);
-    } catch (error) {
-      // The editor may already be torn down. A registration/deregistration
-      // asymmetry is invisible otherwise, so it gets the same DEV breadcrumb
-      // as the register half.
-      if (DEV) {
-        console.warn("Editor: could not release the transaction listener.", error);
+      // Bounded like the built-in fetch, so a host callback that ignores the
+      // signal (custom `uploadImage` props are free to) cannot pin the
+      // upload state forever.
+      //
+      // The ATTEMPT's own controller, because the caller's `signal` is an
+      // `AbortSignal` and there is no `abort()` on one: the ceiling could not
+      // cancel anything through it. The host's upload kept running, the user
+      // was told "Image upload timed out.", and the file could still land in
+      // the host's storage with nothing inserted. A derived controller makes
+      // the ceiling a real CANCELLATION: the caller's abort still propagates
+      // into it, and the ceiling's abort propagates out to the transport.
+      const attempt = new AbortController();
+      const onCallerAbort = () => attempt.abort();
+      if (signal) {
+        if (signal.aborted) attempt.abort();
+        else signal.addEventListener("abort", onCallerAbort, { once: true });
       }
+      // The flag, because the ORDER of the two resolutions is not something
+      // to rely on: aborting the attempt can settle the upload's promise
+      // before the ceiling's own resolution is observed, and the upload's
+      // answer is the ABORT sentinel — which is SILENT. The timeout has to
+      // be the answer the user is told about.
+      let timedOut = false;
+      const ceiling = createTimeout();
+      let arm = () => {};
+      const bounded = new Promise<unknown>((resolve) => {
+        arm = () =>
+          ceiling.set(() => {
+            timedOut = true;
+            attempt.abort();
+            resolve({ error: IMAGE_UPLOAD_TIMEOUT_MESSAGE });
+          }, UPLOAD_FETCH_TIMEOUT_MS);
+        arm();
+      });
+      try {
+        const progress = onProgress && rearmOnProgress(arm, onProgress);
+        result = await Promise.race([upload(file, attempt.signal, progress), bounded]);
+        if (timedOut) result = { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE };
+      } finally {
+        ceiling.destroy();
+        // The listener half of the release: a caller-supplied signal that
+        // keeps a live listener after the upload resolves holds
+        // `onCallerAbort`, which closes over the attempt's controller.
+        signal?.removeEventListener("abort", onCallerAbort);
+      }
+    } catch (err) {
+      // A host `uploadImage` that throws — the built-in uploader catches its own
+      // network errors, so reaching here means the callback itself faulted.
+      // Logged, not folded into a silent status row: this is a bug in the host's
+      // callback, and the user-facing message below cannot distinguish it from
+      // a plain failure.
+      if (DEV) console.error(uploadFailedMessage("host-callback"), err);
+      result = { error: IMAGE_UPLOAD_FAILED_MESSAGE };
     }
-  };
-  // Untrusted until the guard below: the host's callback is third-party code
-  // that may resolve with anything at all, whatever its TypeScript signature
-  // says. `unknown` is the honest type for a value from that boundary, and it
-  // is what lets the guard narrow instead of the caller casting.
-  let result: unknown;
-  try {
-    // Bounded like the built-in fetch, so a host callback that ignores the
-    // signal (custom `uploadImage` props are free to) cannot pin the
-    // upload state forever.
-    //
-    // The ATTEMPT's own controller, because the caller's `signal` is an
-    // `AbortSignal` and there is no `abort()` on one: the ceiling could not
-    // cancel anything through it. The host's upload kept running, the user
-    // was told "Image upload timed out.", and the file could still land in
-    // the host's storage with nothing inserted. A derived controller makes
-    // the ceiling a real CANCELLATION: the caller's abort still propagates
-    // into it, and the ceiling's abort propagates out to the transport.
-    const attempt = new AbortController();
-    const onCallerAbort = () => attempt.abort();
-    if (signal) {
-      if (signal.aborted) attempt.abort();
-      else signal.addEventListener("abort", onCallerAbort, { once: true });
-    }
-    // The flag, because the ORDER of the two resolutions is not something
-    // to rely on: aborting the attempt can settle the upload's promise
-    // before the ceiling's own resolution is observed, and the upload's
-    // answer is the ABORT sentinel — which is SILENT. The timeout has to
-    // be the answer the user is told about.
-    let timedOut = false;
-    const ceiling = createTimeout();
-    const bounded = new Promise<unknown>((resolve) => {
-      ceiling.set(() => {
-        timedOut = true;
-        attempt.abort();
-        resolve({ error: IMAGE_UPLOAD_TIMEOUT_MESSAGE });
-      }, UPLOAD_FETCH_TIMEOUT_MS);
-    });
-    try {
-      result = await Promise.race([upload(file, attempt.signal, onProgress), bounded]);
-      if (timedOut) result = { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE };
-    } finally {
-      ceiling.clear();
-      // The listener half of the release: a caller-supplied signal that
-      // keeps a live listener after the upload resolves holds
-      // `onCallerAbort`, which closes over the attempt's controller.
-      signal?.removeEventListener("abort", onCallerAbort);
-    }
-  } catch (err) {
-    // A host `uploadImage` that throws — the built-in uploader catches its own
-    // network errors, so reaching here means the callback itself faulted.
-    // Logged, not folded into a silent status row: this is a bug in the host's
-    // callback, and the user-facing message below cannot distinguish it from
-    // a plain failure.
-    if (DEV) console.error(uploadFailedMessage("host-callback"), err);
-    result = { error: IMAGE_UPLOAD_FAILED_MESSAGE };
-  } finally {
-    // Every exit path releases the transaction listener, including one
-    // that never reaches the awaits below.
-    detach();
-  }
-  if (signal?.aborted || !liveEditor(editor)) {
-    return false;
-  }
-  const reportError = (message: string) =>
-    callHostCallback("image upload error handler", () => onError(message));
-  // The guard answers with the arm it accepted, so the caller reads the
-  // value instead of casting it: an error result short-circuits, which is the
-  // precedence a host's `{url, error}` deserves — it said something went
-  // wrong, so the image is not inserted.
-  const accepted = acceptUploadResult(result);
-  if (!accepted) {
-    reportError(IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE);
-    return false;
-  }
-  // The ABORT sentinel: no image, and NO message. A cancelled transfer or a
-  // torn-down editor is not a failure to report — the module's own rule says
-  // a swallowed cause has to be a named benign one, and this is it.
-  if (accepted.outcome === "silent") {
-    return false;
-  }
-  if (accepted.outcome === "error") {
-    if (accepted.error) reportError(accepted.error);
-    return false;
-  }
-  const url = accepted.url;
-  try {
-    const position =
-      insertAt === null ? null : Math.max(0, Math.min(insertAt, editor.state.doc.content.size));
-    const insertionChain = focusedChainIfFocused(editor);
-    const inserted =
-      position === null
-        ? insertionChain.setImage({ src: url, alt: sanitizeImageAlt(file.name) }).run()
-        : insertionChain
-            .insertContentAt(
-              { from: position, to: position },
-              { type: "image", attrs: { src: url, alt: sanitizeImageAlt(file.name) } },
-            )
-            .run();
-    if (inserted === false) {
-      reportError(IMAGE_INSERT_FAILED_MESSAGE);
+    if (signal?.aborted || !liveEditor(editor)) {
       return false;
     }
-    return true;
-  } catch (error) {
-    if (!signal?.aborted && liveEditor(editor)) {
-      if (DEV) console.error("Editor: image insertion failed.", error);
-      reportError(IMAGE_INSERT_FAILED_MESSAGE);
+    const reportError = (message: string) =>
+      callHostCallback("image upload error handler", () => onError(message));
+    // The guard answers with the arm it accepted, so the caller reads the
+    // value instead of casting it: an error result short-circuits, which is the
+    // precedence a host's `{url, error}` deserves — it said something went
+    // wrong, so the image is not inserted.
+    const accepted = acceptUploadResult(result);
+    if (!accepted) {
+      reportError(IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE);
+      return false;
     }
-    return false;
+    // The ABORT sentinel: no image, and NO message. A cancelled transfer or a
+    // torn-down editor is not a failure to report — the module's own rule says
+    // a swallowed cause has to be a named benign one, and this is it.
+    if (accepted.outcome === "silent") {
+      return false;
+    }
+    if (accepted.outcome === "error") {
+      if (accepted.error) reportError(accepted.error);
+      return false;
+    }
+    const url = accepted.url;
+    try {
+      if (!anchor.insert({ src: url, alt: sanitizeImageAlt(file.name) })) {
+        reportError(IMAGE_INSERT_FAILED_MESSAGE);
+        return false;
+      }
+      return true;
+    } catch (error) {
+      if (!signal?.aborted && liveEditor(editor)) {
+        if (DEV) console.error("Editor: image insertion failed.", error);
+        reportError(IMAGE_INSERT_FAILED_MESSAGE);
+      }
+      return false;
+    }
+  } finally {
+    if (!shared) anchor.release();
   }
 }

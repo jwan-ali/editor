@@ -12,48 +12,71 @@ is in flight reports ("already uploading") instead of racing the caret. The leas
 across toolbar, paste/drop and the slash pick+upload.
 
 **Image upload has no portable default.** `uploadImageFile` requires an explicit `uploadUrl`
-(and `Editor.svelte` / `mount-editor.ts` route slash uploads through the host's `doUpload`,
-not a baked-in endpoint) and warns instead of posting when none is supplied. When no `url` is
-supplied the result is `UPLOAD_NOT_CONFIGURED_MESSAGE`, routed to the status UI through
-`uploadAndInsertImage`'s `onError` in BOTH consumers (shell + slash), so no direct status
-write is needed at the call sites.
+and warns instead of posting when none is supplied. When no `url` is supplied the result is
+`UPLOAD_NOT_CONFIGURED_MESSAGE`, routed to the status UI through `uploadAndInsertImage`'s
+`onError`, so no direct status write is needed at the call sites.
 
 **Paste/drop batches hold the lock for the whole batch**, so one paste of N images inserts all
 N sequentially instead of consuming only the first.
-
-**The initiating position is mapped through intervening transactions**, so an upload the user
-keeps typing through does not land at a stale offset — inside the wrong paragraph, or past the
-end, where `insertContentAt` throws and gets reported as a misleading `IMAGE_INSERT_FAILED`.
-That mapping is an `editor.on('transaction')` registration, and its `catch` has a named benign
-cause: minimal editor doubles do not expose event APIs. That is the only benign case — a
-registration failure on a real editor means the offset is never remapped, so it
-DEGRADES-SILENTLY-AND-FOREVER, and it DEV-warns with the offending value attached. See
-[editor-shell.md](editor-shell.md#teardown) for the recoverable-vs-silent rule.
 
 The lease bookkeeping is ONE `SvelteMap<AbortController, Editor>`, not a Set plus a parallel
 Map: a Set and a Map written and cleared in lockstep leave the pairing unenforced, and a drift
 there is exactly the "spinner pinned true for the editor's lifetime" state the single-upload
 policy exists to prevent.
 
-The slash palette takes its own lease (`acquireUploadLock(editor, 'pick')`, outside
-`uploadState`) and reports failures through the handler `Editor.svelte` routes to the same writer;
-the popup's `uploading` field is only its while-open mirror, re-synced in `onStart` so reopening
+**The slash palette has no upload path of its own.** `mount-editor.ts` registers the store's
+`pickImage` as the editor's `setSlashImageHandler`, so `/image` gets the same lease, transport,
+progress, Cancel and Retry as the toolbar. The command passes `beforeUpload`, which deletes the
+`/query` text once a file is chosen; a cancelled dialog leaves it, and `false` drops the file.
+The popup's `uploading` field is only its while-open mirror, re-synced in `onStart` so reopening
 mid-upload shows the spinner instead of a live Image row.
 
-**The palette hands the transport a PROGRESS channel, and that is not decoration.** The
-transport READS its third argument to CHOOSE its transport: `uploadImageFile` runs the XHR arm
-(real progress, and the timeout ceiling bound to the internal controller) when a channel is
-present, and the `fetch` arm when it is not. So a seam that dropped the argument did not just
-lose a bar — it ran a DIFFERENT transport, with different cancel and timeout semantics, on
-one surface only.
+## Where the image lands
 
-The channel's SINK is the component-owned upload state, and the palette runs inside the tiptap
-extension, which cannot reach it — so the state hands the channel over through the per-editor
-registry beside the error and upload handlers (`setSlashProgressHandler`). That is the third
-registry in `slash-handlers.ts`, and it exists for the same reason as the other two: the
-extension is the one place that cannot see the host's state.
+`insert-anchor.ts` owns this, for every surface. The anchor is taken before the upload's first
+`await` and mapped through every transaction, so an upload the user keeps typing through does not
+land at a stale offset: inside the wrong paragraph, or past the end, where `insertContentAt`
+throws and gets reported as a misleading `IMAGE_INSERT_FAILED`. A registration failure on a real
+editor would leave the offset unmapped, so it DEV-warns; editor doubles without event APIs are
+the one benign case.
+
+The insert never selects the image (`updateSelection: false`). A selected image is replaced by
+the next keystroke, and moving the selection would pull the caret away from whatever the user is
+typing by then. What happens to the caret depends on whether it has moved:
+
+- **Moved** (or a range or node was selected when the upload began): the selection is left alone.
+- **Still at the anchor**: it goes to the line after the image. That is the text the image split
+  off, or an empty paragraph, added when there is none. Text below is never typed into.
+
+Chrome needs one more step. When a block lands above the paragraph holding the caret and
+ProseMirror reuses that paragraph's element, the reported selection is right but the next
+keystroke goes to the old spot. `reseat-caret.ts` collapses the native selection onto itself
+after any change that leaves the caret at the start of a block under an image or a divider,
+skipped during an IME composition. happy-dom cannot show this; check it in a browser.
+
+A **drop** anchors at the pointer instead of the caret (`posAtCoords`), so the caret stays where
+it was. The status row's Retry inserts at the caret.
+
+The added paragraph is part of the same transaction, so one undo removes both. A container that
+cannot take a paragraph there keeps the selection as ProseMirror mapped it.
+
+A batch shares ONE anchor, which advances past each image it inserts. Reading the selection per
+file would put each image where the previous one left the caret.
+
+## `setJSON` during an upload
+
+The upload belongs to the document being replaced, so `setJSON` abandons it before loading:
+`abandonUploads()` aborts the store's leases (the native picker included), drops the failed set
+behind Retry, and reports a cancel if a transfer was running.
 
 ## `state/upload.svelte.ts`
+
+**The host hears about uploads through `onUploadingChange`,** which mirrors `imageUploading`:
+`Editor.svelte` reports each change once, and `false` at unmount. `getJSON()` lacks the image
+until then, so a save made while it is `true` misses it.
+
+**A file the client gate refuses is not offered for Retry** (`uploadRefusalFor`): too large or
+the wrong format will be refused every time.
 
 **`imageUploading` is "a lease is held AND the pick is done", not "a lease is held".** Counting
 the `pick` phase makes the toolbar show a spinner and "Uploading image…" for the whole duration of
@@ -98,9 +121,8 @@ retry outranks the fade, and `resumeStatusExpiry` (its sibling, on blur) carries
 The guard is load-bearing because the fired timer ends in `clearImageStatus()`, which clears the
 failed set WITH the row: without it, re-arming does not merely shorten a message — 5 s later the
 Retry button **and the file behind it** are gone, with nothing said. The case is reachable with no
-race, because not every reporter holds a lease this store can see — so a paste fails (retryable
-row, fade disarmed), the user types `/image` and its upload fails too, and the second report
-would retire the first one's Retry. A new message deliberately does NOT clear the failed set:
+race, because not every report comes from an upload — a paste fails (retryable row, fade
+disarmed), a PDF is then dropped, and its message would retire the first one's Retry. A new message deliberately does NOT clear the failed set:
 `clearStaleStatus` (an upload starting) is the thing that owns clearing both, which is the
 invariant `markStatusRetryable`'s docstring argues for.
 
@@ -124,8 +146,7 @@ here.
 attempt starts and writes none until it ends, so `ImageStatusRow` falls back to
 `UPLOADING_IMAGE_MESSAGE` while `imageUploading`; gated on `imageStatus` alone, the progress bar
 and Cancel were unreachable. That fallback row has no Dismiss. When the upload ends Cancel
-leaves the row, and focus that was on it moves to the next button. An upload from the slash
-palette holds no lease here and shows its spinner in the palette instead.
+leaves the row, and focus that was on it moves to the next button.
 
 **Retiring a message mid-upload takes only the message.** The fade and Dismiss go through
 `retireStatusRow`: a refusal can arrive while an attempt runs, and a full clear would reset that
@@ -208,7 +229,7 @@ a future `throw` in its body must become a status row, not an unhandled rejectio
 ## The picker (`pickImageFile`)
 
 `pickImageFile(accept, container, signal?)` mounts its transient input under an explicit mount
-when the page runs inside a shadow root; the slash palette anchors it to `.tiptap-wrap`. The
+when the page runs inside a shadow root. The
 transient input is `pointer-events: none` and off-screen, so it is never hit-tested at all — which
 is the load-bearing part, because a box at (0,0) would otherwise swallow the first click on the
 page. Its top-layer `z-index` is therefore NOT there to beat a host overlay on hit-testing; it is
@@ -288,19 +309,12 @@ using the documented `uploadImage` extension point gets no `MAX_IMAGE_BYTES` and
 Validating the _result_ URL is not a substitute — that happens after the request, and the request
 is the part that costs the host bandwidth, storage and quota.
 
-**The host transport must SETTLE its promise, and that is the one thing the module cannot
-fence.** Every built-in wait has a deadline — `UPLOAD_FETCH_TIMEOUT_MS` for the fetch,
-`PICKER_CEILING_MS` for the native picker — but `uploadImage` is a host callback, and putting a
-timeout on it would invent a deadline for work the editor does not own (a large upload to a slow
-host is not a hang). So an unsettled promise holds the per-editor lease AND the status row for the
-life of the editor, and every later upload is refused with `UPLOAD_IN_FLIGHT_MESSAGE`. The
-contract, stated on the prop in `types.ts`: honour the session `signal`, settle `{ ok: false }` on
-cancel (or reject — a rejection is reported as a failure), and settle on teardown even if the
-request outlives the editor.
+**The host transport should SETTLE its promise.** The editor stops waiting on the upload
+ceiling (below), but only the host can stop its own request: honour the session `signal`, settle
+`{ ok: false }` on cancel (or reject — a rejection is reported as a failure), and settle on
+teardown even if the request outlives the editor.
 
-The ceiling reaches the path production uses for the same reason it reaches the host's:
-`Editor.svelte` always threads `onProgress`, which selects the XHR arm, and the gate runs before
-the split.
+The gates reach the path production uses: they run before the transport split.
 
 A host needing a different ceiling overrides `MAX_IMAGE_BYTES` at their own transport; what they
 cannot do is bypass the check by accident. `upload.dom.test.ts` fences all four directions —
@@ -368,6 +382,11 @@ outer abort settles silent (`{ error: '' }` — the teardown owns the UI) while 
 a timeout. Listening to the caller's signal instead would fire the ceiling against a controller
 nothing is watching, so `timedOut` would flip while the transfer kept streaming — and the
 production path, the one that supplies a progress channel, would have no ceiling at all.
+
+**The ceiling is on silence, not on duration.** Each progress report whose `loaded` advanced
+re-arms it (`rearmOnProgress`), for the XHR path and for a host that calls `onProgress`, so a
+slow upload that keeps moving is not cut off. The `fetch` path, and a host that reports nothing,
+have `UPLOAD_FETCH_TIMEOUT_MS` in total.
 
 **There is ONE response gate, shared by both transports.** `acceptedUploadUrl` decides what counts
 as a usable response body and returns the URL or `null`, so the caller owns the one message it
@@ -465,7 +484,7 @@ batch is the second implementation of a rule the single-file path already had, w
 standing duplication argument — and the reason the fence had to be timed to cancel during the SECOND
 file, since cancelling during the first aborts it before it counts and never reaches the arm.
 
-In-flight uploads and the slash picker's native dialog abort on teardown via the session
+In-flight uploads and the native dialog abort on teardown via the session
 `AbortSignal` threaded through `doUpload` / `uploadImageFile` / `uploadAndInsertImage` (custom
 `uploadImage` hosts may ignore the signal — their late result is still dropped silently).
 
@@ -477,6 +496,11 @@ problem and a bug in the host's callback, three different fixes behind one messa
 logged the same way.
 
 ## Paste and drop
+
+**Pasted text is not turned into formatting.** `enablePasteRules` names `link` alone. tiptap's
+mark paste rules read Markdown delimiters and DELETE them, so `__init__` arrived as a bold
+"init" and `2 * 3 * 4` lost its asterisks. Input rules are untouched: typing `**bold**` still
+formats.
 
 `takeImagePayload` is the whole clipboard contract for **both** `handlePaste` and `handleDrop` and
 is the reason the two are not ten-line twins: they share one implementation of the mixed-payload
@@ -512,6 +536,27 @@ it can and nothing is lost. The reads are recoverable-by-design (a browser that 
 hand over `text/html`), so the catch earns a DEV breadcrumb rather than a log.
 
 Multi-image paste/drop uploads sequentially under one lock. Non-images defer to the default paste.
+
+**A dropped file never reaches the browser,** which would open it and leave the page. In the text,
+a file that is not an image is consumed with `NON_IMAGE_MESSAGE`; on the toolbar and the rest of
+the chrome, `dragover` refuses the drop.
+
+**Office's bitmap is ignored when text comes with it.** Word and Excel put a picture of the copied
+text on the clipboard, which would upload a duplicate. Only HTML that names Office counts
+(`isOfficeHtml`), so other mixed payloads still upload.
+
+**Images left behind are reported.** A pasted `<img>` pointing at a local file, a `data:` URL or a
+protocol-relative address is refused by the schema, and `droppedImagesMessage` says how many.
+
+## Cleaning pasted HTML
+
+`paste-cleanup.ts` runs as `transformPastedHTML`, only on markup that names Word (`mso-list`,
+`mso-highlight`) or Google Docs (`docs-internal-guid`):
+
+- Word's list paragraphs become nested lists, ordered when the typed marker counts.
+- Word's highlighter and a Docs background become highlights. Word shading does not.
+- Docs checklists become task lists, ticks included.
+- Docs' explicit black text colour is removed, so it follows the theme.
 
 `mount-editor.dom.test.ts` covers all of it: the whole batch is handed over at once (one lock for the
 batch is the point), empty `file.type` is accepted, a mixed payload queues the upload yet still

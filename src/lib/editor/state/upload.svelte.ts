@@ -16,9 +16,11 @@ import {
   progressIsMeasurable,
   progressPercent,
   uploadAndInsertImage,
+  uploadRefusalFor,
   type UploadProgress,
   type UploadResult,
 } from "../upload";
+import { createInsertAnchor } from "../insert-anchor";
 import {
   abortUploadLock,
   acquireUploadLock,
@@ -230,19 +232,6 @@ export function createUploadState(opts: {
   }
 
   /**
-   * The progress sink for an upload this store does not own the lease for.
-   *
-   * Latch-guarded like every other writer here, and it does NOT take a
-   * signal: the caller owns the attempt's lifetime, and the store's own
-   * `progressChannel` is the per-attempt variant. See the exported
-   * `reportProgress` for why the sink lives here at all.
-   */
-  function reportProgress(p: UploadProgress): void {
-    if (!latch.guard()) return;
-    progress = p;
-  }
-
-  /**
    * The attempt-scoped fields — the batch's shape and the live progress —
    * reset in ONE place.
    *
@@ -301,6 +290,17 @@ export function createUploadState(opts: {
     resetAttemptState();
     // `notice`, not the default: a cancel is non-fault, so no red/alert arm.
     showImageStatus(UPLOAD_CANCELLED_MESSAGE, "notice");
+  }
+
+  /** The document is being replaced: every upload and pending Retry belonged to the old one. */
+  function abandonUploads() {
+    if (!latch.guard()) return;
+    const wasUploading = imageUploading;
+    for (const [controller, editor] of leases) abortUploadLock(editor, controller);
+    leases.clear();
+    pickAbort = null;
+    clearImageStatus();
+    if (wasUploading) showImageStatus(UPLOAD_CANCELLED_MESSAGE, "notice");
   }
 
   function isStatusFocused(): boolean {
@@ -533,10 +533,11 @@ export function createUploadState(opts: {
     if (leases.size === 0) progress = null;
   }
 
-  /** Toolbar picker → upload → insert at the caret. A second press while
-   * the native dialog is still open reports (not an abort): killing the
-   * first dialog mid-browse would swallow the user's eventual selection. */
-  async function pickImage() {
+  /** Picker → upload → insert at the caret, for the toolbar and the slash palette. A second
+   * press while the native dialog is still open reports (not an abort): killing the first
+   * dialog mid-browse would swallow the user's eventual selection. `beforeUpload` runs once
+   * a file is chosen; `false` drops it. */
+  async function pickImage(beforeUpload?: () => boolean) {
     // Every sibling async entry point opens with this guard
     // (`uploadAndInsert`, `uploadAndInsertFiles`, `retryUpload`) and every
     // immediate one self-guards. Without it a post-destroy call would
@@ -626,20 +627,12 @@ export function createUploadState(opts: {
       releaseUpload(controller, editor);
       return;
     }
-    if (file) {
+    if (file && (beforeUpload?.() ?? true)) {
       setUploadLockPhase(editor, controller, "upload");
-      // `fireAndForget`, because this call site is wired BARE: `Editor.svelte`
-      // hands `pickImage` to `Toolbar` as `() => void`, so the returned
-      // promise has no handler at all — a `throw` added anywhere inside that
-      // `try` would become an unhandled rejection with no status row and no
-      // breadcrumb, which is the exact failure `retryUpload`'s comment below
-      // says the wrapper exists to prevent on the identical call.
-      //
-      // It could not reject today only because `uploadAndInsertImage` swallows
-      // its own failures — and that is the incidental property the sibling's
-      // comment explicitly declines to rely on. Two of three callers guarded,
-      // the third not, is the shape a reader mistakes for a decision.
-      fireAndForget(uploadAndInsert(file, editor, controller));
+      // Caught here: `Toolbar` takes `pickImage` as `() => void`.
+      await uploadAndInsert(file, editor, controller).catch((error) =>
+        reportDegradation("The image upload failed.", error),
+      );
     } else {
       releaseUpload(controller, editor);
     }
@@ -652,6 +645,8 @@ export function createUploadState(opts: {
     file: File,
     knownEditor?: Editor,
     existingController?: AbortController,
+    /** A drop point, in place of the caret. */
+    at?: number,
   ): Promise<UploadOutcome> {
     if (!latch.guard()) {
       // Symmetric with the `!editor` branch below: an abandoned lease must
@@ -690,6 +685,7 @@ export function createUploadState(opts: {
       reported = true;
       showImageStatus(message);
     };
+    const anchor = at === undefined ? undefined : createInsertAnchor(editor, at);
     try {
       const ok = await uploadAndInsertImage(
         editor,
@@ -698,6 +694,7 @@ export function createUploadState(opts: {
         report,
         signal,
         progressChannel(signal),
+        anchor,
       );
       // `liveEditor(editor)`, not a raw `!editor.isDestroyed`: the await
       // above can land after teardown, and
@@ -713,7 +710,8 @@ export function createUploadState(opts: {
       // Hoisted, the asymmetry is unrepresentable.
       if (!latch.guard()) return "abandoned";
       if (!ok && reported && !signal.aborted && liveEditor(editor)) {
-        failedFiles = [file];
+        // No Retry for a file the client gate will refuse every time.
+        failedFiles = uploadRefusalFor(file) ? [] : [file];
         // Retryable row: the fade never runs while a failed set is
         // pending, and the budget it would have spent starts over.
         markStatusRetryable();
@@ -727,6 +725,7 @@ export function createUploadState(opts: {
       // impossible state above; reporting it would double-report a message
       // `uploadAndInsertImage` chose to withhold.
     } finally {
+      anchor?.release();
       releaseUpload(controller, editor);
     }
     return "done";
@@ -738,11 +737,11 @@ export function createUploadState(opts: {
    * UPLOAD_IN_FLIGHT_MESSAGE. All-success announces a summary; any failure
    * surfaces the first error retryably (inserted images stay inserted) and
    * Retry re-attempts the whole failed subset, not just the first file. */
-  async function uploadAndInsertFiles(files: File[]): Promise<UploadOutcome> {
+  async function uploadAndInsertFiles(files: File[], at?: number): Promise<UploadOutcome> {
     if (!latch.guard() || files.length === 0) return "abandoned";
     const editor = liveEditor(opts.getEditor());
     if (!editor) return "abandoned";
-    if (files.length === 1) return uploadAndInsert(files[0]!, editor);
+    if (files.length === 1) return uploadAndInsert(files[0]!, editor, undefined, at);
     const controller = acquireUpload(editor, "upload");
     if (!controller) return "refused";
     const signal = controller.signal;
@@ -770,6 +769,7 @@ export function createUploadState(opts: {
     const collectError = (message: string) => {
       firstError ??= message;
     };
+    const anchor = createInsertAnchor(editor, at);
     try {
       // One channel for the whole BATCH, bound to the batch's signal, so the bar
       // tracks "this batch" — which is what the row's cancel actually aborts.
@@ -795,6 +795,7 @@ export function createUploadState(opts: {
           collectError,
           signal,
           report,
+          anchor,
         );
         // The file is DONE either way — a failure consumed the same time a
         // success did, and the batch moves on. Counting only the
@@ -825,7 +826,7 @@ export function createUploadState(opts: {
       if (signal.aborted) return "done";
       if (failed.length > 0) {
         const error = firstError ?? IMAGE_INSERT_FAILED_MESSAGE;
-        failedFiles = failed;
+        failedFiles = failed.filter((file) => !uploadRefusalFor(file));
         showImageStatus(
           inserted > 0 ? partialImagesInsertedMessage(inserted, files.length, error) : error,
         );
@@ -852,7 +853,7 @@ export function createUploadState(opts: {
       // because the user's question after a mid-batch throw is the same one.
       reportDegradation("The upload batch failed.", error);
       if (latch.guard() && !signal.aborted) {
-        failedFiles = [...failed, ...files.slice(inFlight)];
+        failedFiles = [...failed, ...files.slice(inFlight)].filter((f) => !uploadRefusalFor(f));
         showImageStatus(
           inserted > 0
             ? partialImagesInsertedMessage(inserted, files.length, IMAGE_INSERT_FAILED_MESSAGE)
@@ -861,6 +862,7 @@ export function createUploadState(opts: {
         markStatusRetryable();
       }
     } finally {
+      anchor.release();
       releaseUpload(controller, editor);
     }
     return "done";
@@ -956,6 +958,7 @@ export function createUploadState(opts: {
       return imageUploading;
     },
     cancelUpload,
+    abandonUploads,
     /** The live status message, or `null` when no row is showing. */
     get imageStatus() {
       return imageStatusRow?.message ?? null;
@@ -991,24 +994,6 @@ export function createUploadState(opts: {
     uploadAndInsert,
     uploadAndInsertFiles,
     showImageStatus,
-    /**
-     * Report one progress tick for an upload this store does not own the
-     * lease for — the slash palette's, which runs on the shared upload lock
-     * but not through this store's own attempt machinery.
-     *
-     * It exists because the transport READS its progress argument to CHOOSE
-     * its transport (XHR with real progress, or `fetch` without), and the
-     * palette used to hand it none — so the palette ran a different
-     * transport from every other upload surface.
-     *
-     * The value is written WHOLE (`progress` is `$state.raw`), and it is
-     * cleared the way every other attempt's is: the next attempt that takes
-     * a lease nulls it, and `destroy()` nulls it. The palette's own attempt
-     * holds no lease here, so its last value survives until one of those —
-     * invisible in the meantime, because the palette shows a spinner in its
-     * popup rather than the status row that draws the bar.
-     */
-    reportProgress,
     clearImageStatus: retireStatusRow,
     pauseStatusExpiry,
     resumeStatusExpiry,

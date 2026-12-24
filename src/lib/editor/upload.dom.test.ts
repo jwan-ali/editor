@@ -335,29 +335,26 @@ describe("uploadImageFile", () => {
 
   it("uploadAndInsertImage forwards the progress channel to the transport as its third argument", async () => {
     // The transport READS that argument to CHOOSE its transport: `uploadImageFile`
-    // runs the XHR arm (real progress, and the timeout ceiling bound to the
-    // internal controller) when a channel is present and the `fetch` arm when
-    // it is not. So the channel is not decoration — omitting it runs a
-    // different transport with different cancel and timeout semantics.
-    //
-    // Every surface that uploads hands one: the paste/drop path, the picker,
-    // and (after the palette fix) the slash popup.
-    //
-    // THE MUTATION: dropping the sixth argument's hand-off to the transport
-    // fails this.
+    // runs the XHR arm (real progress) when a channel is present and the `fetch` arm
+    // when it is not. So the channel is not decoration.
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     const onProgress = vi.fn();
-    const transport = vi.fn(() => Promise.resolve({ url: "/u.png" }));
+    const transport = vi.fn(
+      (
+        _file: File,
+        _signal?: AbortSignal,
+        report?: (p: { loaded: number; total: number }) => void,
+      ) => {
+        report?.({ loaded: 5, total: 10 });
+        return Promise.resolve({ url: "/u.png" });
+      },
+    );
     const editor = {
       isDestroyed: false,
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => true }) }) }),
     } as never;
     await uploadAndInsertImage(editor, file, transport as never, vi.fn(), undefined, onProgress);
-    expect(transport, "the transport got the channel as its third argument").toHaveBeenCalledWith(
-      file,
-      expect.any(AbortSignal),
-      onProgress,
-    );
+    expect(onProgress).toHaveBeenCalledWith({ loaded: 5, total: 10 });
   });
 
   it("the timeout ceiling CANCELS the request, not just the answer", async () => {
@@ -486,7 +483,7 @@ describe("uploadImageFile", () => {
   it("maps the initiating position and avoids focus theft", async () => {
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     const focus = vi.fn();
-    const insertContentAt = vi.fn(() => ({ run: vi.fn(() => true) }));
+    const insertContentAt = vi.fn(() => ({ command: () => ({ run: vi.fn(() => true) }) }));
     let transactionHandler: ((payload: unknown) => void) | undefined;
     const editor = {
       isDestroyed: false,
@@ -514,6 +511,7 @@ describe("uploadImageFile", () => {
     expect(insertContentAt).toHaveBeenCalledWith(
       { from: 6, to: 6 },
       expect.objectContaining({ type: "image" }),
+      { updateSelection: false },
     );
   });
 
@@ -645,6 +643,30 @@ describe("uploadImageFile (XHR transport)", () => {
     try {
       const pending = uploadImageFile(png(), "/api/kb/images", undefined, () => {});
       await vi.advanceTimersByTimeAsync(UPLOAD_FETCH_TIMEOUT_MS);
+      await expect(pending).resolves.toEqual({ error: "Image upload timed out." });
+    } finally {
+      vi.useRealTimers();
+      xhr.restore();
+    }
+  });
+
+  it("counts the ceiling from the last progress, so a slow upload survives", async () => {
+    vi.useFakeTimers();
+    const xhr = installXhrDouble();
+    try {
+      let settled = false;
+      const pending = uploadImageFile(png(), "/api/kb/images", undefined, () => {});
+      void pending.then(() => (settled = true));
+      const step = UPLOAD_FETCH_TIMEOUT_MS - 1000;
+      for (const loaded of [2, 4, 6]) {
+        await vi.advanceTimersByTimeAsync(step);
+        xhr.last().upload.onprogress?.({ loaded, total: 10, lengthComputable: true });
+      }
+      expect(settled).toBe(false);
+      // A repeated figure is not progress.
+      await vi.advanceTimersByTimeAsync(step);
+      xhr.last().upload.onprogress?.({ loaded: 6, total: 10, lengthComputable: true });
+      await vi.advanceTimersByTimeAsync(1000);
       await expect(pending).resolves.toEqual({ error: "Image upload timed out." });
     } finally {
       vi.useRealTimers();
@@ -884,7 +906,9 @@ describe("pickImageFile", () => {
       state: { selection: { from: 0 }, doc: { content: { size: 4 } } },
       on: vi.fn(),
       off: vi.fn(),
-      chain: () => ({ focus: () => ({ insertContentAt: () => ({ run: () => false }) }) }),
+      chain: () => ({
+        focus: () => ({ insertContentAt: () => ({ command: () => ({ run: () => false }) }) }),
+      }),
     } as never;
     await expect(
       uploadAndInsertImage(editor, file, () => Promise.resolve({ url: "/uploads/x.png" }), onError),
@@ -918,7 +942,9 @@ describe("upload failure logging", () => {
       state: { selection: { from: 0 }, doc: { content: { size: 4 } } },
       on: vi.fn(),
       off: vi.fn(),
-      chain: () => ({ focus: () => ({ insertContentAt: () => ({ run: () => true }) }) }),
+      chain: () => ({
+        focus: () => ({ insertContentAt: () => ({ command: () => ({ run: () => true }) }) }),
+      }),
     } as never;
     const file = new File([new Uint8Array(1)], "x.png", { type: "image/png" });
     await expect(
@@ -948,7 +974,7 @@ describe("upload failure logging", () => {
       // Both entry points, because the real path takes `chain` directly when
       // `isFocused` is false and `chain.focus()` when it is not.
       chain: () => {
-        const done = { run: () => true };
+        const done = { command: () => ({ run: () => true }) };
         return { focus: () => ({ insertContentAt: () => done }), insertContentAt: () => done };
       },
     } as never;

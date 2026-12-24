@@ -317,7 +317,9 @@ export function imageTooLargeMessage(bytes: number): string {
  * `label` is the subject noun; `maxBytes` is passed rather than read so the
  * sentence can never quote a different cap than the guard it sits behind. */
 export function oversizeMessage(label: string, bytes: number, maxBytes: number): string {
-  return `${label} too large (${(bytes / 1024 / 1024).toFixed(1)} MB — maximum ${maxBytes / 1024 / 1024} MB).`;
+  // Rounded UP: a file one byte over must not read as exactly the maximum.
+  const size = (Math.ceil((bytes / 1024 / 1024) * 10) / 10).toFixed(1);
+  return `${label} too large (${size} MB — maximum ${maxBytes / 1024 / 1024} MB).`;
 }
 
 /** Cap on the CONTENT an import may produce (the markdown document and the
@@ -415,6 +417,13 @@ export function partialImagesInsertedMessage(
  * Named here with the other upload contract values so the picker, the
  * direct uploader and their tests cannot drift. */
 export const NON_IMAGE_MESSAGE = "Only image files can be uploaded.";
+
+/** Pasted `<img>`s whose source cannot be stored. */
+export function droppedImagesMessage(count: number): string {
+  return count === 1
+    ? "1 pasted image could not be included — add it as a file."
+    : `${count} pasted images could not be included — add them as files.`;
+}
 
 /** SVG uploads are rejected client-side: inline SVG can carry scripts and
  * the image pipeline serves files without sanitization. */

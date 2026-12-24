@@ -12,7 +12,12 @@
 		EDITOR_MORE_BELOW_LABEL,
 		EDITOR_RETRY_LABEL
 	} from './constants';
-	import { fireAndForget, installDegradationSink, reportDegradation } from './state/defer';
+	import {
+		callHostCallback,
+		fireAndForget,
+		installDegradationSink,
+		reportDegradation
+	} from './state/defer';
 	import { track } from './state/track';
 	import { createEditorShellState } from './state/shell.svelte';
 	import {
@@ -71,6 +76,7 @@
 		onFindOpen,
 		onError,
 		onContentError,
+		onUploadingChange,
 		uploadImage,
 		uploadUrl,
 		labels,
@@ -96,6 +102,7 @@
 			onFindOpen,
 			onError,
 			onContentError,
+			onUploadingChange,
 			uploadImage,
 			uploadUrl,
 			labels,
@@ -343,6 +350,18 @@
 		};
 	});
 
+	// Edges only, so a host can count on `true` and `false` alternating.
+	let reportedUploading = false;
+	const reportUploading = (uploading: boolean) => {
+		if (uploading === reportedUploading) return;
+		reportedUploading = uploading;
+		callHostCallback('onUploadingChange handler', () => onUploadingChange?.(uploading));
+	};
+	$effect(() => {
+		const uploading = uploadState.imageUploading;
+		untrack(() => reportUploading(uploading));
+	});
+
 	// Floated here, not dropped: `pickImage` is `async`, and `Toolbar` takes it
 	// as a `() => void` action. The store guards its own insert call, but the
 	// picker/lease half runs outside that guard — so this is the one press whose
@@ -509,21 +528,15 @@
 				// transaction, so adding a handler from `undefined` later starts
 				// serialization without a remount, while an absent handler keeps
 				// skipping it entirely.
-				onImageFiles: (files) => {
+				onImageFiles: (files, at) => {
 					// `.catch` here rather than inside `uploadAndInsertFiles`: this is
 					// the paste/drop path, and a `void promise` with no handler is an
 					// unhandled-rejection seam — a future throw inside that function
 					// would become a console error instead of a status row.
-					fireAndForget(uploadState.uploadAndInsertFiles(files));
+					fireAndForget(uploadState.uploadAndInsertFiles(files, at));
 				},
-				uploadImage: (file, signal, onProgress) => doUpload(file, signal, onProgress),
-				// The slash palette's progress sink. The palette's transport
-				// READS its progress argument to choose its transport, so a
-				// palette handed none ran the `fetch` arm while every other
-				// upload surface ran the XHR one. The palette cannot reach this
-				// store from inside the tiptap extension, so the channel comes
-				// over the editor deps.
-				uploadProgress: (p) => uploadState.reportProgress(p),
+				onDocumentReplace: () => uploadState.abandonUploads(),
+				pickImage: (beforeUpload) => uploadState.pickImage(beforeUpload),
 				isAlive: () => epoch === mountEpoch,
 				getOnUpdate: () => (onUpdate ? (markdown) => onUpdate?.(markdown) : undefined),
 				// LIVE, like every other optional prop the instance reads per event:
@@ -578,6 +591,7 @@
 			moreBelow.destroy();
 			toolbarSize.destroy();
 			uploadState.destroy();
+			reportUploading(false);
 			shell.destroy();
 		};
 	});
