@@ -22,6 +22,10 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   page, and returns the unsubscribe function.
 - Types `UploadImageOptions` and `UploadAndInsertOptions`.
 - `labels` also translates `loading`, `loadFailed`, `retry`, `moreBelow` and `emptyDocument`.
+- A plain-text paste that looks like Markdown stays as typed and is offered a **Convert** button,
+  up to 100,000 characters. The button sits at the top right,
+  under the toolbar. `labels.markdownOffer`
+  translates it. While it is shown, Shift+F10 goes to it and Escape dismisses it.
 
 ### Breaking
 

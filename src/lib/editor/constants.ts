@@ -820,6 +820,17 @@ export const IMAGE_STATUS_LABELS = Object.freeze({
   dismissNoticeTip: "Dismiss upload message",
 });
 
+/** The "Looks like Markdown" offer's text, buttons and announcements, overridable
+ * through `EditorLabels.markdownOffer`. */
+export const MARKDOWN_OFFER_LABELS = Object.freeze({
+  message: "Looks like Markdown",
+  convert: "Convert",
+  dismiss: "Dismiss",
+  announcement: "Pasted text looks like Markdown. Press Shift+F10 to convert it.",
+  converted: "Converted from Markdown.",
+  failed: "The text could not be converted.",
+});
+
 /** The formatting toolbar's `aria-label` default, overridable through
  * `EditorLabels.toolbar`.
  *

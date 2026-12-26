@@ -16,7 +16,7 @@ divergence waiting, and the save validator's copy is the one shape that could
 overflow the stack, because it carries no depth cap. `isContentShape` — the
 structural minimum — is EXPORTED and imported by the importer rather than
 re-spelled there, for the reason this document's whole argument is about: the
-importer's own `normaliseForSchema` runs `for (const raw of node.content)` and so
+importer's repair, `normaliseForSchema`, runs `for (const raw of node.content)` and so
 dereferences the tree, and it does so **eight lines before** the shape gate that
 stands in front of it. A paragraph node whose `content` is a number escapes as a
 raw `TypeError: n.content is not iterable`, from outside the `try` that exists to
@@ -368,6 +368,10 @@ depend on that.
 
 The same applies to what the store gate would refuse: a paste or a keystroke must
 not produce a document the host cannot save.
+
+Converting pasted Markdown (`markdownSlice`) builds its content outside that hook, so it
+checks for itself: it drops a mark or image that `hasSafeContentAttributes` refuses, runs
+the schema repair and `repairPastedSlice`, and converts nothing if the result still fails.
 
 - **Links.** `SafeLink`'s `parseHTML` drops `class` and keeps `target` / `rel`
   only when the gate accepts them.

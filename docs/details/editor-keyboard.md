@@ -501,7 +501,7 @@ stops matching the moment the list is edited.
 | `Escape`              | `document` (readonly) / `.tiptap-wrap` (edit) | The edit-mode binding is on the wrapper that CONTAINS the find bar, so toolbar/panel focus still reaches it.                                                                                                                                                                                                                                                        |
 | `Ctrl/Cmd+F`          | same                                          | Opens find, except from a modal the editor is not in (`enclosingModal`: `aria-modal`, or a native `showModal()` dialog), where native find keeps the key. Plus a document-capture bridge that re-opens find from the code-language menu, which mounts on the editor's `.tiptap-wrap` when one exists and only reaches the document for a host that renders no wrap. |
 | `Ctrl/Cmd+K`          | same                                          | Opens the shared link form.                                                                                                                                                                                                                                                                                                                                         |
-| `ContextMenu` / `F10` | same                                          | Focuses the editor action bubble. A selected image gets the image actions. In a table with nothing to merge or split, a text selection gets the text bubble and a bare caret keeps the browser's menu.                                                                                                                                                              |
+| `ContextMenu` / `F10` | same                                          | Focuses the Markdown paste offer's Convert while it is shown, else the editor action bubble. A selected image gets the image actions. In a table with nothing to merge or split, a text selection gets the text bubble and a bare caret keeps the browser's menu.                                                                                                   |
 | `Alt+Shift+T`         | same                                          | Over a merged cell or a multi-cell selection, opens the merge/split bubble. Elsewhere in a table, focuses the current row's handle ([editor-tables.md](editor-tables.md#reaching-the-handles-from-the-keyboard)). Outside a table the press is left alone. Runs the typing guard, so it cannot fire mid-query in the find bar.                                      |
 | `Ctrl/Cmd+Shift+M`    | same                                          | Merges the selected cells, or splits the caret's merged cell. A raw-DOM arm because `extensions.ts` cannot statically reach `table-handles`; no toolbar row advertises it, so it is not in `SHORTCUTS`.                                                                                                                                                             |
 
@@ -513,6 +513,10 @@ Five of the six rows run the typing guard first (`inTextField` in `mount-editor.
 every modifier combo plus the ContextMenu key. The `Escape` arm deliberately does not: it
 skips a prevented press and scopes to the readonly container instead. Shift/Alt-modified
 variants are left to the browser/host. Server extension sets stay keymap-free.
+
+The Markdown paste offer has no keydown handler of its own: this arm dismisses it, from the
+text or from its buttons, before anything else of the editor's closes. Tab from a paragraph
+reaches it too, since it follows the document in the DOM.
 
 **A prevented Escape from the text is not a spent one.** ProseMirror prevents every Escape in
 editable text, so the arm ignores `defaultPrevented` for a press from there. Honouring it left

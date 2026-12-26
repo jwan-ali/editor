@@ -15,6 +15,7 @@ import type {
   FIND_CONTROL_LABELS,
   IMAGE_FORM_LABELS,
   IMAGE_STATUS_LABELS,
+  MARKDOWN_OFFER_LABELS,
   LINK_FORM_LABELS,
   TOOLBAR_ACTION_LABELS,
 } from "./constants";
@@ -69,6 +70,9 @@ export type FindControlLabelId = keyof typeof FIND_CONTROL_LABELS;
 /** A status-row control's name, as `EditorLabels.imageStatusActions` keys it. */
 export type ImageStatusLabelId = keyof typeof IMAGE_STATUS_LABELS;
 
+/** A string of the Markdown paste offer, as `EditorLabels.markdownOffer` keys it. */
+export type MarkdownOfferLabelId = keyof typeof MARKDOWN_OFFER_LABELS;
+
 /** A link-form control's name, as `EditorLabels.linkFormControls` keys it. */
 export type LinkFormLabelId = keyof typeof LINK_FORM_LABELS;
 
@@ -112,6 +116,8 @@ export type EditorLabels = {
   findControls?: Partial<Record<FindControlLabelId, string>>;
   /** The status row's Retry / Cancel / Dismiss names and its three tips. */
   imageStatusActions?: Partial<Record<ImageStatusLabelId, string>>;
+  /** The "Looks like Markdown" offer after a plain-text paste. */
+  markdownOffer?: Partial<Record<MarkdownOfferLabelId, string>>;
   /** The table-size panel's `aria-label`. */
   table?: string;
   /** The size grid's `role="group"` label, inside that panel. Separate from

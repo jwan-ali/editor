@@ -66,6 +66,23 @@
   visibility: hidden;
   pointer-events: none;
 }
+/* The Markdown paste offer: a bubble placed by its corner, not centred on a selection. */
+.ed-bubble.ed-mdoffer {
+  display: flex;
+  align-items: center;
+  gap: var(--ed-gap);
+  transform: none;
+}
+.ed-mdoffer-text {
+  padding-inline: var(--ed-pad-xs, 0.375rem);
+  color: var(--ed-muted-fg);
+  font-size: var(--ed-fs-xs);
+  white-space: nowrap;
+}
+/* A narrow editor keeps the buttons only. A failure still says what happened. */
+.ed-mdoffer[data-narrow]:not([data-failed]) .ed-mdoffer-text {
+  display: none;
+}
 /* A host's own actions can outgrow a narrow screen. */
 .ed-bubble > .ed-row {
   flex-wrap: wrap;

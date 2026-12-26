@@ -502,7 +502,8 @@ logged the same way.
 **Pasted text is not turned into formatting.** `enablePasteRules` names `link` alone. tiptap's
 mark paste rules read Markdown delimiters and DELETE them, so `__init__` arrived as a bold
 "init" and `2 * 3 * 4` lost its asterisks. Input rules are untouched: typing `**bold**` still
-formats.
+formats. A paste that looks like Markdown can be converted on request
+([editor-markdown.md](editor-markdown.md#pasting-markdown)).
 
 `takeImagePayload` is the whole clipboard contract for **both** `handlePaste` and `handleDrop` and
 is the reason the two are not ten-line twins: they share one implementation of the mixed-payload

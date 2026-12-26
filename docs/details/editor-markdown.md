@@ -64,6 +64,57 @@ markdown using those is read the same way. A `<br>` in code stays text.
 An empty quote (`>`) or numbered item (`1. `) parses into a node with no content.
 `normaliseForSchema` fills it, where the import used to be refused.
 
+## Pasting Markdown
+
+A paste stays literal ([editor-upload.md](editor-upload.md#paste-and-drop) says why). When it
+looks like Markdown, `MarkdownOffer.svelte` shows "Looks like Markdown · Convert · ✕" over the
+top right corner of the text, under the toolbar.
+
+**When it is offered** (`markdown-paste.ts`):
+
+- The clipboard has plain text and no `text/html` or file, or VS Code says it came from a
+  Markdown file. That one arrives as a code block, and Convert replaces the block. Word, Google
+  Docs and other formatted pastes get no offer.
+- The caret is not in code, and the text is at most 100,000 characters. The parser slows down
+  faster than the text grows: in Chromium, about 1s at 50,000 and 3s at 100,000.
+- The text has a `#` heading line, a fenced block, two list lines, two quote lines, a table
+  separator row, a `[text](url)` link or `**bold**`. One `*`, `__init__` and `a**2 + b**2` do
+  not count.
+
+**Convert** parses the clipboard's text, not the document's (the plain paste dropped its blank
+lines), and replaces what the paste inserted. A first or last paragraph joins the text around
+it. It is one undo step, so Ctrl+Z brings back the literal paste. A soft line break becomes a
+`<br>`: the paste showed those as lines.
+
+The parser's JSON is not valid for the editor's schema as it comes, so Convert puts it through
+the import's repair ([editor-docx.md](editor-docx.md#servertojsonts-normalizes-the-parsers-json-to-the-schema),
+`schema-repair.ts`). Two things differ from what the Markdown says:
+
+- An image inside a line, a heading or a table cell becomes a block after it. The editor's
+  image is a block with no link, so a linked badge keeps its picture and loses its address.
+- Inline code takes no other mark, so `**` around it is dropped. A link on it stays and the
+  code style goes: the import does the opposite, but here the address is what cannot be typed
+  again.
+
+If a conversion still fails, the box stays, says so, and offers only ✕. The text is untouched.
+
+The result is checked like any other paste
+([editor-safe-content.md](editor-safe-content.md#pasted-slices)). Raw HTML in the text is read
+as HTML, as Markdown does; a tag HTML does not have, such as `List<String>`, stays text.
+
+The offer is withdrawn by typing, moving the caret, a press or focus elsewhere, Escape, a mode
+change and `setValue`.
+
+**Placement.** The box is docked to the top right of what is on screen of the editor, below the
+sticky toolbar and beside the scrollbar, so it is in one place however long the paste is, and it
+hides only with the editor itself. In an editor under 480px it drops the "Looks like
+Markdown" label and keeps the buttons, so it covers less of the first line; the announcement and
+the group's name still say it, and a failure message is always shown. It floats: a row would push the text down and pull it back
+when typing withdraws the offer. Scrolling must not withdraw it: a swipe and a press on a
+scrollbar are let through (a tap is read from its `click`), and so is the focus that a scrollbar
+drag gives to the wrapper around the editor. The keys are in
+[editor-keyboard.md](editor-keyboard.md#mount-editorts-keydown).
+
 ## Testing
 
 `markdown-text.dom.test.ts` compares the whole document after a round trip, both

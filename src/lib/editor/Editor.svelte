@@ -28,6 +28,7 @@
 	import { chromeHeightPx, resolveContentCap } from './placement';
 	import { observeSize } from './menu-dom';
 	import { createUploadState } from './state/upload.svelte';
+	import { createMarkdownOfferState } from './state/markdown-offer.svelte';
 	import { createRafCoalescer } from './state/raf-coalesce';
 	import { createMoreBelow } from './state/more-below.svelte';
 	import { createFocusReclaim } from './state/focus-reclaim';
@@ -35,6 +36,7 @@
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
 	import Toolbar from './components/Toolbar.svelte';
 	import ImageStatusRow from './components/ImageStatusRow.svelte';
+	import MarkdownOffer from './components/MarkdownOffer.svelte';
 	import TableHandles from './components/TableHandles.svelte';
 	import TableCellHandle from './components/TableCellHandle.svelte';
 	import ContextBubble from './components/ContextBubble.svelte';
@@ -282,6 +284,7 @@
 		getMaxBytes: () => maxImageBytes,
 		getWrapEl
 	});
+	const markdownOffer = createMarkdownOfferState({ getLabels: () => labels });
 	// The ONE liveness fact for the async mount, at COMPONENT scope so the mount
 	// wiring and `focusReclaim` (which lives outside `onMount`) read the
 	// same value. Every teardown bumps it and every retry takes a new ticket, so a
@@ -546,6 +549,7 @@
 					fireAndForget(uploadState.uploadAndInsertFiles(files, at));
 				},
 				onDocumentReplace: () => uploadState.abandonUploads(),
+				markdownOffer,
 				pickImage: (beforeUpload) => uploadState.pickImage(beforeUpload),
 				isAlive: () => epoch === mountEpoch,
 				getOnChange: () => (onchange ? (handle) => onchange?.(handle) : undefined),
@@ -600,6 +604,7 @@
 			moreBelow.destroy();
 			toolbarSize.destroy();
 			uploadState.destroy();
+			markdownOffer.destroy();
 			reportUploading(false);
 			shell.destroy();
 		};
@@ -719,6 +724,15 @@
 			: (contentCap ?? 'none')}
 	></div>
 
+	<!-- After the document host too, so Tab from the text goes forward into it. -->
+	{#if !viewOnly}
+		<MarkdownOffer
+			offer={markdownOffer}
+			{getContainerEl}
+			getToolbarEl={() => toolbarEl}
+		/>
+	{/if}
+
 	<!-- Table handles, deliberately AFTER the document host: the band's buttons
 	     are the last thing in TAB and reading order instead of the first. It is
 	     free visually — each handle is `position: fixed`, so a fixed box takes no
@@ -836,4 +850,5 @@
 	     reaches a menu that OPENED empty, which a region inside it could never do. -->
 	<LiveRegion message={panel.liveMessage} />
 	<LiveRegion message={shell.bandLiveMessage} />
+	<LiveRegion message={markdownOffer.liveMessage} />
 </div>

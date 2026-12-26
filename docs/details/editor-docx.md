@@ -8,13 +8,18 @@ half is [editor-safe-content.md](editor-safe-content.md).
 
 ## `server/to-json.ts` normalizes the parser's JSON to the schema
 
+The repair is `normaliseForSchema` in `schema-repair.ts`, shared with the paste conversion
+([editor-markdown.md](editor-markdown.md#pasting-markdown)). It imports tiptap for types only,
+so the client can load it without the tiptap graph. The one difference between the callers is
+`keep`: a paste passes `link`, which then wins over a mark that excludes it.
+
 `@tiptap/markdown` builds JSON directly and never runs ProseMirror's content
 expressions or a mark's `excludes` on its own output, so it emits documents the
 editor's own schema rejects for entirely ordinary markdown — a block `image`
 inside a `paragraph`/`heading` (WordPress's `text\n![img](url)` with no blank
 line), or `{bold, code}` / `{bold, bold}` on one text run. Each of those shapes
 makes the validator refuse a document a real post produced, with
-`Imported markdown produced invalid editor content`. So `to-json.ts`
+`Imported markdown produced invalid editor content`. So the repair
 hoists a child the parent cannot contain out to a sibling, drops a text block
 the hoist emptied, and resolves a mark set — each rule read from the schema
 (`NodeType.checkContent`, the mark spec's `excludes`, and a parent-child match

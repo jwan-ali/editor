@@ -86,6 +86,11 @@ const html = generateHTML(JSON.parse(json), await createExportExtensions()); // 
 
 On a server `@tiptap/html` needs `happy-dom`.
 
+## Pasting Markdown
+
+Pasted text stays as typed. When a plain-text paste looks like Markdown, the editor offers
+**Convert**; undo brings the text back. `labels.markdownOffer` translates it.
+
 ## Images
 
 Pass `uploadUrl` or `uploadImage`; no endpoint is built in. With neither, the editor offers no

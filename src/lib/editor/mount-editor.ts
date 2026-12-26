@@ -12,6 +12,7 @@
 import { claimEscape } from "@ja/ui";
 import { DEV } from "esm-env";
 import { untrack } from "svelte";
+import type { MarkdownOfferState } from "./state/markdown-offer.svelte";
 import type { Editor, EditorOptions } from "@tiptap/core";
 import type { Node as ProseNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
@@ -111,6 +112,8 @@ type EditorInstanceDeps = {
   onImageFiles: (files: File[], at?: number) => void;
   /** `setValue` is about to replace the document. */
   onDocumentReplace?: () => void;
+  /** Offers to convert a plain-text paste that looks like Markdown. */
+  markdownOffer?: MarkdownOfferState;
   /** The slash palette's Image row: see `slash-handlers.ts`. */
   pickImage?: (beforeUpload: () => boolean) => Promise<void>;
   /** Focus the row handle of the caret's table cell; `false` when there is none. */
@@ -540,7 +543,9 @@ function buildEditorOptions(
       handlePaste: (_view: unknown, event: ClipboardEvent) => {
         if (viewing()) return false;
         reportRefusedImages(event.clipboardData, deps);
-        return takeImagePayload(event.clipboardData, deps);
+        const taken = takeImagePayload(event.clipboardData, deps);
+        if (!taken) deps.markdownOffer?.paste(event.clipboardData);
+        return taken;
       },
       handleDrop: (view: unknown, event: DragEvent, _slice: unknown, moved: boolean) => {
         // `moved`: tiptap reports a drag WITHIN the document as a drop
@@ -764,6 +769,11 @@ function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) => void 
     const contextKey =
       e.key === "ContextMenu" || (e.key === "F10" && (e.shiftKey || e.location === 3));
     if (contextKey) {
+      // The offer is what is new at the caret, so this key goes to it first.
+      if (ctx.deps.markdownOffer?.focus()) {
+        e.preventDefault();
+        return;
+      }
       // ONE read, and the decision made against THAT. `getMenus` is a live
       // swappable getter (`types.ts` documents the swap as taking effect
       // without a remount), and `pressBubbleTarget` reads it again for its
@@ -884,6 +894,14 @@ function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) => void 
       if (escapeOwnedByFloatingSurface(e, [ctx.panel.openPanelEl, ctx.bubble.contextMenuEl])) {
         return;
       }
+      const offer = ctx.deps.markdownOffer;
+      if (offer?.current) {
+        e.preventDefault();
+        claimEscape(e);
+        if (offer.contains(composedElementFromEvent(e))) offer.dismissAndRefocus();
+        else offer.dismiss();
+        return;
+      }
       // Scoped in readonly, because THIS listener is on `document` there
       // (the `keydownTarget` arm below) and so the key can arrive from
       // anywhere on the page. The ContextMenu branch guards with the same
@@ -982,7 +1000,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   // Fail fast: no container means no editor — skip the ~200KB chunk load.
   if (!deps.isAlive() || !containerEl) return null;
 
-  const [{ Editor, Extension }, { createClientExtensions }, { createSearchRegex }] =
+  const [{ Editor, Extension }, { createClientExtensions }, { createSearchRegex }, history] =
     await Promise.all([
       import("@tiptap/core"),
       import("./extensions"),
@@ -992,6 +1010,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
       // barrel. The chunk is the SAME one `extensions.ts` loads, so this
       // costs no bytes.
       import("@tiptap/extension-find-and-replace"),
+      // Already in the graph with the undo extension; Convert needs `closeHistory`.
+      import("@tiptap/pm/history"),
     ]);
 
   // The find bar's regex gate is the engine that will COMPILE the pattern,
@@ -1058,6 +1078,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
       untrack(updates.flush);
       if (!alive()) return;
       untrack(() => deps.onDocumentReplace?.());
+      deps.markdownOffer?.dismiss();
       stored.load(editor, json ?? "");
     },
     isEmpty: () => stored.held === null && isBlankDocument(editor.state.doc),
@@ -1162,6 +1183,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   }
 
   if (deps.pickImage) setSlashImageHandler(editor, deps.pickImage);
+  const detachMarkdownOffer = deps.markdownOffer?.attach(editor, history.closeHistory);
 
   // One shared rAF for bubble + toolbar refreshes: selectionUpdate always
   // arrives on a transaction in tiptap, so separate deferreds would schedule
@@ -1357,6 +1379,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
       if (mode === "edit") untrack(() => deps.onLeaveEdit?.());
       panel.closeMenu();
       bubble.close();
+      deps.markdownOffer?.dismiss();
       mode = next;
     }
     applySurface();
@@ -1377,6 +1400,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     refreshCoalescer.destroy();
     unwatchTaskBoxes();
     setSlashImageHandler(editor, null);
+    detachMarkdownOffer?.();
     // Releases every listener of the current mode in one statement. `abort()` is
     // synchronous and idempotent, and it cannot miss a listener the way a
     // hand-written removal can.

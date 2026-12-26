@@ -121,8 +121,8 @@ row — are in [editor-slash-commands.md](editor-slash-commands.md).
 
 ### The inventory: several regions, one per channel, and the limit that comes with it
 
-One edit-mode editor mounts FIVE always-mounted regions in `Editor.svelte` — three
-`<LiveRegion>`s (the panel family, the bubble, the table band) plus the loading
+One edit-mode editor mounts SIX always-mounted regions in `Editor.svelte` — four
+`<LiveRegion>`s (the panel family, the bubble, the table band, the Markdown paste offer) plus the loading
 `role="status"` and the load-failure `role="alert"` — and `ImageStatusRow` adds its own
 `role="status"`/`role="alert"` pair. That count is deliberate: each channel's sentence is
 ticketed by its own `createLiveMessage()`, so one surface's announcement cannot retire
