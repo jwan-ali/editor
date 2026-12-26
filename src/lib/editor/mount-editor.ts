@@ -1078,9 +1078,15 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
       // Report the outgoing edit first. `untrack`: a caller's effect must not subscribe.
       untrack(updates.flush);
       if (!alive()) return;
-      untrack(() => deps.onDocumentReplace?.());
-      deps.markdownOffer?.dismiss();
-      stored.load(editor, json ?? "");
+      // All of it: loading runs host callbacks and reads props.
+      untrack(() => {
+        deps.onDocumentReplace?.();
+        deps.markdownOffer?.dismiss();
+        // These act on the old document, and would write its content into the new one.
+        panel.closeIfMenu("link");
+        bubble.dropDocument();
+        stored.load(editor, json ?? "");
+      });
     },
     isEmpty: () => stored.held === null && isBlankDocument(editor.state.doc),
     focus: () => {
@@ -1242,7 +1248,6 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     bubble.close();
     bubble.blockSelectionMenu("outside");
   });
-  if (!deps.getReadonly()) toolbar.refreshToolbar();
 
   function openFindBar() {
     // The toolbar trigger anchors edit mode; wrapEl covers readonly (no

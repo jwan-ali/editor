@@ -574,6 +574,8 @@
 					}
 					if (!inst) mountFailure = { detail: '' };
 					instance = inst;
+					// Only now can the toolbar read the editor.
+					if (inst && !readonly) toolbar.refreshToolbar();
 				})
 				.catch((err: unknown) => {
 					// The dynamic tiptap chunk failed to load (offline import, stale

@@ -321,13 +321,18 @@ the wait short, because after any of them the edit may never be reported (a chan
 - **`setValue`**, before the document is replaced (and before its uploads are abandoned, see
   [editor-upload.md](editor-upload.md#setvalue-during-an-upload)). It runs inside the host's call, so no teardown
   rule protects the host here: it must change the record it saves to after `setValue` returns.
-  The flush is `untrack`ed, so an effect that calls `setValue` does not subscribe to what the
-  handler reads.
+  The flush is `untrack`ed, as is the rest of `setValue`, so an effect that calls it subscribes to
+  nothing the host's `onchange` or `oncontenterror` reads, and to none of the editor's props.
 - **The page is hidden or closed** (`visibilitychange`, `pagehide`; edit mode only). No teardown
   runs then. An edit made while already hidden, such as an upload finishing, is timed instead of
   framed, because a hidden page gets no frames. The host's save has to outlive the page.
 
 Teardown destroys the delivery after flushing it, so nothing reaches the host afterwards.
+
+**`setValue` closes what belongs to the old document**: the selection bubble with its link and
+image forms, the toolbar's link panel, the Markdown offer and uploads. It also forgets the link
+draft, which is matched by position and would otherwise show up in the new document. The find bar
+stays open and searches the new one. It does not compare the new content with the current one.
 
 **The `EditorHandle` getters outlive the editor; `setValue` does not.** tiptap keeps the final state
 through `destroy()`, and a host's `onDestroy` runs after the editor's teardown, so an empty answer

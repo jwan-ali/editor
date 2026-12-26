@@ -445,8 +445,8 @@ context form states are exempt from blur
 and hover dismissal. They also gate `refreshContextMenu` so caret transactions
 cannot flash a table menu underneath an open form. Link hrefs and `hasLink` are
 read from the current selection/anchor, so editing one link cannot leave another
-link's URL or draft active. The form closes when the menu closes or another target
-replaces it.
+link's URL or draft active. The form closes when the menu closes, another target
+replaces it or `setValue` replaces the document.
 
 ## Adding a menu
 

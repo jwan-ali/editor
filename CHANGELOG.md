@@ -40,6 +40,13 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 - A table with overlapping spans or short rows is now repaired without moving a cell: a span that
   runs into another is narrowed, and empty cells go at the end of a row. It used to gain cells at
   the start of some rows, which moved text to another column.
+- `setValue` closes the link and image forms, the link preview and the toolbar's link panel, and
+  forgets the link draft. Left open, they could write the previous document's link and text into
+  the new one.
+- An `$effect` that calls `setValue` no longer subscribes to what `oncontenterror` reads or to the
+  editor's props. It could run until Svelte threw `effect_update_depth_exceeded`.
+- The toolbar shows the block type and alignment at the caret as soon as the editor has loaded,
+  not only after the first click or edit.
 - In the dark theme, fields in the find bar, the link and image forms and the table panel no longer
   take the colour of the panel behind them. They use the kit's `ui-raised-fields` class; a kit
   without that class leaves them as they were.

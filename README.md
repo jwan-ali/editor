@@ -41,11 +41,15 @@ editor renders in the browser.
 An `onchange` still waiting (next frame, or `changeDebounceMs`) runs at once on unmount, before
 `setValue`, before `readonly` or `disabled` takes effect, and when the page is hidden or closed.
 Change the record it saves to only after `setValue` returns. While an image uploads, `getValue()`
-does not have it yet, so hold the save until `onuploadingchange` reports `false`. `setValue` also
-cancels uploads in progress, so do not echo a saved document back through it. A request made
+does not have it yet, so hold the save until `onuploadingchange` reports `false`. A request made
 while the page closes is cancelled unless it can outlive the page: use `fetch` with
 `keepalive: true` (body limit 64 KiB) or `navigator.sendBeacon`. After unmount the getters still
 return the final document.
+
+Call `setValue` only to load another document, or one that changed outside the editor. It does not
+compare: given the content it already has, it still moves the caret, clears undo, cancels uploads
+and closes the link and image forms. So do not feed what `onchange` or a save returns back into it,
+for example through an `$effect` on the value you save to.
 
 A string the editor cannot load unchanged (unknown node, mark or attribute, broken structure, not
 JSON), or one that makes `setValue` throw, is not edited: the editor shows an empty, locked

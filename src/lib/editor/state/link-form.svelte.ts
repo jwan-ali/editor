@@ -479,6 +479,11 @@ export function createLinkFormState(opts: {
     },
   };
 
+  /** A draft belongs to one document: the next open starts from the new one. */
+  function forgetDraft(): void {
+    linkDraftTarget = null;
+  }
+
   /**
    * The teardown, in the ORDER the bubble's own teardown needs.
    *
@@ -565,6 +570,7 @@ export function createLinkFormState(opts: {
     openLinkForm,
     closeSubordinateForms,
     panelHooks,
+    forgetDraft,
     beginTeardown,
     /** The teardown latch, closed LAST — after the bubble's funnel has run,
      * because the funnel clears the form's flags through the same verb the

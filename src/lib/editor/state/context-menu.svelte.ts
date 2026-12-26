@@ -513,6 +513,12 @@ export function createContextMenuState(opts: {
     setMenu(null);
   }
 
+  /** The document is being replaced: no surface or draft may outlive it. */
+  function dropDocument() {
+    close();
+    link.forgetDraft();
+  }
+
   async function focusContextMenu() {
     if (!contextMenu || !latch.guard()) return;
     // This open's ticket. The check below and the one in `finally` both need
@@ -1421,6 +1427,7 @@ export function createContextMenuState(opts: {
     openContextMenu,
     focusContextMenu,
     close,
+    dropDocument,
     openTableMenu,
     refreshContextMenu,
     destroy() {

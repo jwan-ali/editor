@@ -49,8 +49,9 @@ export type EditorHandle = {
    * NOT fire for it: a programmatic restore never flips the host's dirty
    * flag. A pending `onchange` for the OUTGOING document runs first, from inside this
    * call, so change the record it saves to after `setValue` returns. It also cancels uploads in
-   * progress and drops a pending Retry. Undo and redo start over, so neither reaches the previous
-   * document. */
+   * progress and drops a pending Retry, and closes the link and image forms with their drafts.
+   * Undo and redo start over, so neither reaches the previous document. Identical content is
+   * loaded again too: the caret moves and undo is cleared. */
   setValue: (json: string | null) => void;
   /** `true` when `getValue()` is `''`, without serializing the document. */
   isEmpty: () => boolean;

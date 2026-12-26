@@ -217,7 +217,8 @@ Escape in the mount wiring's keydown and the editor-blur handler both call
 form has one entry point, `bubble.openLinkForm(seedHref, mode)` — `replace` (the
 ADD-LINK path, `bubbleLink`: nothing to accumulate, the selection is not a link yet) vs
 `accumulate` (the EDIT path — `editLink`, the preview card's Edit — and the toolbar form
-keep a typed draft only for the same anchor/selection) — covering `bubbleLink`, `editLink`,
+keep a typed draft only for the same anchor/selection of the same document: `setValue` forgets
+it) — covering `bubbleLink`, `editLink`,
 the toolbar trigger and the preview card's Edit. Opens are generation-guarded
 (`linkFormEpoch`, the same pattern as find's `openEpoch`), so a rapid A → B re-open
 never lets A's tick focus or reseed B.
