@@ -22,12 +22,14 @@
 import { DEV } from "esm-env";
 import type { Extensions, InputRule, MarkdownParseHelpers, MarkdownToken } from "@tiptap/core";
 import type { DOMOutputSpec } from "@tiptap/pm/model";
+import type { EditorState, Plugin } from "@tiptap/pm/state";
 import type { EditorProps } from "./types.js";
 import { isSafeCssColor, MAX_SHAPE_TEST_LENGTH } from "./constants.js";
 import { markdownAlt, markdownDestination, markdownTitle, safeHrefOrNull } from "./link-url.js";
 import { withGatedCodeLanguage } from "./code-block-language.js";
 import { withSafeMarkdown } from "./markdown-code.js";
 import { keepExtraCells, keepImageLinks, markdownReaders } from "./markdown-text.js";
+import { withTableRepair } from "./table-repair.js";
 import {
   isSafeColwidth,
   isSafeImageSource,
@@ -421,6 +423,8 @@ function baseExtensions(
     TableCell: AnyExtension;
     TableHeader: AnyExtension;
     TableRow: AnyExtension;
+    /** ProseMirror's, for the table repair. */
+    pmState: { EditorState: typeof EditorState; Plugin: typeof Plugin };
     TaskList: AnyExtension;
     TaskItem: { configure: (opts: { nested: boolean }) => AnyExtension };
     /** StarterKit's own plain code block, for the `codeBlock === null` fallback. */
@@ -464,7 +468,7 @@ function baseExtensions(
     ...(codeBlock === null
       ? [withGatedCodeLanguage(parts.CodeBlock, mergeAttributes)]
       : [codeBlock]),
-    safeTable(keepExtraCells(parts.Table)),
+    withTableRepair(safeTable(keepExtraCells(parts.Table)), parts.pmState),
     safeTableCell(parts.TableCell, "td", mergeAttributes),
     safeTableCell(parts.TableHeader, "th", mergeAttributes),
     parts.TableRow,
@@ -483,6 +487,7 @@ async function loadSharedParts() {
     { TaskList },
     { TaskItem },
     { CodeBlock },
+    pmState,
   ] = await Promise.all([
     import("@tiptap/starter-kit"),
     import("./safe-link.js"),
@@ -495,8 +500,10 @@ async function loadSharedParts() {
     // this exact module, so the dynamic import resolves to the chunk already in
     // the graph rather than adding one.
     import("@tiptap/extension-code-block"),
+    import("@tiptap/pm/state"),
   ]);
   return {
+    pmState,
     StarterKit,
     SafeLink,
     Image,

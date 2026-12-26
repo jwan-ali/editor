@@ -3,6 +3,7 @@
 
 import type { Editor, EditorOptions, Extension, JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { Plugin } from "@tiptap/pm/state";
 import { untrack } from "svelte";
 import { NOT_LOADABLE, parseStored, schemaFault } from "./load-check";
 import { emptyDoc } from "./safe-content";
@@ -52,13 +53,18 @@ export function createStoredDocument(host: DocumentHost) {
     },
 
     /** `editable: false` stops typing only, so commands are refused here. */
-    lockExtension(extension: typeof Extension) {
+    lockExtension(extension: typeof Extension, plugin: typeof Plugin) {
       return extension.create({
         name: "edDocumentLock",
+        addProseMirrorPlugins: () => [
+          new plugin({
+            filterTransaction: (tr) => !(loading && tr.docChanged && !tr.getMeta("edLoad")),
+          }),
+        ],
         dispatchTransaction({ transaction, next }) {
           if (held !== null && transaction.docChanged) return;
-          // A load is not an edit: autolink would turn its text into links.
-          if (loading) transaction.setMeta("preventAutolink", true).setMeta("addToHistory", false);
+          // A load is not an edit: what a plugin appends to it (links, table repairs) is refused.
+          if (loading) transaction.setMeta("edLoad", true).setMeta("addToHistory", false);
           // Listeners write state, and a removed editor blurs while Svelte is updating.
           untrack(() => next(transaction));
         },

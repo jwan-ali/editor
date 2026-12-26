@@ -242,8 +242,8 @@ wider than `moduleSources`' default in BOTH directions, and each widening has a 
 fence in the same file. The tiptap rule is browser-shaped — the Word converter is Node and imports
 tiptap values on purpose — whereas the relative-import rule is a PORTABILITY rule: the server tree
 reaching out of the module is exactly as much a break as a component doing it, and
-`server/word/convert.test.ts` is where a `$lib` import is most tempting to add, since the host
-helpers it needs are injected for exactly that reason.
+`server/word/convert.test.ts` is where a `$lib` import is most tempting to add, since a host's
+own helpers can be passed in there.
 
 **The TEST files are walked too**, which `moduleSources` deliberately excludes. A test is module
 source in the sense that matters here: it is the most likely place for a host import to appear,

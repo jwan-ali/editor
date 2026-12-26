@@ -49,6 +49,8 @@ function makeEditor(cellRef: { el: HTMLTableElement | null }, cellPos = 3) {
   (chain as Record<string, unknown>).run = vi.fn(() => true);
   const editor = {
     state: {
+      // A transaction with nothing to repair, for the move path.
+      tr: { docChanged: false, doc: { resolve: () => ({ depth: 0 }) }, mapping: { map: Number } },
       selection: {
         $from: {
           depth: 1,

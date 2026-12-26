@@ -9,7 +9,7 @@ a design decision, not a convenience.
 | `@ja/editor/pure`            | Non-editor consumers that must not pull the tiptap graph (SSR `load`, download buttons, a `Content-Disposition`). | Yes.                           |
 | `@ja/editor/content`         | The import/export extension sets and the stored-content checks, for servers.                                      | **No**: it loads tiptap.       |
 | `@ja/editor/server/markdown` | Markdown to JSON.                                                                                                 | n/a                            |
-| `@ja/editor/server/word/*`   | `.docx` `import` and `export`. `jszip`, `mammoth` and `docx` are optional peers.                                  | n/a                            |
+| `@ja/editor/server/word/*`   | `.docx` `import` and `export`. `jszip`, `mammoth`, `docx` and `turndown` are optional peers.                      | n/a                            |
 
 **Everything but `@ja/editor` loads in plain Node**, so a script or an unbundled server can use
 it. Node adds no extension to an import, so every relative import reachable from those entries,

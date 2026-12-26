@@ -16,6 +16,9 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 - `EditorHandle.isEmpty()` and `focus()`. `setValue` also accepts `null`.
 - Types `UploadProgress` and `ContextMenuActionCtx` are exported.
 - `initialValue={null}` is accepted and means an empty document.
+- `docxToPageContent`'s `helpers` argument is optional, and so is each helper in it: what you
+  leave out uses the editor's own. The default `htmlToMarkdown` needs the new optional peer
+  dependency `turndown` `^7.2.4`. If you pass your own, nothing changes for you.
 - `actions`: your own buttons for one editor's text, link or image menu, with optional
   `pressed`, `copies`, `needsSafeHref` and `showInReadonly`.
 - `slashCommands`: your own commands in one editor's `/` menu, with the type
@@ -30,6 +33,14 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   under the toolbar. `labels.markdownOffer`
   translates it. While it is shown, Shift+F10 goes to it and Escape dismisses it.
 
+### Fixed
+
+- A table with overlapping spans no longer throws on "add row", "toggle header row" and other
+  table commands, whether it was pasted or stored that way.
+- A table with overlapping spans or short rows is now repaired without moving a cell: a span that
+  runs into another is narrowed, and empty cells go at the end of a row. It used to gain cells at
+  the start of some rows, which moved text to another column.
+
 ### Breaking
 
 - Word export uses the `docx` library. Replace the `html-to-docx` peer dependency with
@@ -43,6 +54,11 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 - The `@ja/ui` peer is `^0.6.0`, which renames every colour token to `--color-*` / `--shadow-*`.
   The editor reads the new names, so it does not work with an older kit. An app that overrode an
   old kit token to restyle the editor renames it, using the table in the kit's CHANGELOG (0.6.0).
+- `setValue` no longer repairs an irregular table as it loads it. It used to add empty cells,
+  which could move text to another column, change column widths and row spans, and remove a
+  table with no cells. It now keeps the table as stored, as `initialValue` does, and repairs it
+  once it is edited. Code that used `setValue` and `getValue` to tidy stored tables no longer
+  does that.
 - Types: `EditorFns` is now `EditorHandle`, `HostProps` is now `EditorProps`.
 - `registerContextAction` and `unregisterContextAction` are gone. Pass `actions` to the editor;
   an action now needs `menu` and `run`, and needs no entry in `menus`.
@@ -166,8 +182,8 @@ Fixed:
   became asterisks, and line breaks split headings, task items or paragraphs. The output now carries
   backslash escapes, numeric character references and `<br>` where needed, so compare
   documents, not Markdown strings. README lists what Markdown still cannot keep.
-- Markdown import reads `<br>`, `<em>`, `<strong>` and numeric character references on a
-  server. They were literal text. The readers are part of `createImportExtensions()` and
+- Markdown import reads `<br>`, `<em>`, `<strong>`, `<del>` and numeric character references
+  on a server. They were literal text. The readers are part of `createImportExtensions()` and
   `createExportExtensions()`.
 - Markdown import no longer refuses a whole file over an empty quote or numbered item.
 
@@ -204,6 +220,12 @@ Fixed:
 
 ### Fixed
 
+- Word import dropped GIF images without a warning. They are kept now. With your own
+  `sniffImage`, it has to name GIF too. Serve `.gif` from your uploads.
+- Word import lost strikethrough, and bold or italic between a letter and punctuation came in
+  as literal asterisks. Typed text such as `~~x~~`, `&amp;`, `<strong>`, `++x++` or `==x==`
+  turned into formatting or another character, and a plain-text address holding `_` got
+  backslashes in its link. These apply to the default `htmlToMarkdown`; your own is unchanged.
 - Word import lost merged table cells. They are restored where the imported table lines up
   with the original.
 - Markdown and Word import dropped the address of a link around inline code or an image. A

@@ -166,7 +166,8 @@ import — and covers the trailing-slash normalisation.
 
 The `.docx` import rejects oversized inputs, preflights ZIP expansion, caps
 images and content, and skips unsupported images rather than embedding data-URI
-fallbacks. The export strips remote image sources and embeds bounded local uploads.
+fallbacks. It keeps GIF, which the upload gate (`SAFE_IMAGE_MIME_RE`) refuses: the
+export already embeds a local GIF, so refusing it here lost the picture on a round trip. The export strips remote image sources and embeds bounded local uploads.
 **It throws rather than hand back a blank or partial file**: for a string that is not
 JSON or not a document, for an unknown node or mark, for a table too large to lay
 out (`MAX_TABLE_GRID_CELLS`), and for any failure inside the library. `''` is the
@@ -213,6 +214,22 @@ editor mount applies. Spans also multiply in the writer's grid, so it stops at
 `MAX_TABLE_GRID_CELLS`; see
 [editor-safe-content.md](editor-safe-content.md) for the `colspan` work bound.
 
+**The import's helpers have defaults** (`html-to-markdown.ts`, `image-type.ts`,
+`html-entities.ts`), and a host replaces any of them. `html-to-markdown.ts` is loaded only when
+the host passes no `htmlToMarkdown`, which keeps `turndown` an optional peer, and before the
+first image is written, so a missing package leaves no files. It converts mammoth's HTML only:
+a rule for another source, such as shortcode stripping, would delete text a Word author typed.
+
+Three rules keep what the author typed and formatted:
+
+- Bold, italic and strikethrough are written as `<strong>`, `<em>` and `<del>`, which
+  `markdownReaders` reads. A `**` or `~~` between a letter and punctuation stays as text.
+- Text is escaped past turndown's own list, for what this parser also reads: `~`, `++`, `==`,
+  HTML and character references. `<` is written `&lt;`, because a backslash would not stop a
+  reader from closing on a typed `</strong>`.
+- An address outside a link is not escaped. The parser links it as written, backslashes
+  included.
+
 ## Merged cells
 
 The import goes through Markdown, which has no merged cells, so `table-merges.ts` puts them
@@ -222,7 +239,7 @@ and the spans fill a rectangle. Otherwise it stays as imported, with every cell.
 inside a table turns the step off for the file, and a row holding only merged cells is left
 out, with the spans over it shortened.
 
-It depends on the host's `htmlToMarkdown` writing one Markdown row per table row.
+It depends on `htmlToMarkdown`, the default or a host's, writing one Markdown row per table row.
 
 ## The Word writer
 

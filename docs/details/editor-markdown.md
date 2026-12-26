@@ -58,8 +58,9 @@ A newline is used where it works. `<br>` is used where it does not:
 
 The importer has no `DOMParser`, so upstream keeps every inline HTML tag as
 literal text. `markdownReaders`, part of the server extension set, reads what the
-serializer writes: `<br>`, `<em>`, `<strong>` and numeric references. Foreign
-markdown using those is read the same way. A `<br>` in code stays text.
+serializer writes (`<br>`, `<em>`, `<strong>` and numeric references) and what the
+Word converter writes (also `<del>`). Foreign markdown using those is read the same
+way. A `<br>` in code stays text.
 
 An empty quote (`>`) or numbered item (`1. `) parses into a node with no content.
 `normaliseForSchema` fills it, where the import used to be refused.

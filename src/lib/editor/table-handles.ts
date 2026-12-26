@@ -6,6 +6,7 @@ import { bubbleFlipFor, rectMidX, rectMidY, TABLE_BUBBLE_HEIGHT_PX } from "./pla
 
 import { focusedChain } from "./menu-dom.js";
 import { canHitTestFromPoint, elementFromPointFor, isDetached, selectElement } from "./menu-dom.js";
+import { repairTableAround } from "./table-repair.js";
 
 /**
  * `@tiptap/pm/tables`, loaded ON DEMAND, and the one reason the four move
@@ -1082,10 +1083,15 @@ export async function moveBandTo(
   // unreachable and left a failed reorder with no diagnostic.
   const { moveTableRow, moveTableColumn } = await loadMoveCommands();
   try {
+    // The move reads the grid, so an irregular table is repaired first.
+    const repair = editor.state.tr;
+    repairTableAround(repair, plan.pos);
+    if (repair.docChanged) editor.view.dispatch(repair);
+    const pos = repair.mapping.map(plan.pos);
     const command =
       side === "row"
-        ? moveTableRow({ from: plan.source - 1, to: plan.target - 1, pos: plan.pos })
-        : moveTableColumn({ from: plan.source - 1, to: plan.target - 1, pos: plan.pos });
+        ? moveTableRow({ from: plan.source - 1, to: plan.target - 1, pos })
+        : moveTableColumn({ from: plan.source - 1, to: plan.target - 1, pos });
     return command(editor.state, (tr) => editor.view.dispatch(tr), editor.view);
   } catch {
     return false;

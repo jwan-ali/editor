@@ -318,6 +318,35 @@ describe("plain text that looks like an address, through setValue", () => {
   });
 });
 
+describe("an irregular table", () => {
+  const shapes: [string, object][] = [
+    ["a row short", table([cell("a"), cell("b")], [cell("c")])],
+    ["a row span too long", table([cell("a", { rowspan: 5 }), cell("b")])],
+    [
+      "overlapping spans",
+      table([cell("a"), cell("b", { rowspan: 2 })], [cell("c", { colspan: 2 })]),
+    ],
+    ["uneven widths", table([cell("a", { colwidth: [100] })], [cell("b", { colwidth: [300] })])],
+    ["no cells", table([])],
+  ];
+
+  it.each(shapes)("with %s loads through setValue as it does at mount", async (_, shape) => {
+    const stored = doc(shape);
+    const atMount = (await mount(stored)).fns.getValue();
+    const { fns } = await mount(doc(table([cell("previous")])));
+    fns.setValue(stored);
+    expect(fns.getValue()).toBe(atMount);
+  });
+
+  it("is still repaired once it is edited", async () => {
+    const { editor, fns } = await mount();
+    fns.setValue(doc(table([cell("a"), cell("b")], [cell("c")])));
+    editor.commands.insertContentAt(4, "x");
+    const rows = JSON.parse(fns.getValue()).content[0].content;
+    expect(rows.map((row: { content: unknown[] }) => row.content.length)).toEqual([2, 2]);
+  });
+});
+
 describe("a valid document that throws while setValue applies it", () => {
   const stored = doc(para(text("BOOM")));
   const boom = (textContent: string) => {

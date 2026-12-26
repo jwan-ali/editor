@@ -313,6 +313,7 @@ export function markdownReaders(extension: typeof Extension): Extensions {
       },
       (token, helpers) => helpers.createTextNode(token.text ?? ""),
     ),
+    tag("del", "strike"),
     tag("em", "italic"),
     tag("strong", "bold"),
   ];

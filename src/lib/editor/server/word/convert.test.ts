@@ -23,15 +23,12 @@ import {
 import { pageContentToDocx } from "./export";
 import { MAX_CONTENT_WALK_DEPTH } from "../../safe-content";
 import { MAX_DOCX_EXPORT_BYTES } from "./export";
-import { sniffImage } from "../../testing/host/image-type";
-import { htmlToMarkdown } from "../../testing/host/html-to-markdown";
-import { decodeEntities } from "../../testing/host/html-entities";
+import { sniffImage } from "./image-type";
+import { htmlToMarkdown } from "./html-to-markdown";
+import { decodeEntities } from "./html-entities";
 import { readSource } from "../../testing/read-source";
 
-// The same real host implementations the route passes, so these tests keep
-// exercising the true conversion pipeline (sniff → write → turndown → tiptap
-// parse). Inlined here rather than a shared file: the module itself must keep
-// zero $lib imports (docs/editor.md).
+// The module's own steps, spelled out for the tests that replace one of them.
 const WORD_HELPERS: DocxConversionHelpers = { sniffImage, htmlToMarkdown, decodeEntities };
 
 // The Word import converts through the same markdown pipeline as WordPress,
@@ -135,6 +132,131 @@ describe("docxToPageContent", () => {
 
     expect(result.title).toBeNull();
     expect(result.content).not.toBe("");
+  });
+
+  it("converts without helpers", async () => {
+    const buf = await buildDocx(documentXml(heading1("A &amp; B") + paragraph("Body text.")));
+    const result = await docxToPageContent(buf);
+
+    expect(result).toEqual(await docxToPageContent(buf, WORD_HELPERS));
+    expect(result.title).toBe("A & B");
+    expect(result.content).toContain("Body text.");
+  });
+
+  it("keeps text that looks like a WordPress shortcode or an HTML comment", async () => {
+    const lines = ["Use [gallery] here", "[caption]kept[/caption]", "a &lt;!-- b --&gt; c"];
+    const buf = await buildDocx(documentXml(lines.map(paragraph).join("")));
+    const { content } = await docxToPageContent(buf);
+
+    const doc = JSON.parse(content) as { content: { content: { text: string }[] }[] };
+    expect(doc.content.map((node) => node.content.map((child) => child.text).join(""))).toEqual([
+      "Use [gallery] here",
+      "[caption]kept[/caption]",
+      "a <!-- b --> c",
+    ]);
+  });
+
+  const run = (text: string, properties = "") => {
+    const xml = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    return `<w:r><w:rPr>${properties}</w:rPr><w:t xml:space="preserve">${xml}</w:t></w:r>`;
+  };
+  type Inline = {
+    type: string;
+    text?: string;
+    marks?: { type: string; attrs?: { href: string } }[];
+  };
+
+  /** Each paragraph of `bodies`, imported: its text, the marked parts and the link addresses. */
+  async function paragraphs(...bodies: string[]) {
+    const body = bodies.map((runs) => `<w:p>${runs}</w:p>`).join("");
+    const { content } = await docxToPageContent(await buildDocx(documentXml(body)));
+    const doc = JSON.parse(content) as { content: { type: string; content: Inline[] }[] };
+    expect(doc.content.map((node) => node.type)).toEqual(bodies.map(() => "paragraph"));
+    return doc.content.map(({ content: inline }) => ({
+      text: inline.map((node) => node.text).join(""),
+      marked: inline.flatMap(({ text, marks }) =>
+        (marks ?? []).map((mark) => `${mark.type}:${mark.attrs?.href ?? text}`),
+      ),
+    }));
+  }
+
+  it.each([
+    ["<w:strike/>", "strike"],
+    ["<w:b/>", "bold"],
+    ["<w:i/>", "italic"],
+  ])("keeps %s between a letter and punctuation", async (properties, mark) => {
+    const [result] = await paragraphs(run("a") + run("(b)", properties) + run("c"));
+
+    expect(result).toEqual({ text: "a(b)c", marked: [`${mark}:(b)`] });
+  });
+
+  it("keeps formatting that is combined", async () => {
+    const [result] = await paragraphs(run("all", "<w:b/><w:i/><w:strike/>"));
+
+    expect(result!.text).toBe("all");
+    expect(result!.marked.sort()).toEqual(["bold:all", "italic:all", "strike:all"]);
+  });
+
+  it("keeps typed text that looks like Markdown, HTML or a character reference", async () => {
+    const typed = [
+      "~~q~~ and ~one~",
+      "~~~",
+      "&amp; &lt;b&gt; &copy; &#65; A & B",
+      "<strong>x</strong> <em>y</em> a<br>b <del>d</del>",
+      "</strong> List<String> 1 < 2",
+      "++b++ ==d== C++ x==y",
+      "===",
+      "> not a quote",
+      "\~~~ \++ \<b> \&amp; \>",
+    ];
+    const result = await paragraphs(
+      ...typed.map((text) => run(text)),
+      run("</strong> in bold", "<w:b/>"),
+    );
+
+    expect(result).toEqual([
+      ...typed.map((text) => ({ text, marked: [] })),
+      { text: "</strong> in bold", marked: ["bold:</strong> in bold"] },
+    ]);
+  });
+
+  it("links a typed address as it is written", async () => {
+    const cases = [
+      ["https://x.test/~joe/a_b_c?q==1&c=++", "https://x.test/~joe/a_b_c?q==1&c=++"],
+      ["www.x.test/a_b", "http://www.x.test/a_b"],
+      ["a_b@x.test", "mailto:a_b@x.test"],
+    ];
+    const result = await paragraphs(...cases.map(([text]) => run(`<${text}>`)));
+
+    expect(result).toEqual(
+      cases.map(([text, href]) => ({ text: `<${text}>`, marked: [`link:${href}`] })),
+    );
+  });
+
+  it.each(["GIF87a", "GIF89a"])("keeps a %s image", async (version) => {
+    const gif = Buffer.concat([
+      Buffer.from(version),
+      Buffer.from("AQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=", "base64"),
+    ]);
+    const zip = await JSZip.loadAsync(await buildDocx(documentXml(drawingXml("rIdImg1")), 1));
+    zip.file("word/media/image1.png", gif);
+    zip.file(
+      "[Content_Types].xml",
+      CONTENT_TYPES.replace('ContentType="image/png"', 'ContentType="image/gif"'),
+    );
+    const dir = await mkdtemp(join(tmpdir(), "weblars-docx-gif-"));
+    try {
+      const buf = await zip.generateAsync({ type: "nodebuffer" });
+      const result = await docxToPageContent(buf, {}, dir);
+
+      expect(result.imagesSaved).toBe(1);
+      const [name] = await readdir(dir);
+      expect(name).toMatch(/^docx-[\da-f]{16}\.gif$/);
+      expect(await readFile(join(dir, name!))).toEqual(gif);
+      expect(result.content).toContain(`/uploads/${name}`);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("rejects archives with too many entries before conversion", async () => {

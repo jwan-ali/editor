@@ -1000,7 +1000,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   // Fail fast: no container means no editor — skip the ~200KB chunk load.
   if (!deps.isAlive() || !containerEl) return null;
 
-  const [{ Editor, Extension }, { createClientExtensions }, { createSearchRegex }, history] =
+  const [{ Editor, Extension }, { createClientExtensions }, { createSearchRegex }, history, state] =
     await Promise.all([
       import("@tiptap/core"),
       import("./extensions"),
@@ -1012,6 +1012,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
       import("@tiptap/extension-find-and-replace"),
       // Already in the graph with the undo extension; Convert needs `closeHistory`.
       import("@tiptap/pm/history"),
+      import("@tiptap/pm/state"),
     ]);
 
   // The find bar's regex gate is the engine that will COMPILE the pattern,
@@ -1091,7 +1092,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   };
   const editorOptions = buildEditorOptions(
     deps,
-    [...extensions, stored.lockExtension(Extension)],
+    [...extensions, stored.lockExtension(Extension, state.Plugin)],
     updates,
     stored,
     handle,

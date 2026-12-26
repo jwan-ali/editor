@@ -1027,6 +1027,29 @@ The band is the module's hottest pointer path (one table-rect read per
 budget; naming one here — handle sets rebuilt per second of pointer movement — is
 what would let the next optimisation be judged rather than guessed.
 
+## Irregular tables
+
+A stored, pasted or host-inserted table can have overlapping spans, a short row or a row span past
+the last row. `table-repair.ts` makes it a rectangle without moving a cell: a span that runs into
+another is narrowed, a long row span is cut, and a short row gets empty cells at its end.
+
+prosemirror-tables' own repair is not enough. It counts an overlap twice, which leaves the table
+irregular so that `addRowBefore` and `toggleHeaderRow` throw, and it pads the start of some rows,
+which moves their text to another column. So this repair runs ahead of it: when the table is
+edited (`appendTransaction`), before something is pasted into it (`handlePaste`), on a pasted
+table (`transformPasted`), and before a table command or a row or column move. `changed` copies
+prosemirror-tables' walk; if the two disagree, its repair reaches a table first.
+
+- **A load does not run it** ([editor-safe-content.md](editor-safe-content.md)).
+- **A command runs on a transaction of its own after the repair.** prosemirror-tables maps
+  positions through every step of its transaction, so with the repair's inserts in front of it,
+  adding a column or splitting a cell throws `Position … out of range`. Its steps are then added
+  to the caller's transaction, which keeps `chain()` and one-step undo working.
+- **A command that declines on the stored table, and `can()`, change nothing.** One that declines
+  only once the table is repaired, or a move the library refuses, leaves the repair.
+- **`editor.commands.keyboardShortcut("Tab")` is no test of the last cell.** tiptap replays a
+  multi-step edit wrongly there; dispatch a `keydown` on `view.dom`.
+
 ## Merge and split
 
 `mergeOrSplit` merges only on a multi-cell `CellSelection`. Every other selection — a

@@ -14,10 +14,8 @@
 // images (docs/frontend-conventions.md#uploads). The uploads dir is a
 // parameter so tests can point it at a temp directory.
 //
-// The three helpers this pipeline borrows from the host app arrive as a
-// required `helpers` argument (see DocxConversionHelpers): with them injected,
-// this module imports nothing from `$lib` — the editor module is portable
-// (docs/editor.md).
+// Three steps a host may replace through `helpers` (see DocxConversionHelpers):
+// image sniffing, HTML to Markdown and entity decoding.
 //
 // See docs/details/editor-docx.md.
 // ---------------------------------------------------------------------------
@@ -27,6 +25,8 @@ import { randomBytes } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { markdownToPageContent } from "../to-json.js";
+import { decodeEntities } from "./html-entities.js";
+import { sniffImage } from "./image-type.js";
 import { restoreMergedCells } from "./table-merges.js";
 
 import { MAX_IMAGE_BYTES, MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from "../../constants.js";
@@ -284,12 +284,11 @@ function assertByteLimit(value: string, maxBytes: number, label: string): void {
   if (bytes > maxBytes) throw new Error(oversizeMessage(label, bytes, maxBytes));
 }
 
-/** Host-injected dependencies — the WebLARS implementations live in `$lib/server`.
- * Kept required (not defaulted) so the module's portability contract can't silently regress. */
+/** The replaceable steps. Each one left out uses this module's own. */
 export interface DocxConversionHelpers {
-  /** Magic-byte image sniffing (PNG/JPEG/WebP), `null` for anything else. */
+  /** Magic-byte image sniffing (by default PNG/JPEG/GIF/WebP), `null` for anything else. */
   sniffImage: (buf: Buffer) => { mime: string; ext: string } | null;
-  /** The shared turndown pipeline (wpautop/Gutenberg passes are no-ops on mammoth's output). */
+  /** Mammoth's HTML as Markdown, one line per table row. The default needs `turndown`. */
   htmlToMarkdown: (html: string) => string;
   /** Named + numeric HTML entity decoder, for title extraction. */
   decodeEntities: (s: string) => string;
@@ -324,7 +323,7 @@ export interface DocxConversionResult {
  */
 export async function docxToPageContent(
   buffer: Buffer,
-  helpers: DocxConversionHelpers,
+  helpers: Partial<DocxConversionHelpers> = {},
   uploadsDir: string = DEFAULT_UPLOADS_DIR,
   uploadsBase: string = DEFAULT_UPLOADS_BASE,
 ): Promise<DocxConversionResult> {
@@ -342,6 +341,11 @@ export async function docxToPageContent(
   // mammoth is a big pure-JS dependency used only by this import surface —
   // dynamically imported so it never loads at startup.
   const { convertToHtml, images } = await import("mammoth");
+  const sniff = helpers.sniffImage ?? sniffImage;
+  const decode = helpers.decodeEntities ?? decodeEntities;
+  // Before any image is written, so a missing `turndown` leaves no files behind.
+  const toMarkdown =
+    helpers.htmlToMarkdown ?? (await import("./html-to-markdown.js")).htmlToMarkdown;
 
   let saved = 0;
   let imageBytes = 0;
@@ -366,7 +370,8 @@ export async function docxToPageContent(
           if (
             saved >= MAX_DOCX_IMAGES ||
             imageBytes >= MAX_DOCX_IMAGE_BYTES ||
-            !SAFE_IMAGE_MIME_RE.test(image.contentType)
+            // GIF is kept from a document though the editor's upload refuses it.
+            !(SAFE_IMAGE_MIME_RE.test(image.contentType) || image.contentType === "image/gif")
           ) {
             return { src: "" };
           }
@@ -395,7 +400,7 @@ export async function docxToPageContent(
           if (raw.length > MAX_IMAGE_BYTES || imageBytes + raw.length > MAX_DOCX_IMAGE_BYTES) {
             return { src: "" };
           }
-          const sniffed = helpers.sniffImage(raw);
+          const sniffed = sniff(raw);
           if (!sniffed || !/^[a-z0-9]+$/i.test(sniffed.ext)) return { src: "" };
           try {
             const name = docxImageFileName(sniffed.ext.toLowerCase());
@@ -431,19 +436,19 @@ export async function docxToPageContent(
     // budget on the injected `htmlToMarkdown` helper, which its injected
     // signature does not have. All three are OUTPUT contracts.
     assertByteLimit(result.value, MAX_DOCX_HTML_BYTES, "Converted Word document HTML");
-    const markdown = helpers.htmlToMarkdown(result.value);
+    const markdown = toMarkdown(result.value);
     assertByteLimit(markdown, MAX_DOCX_CONTENT_BYTES, "Converted Word document");
     content = await markdownToPageContent(markdown);
-    content = restoreMergedCells(content, result.value, helpers.decodeEntities);
+    content = restoreMergedCells(content, result.value, decode);
     assertByteLimit(content, MAX_DOCX_CONTENT_BYTES, "Converted Word document");
     // `extractTitle` is INSIDE the guarded block, and that is the whole point
-    // of its position. It calls the HOST-INJECTED `helpers.decodeEntities`, so a
+    // of its position. It may call the host's `decodeEntities`, so a
     // throw rejects `docxToPageContent` after `writtenFiles` were written and
     // BEFORE the caller ever receives them — which makes `cleanupWritten`'s
     // list unreachable and strands every image from the run in
     // `static/uploads`. Computing the title into a local first is what keeps the
     // cleanup list reachable for every failure after the images land.
-    title = extractTitle(result.value, helpers.decodeEntities);
+    title = extractTitle(result.value, decode);
   } catch (error) {
     await cleanupWritten();
     throw error;

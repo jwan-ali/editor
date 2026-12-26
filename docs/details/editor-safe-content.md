@@ -364,11 +364,12 @@ plugin again, and is not an undo step itself. Keeping the load out of history is
 ProseMirror maps the previous document's entries onto the new one, so undoing a deletion made
 there can insert the old text here.
 
-**A load adds no links.** Autolink reads a replacement as typing, so `edDocumentLock` marks the
-transaction `preventAutolink`. A table repair appended to it carries no mark, and is safe because
-it changes attributes, adds empty cells or removes a table with no cells, never text. That repair
-is itself still open: `setValue` rewrites an irregular table (column widths, missing cells, long
-row spans, no cells at all), which `initialValue` leaves as stored until the table is edited.
+**A load adds nothing.** Plugins read a replacement as an edit: autolink would turn its text into
+links, and the table plugin would rewrite an irregular table (column widths, missing cells, long
+row spans, no cells at all). So `edDocumentLock` marks the load's transaction and refuses every
+document change appended to it. `setValue` and `initialValue` then hold the same document, and an
+irregular table is repaired only once it is edited
+([editor-tables.md §Irregular tables](editor-tables.md#irregular-tables)).
 
 The strings are checked BEFORE tiptap builds from them (`onBeforeCreate`, where the schema first
 exists). Its own `contentError` fallback loads the refused document as it is.

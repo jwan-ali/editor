@@ -33,7 +33,7 @@ editor renders in the browser.
 | Method          | What it does                                                              |
 | --------------- | ------------------------------------------------------------------------- |
 | `getValue()`    | The document as a JSON string, `''` when blank. Store this.               |
-| `getMarkdown()` | A one-way export.                                                         |
+| `getMarkdown()` | Markdown export. It does not keep everything: see Markdown limits.        |
 | `setValue(v)`   | Loads a stored string; `''` or `null` clears. No `onchange`; resets undo. |
 | `isEmpty()`     | `true` for a blank document.                                              |
 | `focus()`       | Focuses the document, readonly included. Does nothing when disabled.      |
@@ -63,8 +63,8 @@ if (refusal) console.log(row.id, refusal.message, refusal.cause);
 
 It returns `null` when the editor would load the string, else an `Error` with the message
 `oncontenterror` would get. `null` does not mean the next save is byte-identical (the editor
-fills in default attributes and repairs uneven tables) or that the content is safe (the check
-below).
+fills in default attributes, clamps table spans and widths it cannot draw, and repairs an uneven
+table once it is edited) or that the content is safe (the check below).
 
 ### Check content on your server
 
@@ -241,16 +241,36 @@ Both can change at any time, and the document and its undo history stay.
 
 Switching either on cancels uploads in progress.
 
+## Markdown import
+
+```ts
+import { markdownToPageContent } from "@ja/editor/server/markdown";
+
+const json = await markdownToPageContent(markdown); // like `getValue()`: '' when blank
+```
+
 ### Markdown limits
 
 Reading Markdown, an image whose address is not allowed becomes its description, and a table
 row with more cells than its header widens the table. A link on inline code replaces the code
 style, and a linked image gets its address as a link under it.
 
+In Markdown from elsewhere:
+
+- An image with a refused address (relative without a leading `/`, `data:`, `//host`) becomes its
+  description. Without a description it is gone.
+- HTML stays as text, comments included, apart from `<br>`, `<em>`, `<strong>` and `<del>`.
+- Footnotes and front matter are not supported: a footnote can become a broken link, and front
+  matter a divider and a heading.
+
 `getMarkdown()` output read by `@ja/editor/server/markdown` keeps text and block types, with
 these exceptions:
 
-- Text and highlight colour, alignment, image size, column spans, link `target` and `rel`.
+- Text and highlight colour, alignment, image size, link `target` and `rel`.
+- Column widths, and column and row spans. After a row span, cells can move to another column.
+- Header cells below the first row become ordinary cells.
+- A numbered list that starts at 0 starts at 1.
+- An image in a list item adds a line break to the text before it.
 - Two lists side by side (they merge), lists in table cells (they become text), a table without
   a header row (it gains an empty one), two paragraphs in one table cell (they become one, with a
   line break).
@@ -262,6 +282,53 @@ these exceptions:
 - `\|` written in code inside a table cell loses its backslash.
 - A relative link or image address holding a character reference, such as `&copy;`, comes back
   with `%26` for its `&`.
+
+## Word import
+
+Install `jszip`, `mammoth` and `turndown` in the app.
+
+```ts
+import { docxToPageContent } from "@ja/editor/server/word/import";
+
+const { content, title, imagesSaved, writtenFiles } = await docxToPageContent(buffer);
+```
+
+`content` is what `getValue()` would return, and `title` is the first heading or `null`. Images
+are written to `static/uploads` and addressed under `/uploads`; pass another directory and base
+as the third and fourth arguments, and the same pair to the export. `writtenFiles` lists what was
+written, so you can delete it if you do not store the document.
+
+The second argument replaces single steps. Each one left out uses the editor's own:
+
+| Helper           | What it does                                                              |
+| ---------------- | ------------------------------------------------------------------------- |
+| `sniffImage`     | Names an image's type from its bytes: PNG, JPEG, GIF, WebP. `null` skips. |
+| `htmlToMarkdown` | Converted HTML to Markdown. With your own, `turndown` is not needed.      |
+| `decodeEntities` | Decodes HTML entities, for the title and merged cells.                    |
+
+GIF images are imported although the editor's upload refuses them, so serve them from your
+uploads.
+
+### What Word import loses
+
+It goes through HTML and Markdown, so it keeps far less than export writes. Headings, bold,
+italic, strikethrough, links, lists, tables and images come through, and typed text stays as
+typed. These do not:
+
+- Underline, inline code, text and highlight colour, alignment, link titles.
+- Quotes and code blocks become ordinary paragraphs, and code loses its indentation. Dividers
+  are removed.
+- Task lists become paragraphs that start with `☒` or `☐`.
+- Numbered lists restart at 1, without lettering. A second paragraph in a list item leaves the
+  list.
+- Image sizes, column widths, header cells below the first row, and lists in table cells (they
+  become text). Merged cells are restored where the imported table lines up with the original.
+- Tabs and repeated spaces become one space.
+
+Images in other formats (BMP, TIFF, EMF and so on), images over 5 MB, and images past the first
+100 or past 50 MB in total are left out without a warning.
+
+The Markdown limits above apply too.
 
 ## Word export
 
@@ -286,7 +353,7 @@ not have, and for a table too large to lay out, so handle the rejection in your 
 | `@ja/editor/pure`               | Helpers that do not load tiptap                        |
 | `@ja/editor/content`            | Import/export extension sets and stored-content checks |
 | `@ja/editor/server/markdown`    | Markdown to JSON                                       |
-| `@ja/editor/server/word/import` | `.docx` import (needs `jszip`, `mammoth`)              |
+| `@ja/editor/server/word/import` | `.docx` import (needs `jszip`, `mammoth`, `turndown`)  |
 | `@ja/editor/server/word/export` | `.docx` export (needs `jszip`, `docx`, Node 22+)       |
 
 ## Theming

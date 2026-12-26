@@ -1911,8 +1911,14 @@ describe("moveBandTo", () => {
   // demand — see `loadMoveCommands`. Every arm below awaits it.
   function makeMoveEditor(pos = 7) {
     const dispatch = vi.fn();
+    // A transaction with nothing to repair; see `table-repair.dom.test.ts` for the repair.
+    const tr = {
+      docChanged: false,
+      doc: { resolve: () => ({ depth: 0 }) },
+      mapping: { map: Number },
+    };
     return {
-      state: {},
+      state: { tr },
       view: { posAtDOM: vi.fn(() => pos), dispatch },
       _dispatch: dispatch,
     };
@@ -2004,6 +2010,8 @@ describe("moveBandTo", () => {
     const dispatch = vi.fn();
     const editor = {
       state: {
+        // Nothing to repair.
+        tr: { docChanged: false, doc: { resolve: () => ({ depth: 0 }) }, mapping: { map: Number } },
         selection: {
           $from: {
             depth: 1,

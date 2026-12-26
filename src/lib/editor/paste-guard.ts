@@ -2,7 +2,9 @@
 // ProseMirror's `data-pm-slice` wrappers carry attributes no `parseHTML` saw.
 // See docs/details/editor-safe-content.md §Pasted slices.
 
+import type { Node } from "@tiptap/pm/model";
 import { TEXT_ALIGNMENTS, cellAttrRepairs, safeCodeLanguage } from "./safe-content";
+import { regularTable } from "./table-repair.js";
 
 /** The `type` values HTML gives an `<ol>`. */
 const LIST_TYPES: ReadonlySet<unknown> = new Set(["1", "a", "A", "i", "I"]);
@@ -16,6 +18,7 @@ type PastedNode = {
 };
 
 type PastedFragment = {
+  childCount: number;
   forEach: (fn: (node: PastedNode, offset: number, index: number) => void) => void;
   replaceChild: (index: number, node: PastedNode) => PastedFragment;
 };
@@ -64,10 +67,25 @@ function repairNode(node: PastedNode): PastedNode {
   return content === node.content ? node : node.copy(content);
 }
 
+/** Makes each table a rectangle, except one an open end of the slice cuts through. */
+function regularTables(fragment: PastedFragment, openStart: number, openEnd: number) {
+  let repaired = fragment;
+  fragment.forEach((node, _offset, index) => {
+    const start = index === 0 ? openStart : 0;
+    const end = index === fragment.childCount - 1 ? openEnd : 0;
+    const content = regularTables(node.content, Math.max(start - 1, 0), Math.max(end - 1, 0));
+    let next = content === node.content ? node : node.copy(content);
+    if (!start && !end && (next as unknown as Node).type.spec.tableRole === "table")
+      next = regularTable(next as unknown as Node) as unknown as PastedNode;
+    if (next !== node) repaired = repaired.replaceChild(index, next);
+  });
+  return repaired;
+}
+
 /** `editorProps.transformPasted`: repairs a pasted or dropped slice. */
 export function repairPastedSlice<T>(slice: T): T {
   const pasted = slice as { content: PastedFragment; openStart: number; openEnd: number };
-  const content = repairFragment(pasted.content);
+  const content = regularTables(repairFragment(pasted.content), pasted.openStart, pasted.openEnd);
   if (content === pasted.content) return slice;
   const Slice = (slice as object).constructor as new (...args: unknown[]) => T;
   return new Slice(content, pasted.openStart, pasted.openEnd);

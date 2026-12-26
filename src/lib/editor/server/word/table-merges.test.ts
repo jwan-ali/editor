@@ -5,9 +5,9 @@ import { getSchema, type JSONContent } from "@tiptap/core";
 import { TableMap } from "@tiptap/pm/tables";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createImportExtensions } from "../../extensions";
-import { decodeEntities } from "../../testing/host/html-entities";
-import { htmlToMarkdown } from "../../testing/host/html-to-markdown";
-import { sniffImage } from "../../testing/host/image-type";
+import { decodeEntities } from "./html-entities";
+import { htmlToMarkdown } from "./html-to-markdown";
+import { sniffImage } from "./image-type";
 import { docxToPageContent } from "./convert";
 import { pageContentToDocx } from "./export";
 import { restoreMergedCells } from "./table-merges";
@@ -67,8 +67,8 @@ const LAYOUTS: [string, Spec[][]][] = [
   ["a merged column", [[["a"], ["b"]], [["tall", 1, 2], ["x"]], [["y"]]]],
   ["a merged block", [[["big", 2, 2], ["r"]], [["s"]], [["t"], ["u"], ["v"]]]],
   ["a full-width cell", [[["a"], ["b"]], [["all", 2]], [[""], [""]]]],
-  // No `|` in the first row: the test copy of `htmlToMarkdown` miscounts its columns.
   ["marks and entities", [[["a & <c>", 2]], [["*d*|x"], ["1. e"]]]],
+  ["a pipe in the first row", [[["a|b", 2]], [["c"], ["d"]]]],
 ];
 
 describe("merged cells through a Word import", () => {
