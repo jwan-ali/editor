@@ -45,6 +45,10 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   the new one.
 - An `$effect` that calls `setValue` no longer subscribes to what `oncontenterror` reads or to the
   editor's props. It could run until Svelte threw `effect_update_depth_exceeded`.
+- Leaving a document during an image upload no longer loses a save that was held for the upload.
+  See the callback order under Breaking.
+- A cancelled upload is dropped at once, also when your `uploadImage` ignores the abort signal.
+  It used to stay in memory for 30 seconds or more.
 - The toolbar shows the block type and alignment at the caret as soon as the editor has loaded,
   not only after the first click or edit.
 - In the dark theme, fields in the find bar, the link and image forms and the table panel no longer
@@ -53,6 +57,10 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Breaking
 
+- When unmount, `setValue`, `readonly` or `disabled` cancels an upload, `onuploadingchange(false)`
+  now comes before the pending `onchange`, not after it. Both still see the document being left. In
+  the `false` handler, read `getValue()` from the handle instead of a copy that `onchange` stored,
+  which may not have the last edit yet.
 - Word export uses the `docx` library. Replace the `html-to-docx` peer dependency with
   `docx` `^9.21.0` (`pnpm remove html-to-docx && pnpm add docx`). `docx` needs Node 22 or
   later. `jszip` is still needed.

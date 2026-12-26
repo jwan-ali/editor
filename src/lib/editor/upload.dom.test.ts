@@ -404,6 +404,40 @@ describe("uploadImageFile", () => {
     expect(onError, "the timeout was reported").toHaveBeenCalled();
   });
 
+  it("stops waiting when the session aborts, for a host that ignores the signal", async () => {
+    const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
+    const onError = vi.fn();
+    const editor = {
+      isDestroyed: false,
+      chain: () => ({ focus: () => ({ setImage: () => ({ run: () => true }) }) }),
+    } as never;
+    const session = new AbortController();
+    let progress: ((p: { loaded: number; total: number }) => void) | undefined;
+    const transport = vi.fn((_f: File, _signal?: AbortSignal, onProgress?: typeof progress) => {
+      progress = onProgress;
+      return new Promise<never>(() => {});
+    });
+    vi.useFakeTimers();
+    try {
+      let outcome: boolean | undefined;
+      void uploadAndInsertImage(editor, file, {
+        upload: transport as never,
+        onError,
+        onProgress: vi.fn(),
+        signal: session.signal,
+      }).then((ok) => (outcome = ok));
+      session.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(outcome).toBe(false);
+      // A transfer the host never stopped keeps reporting.
+      progress?.({ loaded: 5, total: 10 });
+      expect(vi.getTimerCount(), "no ceiling left armed").toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(onError).not.toHaveBeenCalled();
+  });
+
   it("validates custom upload result shape and URL before insertion", async () => {
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     const onError = vi.fn();

@@ -228,8 +228,8 @@ own plugins re-read them; `surfaceAttributes` in `mount-editor.ts` is the one li
 
 On a change of mode, in this order:
 
-1. The pending `onchange` is delivered.
-2. Uploads are abandoned, when leaving edit mode.
+1. Uploads are abandoned, when leaving edit mode, and the host hears `onuploadingchange(false)`.
+2. The pending `onchange` is delivered.
 3. The open panel and bubble close.
 4. Editability and attributes are applied, and node views are rebuilt (they read editability when
    built: the code block's language menu, task checkboxes). The same rebuild follows a refused

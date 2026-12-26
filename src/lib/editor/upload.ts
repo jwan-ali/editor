@@ -692,11 +692,6 @@ export async function uploadAndInsertImageAt(
       // the ceiling a real CANCELLATION: the caller's abort still propagates
       // into it, and the ceiling's abort propagates out to the transport.
       const attempt = new AbortController();
-      const onCallerAbort = () => attempt.abort();
-      if (signal) {
-        if (signal.aborted) attempt.abort();
-        else signal.addEventListener("abort", onCallerAbort, { once: true });
-      }
       // The flag, because the ORDER of the two resolutions is not something
       // to rely on: aborting the attempt can settle the upload's promise
       // before the ceiling's own resolution is observed, and the upload's
@@ -705,6 +700,7 @@ export async function uploadAndInsertImageAt(
       let timedOut = false;
       const ceiling = createTimeout();
       let arm = () => {};
+      let stopWaiting = () => {};
       const bounded = new Promise<unknown>((resolve) => {
         arm = () =>
           ceiling.set(() => {
@@ -712,8 +708,22 @@ export async function uploadAndInsertImageAt(
             attempt.abort();
             resolve({ error: IMAGE_UPLOAD_TIMEOUT_MESSAGE });
           }, UPLOAD_FETCH_TIMEOUT_MS);
+        // A host may ignore the signal, so a cancel ends the wait here, not at the ceiling.
+        // `destroy`, so a transfer that keeps reporting progress cannot arm it again.
+        stopWaiting = () => {
+          ceiling.destroy();
+          resolve({ aborted: true });
+        };
         arm();
       });
+      const onCallerAbort = () => {
+        attempt.abort();
+        stopWaiting();
+      };
+      if (signal) {
+        if (signal.aborted) onCallerAbort();
+        else signal.addEventListener("abort", onCallerAbort, { once: true });
+      }
       try {
         const progress = onProgress && rearmOnProgress(arm, onProgress);
         result = await Promise.race([upload(file, attempt.signal, progress), bounded]);

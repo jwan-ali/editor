@@ -47,9 +47,10 @@ export type EditorHandle = {
    * symmetric inverse of `getValue() === ''`) — it is not corruption.
    * The replacement applies with `emitUpdate: false`, so `onchange` does
    * NOT fire for it: a programmatic restore never flips the host's dirty
-   * flag. A pending `onchange` for the OUTGOING document runs first, from inside this
-   * call, so change the record it saves to after `setValue` returns. It also cancels uploads in
-   * progress and drops a pending Retry, and closes the link and image forms with their drafts.
+   * flag. It cancels uploads in progress, reporting `onuploadingchange(false)`, then runs a
+   * pending `onchange`, both for the OUTGOING document and from inside this call, so change the
+   * record they save to after `setValue` returns. It also drops a pending Retry, and closes the
+   * link and image forms with their drafts.
    * Undo and redo start over, so neither reaches the previous document. Identical content is
    * loaded again too: the caret moves and undo is cleared. */
   setValue: (json: string | null) => void;
@@ -194,10 +195,10 @@ export type EditorProps = {
    * `EditorHandle.setValue`. `null` is an empty document. */
   initialValue?: string | null;
   /** A view of the document: no toolbar or table handles, links open or copy, find still
-   * works. Switching delivers a pending `onchange` and cancels uploads; undo and caret stay. */
+   * works. Switching cancels uploads and delivers a pending `onchange`; undo and caret stay. */
   readonly?: boolean;
   /** Nothing can be edited, focused or opened, the toolbar is greyed out and `name` is not
-   * submitted. Switching delivers a pending `onchange` and cancels uploads. */
+   * submitted. Switching cancels uploads and delivers a pending `onchange`. */
   disabled?: boolean;
   /** `id` of the editing surface. */
   id?: string;
@@ -237,12 +238,14 @@ export type EditorProps = {
    * breadcrumb. `getMarkdown()` is `''` while locked, so do not save it then. */
   oncontenterror?: (message: string) => void;
   /** An image upload started (`true`) or ended, the file dialog excluded. `getValue()` lacks
-   * the image until it ends, so hold a save while `true`. Also `false` on unmount. */
+   * the image until it ends, so hold a save while `true`. Unmount, `setValue`, `readonly` and
+   * `disabled` cancel it, and report `false` before the pending `onchange`, while `getValue()`
+   * still returns the outgoing document. */
   onuploadingchange?: (uploading: boolean) => void;
   /** Override image upload. Receives the upload-session signal (the built-in fetch
    * aborts on teardown; a late result is dropped). Settle after an abort, with
-   * `{ aborted: true }` or by rejecting. The editor stops waiting after 30 s without
-   * progress. See docs/details/editor-upload.md §"The transport split". */
+   * `{ aborted: true }` or by rejecting. The editor stops waiting on an abort, or after 30 s
+   * without progress. See docs/details/editor-upload.md §"The transport split". */
   uploadImage?: (
     file: File,
     signal?: AbortSignal,

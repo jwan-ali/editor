@@ -375,6 +375,12 @@
 		const uploading = uploadState.imageUploading;
 		untrack(() => reportUploading(uploading));
 	});
+	// Reported here and now: the effect above would tell the host only after the pending
+	// `onchange` had gone out.
+	const abandonUploads = () => {
+		uploadState.abandonUploads();
+		reportUploading(false);
+	};
 
 	// Floated here, not dropped: `pickImage` is `async`, and `Toolbar` takes it
 	// as a `() => void` action. The store guards its own insert call, but the
@@ -548,12 +554,12 @@
 					// would become a console error instead of a status row.
 					fireAndForget(uploadState.uploadAndInsertFiles(files, at));
 				},
-				onDocumentReplace: () => uploadState.abandonUploads(),
+				onDocumentReplace: abandonUploads,
 				markdownOffer,
 				pickImage: (beforeUpload) => uploadState.pickImage(beforeUpload),
 				isAlive: () => epoch === mountEpoch,
 				getOnChange: () => (onchange ? (handle) => onchange?.(handle) : undefined),
-				onLeaveEdit: () => uploadState.abandonUploads(),
+				onLeaveEdit: abandonUploads,
 				// LIVE, like every other optional prop the instance reads per event:
 				// a host that raises the debounce while the editor is mounted gets it
 				// on the next transaction, and the default 0 keeps the existing
@@ -601,13 +607,15 @@
 			mountEpoch++;
 			retryMount = () => {};
 			detachListeners();
+			// Uploads end while the editor is still alive, so the host hears `false` before
+			// the pending `onchange` that `teardown` delivers.
+			uploadState.destroy();
+			reportUploading(false);
 			instance?.teardown();
 			instance = null;
 			moreBelow.destroy();
 			toolbarSize.destroy();
-			uploadState.destroy();
 			markdownOffer.destroy();
-			reportUploading(false);
 			shell.destroy();
 		};
 	});

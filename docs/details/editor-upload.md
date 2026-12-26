@@ -79,6 +79,12 @@ behind Retry, and reports a cancel if a transfer was running.
 `Editor.svelte` reports each change once, and `false` at unmount. `getValue()` lacks the image
 until then, so a save made while it is `true` misses it.
 
+**Abandoning reports `false` before the pending `onchange` is delivered,** on unmount, `setValue`
+and leaving edit mode. A host that holds its save during an upload would otherwise get that
+`onchange` while still holding, and hear `false` after `setValue` had replaced the document. So
+`Editor.svelte` calls `reportUploading(false)` itself rather than leaving it to the `$effect`, which
+runs after the caller has finished.
+
 **A file the client gate refuses is not offered for Retry** (`uploadRefusalFor`): too large or
 the wrong format will be refused every time.
 
@@ -313,8 +319,8 @@ using the documented `uploadImage` extension point gets no `MAX_IMAGE_BYTES` and
 Validating the _result_ URL is not a substitute — that happens after the request, and the request
 is the part that costs the host bandwidth, storage and quota.
 
-**The host transport should SETTLE its promise.** The editor stops waiting on the upload
-ceiling (below), but only the host can stop its own request: honour the session `signal`, settle
+**The host transport should SETTLE its promise.** The editor stops waiting on an abort or on the
+upload ceiling (below), but only the host can stop its own request: honour the session `signal`, settle
 `{ ok: false }` on cancel (or reject — a rejection is reported as a failure), and settle on
 teardown even if the request outlives the editor.
 
@@ -411,6 +417,10 @@ detached.** `uploadAndInsertImage` races the host's `upload` against a timeout, 
 `uploadImage` is free to ignore the signal — and a callback that never settles would otherwise
 leave `imageUploading` pinned true for the editor's lifetime and leak one `transaction` listener
 per hang, since the detach only ran after the awaited promise resolved.
+
+**A cancel ends the wait too.** The session's abort resolves the race and destroys the ceiling, so a
+host that ignores the signal cannot keep a timer, and through it an unmounted editor, for another
+30 seconds, or longer by going on reporting progress.
 
 **The ceiling CANCELS the request, not just the answer.** The caller's `signal` is an
 `AbortSignal`, and there is no `abort()` on one — so the ceiling could not cancel anything

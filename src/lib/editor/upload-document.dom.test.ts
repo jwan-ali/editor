@@ -3,6 +3,7 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Editor from "./Editor.svelte";
+import ModeHost from "./testing/ModeHost.svelte";
 import type { EditorHandle } from "./types";
 import type { UploadResult } from "./upload";
 import { UPLOAD_CANCELLED_MESSAGE } from "./constants";
@@ -288,6 +289,69 @@ describe("setValue during an upload", () => {
     m.fns.setValue(docOf(p("record B")));
     flushSync();
     expect(m.row()).toBe("");
+  });
+});
+
+describe("leaving a document while an upload runs", () => {
+  /** What a host that holds its save during an upload is told, and what it could save then. */
+  async function openUploading() {
+    const log: [string, boolean, string][] = [];
+    let uploading = false;
+    let fns: EditorHandle | undefined;
+    const target = document.createElement("div");
+    document.body.appendChild(target);
+    const host = mount(ModeHost, {
+      target,
+      props: {
+        initial: {
+          initialValue: docOf(p("record A")),
+          changeDebounceMs: 5000,
+          uploadImage: () => new Promise<UploadResult>(() => {}),
+          onready: (ready: EditorHandle) => (fns = ready),
+          onchange: (handle: EditorHandle) =>
+            log.push(["onchange", uploading, handle.getMarkdown()]),
+          onuploadingchange: (value: boolean) => {
+            uploading = value;
+            log.push(["onuploadingchange", value, fns!.getMarkdown()]);
+          },
+        },
+      },
+    });
+    await vi.waitFor(() => expect(fns).toBeDefined(), { timeout: 20_000 });
+    const editor = (target.querySelector(".tiptap") as HTMLElement & { editor: TiptapEditor })
+      .editor;
+    let mounted = true;
+    const close = async () => {
+      if (!mounted) return;
+      mounted = false;
+      await unmount(host);
+      target.remove();
+    };
+    closers.push(close);
+    const data = { files: [new File(["x"], "a.png", { type: "image/png" })], getData: () => "" };
+    editor.view.someProp("handlePaste", (handle) =>
+      handle(editor.view, { clipboardData: data } as never, undefined as never),
+    );
+    flushSync();
+    editor.commands.insertContentAt(editor.state.doc.content.size - 1, " typed");
+    log.length = 0;
+    return { log, host, fns: fns!, close };
+  }
+  type Leaving = Awaited<ReturnType<typeof openUploading>>;
+
+  it.each<[string, (m: Leaving) => unknown]>([
+    ["setValue", (m) => m.fns.setValue(docOf(p("record B")))],
+    ["unmount", (m) => m.close()],
+    ["readonly", (m) => m.host.set({ readonly: true })],
+    ["disabled", (m) => m.host.set({ disabled: true })],
+  ])("reports its end before the pending onchange, on %s", async (_, leave) => {
+    const m = await openUploading();
+    await leave(m);
+    flushSync();
+    expect(m.log).toEqual([
+      ["onuploadingchange", false, "record A typed"],
+      ["onchange", false, "record A typed"],
+    ]);
   });
 });
 

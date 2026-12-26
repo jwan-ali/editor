@@ -1075,12 +1075,15 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     getMarkdown: () => editor.getMarkdown(),
     setValue: (json) => {
       if (!alive()) return;
-      // Report the outgoing edit first. `untrack`: a caller's effect must not subscribe.
+      // Uploads end first: a host that holds its save during one hears `false` while the
+      // outgoing document can still be read. `untrack`: a caller's effect must not subscribe.
+      untrack(() => deps.onDocumentReplace?.());
+      if (!alive()) return;
+      // Then report the outgoing edit.
       untrack(updates.flush);
       if (!alive()) return;
       // All of it: loading runs host callbacks and reads props.
       untrack(() => {
-        deps.onDocumentReplace?.();
         deps.markdownOffer?.dismiss();
         // These act on the old document, and would write its content into the new one.
         panel.closeIfMenu("link");
@@ -1379,10 +1382,12 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     const next = editorMode(deps);
     const changed = next !== mode;
     if (changed) {
-      // The pending change belongs to the mode being left. The handler may unmount us.
+      // Uploads end before the pending change is delivered, as in `setValue`. Both belong to
+      // the mode being left, and either handler may unmount us.
+      if (mode === "edit") untrack(() => deps.onLeaveEdit?.());
+      if (!alive()) return;
       untrack(updates.flush);
       if (!alive()) return;
-      if (mode === "edit") untrack(() => deps.onLeaveEdit?.());
       panel.closeMenu();
       bubble.close();
       deps.markdownOffer?.dismiss();
