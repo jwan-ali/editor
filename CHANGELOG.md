@@ -40,6 +40,9 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 - A table with overlapping spans or short rows is now repaired without moving a cell: a span that
   runs into another is narrowed, and empty cells go at the end of a row. It used to gain cells at
   the start of some rows, which moved text to another column.
+- In the dark theme, fields in the find bar, the link and image forms and the table panel no longer
+  take the colour of the panel behind them. They use the kit's `ui-raised-fields` class; a kit
+  without that class leaves them as they were.
 
 ### Breaking
 

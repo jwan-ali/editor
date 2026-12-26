@@ -183,7 +183,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
 	bind:this={element}
-	class="ed-bubble {extraClass}"
+	class="ed-bubble ui-raised-fields {extraClass}"
 	class:is-below={below}
 	class:ed-bubble--unmeasured={unmeasured}
 	style:left={`${left}px`}

@@ -90,6 +90,15 @@ function token(theme: "light" | "dark", name: string): string | undefined {
     : ((theme === "dark" ? kitDark.get(name) : undefined) ?? kitLight.get(name));
   const reference = value && /^var\((--[\w-]+)\)$/.exec(value);
   if (reference) return token(theme, reference[1]!);
+  // The kit's softer borders: one colour mixed into another.
+  const mix =
+    value && /^color-mix\(in srgb, var\((--[\w-]+)\) ([\d.]+)%, var\((--[\w-]+)\)\)$/.exec(value);
+  if (mix) {
+    const [a, b] = [mix[1]!, mix[3]!].map((part) => toRgba(token(theme, part) ?? ""));
+    const share = Number(mix[2]) / 100;
+    const channel = (key: "r" | "g" | "b") => a![key] * share + b![key] * (1 - share);
+    return a && b ? `rgb(${channel("r")} ${channel("g")} ${channel("b")})` : value;
+  }
   // The kit's state washes: a colour mixed into `transparent` is that colour at that alpha.
   const wash =
     value && /^color-mix\(in srgb, var\((--[\w-]+)\) ([\d.]+)%, transparent\)$/.exec(value);
@@ -176,6 +185,8 @@ const PAIRS: { fg: string; bg: string; min: number; why: string }[] = [
   { fg: "--ed-ctl-border", bg: "--ed-popover-bg", min: 3, why: "control boundary (1.4.11)" },
   { fg: "--ed-ctl-border", bg: "--ed-muted-bg", min: 3, why: "control boundary on a wash" },
   { fg: "--ed-ring", bg: "--ed-popover-bg", min: 3, why: "focus indicator (1.4.11)" },
+  { fg: "--ed-fg", bg: "--color-field-raised", min: 4.5, why: "typed text in a panel field" },
+  { fg: "--ed-ctl-border", bg: "--color-field-raised", min: 3, why: "panel field boundary" },
   // The syntax palette, measured on the `pre` background it is painted on. It
   // is in this table because it was NOT before: the colours lived as literals
   // in `editor-prose.css`'s two theme blocks, and this file reads tokens.css —
@@ -270,6 +281,19 @@ describe("pressed state", () => {
     expect(chrome).toMatch(
       /\.ed-tbb\.is-on,\s*\.ed-trig\.is-on,\s*\.ed-cmb\.is-on,\s*button\.ed-linkcard-act\.is-on\s*\{\s*box-shadow:\s*inset 0 0 0 1px var\(--ed-ctl-border\);/,
     );
+  });
+});
+
+// The kit's dark `--color-field` is the panel's own colour.
+describe("panel fields", () => {
+  it("take the raised field colour", () => {
+    expect(KIT_CSS).toMatch(
+      /\.ui-raised-fields\s*\{\s*--color-field:\s*var\(--color-field-raised\);/,
+    );
+    for (const shell of ["PanelShell", "BubbleShell"])
+      expect(readSource(resolve(import.meta.dirname, `components/${shell}.svelte`))).toMatch(
+        /class="ed-(panel|bubble) ui-raised-fields /,
+      );
   });
 });
 

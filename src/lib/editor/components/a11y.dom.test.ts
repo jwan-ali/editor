@@ -1,6 +1,7 @@
 /**
  */
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   moduleSources as walkModule,
@@ -48,6 +49,11 @@ function moduleFiles<T extends string>(ext: string): T[] {
  * would have been outside both. */
 const CSS_FILES = moduleFiles(".css").map((p) => stripCssComments(readSource(p)));
 
+/** The kit's global stylesheet, which the app has to import. */
+const KIT_TOKENS_CSS = stripCssComments(
+  readFileSync(resolve(process.cwd(), "node_modules/@ja/ui/dist/components/ui/tokens.css"), "utf8"),
+);
+
 /** Comments carry prose that legitimately names the attributes; a rule cannot. */
 function stripCssComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -93,7 +99,9 @@ const ALL_STYLESHEETS = CSS_FILES.map(stripMediaBlocks).join("\n");
  * See docs/details/editor-styling.md.
  */
 function definesClass(token: string): boolean {
-  return new RegExp(`\\.${token}(?![a-zA-Z0-9_-])`).test(ALL_STYLESHEETS);
+  // A `ui-` class is the kit's, and its `tokens.css` has to define it.
+  const css = token.startsWith("ui-") ? KIT_TOKENS_CSS : ALL_STYLESHEETS;
+  return new RegExp(`\\.${token}(?![a-zA-Z0-9_-])`).test(css);
 }
 
 /**
@@ -138,7 +146,7 @@ function componentScopedClasses(source: string): Set<string> {
  * This list is a fence, not a convention: see the sibling test that derives the
  * module's own emitted vocabulary and fails on anything this excludes.
  */
-const CLASS_SHAPED = /^(?:ed|tbl|sc|code-lang|is|tiptap|code)-[\w-]+$/;
+const CLASS_SHAPED = /^(?:ed|tbl|sc|code-lang|is|tiptap|code|ui)-[\w-]+$/;
 
 /**
  * The class names a component can actually put on the DOM.

@@ -410,6 +410,11 @@ selectors (`.tiptap-wrap`, `.sc-portal`, `.sc-pop`, `.code-lang-menu`) are the o
 token is in scope — see the section below, which is that rule's consequence rather than a
 separate one.
 
+**A field in a panel or bubble takes the raised field colour.** The kit's dark `--color-field` is
+the colour of a floating surface, so `PanelShell` and `BubbleShell` carry the kit's
+`ui-raised-fields` class, which re-points it as the kit's own popovers do. A new surface of the
+editor's that holds a field needs the class too.
+
 ## A token is a decision, not a name
 
 **A token is not a name for a value, it is a name for a DECISION.** Two surfaces wanting the same
