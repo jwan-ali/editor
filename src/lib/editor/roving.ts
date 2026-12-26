@@ -3,7 +3,7 @@
 // by panel state and the code-block language menu.
 
 import { claimEscape } from "@ja/ui";
-import { asElement, asNode, composedActiveElement, isContainingShadowHost } from "./menu-dom";
+import { asElement, asNode, composedActiveElement, isContainingShadowHost } from "./menu-dom.js";
 
 /** Wrap-around index: ((i + delta) % len + len) % len, handles negatives.
  * Returns -1 when there is nothing to rove to (empty / non-finite length)

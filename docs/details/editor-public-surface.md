@@ -9,7 +9,12 @@ a design decision, not a convenience.
 | `@ja/editor/pure`            | Non-editor consumers that must not pull the tiptap graph (SSR `load`, download buttons, a `Content-Disposition`). | Yes.                           |
 | `@ja/editor/content`         | The import/export extension sets and the stored-content checks, for servers.                                      | **No**: it loads tiptap.       |
 | `@ja/editor/server/markdown` | Markdown to JSON.                                                                                                 | n/a                            |
-| `@ja/editor/server/word/*`   | `.docx` `import` and `export`. `jszip`, `mammoth` and `html-to-docx` are optional peers.                          | n/a                            |
+| `@ja/editor/server/word/*`   | `.docx` `import` and `export`. `jszip`, `mammoth` and `docx` are optional peers.                                  | n/a                            |
+
+**Everything but `@ja/editor` loads in plain Node**, so a script or an unbundled server can use
+it. Node adds no extension to an import, so every relative import reachable from those entries,
+lazy and type-only ones included, names the built file (`./x.js`, `./x.svelte.js`).
+`node-imports.test.ts` fails on one that does not; the bundler and `pnpm check` accept both.
 
 `internals` (hosts REWIRING the module) is **not** in `package.json` `exports` until a consumer
 needs it.

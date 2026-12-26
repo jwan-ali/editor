@@ -37,19 +37,19 @@ import {
   Text,
 } from "@lucide/svelte";
 import SlashCommandList from "./components/SlashCommandList.svelte";
-import { runSettled } from "./actions";
-import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_HINT } from "./constants";
-import { warnOnce } from "./editor-menus";
-import { asElement, syncPortalTheme } from "./menu-dom";
-import { liveEditor } from "./panel-focus";
-import { isRovingNavKey, wrapIndex } from "./roving";
-import { SLASH_POPUP_Z_INDEX } from "./placement";
-import { getSlashImageHandler } from "./slash-handlers";
+import { runSettled } from "./actions.js";
+import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_HINT } from "./constants.js";
+import { warnOnce } from "./editor-menus.js";
+import { asElement, syncPortalTheme } from "./menu-dom.js";
+import { liveEditor } from "./panel-focus.js";
+import { isRovingNavKey, wrapIndex } from "./roving.js";
+import { SLASH_POPUP_Z_INDEX } from "./placement.js";
+import { getSlashImageHandler } from "./slash-handlers.js";
 
-import { focusedChain } from "./menu-dom";
-import { isUploadInFlight } from "./upload-lock";
-import { fireAndForget } from "./state/defer";
-import type { SlashCommandAction } from "./types";
+import { focusedChain } from "./menu-dom.js";
+import { isUploadInFlight } from "./upload-lock.js";
+import { fireAndForget } from "./state/defer.js";
+import type { SlashCommandAction } from "./types.js";
 
 export type SlashCommandItem = {
   title: string;

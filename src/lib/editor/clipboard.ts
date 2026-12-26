@@ -7,7 +7,7 @@
 // result check — are the reason the copy helper is ONE helper.
 // See docs/details/editor-upload.md §Clipboard.
 
-import { composedActiveElement, isDetached, lastResortMount } from "./menu-dom";
+import { composedActiveElement, isDetached, lastResortMount } from "./menu-dom.js";
 
 /** How long a "Copied" confirmation stays up. One home: this module — a
  * copy-UI duration, not a placement one. */

@@ -4,7 +4,11 @@
 // Type-only tiptap imports: `extensions.ts` is on the eager host barrel.
 
 import type { AnyExtension, JSONContent, MarkdownRendererHelpers } from "@tiptap/core";
-import { prepareTextForMarkdown, restoreMarkdownEscapes, stripPlaceholders } from "./markdown-text";
+import {
+  prepareTextForMarkdown,
+  restoreMarkdownEscapes,
+  stripPlaceholders,
+} from "./markdown-text.js";
 
 /** A `code` span with a delimiter of its own: serializer only, never in the schema. */
 const CODE_SPAN = "edCodeSpan";

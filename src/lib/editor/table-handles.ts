@@ -2,10 +2,10 @@
 // rather than in the Svelte component so it is testable without a DOM.
 
 import type { Editor } from "@tiptap/core";
-import { bubbleFlipFor, rectMidX, rectMidY, TABLE_BUBBLE_HEIGHT_PX } from "./placement";
+import { bubbleFlipFor, rectMidX, rectMidY, TABLE_BUBBLE_HEIGHT_PX } from "./placement.js";
 
-import { focusedChain } from "./menu-dom";
-import { canHitTestFromPoint, elementFromPointFor, isDetached, selectElement } from "./menu-dom";
+import { focusedChain } from "./menu-dom.js";
+import { canHitTestFromPoint, elementFromPointFor, isDetached, selectElement } from "./menu-dom.js";
 
 /**
  * `@tiptap/pm/tables`, loaded ON DEMAND, and the one reason the four move

@@ -11,7 +11,7 @@ import type { ViewMutationRecord } from "@tiptap/pm/view";
 import type { Transaction } from "@tiptap/pm/state";
 import { createLowlight, common } from "lowlight";
 import { CodeBlock } from "@tiptap/extension-code-block";
-import { codeBlockHighlightPlugin } from "./code-block-decorations";
+import { codeBlockHighlightPlugin } from "./code-block-decorations.js";
 // `mergeAttributes` as a VALUE, and INJECTED into `withGatedCodeLanguage` below.
 //
 // This file already carries `@tiptap/core` in its static graph — the code-block
@@ -25,14 +25,14 @@ import { codeBlockHighlightPlugin } from "./code-block-decorations";
 // docs/details/editor-code-blocks.md §The language render-gate.
 import { mergeAttributes } from "@tiptap/core";
 // The shared render-side gate for `codeBlock.language` — its own module because
-// the DOCX export needs it too and must not pull `lowlight` in to get it.
-import { codeLanguageClass, withGatedCodeLanguage } from "./code-block-language";
+// a server render needs it too and must not pull `lowlight` in to get it.
+import { codeLanguageClass, withGatedCodeLanguage } from "./code-block-language.js";
 import {
   buildLanguageOptions,
   compareLanguageLabels,
   GROUP_ORDER,
   type GroupedLanguageRow,
-} from "./code-languages";
+} from "./code-languages.js";
 import {
   asNode,
   composedActiveElement,
@@ -42,26 +42,26 @@ import {
   mountFromElement,
   setAriaControls,
   syncPortalTheme,
-} from "./menu-dom";
-import { liveEditor } from "./panel-focus";
-import { handleMenuKeys } from "./roving";
-import { createRafCoalescer } from "./state/raf-coalesce";
-import { fireAndForget } from "./state/defer";
-import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR } from "./constants";
+} from "./menu-dom.js";
+import { liveEditor } from "./panel-focus.js";
+import { handleMenuKeys } from "./roving.js";
+import { createRafCoalescer } from "./state/raf-coalesce.js";
+import { fireAndForget } from "./state/defer.js";
+import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR } from "./constants.js";
 // The menu's id comes from the module that owns the id sequence, so the
 // hydration-safety rule behind it is stated once (see `form-ids.svelte.ts`).
 // A local module counter assigned here is the same init-time shape that rule
 // exists to end — safe only because a tiptap extension hook builds this element
 // imperatively, so it never exists during SSR.
-import { nextFormUid } from "./state/form-ids.svelte";
+import { nextFormUid } from "./state/form-ids.svelte.js";
 import {
   attachBelowOrFlipAbove,
   clampLeft,
   CODE_LANG_MENU_GAP_PX,
   getViewport,
   scrollItemIntoContainer,
-} from "./placement";
-import { MAX_CONTENT_WALK_DEPTH } from "./safe-content";
+} from "./placement.js";
+import { MAX_CONTENT_WALK_DEPTH } from "./safe-content.js";
 
 // highlight.js grammars — `common` (~35 grammars) ships synchronously with
 // the code-block chunk; the few ops-y grammars missing from it are loaded
@@ -746,7 +746,7 @@ export type CodeBlockNodeView = {
  * picker, and the language menu it owns.
  *
  * The node view does NOT own the `language` gate — `codeLanguageClass` in
- * `code-block-language.ts` does, so the markdown fence and the DOCX export are
+ * `code-block-language.ts` does, so the markdown fence and a server render are
  * covered by the same predicate — and it does not own the catalog either. See
  * docs/details/editor-code-blocks.md §The node view.
  */

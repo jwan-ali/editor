@@ -8,8 +8,8 @@
 import type { Editor } from "@tiptap/core";
 import type { Component } from "svelte";
 import type { HTMLAttributes } from "svelte/elements";
-import type { ContextMenuAction, EditorMenusConfig } from "./editor-menus";
-import type { UploadProgress, UploadResult } from "./upload";
+import type { ContextMenuAction, EditorMenusConfig } from "./editor-menus.js";
+import type { UploadProgress, UploadResult } from "./upload.js";
 // Type-only (erased): the id unions below are `keyof typeof` the label objects.
 import type {
   FIND_CONTROL_LABELS,
@@ -18,7 +18,7 @@ import type {
   MARKDOWN_OFFER_LABELS,
   LINK_FORM_LABELS,
   TOOLBAR_ACTION_LABELS,
-} from "./constants";
+} from "./constants.js";
 
 /** A host's own row in the slash menu, passed to one editor through its `slashCommands` prop. */
 export type SlashCommandAction = {

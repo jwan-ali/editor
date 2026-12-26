@@ -1,7 +1,7 @@
 // Markdown escapes and line breaks: docs/details/editor-markdown.md.
 // Type-only tiptap imports: `extensions.ts` is on the eager host barrel.
 
-import type { Extension, Extensions, JSONContent, MarkdownToken } from "@tiptap/core";
+import type { AnyExtension, Extension, Extensions, JSONContent, MarkdownToken } from "@tiptap/core";
 
 // Noncharacters. A document can still hold them, so `stripPlaceholders` removes them first.
 const BACKSLASH = "\uFDD0";
@@ -325,3 +325,72 @@ type ParseHelpers = {
   parseInline: (tokens: MarkdownToken[]) => JSONContent[];
   applyMark: (mark: string, content: JSONContent[]) => unknown;
 };
+
+/** A widened table past this is refused: one long row pads every other one. */
+const MAX_WIDENED_CELLS = 50_000;
+
+/** One table row's cells, split the way `marked` splits them. */
+function cellsOf(row: string): string[] {
+  const cells = row
+    .replace(/(\\*)\|/g, (_all, slashes: string) => slashes + (slashes.length % 2 ? "|" : " |"))
+    .split(" |")
+    .map((cell) => cell.trim().replaceAll("\\|", "|"));
+  if (!cells[0]) cells.shift();
+  if (cells.length && !cells.at(-1)) cells.pop();
+  return cells;
+}
+
+type Cell = { text: string; tokens: MarkdownToken[] };
+type TableToken = MarkdownToken & { header: Cell[]; rows: Cell[][] };
+type TableHelpers = { tokenizeInline: (src: string) => MarkdownToken[] };
+type ParseTable = (token: TableToken, helpers: TableHelpers) => unknown;
+
+/** `marked` drops the cells a row has beyond its header. This widens the table instead. */
+export function keepExtraCells(table: AnyExtension): AnyExtension {
+  const parse = table.config.parseMarkdown as unknown as ParseTable;
+  const parseMarkdown: ParseTable = (token, helpers) => {
+    const lines = (token.raw ?? "").split("\n").slice(2);
+    const extra = token.rows.map((_row, i) => {
+      const cells = cellsOf(lines[i] ?? "").slice(token.header.length);
+      while (cells.length && !cells.at(-1)) cells.pop();
+      return cells;
+    });
+    const added = extra.reduce((most, cells) => Math.max(most, cells.length), 0);
+    if (!added) return parse(token, helpers);
+    const width = token.header.length + added;
+    if (width * (token.rows.length + 1) > MAX_WIDENED_CELLS) {
+      // The import's message carries an error's name, not its text.
+      throw Object.assign(new Error("table too large"), { name: "TableTooLarge" });
+    }
+    const cell = (text: string) => ({ text, tokens: helpers.tokenizeInline(text) });
+    const widen = (row: Cell[], more: string[]) =>
+      Array.from({ length: width }, (_, i) => row[i] ?? cell(more[i - row.length] ?? ""));
+    return parse(
+      {
+        ...token,
+        header: widen(token.header, []),
+        rows: token.rows.map((row, i) => widen(row, extra[i]!)),
+      },
+      helpers,
+    );
+  };
+  return table.extend({ parseMarkdown: parseMarkdown as never });
+}
+
+type LinkResult = { mark?: string; attrs?: object; content?: JSONContent[] };
+type ParseLink = (token: MarkdownToken, helpers: unknown) => LinkResult;
+
+/** Upstream marks only text, so a linked image loses its address. This leaves it on the
+ * image, for `server/to-json.ts` to write under the picture. */
+export function keepImageLinks(link: AnyExtension): AnyExtension {
+  const parse = link.config.parseMarkdown as unknown as ParseLink;
+  const parseMarkdown: ParseLink = (token, helpers) => {
+    const result = parse(token, helpers);
+    // A refused address comes back without the mark.
+    if (result.mark !== "link") return result;
+    const marks = [{ type: "link", attrs: result.attrs as Record<string, unknown> }];
+    const content = result.content?.map((n) => (n.type === "image" ? { ...n, marks } : n));
+    return { ...result, content };
+  };
+  return link.extend({ parseMarkdown: parseMarkdown as never });
+}

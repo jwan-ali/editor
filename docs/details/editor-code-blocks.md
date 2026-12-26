@@ -10,11 +10,11 @@ answer questions about the same `codeBlock.language` attribute.
 
 `codeBlock.language` has THREE sinks, and they live in three files:
 
-| Sink                               | Reached from                       |
-| ---------------------------------- | ---------------------------------- |
-| the node view's `code.className`   | `code-block-highlight.ts`          |
-| `renderHTML`'s `class` attribute   | client extension + **DOCX export** |
-| `renderMarkdown`'s fence delimiter | client extension (`.md` export)    |
+| Sink                               | Reached from                     |
+| ---------------------------------- | -------------------------------- |
+| the node view's `code.className`   | `code-block-highlight.ts`        |
+| `renderHTML`'s `class` attribute   | client extension, `generateHTML` |
+| `renderMarkdown`'s fence delimiter | client extension (`.md` export)  |
 
 `code-block-language.ts` is the ONE place the attribute is validated for
 rendering, and it is its own module for two reasons.
@@ -29,20 +29,18 @@ a class attribute while `renderMarkdown` interpolates it into a fence delimiter.
 A predicate written inside the node-view factory re-gates ONE sink, and the other
 two stay inherited and unwritten.
 
-**The DOCX export needs the gate without the grammars.** The export renders
-through `renderHTML` and has no node view, so it needs the predicate — and it
-must not pull `lowlight` (and its whole `common` grammar set) into the server
-path to get it. A module that imports only `safe-content.ts` is importable from
-both sides.
+**A server render needs the gate without the grammars.** `generateHTML` over
+`createExportExtensions` renders through `renderHTML` and has no node view, so it
+needs the predicate — and it must not pull `lowlight` (and its whole `common` grammar
+set) into the server path to get it. A module that imports only `safe-content.ts` is
+importable from both sides. The DOCX export writes no language at all.
 
 **A shape regex is not a fix.** `safeCodeLanguage` rejects a value whose SHAPE is
 wrong, but the danger of this attribute is not its shape — it is the NAME it
 carries. A well-formed value can still name one of the module's own unscoped
 selectors: `.ed-panel` is a bare, unscoped `position: fixed; z-index: 70`
 selector, so a stored `"x ed-panel"` renders `<code class="language-x ed-panel">`
-on the DOCX export, where `pageContentToDocx` never calls
-`hasSafeContentAttributes` and nothing else on that path audits the attribute
-either. A stored `"x\n\n<script>…"` closes the markdown fence in `getMarkdown()`
+in a host's `generateHTML` output, where nothing else audits the attribute. A stored `"x\n\n<script>…"` closes the markdown fence in `getMarkdown()`
 (the read-only markdown tab and the `.md` download). See
 [editor-audit-lessons.md](editor-audit-lessons.md) §28 for the general shape of
 that argument.

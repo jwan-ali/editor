@@ -1,12 +1,8 @@
 // ---------------------------------------------------------------------------
 // Stored KB content → .docx, server-side (Word export only).
 //
-// The stored ProseMirror JSON document is serialized to HTML with the
-// editor's own headless renderer (`@tiptap/html`'s `generateHTML`, over the
-// same extensions as the editor — mirroring how the WordPress import parses
-// markdown with the editor's own parser, see ../to-json.ts), then the
-// HTML is converted to a .docx buffer by `html-to-docx`. Both are pure JS and
-// dynamically imported so they only load when an export actually runs.
+// This file reads the stored JSON, gates image sources and inlines local uploads;
+// `build-docx.ts` writes the Word document from that tree.
 //
 // See docs/details/editor-docx.md.
 // ---------------------------------------------------------------------------
@@ -14,7 +10,7 @@
 import type { JSONContent } from "@tiptap/core";
 import { readFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
-import { MAX_IMAGE_BYTES, oversizeMessage } from "../../constants";
+import { MAX_IMAGE_BYTES, oversizeMessage } from "../../constants.js";
 import {
   MAX_CONTENT_WALK_DEPTH,
   SAFE_DATA_IMAGE_RE,
@@ -22,14 +18,14 @@ import {
   emptyDoc,
   isContentShape,
   isRecord,
-} from "../../safe-content";
-import { MAX_DOCX_IMAGE_BYTES, MAX_DOCX_IMAGES, truncateWordTitle } from "./convert";
+} from "../../safe-content.js";
+import { MAX_DOCX_IMAGE_BYTES, MAX_DOCX_IMAGES, truncateWordTitle } from "./convert.js";
 import {
   DEFAULT_UPLOADS_BASE,
   DEFAULT_UPLOADS_DIR,
   LOCAL_UPLOAD_PREFIX,
   uploadsPrefix,
-} from "./uploads";
+} from "./uploads.js";
 
 function exportImageName(src: string, uploadPrefix: string): string | null {
   if (!src.startsWith(uploadPrefix)) return null;
@@ -55,6 +51,7 @@ function exportImageMime(name: string, bytes: Buffer): string | null {
   if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
     return bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" : null;
   }
+  if (lower.endsWith(".gif") && bytes.subarray(0, 4).toString() === "GIF8") return "image/gif";
   if (
     lower.endsWith(".webp") &&
     bytes.subarray(0, 4).toString() === "RIFF" &&
@@ -249,29 +246,20 @@ export function sanitizeExportImages(
   } as JSONContent;
 }
 
-/** Parse stored content defensively: invalid JSON or a valid-JSON non-doc
- * (e.g. a persisted `{}`) falls back to an empty document instead of
- * throwing into a 500 — mirroring the editor's own `oncontenterror`
- * contract on the mount path (see `mount-editor.ts`). Uses console.warn as
- * the server breadcrumb (no app logger inside the portable module); callers
- * seeing repeated warnings should surface their own signal. */
-function safeParseContent(content: string): JSONContent {
+/**
+ * The stored string as a tree, or a throw: a `.docx` made from something that could not be
+ * read would be blank and look like a successful export. `''` is the blank document.
+ */
+function parseContent(content: string): JSONContent {
   if (!content) return emptyDoc();
   let parsed: unknown;
   try {
     parsed = JSON.parse(content);
-    // `isContentNode` walks the whole tree, depth-capped — but past the cap it
-    // ACCEPTS the remainder, so a too-deep document still reaches the walkers
-    // below and is truncated there rather than replaced wholesale. Keep the
-    // call inside this try so any other surprise in an attacker-shaped document
-    // still degrades to an empty doc instead of a 500.
-    if (!isContentNode(parsed) || parsed.type !== "doc") {
-      console.warn("Editor: stored content is not a valid document — exporting an empty document.");
-      return emptyDoc();
-    }
-  } catch {
-    console.warn("Editor: stored content is not valid JSON — exporting an empty document.");
-    return emptyDoc();
+  } catch (error) {
+    throw new Error("Cannot export to Word: the content is not valid JSON.", { cause: error });
+  }
+  if (!isContentNode(parsed) || parsed.type !== "doc") {
+    throw new Error("Cannot export to Word: the content is not a valid document.");
   }
   return parsed;
 }
@@ -324,23 +312,13 @@ export async function pageContentToDocx(
   uploadsDir = DEFAULT_UPLOADS_DIR,
   uploadsBase = DEFAULT_UPLOADS_BASE,
 ): Promise<Buffer> {
-  // **What is gated here, and what is not — stated because "the stored-content
-  // audit does not run on this path" reads as a hole and is not one.**
-  //
-  // `hasSafeContentAttributes` is the STORE gate, run by the importer and the KB
-  // save validator. It is deliberately NOT run here, and running it would be
-  // WRONG rather than merely redundant: its image arm is the stricter of the
-  // pair (`data:` is never persisted) and this path's own output IS `data:`
-  // URLs, so auditing after the walkers would reject this function's own
-  // product, and auditing before them would turn "always produce a file" into
-  // a 500. The coverage is the RENDER-side re-gate — `createExportExtensions`
-  // IS `createImportExtensions` — and only the table span has none, so it is
-  // CLAMPED here. See docs/details/editor-docx.md.
-  const parsed = safeParseContent(content);
+  // `hasSafeContentAttributes`, the STORE gate, is deliberately not run: it refuses the
+  // `data:` URLs this path makes itself. The writer gates links and colours where it
+  // writes them. See docs/details/editor-docx.md.
+  const parsed = parseContent(content);
   clampTableSpans(parsed);
   // The SAME base the importer wrote with, or every local `src` fails the
-  // prefix test and the export silently ships without images. `uploadsBase`
-  // was the half of that pair this function could not be told about.
+  // prefix test and the export ships without images.
   const uploadPrefix = uploadsPrefix(uploadsBase);
   const doc = await inlineLocalExportImages(
     sanitizeExportImages(parsed, 0, uploadPrefix),
@@ -355,77 +333,15 @@ export async function pageContentToDocx(
     },
   );
 
-  const html = await docToHtml(doc);
-  const { default: htmlToDocx } = await import("html-to-docx");
-  // html-to-docx's parser crashes on a completely empty body (no element to
-  // convert); an empty KB page still exports as an empty paragraph. The
-  // second arg is the library's header/footer slot (unused → null).
-  const safeTitle = truncateWordTitle(title);
-  // The empty-body fallback is SCOPED to the one failure it names, and that
-  // scoping is the fix. `html-to-docx` throws on a body with no element to
-  // convert, and the caller already handles that case structurally —
-  // `html || '<p></p>'` below guarantees a non-empty body — so the fallback is
-  // scoped to exactly that and every other throw (an abort or an OOM on a large
-  // payload, a parser fault on gated-but-hostile markup, an internal library
-  // error) rejects to the route rather than returning a valid, empty `.docx` at
-  // HTTP 200 with only a `console.warn` to explain it.
-  const EMPTY_BODY_RE = /no element|cannot convert|empty (?:body|document)/i;
-  const run = (source: string): Promise<ArrayBuffer | Blob> =>
-    // The widened return type is the module's own, not `html-to-docx`'s: its
-    // types declare `ArrayBuffer | Blob` but the runtime in Node always yields
-    // a `Buffer`, which the `Buffer.isBuffer` assertion a dozen lines below
-    // re-checks. Naming the union here is what lets the `.catch` below compile
-    // at all — `html-to-docx`'s declared type is not an intersection, so a
-    // rejection handler typed to return one of its members does not fit.
-    htmlToDocx(source, null, { title: safeTitle }) as Promise<ArrayBuffer | Blob>;
-  const buf = await (run(html || "<p></p>").catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    if (!EMPTY_BODY_RE.test(message)) throw error;
-    console.warn("Editor: stored content had no convertible body — exporting an empty document.");
-    return run("<p></p>");
-  }) as unknown as Promise<Buffer>);
-  // This module statically imports `node:fs/promises` and `node:path`, so it
-  // can only run in Node, where `html-to-docx` always resolves a Buffer. The
-  // `instanceof Blob` branch the @types invite is unreachable here — and
-  // `Buffer.from(blobAsArrayBuffer)` would throw a confusing TypeError if it
-  // ever were reached. Assert once, with a message that says which library
-  // changed, instead of two half-guards.
-  if (!Buffer.isBuffer(buf)) {
-    throw new TypeError("html-to-docx did not return a Buffer.");
-  }
+  // Loaded here so `docx` is read only when an export runs.
+  const { buildDocx } = await import("./build-docx.js");
+  const buf = await buildDocx(doc, truncateWordTitle(title));
   if (buf.byteLength > MAX_DOCX_EXPORT_BYTES) {
     // Through the shared `oversizeMessage` builder like every other cap in
-    // the module — a hand-written bare "is too large." with no number in it
-    // is precisely what the builder exists to stop.
+    // the module.
     throw new Error(
       oversizeMessage("Exported Word document", buf.byteLength, MAX_DOCX_EXPORT_BYTES),
     );
   }
   return buf;
-}
-
-async function docToHtml(doc: JSONContent): Promise<string> {
-  // **Nothing here is caught.** The catch has no way to know the tree was valid,
-  // because failing to render IS the evidence that it was not, and nothing on
-  // this path has consulted the STORED-content gate (`hasSafeContentAttributes`,
-  // which `pageContentToDocx`'s own block above explains is deliberately absent
-  // here, and why). A catch would swallow a chunk-load failure from
-  // `@tiptap/html` or from the ~9 dynamic imports `createExportExtensions()`
-  // performs, a `renderHTML` override's throw, and a genuinely corrupt document,
-  // all as "<p></p>".
-  //
-  // Every one of those would produce a VALID, CONTENT-FREE `.docx` at HTTP 200
-  // and lose a whole article without a word. The cost of letting it reject is
-  // that one bad document cannot be exported at all, which is visible, retryable
-  // and reported; the cost of swallowing it is an admin downloading a file with
-  // nothing in it and never knowing.
-  //
-  // An EMPTY page is still exported as an empty paragraph — that is the
-  // caller's `html || '<p></p>'`, below, and it is not a failure.
-  const [{ generateHTML }, { createExportExtensions }] = await Promise.all([
-    import("@tiptap/html"),
-    import("../../extensions"),
-  ]);
-  const extensions = await createExportExtensions();
-  return generateHTML(doc, extensions);
 }

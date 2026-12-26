@@ -18,9 +18,9 @@ import type { Extensions } from "@tiptap/core";
 import { createNodeFromContent, getSchema } from "@tiptap/core";
 import type { Schema } from "@tiptap/pm/model";
 import type { JSONContent } from "@tiptap/core";
-import { hasSafeContentAttributes, isContentShape } from "../safe-content";
-import { describe, malformedImport, normaliseForSchema } from "../schema-repair";
-import { MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from "../constants";
+import { hasSafeContentAttributes, isContentShape } from "../safe-content.js";
+import { describe, malformedImport, normaliseForSchema, wrapLoose } from "../schema-repair.js";
+import { MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from "../constants.js";
 
 let managerPromise: Promise<MarkdownManager> | null = null;
 let schemaPromise: Promise<Schema> | null = null;
@@ -33,7 +33,7 @@ let schemaPromise: Promise<Schema> | null = null;
 let extensionsPromise: Promise<Extensions> | null = null;
 
 function getImportExtensions(): Promise<Extensions> {
-  extensionsPromise ??= import("../extensions")
+  extensionsPromise ??= import("../extensions.js")
     .then((m) => m.createImportExtensions())
     .catch((err) => {
       // Transient failure (chunk load, cold start) must not poison every
@@ -79,6 +79,34 @@ async function getManager(): Promise<MarkdownManager> {
 // `server/word/convert.ts`. The alias itself is the point: it is what makes the
 // markdown route and the .docx route quote the same number.
 export const MAX_MARKDOWN_BYTES = MAX_IMPORT_CONTENT_BYTES;
+
+/** The address of a linked image, as the text link written under it. */
+function linkCaption(href: string, mark: object): JSONContent {
+  return { type: "paragraph", content: [{ type: "text", text: href, marks: [mark as never] }] };
+}
+
+/** Whether `node` is the address written under the image `previous`. */
+export function isImageLinkCaption(node: JSONContent, previous?: JSONContent): boolean {
+  const [text, ...rest] = node.content ?? [];
+  return (
+    previous?.type === "image" &&
+    node.type === "paragraph" &&
+    rest.length === 0 &&
+    !!text?.marks?.some((mark) => mark.type === "link" && mark.attrs?.href === text.text)
+  );
+}
+
+/** An image takes no link, so the address it was linked to goes under it. */
+function captionLinkedImages(node: JSONContent): JSONContent {
+  if (!node.content) return node;
+  const content = node.content.flatMap((child) => {
+    if (child.type !== "image" || !child.marks) return [captionLinkedImages(child)];
+    const { marks, ...image } = child;
+    const link = marks.find((mark) => mark.type === "link");
+    return link ? [image, linkCaption(link.attrs!.href as string, link)] : [image];
+  });
+  return { ...node, content };
+}
 
 /**
  * Convert imported markdown to the stored JSON document. Empty documents
@@ -144,11 +172,17 @@ export async function markdownToPageContent(markdown: string): Promise<string> {
   // callers can report, not as `TypeError: n.content is not iterable` from
   // somewhere they have no message for.
   if (!isContentShape(parsed)) throw malformedImport(parsed);
-  const doc = (
-    parsed.content?.length
-      ? { ...parsed, content: parsed.content.flatMap((n) => normaliseForSchema(n, schema)) }
-      : parsed
-  ) as JSONContent;
+  const doc = captionLinkedImages(
+    (parsed.content?.length
+      ? {
+          ...parsed,
+          // A link outlives the code style it cannot share text with.
+          content: wrapLoose(parsed.content, schema).flatMap((n) =>
+            normaliseForSchema(n, schema, "link"),
+          ),
+        }
+      : parsed) as JSONContent,
+  );
   if (doc.content && doc.content.length > 0) {
     try {
       createNodeFromContent(doc, schema, { errorOnInvalidContent: true });

@@ -8,6 +8,9 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Added
 
+- `checkStoredContent(json)` in `@ja/editor/content`: whether the editor would load a stored
+  string, for checking a database before an upgrade. Resolves to `null` or an `Error` with the
+  `oncontenterror` message.
 - Props `disabled`, `id`, `name` (submits the JSON with the surrounding form), `required`,
   `aria-describedby`, `aria-invalid` and `class`.
 - `EditorHandle.isEmpty()` and `focus()`. `setValue` also accepts `null`.
@@ -29,6 +32,14 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Breaking
 
+- Word export uses the `docx` library. Replace the `html-to-docx` peer dependency with
+  `docx` `^9.21.0` (`pnpm remove html-to-docx && pnpm add docx`). `docx` needs Node 22 or
+  later. `jszip` is still needed.
+- `pageContentToDocx` now throws for a string that is not a stored document (invalid JSON,
+  HTML, `{}`), for an unknown mark, and for a table over 1000 columns or 50,000 grid cells.
+  It used to return a blank `.docx` for the first. Handle the rejection where you call it.
+- Exported `.docx` files look different: A4 paper with 2.54 cm margins, the `docx` library's
+  heading styles, and code, quotes and task boxes drawn as described in the README.
 - The `@ja/ui` peer is `^0.6.0`, which renames every colour token to `--color-*` / `--shadow-*`.
   The editor reads the new names, so it does not work with an older kit. An app that overrode an
   old kit token to restyle the editor renames it, using the table in the kit's CHANGELOG (0.6.0).
@@ -193,6 +204,23 @@ Fixed:
 
 ### Fixed
 
+- Word import lost merged table cells. They are restored where the imported table lines up
+  with the original.
+- Markdown and Word import dropped the address of a link around inline code or an image. A
+  link now stays on the code, which loses its code style, and the address of a linked image is
+  written as a link under it.
+- `@ja/editor/content`, `/pure` and the `/server/*` entries failed in plain Node with
+  `ERR_MODULE_NOT_FOUND`. They load without a bundler now.
+- Markdown and Word import failed on the whole file when an image with a relative, `data:` or
+  `//host` address stood on its own or in a quote. The image becomes its description.
+- Markdown and Word import dropped the cells a table row had beyond its header, which a merged
+  header cell in a Word table produces. The table is widened instead; one that would pass
+  50,000 cells that way is refused. Converting pasted Markdown keeps them too.
+- Word export left out content without an error: task lists, a second paragraph or nested
+  list in a list item, an image in a quote, a table in a list item. It also lost italic
+  under bold, underline under italic, strikethrough, inline code, text colour, highlight,
+  dividers, list start numbers and code line breaks. All are written now. A local GIF is
+  embedded, and an image that cannot be embedded is named instead of removed.
 - Pressing End while the slash menu opens no longer leaves the last row partly hidden.
 - Inserting a table row or column no longer logs a ProseMirror "TextSelection endpoint" warning.
 - Typing just after an image was uploaded could replace it.

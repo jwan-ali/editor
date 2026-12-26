@@ -967,8 +967,8 @@ describe("mayHaveCodeBlock", () => {
     // Otherwise the probe could be perfect and unused — which is the shape the
     // unconditional import had.
     const src = readSource(resolve(import.meta.dirname, "extensions.ts"));
-    expect(src).toMatch(/withCodeBlocks\s*\?\s*import\('\.\/code-block-highlight'\)/);
-    expect(src).not.toMatch(/^\t\timport\('\.\/code-block-highlight'\),$/m);
+    expect(src).toMatch(/withCodeBlocks\s*\?\s*import\('\.\/code-block-highlight\.js'\)/);
+    expect(src).not.toMatch(/^\t\timport\('\.\/code-block-highlight\.js'\),$/m);
   });
 
   it("keeps the code block NODE when the chunk is declined", () => {

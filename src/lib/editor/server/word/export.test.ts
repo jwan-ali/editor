@@ -11,8 +11,8 @@ import {
   hasSafeContentAttributes,
 } from "../../safe-content";
 
-// The export is a pure serialization: stored JSON → HTML (the editor's own
-// headless renderer) → WordprocessingML via html-to-docx. These tests pin the
+// The export is a pure serialization: stored JSON → WordprocessingML
+// (`build-docx.ts`, whose own tests cover what is written). These tests pin the
 // contract at the .docx boundary — the buffer is a real zip whose
 // word/document.xml carries the stored text and structure.
 
@@ -32,7 +32,7 @@ async function mediaParts(buf: Buffer): Promise<string[]> {
 /**
  * Every text part of the package, concatenated — the whole `.docx` boundary.
  *
- * `html-to-docx` puts a link's destination in `word/_rels/document.xml.rels` as
+ * A link's destination is in `word/_rels/document.xml.rels` as
  * the hyperlink relationship's `Target`, NOT in `word/document.xml`, which holds
  * only `r:id`. An assertion about an href written against `document.xml` is
  * vacuously true for every href, hostile or not — which is the trap the two
@@ -203,45 +203,24 @@ describe("pageContentToDocx", () => {
     expect(buf.byteLength).toBeGreaterThan(1000);
   });
 
-  it("falls back to an empty document for invalid JSON instead of throwing", async () => {
-    const buf = await pageContentToDocx("not-json{{{", "Broken");
-    expect(buf.subarray(0, 2).toString()).toBe("PK");
-    const zip = await JSZip.loadAsync(buf);
-    expect(zip.file("word/document.xml")).not.toBeNull();
-  });
-
-  it("falls back for malformed nested content instead of throwing", async () => {
-    const buf = await pageContentToDocx(
-      JSON.stringify({ type: "doc", content: { unexpected: true } }),
-      "Broken",
-    );
-    expect(buf.subarray(0, 2).toString()).toBe("PK");
-  });
-
-  it("falls back for a malformed MARK instead of throwing inside ProseMirror", async () => {
-    // The exporter's shape gate must CALL the shared predicate: a node carrying
-    // `marks: [null]` passed a RESTATED copy of the shape check that was
-    // missing the `marks` line, and then threw `RangeError: Invalid input for
-    // Mark.fromJSON` inside ProseMirror, uncaught.
-    //
-    // That is a 500 on the export route, and this route's own contract is that
-    // every degradation on it is a REPAIR. A 500 is the one response this module
-    // stopped choosing.
-    const buf = await pageContentToDocx(
-      JSON.stringify({
-        type: "doc",
-        content: [{ type: "paragraph", content: [{ type: "text", text: "x", marks: [null] }] }],
-      }),
-      "Broken",
-    );
-    expect(buf.subarray(0, 2).toString()).toBe("PK");
-  });
-
-  it("falls back to an empty document for valid-JSON non-docs", async () => {
-    const buf = await pageContentToDocx("{}", "Broken");
-    expect(buf.subarray(0, 2).toString()).toBe("PK");
-    const zip = await JSZip.loadAsync(buf);
-    expect(zip.file("word/document.xml")).not.toBeNull();
+  it.each([
+    ["invalid JSON", "not-json{{{", /not valid JSON/],
+    ["an HTML string", "<p>hello</p>", /not valid JSON/],
+    ["a non-document", "{}", /not a valid document/],
+    ["a malformed tree", '{"type":"doc","content":{"unexpected":true}}', /not a valid document/],
+    [
+      "a malformed mark",
+      '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"x","marks":[null]}]}]}',
+      /not a valid document/,
+    ],
+    ["an unknown node", '{"type":"doc","content":[{"type":"callout"}]}', /unknown node "callout"/],
+    [
+      "an unknown mark",
+      '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"x","marks":[{"type":"blink"}]}]}]}',
+      /unknown mark "blink"/,
+    ],
+  ])("refuses %s instead of exporting a blank or partial file", async (_name, content, message) => {
+    await expect(pageContentToDocx(content, "Broken")).rejects.toThrow(message);
   });
 
   it("survives a pathologically nested document instead of overflowing the stack", async () => {
@@ -290,11 +269,8 @@ describe("pageContentToDocx", () => {
  * effect with a visible artifact in the output (a `word/media/` part), so an
  * image is the only marker of how deep the walk got.
  *
- * **The wrapper is load-bearing and is not a style choice.** The pinned
- * `html-to-docx` drops an `<img>` inside a `<blockquote>` at ANY depth, so a
- * blockquote fixture would have asserted the CONVERTER's quirk and passed no
- * matter what the walkers did. `bulletList > listItem` renders its images, and
- * the cap then shows as a clean step: media at 50 nested lists, none at 51.
+ * The cap counts tree levels, and `bulletList > listItem` is two of them, so the cap
+ * shows as a clean step: media at 50 nested lists, none at 51.
  *
  * What this pair does NOT claim: that swapping the two walkers would fail it.
  * The ordering claim is a static one, in the docstring at
@@ -331,7 +307,6 @@ describe("the export depth cap degrades rather than refuses", () => {
     // The document rendered — truncated, not refused, which is this path's policy
     // and the reason the truncation arms exist at all.
     expect(buf.subarray(0, 2).toString()).toBe("PK");
-    expect(buf.length).toBeGreaterThan(19782);
     expect(await mediaParts(buf), "the truncating walker runs before the embedding one").toEqual(
       [],
     );
@@ -357,15 +332,11 @@ describe("the export depth cap degrades rather than refuses", () => {
  * STORE gate, its image arm excludes `data:` (inline base64 is never
  * persisted), and this path's own output IS `data:` URLs. Auditing after the
  * walkers would reject this function's output; auditing before them would
- * reject documents saved before the arms existed, turning "always produce a
- * file" into a 500.
+ * reject documents saved before the arms existed.
  *
- * So the coverage is the RENDER-side re-gate, and it runs because
- * `createExportExtensions` is `createImportExtensions`. A claim about
- * `generateHTML` is only worth making if something can see it at the `.docx`
- * boundary.
- */
-describe("what the export path actually gates", () => {
+ * So each value is gated where the writer writes it, and these read the result
+ * at the `.docx` boundary.
+ */ describe("what the export path actually gates", () => {
   const linkDoc = (attrs: Record<string, unknown>) =>
     JSON.stringify({
       type: "doc",
@@ -377,10 +348,9 @@ describe("what the export path actually gates", () => {
       ],
     });
 
-  it("re-gates link attributes through the shared extension set", async () => {
-    // `SafeLink`'s render gate, reached from `generateHTML` — not from an audit
-    // walk, which is the whole point of the narrowed claim. Read across the whole
-    // package because the href lands in the hyperlink relationship's `Target`.
+  it("gates a link's attributes where it writes them", async () => {
+    // The writer's own gate, not an audit walk. Read across the whole package
+    // because the href lands in the hyperlink relationship's `Target`.
     const pkg = await packageText(
       await pageContentToDocx(
         linkDoc({ href: "javascript:alert(1)", class: "ed-panel", target: "evilframe" }),
@@ -394,8 +364,7 @@ describe("what the export path actually gates", () => {
     expect(pkg).toContain("click");
     // The negative control, and the half that makes the assertions above mean
     // something: a safe href is still exported, so this is a gate and not the
-    // converter dropping every link. `Target=""` is what a REJECTED href looks
-    // like, so the control's non-empty `Target` is the difference.
+    // writer dropping every link.
     expect(
       await packageText(
         await pageContentToDocx(linkDoc({ href: "https://example.com/a" }), "Links"),
@@ -423,15 +392,9 @@ describe("what the export path actually gates", () => {
 
   it("clamps the one attribute the store gate refuses and no render gate covers", async () => {
     // The residual, asserted rather than described. `MAX_TABLE_SPAN` exists
-    // because `@tiptap/extension-table` loops per spanned column with no
-    // `renderHTML` to gate it — and `html-to-docx` is the same shape here, so
-    // an unclamped five-million span is what OOM'd the test worker. That is
-    // why `pageContentToDocx` runs `clampTableSpans` rather than leaning on a
-    // docstring.
-    //
-    // 250 000 rather than five million on purpose: unclamped it still produces
-    // a ~9 MB package, so a regression fails this assertion instead of taking
-    // the whole run down with an out-of-memory abort.
+    // because a span is work per column, both in `@tiptap/extension-table` and
+    // in the writer's grid. That is why `pageContentToDocx` runs
+    // `clampTableSpans` rather than leaning on a docstring.
     const spanDoc = (colspan: unknown) =>
       JSON.stringify({
         type: "doc",
@@ -454,98 +417,20 @@ describe("what the export path actually gates", () => {
   });
 });
 
-/**
- * A chunk-load failure must REJECT, not degrade to an empty document.
- *
- * `docToHtml` hoists `import('@tiptap/html')` and `import('../../extensions')`
- * out of its `try` for exactly this reason — a stale deploy, offline CDN or
- * version skew is not "malformed content", and swallowing it returns a valid,
- * empty-looking .docx with a 200 and loses the whole page silently.
- *
- * Asserted as a REJECTION, because the broken code produced a perfectly valid
- * buffer: nothing about the returned file says "the chunk failed", which is
- * what makes this a silent-data-loss bug rather than a visible one.
- */
-describe("the DOCX converter catch is scoped to the failure it names", () => {
-  // The defect: `convert()` caught EVERY `html-to-docx` throw and returned a
-  // valid, EMPTY `.docx` at HTTP 200 — an abort or OOM on a large payload, a
-  // parser fault on gated-but-hostile markup, an internal library error. The docs
-  // claimed the fallback was scoped to the empty-body crash, and the code said
-  // "any throw".
-  it("propagates a fault that is not the named empty-body one", async () => {
+describe("a failure in the Word library", () => {
+  it("rejects instead of exporting an empty page", async () => {
     vi.resetModules();
-    vi.doMock("html-to-docx", () => ({
-      default: () => Promise.reject(new Error("RangeError: Invalid string length")),
+    vi.doMock("./build-docx", () => ({
+      buildDocx: () => Promise.reject(new Error("RangeError: Invalid string length")),
     }));
     try {
       const { pageContentToDocx: fresh } = await import("./export");
-      await expect(
-        fresh(JSON.stringify(doc), "Install Guide"),
-        "the caller sees a real failure, not a one-paragraph .docx",
-      ).rejects.toThrow(/Invalid string length/);
+      await expect(fresh(JSON.stringify(doc), "Install Guide")).rejects.toThrow(
+        /Invalid string length/,
+      );
     } finally {
-      vi.doUnmock("html-to-docx");
+      vi.doUnmock("./build-docx");
       vi.resetModules();
     }
-  });
-
-  it("still degrades on the named empty-body failure", async () => {
-    // The other half: the fallback must remain reachable for the one cause it
-    // exists for, so a future reader cannot "simplify" it away.
-    let calls = 0;
-    vi.resetModules();
-    vi.doMock("html-to-docx", () => ({
-      default: () => {
-        calls++;
-        return calls === 1
-          ? Promise.reject(new Error("No element found"))
-          : Promise.resolve(Buffer.from("PK\u0005\u0006", "binary"));
-      },
-    }));
-    try {
-      const { pageContentToDocx: fresh } = await import("./export");
-      await expect(fresh(JSON.stringify(doc), "Install Guide")).resolves.toBeTruthy();
-      expect(calls).toBe(2);
-    } finally {
-      vi.doUnmock("html-to-docx");
-      vi.resetModules();
-    }
-  });
-});
-
-describe("a failed extension-set load rejects instead of exporting an empty page", () => {
-  it("pageContentToDocx propagates the failure", async () => {
-    // Fail the extension set's own dynamic imports, which is the arm that was
-    // still inside the try. `extensions.ts` is reached through a dynamic
-    // `import()`, so `vi.doMock` on the resolved module is what intercepts it.
-    vi.resetModules();
-    vi.doMock("../../extensions", () => ({
-      createExportExtensions: () => Promise.reject(new Error("chunk load failed")),
-    }));
-    try {
-      const { pageContentToDocx: fresh } = await import("./export");
-      await expect(
-        fresh(JSON.stringify(doc), "Install Guide"),
-        "the caller sees a real failure, not a one-paragraph .docx",
-      ).rejects.toThrow(/chunk load failed/);
-    } finally {
-      vi.doUnmock("../../extensions");
-      vi.resetModules();
-    }
-  });
-
-  it("a GENUINE render error on a valid tree still degrades", async () => {
-    // The other half of the rule, and the reason the fix is not "remove the
-    // try": a valid document that the renderer cannot handle is a different
-    // fault, and the existing suite's `pageContentToDocx` cases are what
-    // already cover it — this asserts the degradation is still reachable so a
-    // future reader does not widen the hoist into the renderer too.
-    // A fresh module graph: the case above mocked `extensions`, and an already
-    // loaded `./export` would still see that mock.
-    vi.resetModules();
-    const { pageContentToDocx: fresh } = await import("./export");
-    const zip = await JSZip.loadAsync(await fresh(JSON.stringify(doc), "Install Guide"));
-    const xml = await zip.file("word/document.xml")!.async("string");
-    expect(xml).toContain("Install Guide");
   });
 });

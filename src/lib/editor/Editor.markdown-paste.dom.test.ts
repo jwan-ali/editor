@@ -191,6 +191,15 @@ describe("a plain-text paste that looks like Markdown", () => {
     expect(kinds(m.doc())).toContain("heading");
   });
 
+  it("keeps the cells a row has beyond its header", async () => {
+    const m = await open();
+    m.paste("| a |\n|---|\n| one | two |");
+    m.convert();
+    expect(() => m.editor.state.doc.check()).not.toThrow();
+    expect(m.editor.getText()).toContain("two");
+    expect(kinds(m.doc()).filter((kind) => kind === "tableHeader")).toHaveLength(2);
+  });
+
   // The schema takes neither as the parser hands them over.
   it.each([
     ["bold around code", "**`x`**", "x"],

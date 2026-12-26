@@ -1,0 +1,233 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "heading",
+      "attrs": { "textAlign": "center", "level": 2 },
+      "content": [{ "type": "text", "text": "Heading" }]
+    },
+    {
+      "type": "paragraph",
+      "attrs": { "textAlign": "right" },
+      "content": [
+        {
+          "type": "text",
+          "marks": [
+            {
+              "type": "link",
+              "attrs": {
+                "href": "https://example.com/a?b=1&c=2",
+                "target": "_self",
+                "rel": "noopener",
+                "class": "kept",
+                "title": "A title"
+              }
+            },
+            { "type": "textStyle", "attrs": { "color": "#ef4444" } },
+            { "type": "bold" },
+            { "type": "italic" },
+            { "type": "strike" },
+            { "type": "underline" },
+            { "type": "highlight", "attrs": { "color": "#fde68a" } }
+          ],
+          "text": "all marks"
+        },
+        { "type": "hardBreak" },
+        { "type": "text", "marks": [{ "type": "code" }], "text": "code" },
+        { "type": "text", "text": "  spaces\tand a tab  é ✓ 😀 <b> & \" \\" }
+      ]
+    },
+    { "type": "paragraph", "attrs": { "textAlign": null } },
+    {
+      "type": "blockquote",
+      "content": [
+        {
+          "type": "paragraph",
+          "attrs": { "textAlign": null },
+          "content": [{ "type": "text", "text": "quoted" }]
+        }
+      ]
+    },
+    {
+      "type": "bulletList",
+      "content": [
+        {
+          "type": "listItem",
+          "content": [
+            {
+              "type": "paragraph",
+              "attrs": { "textAlign": null },
+              "content": [{ "type": "text", "text": "bullet" }]
+            },
+            {
+              "type": "paragraph",
+              "attrs": { "textAlign": null },
+              "content": [{ "type": "text", "text": "second paragraph" }]
+            },
+            {
+              "type": "orderedList",
+              "attrs": { "start": 5, "type": "a" },
+              "content": [
+                {
+                  "type": "listItem",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "attrs": { "textAlign": null },
+                      "content": [{ "type": "text", "text": "nested" }]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "taskList",
+      "content": [
+        {
+          "type": "taskItem",
+          "attrs": { "checked": true },
+          "content": [
+            {
+              "type": "paragraph",
+              "attrs": { "textAlign": null },
+              "content": [{ "type": "text", "text": "done" }]
+            }
+          ]
+        },
+        {
+          "type": "taskItem",
+          "attrs": { "checked": false },
+          "content": [
+            {
+              "type": "paragraph",
+              "attrs": { "textAlign": null },
+              "content": [{ "type": "text", "text": "open" }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "codeBlock",
+      "attrs": { "language": "typescript" },
+      "content": [{ "type": "text", "text": "const a = 1;\n\n\tindented();" }]
+    },
+    { "type": "horizontalRule" },
+    {
+      "type": "image",
+      "attrs": {
+        "src": "/uploads/a.png",
+        "alt": "Alt text",
+        "title": "Image title",
+        "width": 320,
+        "height": 200
+      }
+    },
+    {
+      "type": "table",
+      "content": [
+        {
+          "type": "tableRow",
+          "content": [
+            {
+              "type": "tableHeader",
+              "attrs": { "colspan": 2, "rowspan": 1, "colwidth": [100, 200], "align": "center" },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "attrs": { "textAlign": null },
+                  "content": [{ "type": "text", "text": "merged" }]
+                }
+              ]
+            },
+            {
+              "type": "tableHeader",
+              "attrs": { "colspan": 1, "rowspan": 1, "colwidth": [150], "align": null },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "attrs": { "textAlign": null },
+                  "content": [{ "type": "text", "text": "third" }]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "tableRow",
+          "content": [
+            {
+              "type": "tableCell",
+              "attrs": { "colspan": 1, "rowspan": 2, "colwidth": [100], "align": null },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "attrs": { "textAlign": null },
+                  "content": [{ "type": "text", "text": "tall" }]
+                }
+              ]
+            },
+            {
+              "type": "tableCell",
+              "attrs": { "colspan": 1, "rowspan": 1, "colwidth": [200], "align": "right" },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "attrs": { "textAlign": null },
+                  "content": [{ "type": "text", "text": "b" }]
+                }
+              ]
+            },
+            {
+              "type": "tableCell",
+              "attrs": { "colspan": 1, "rowspan": 1, "colwidth": [150], "align": null },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "attrs": { "textAlign": null },
+                  "content": [{ "type": "text", "text": "c" }]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "tableRow",
+          "content": [
+            {
+              "type": "tableCell",
+              "attrs": { "colspan": 1, "rowspan": 1, "colwidth": [200], "align": null },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "attrs": { "textAlign": null },
+                  "content": [{ "type": "text", "text": "d" }]
+                }
+              ]
+            },
+            {
+              "type": "tableCell",
+              "attrs": { "colspan": 1, "rowspan": 1, "colwidth": [150], "align": null },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "attrs": { "textAlign": null },
+                  "content": [{ "type": "text", "text": "e" }]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "attrs": { "textAlign": null },
+      "content": [{ "type": "text", "text": "end" }]
+    }
+  ]
+}

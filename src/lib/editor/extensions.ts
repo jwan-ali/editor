@@ -22,12 +22,12 @@
 import { DEV } from "esm-env";
 import type { Extensions, InputRule, MarkdownParseHelpers, MarkdownToken } from "@tiptap/core";
 import type { DOMOutputSpec } from "@tiptap/pm/model";
-import type { EditorProps } from "./types";
-import { isSafeCssColor, MAX_SHAPE_TEST_LENGTH } from "./constants";
-import { markdownAlt, markdownDestination, markdownTitle, safeHrefOrNull } from "./link-url";
-import { withGatedCodeLanguage } from "./code-block-language";
-import { withSafeMarkdown } from "./markdown-code";
-import { markdownReaders } from "./markdown-text";
+import type { EditorProps } from "./types.js";
+import { isSafeCssColor, MAX_SHAPE_TEST_LENGTH } from "./constants.js";
+import { markdownAlt, markdownDestination, markdownTitle, safeHrefOrNull } from "./link-url.js";
+import { withGatedCodeLanguage } from "./code-block-language.js";
+import { withSafeMarkdown } from "./markdown-code.js";
+import { keepExtraCells, keepImageLinks, markdownReaders } from "./markdown-text.js";
 import {
   isSafeColwidth,
   isSafeImageSource,
@@ -35,11 +35,11 @@ import {
   isStorableImageSource,
   TABLE_ALIGNMENTS,
   TEXT_ALIGNMENTS,
-} from "./safe-content";
+} from "./safe-content.js";
 // NOT `editor-menus#warnOnce`: that module pulls the whole lucide icon set in,
 // and `editor-menus` itself reaches `table-handles` → this file, so importing it
 // here is a cycle. `defer.ts` is dependency-free and owns the DEV-only gate.
-import { reportDegradation } from "./state/defer";
+import { reportDegradation } from "./state/defer.js";
 
 type AnyExtension = Extensions[number];
 
@@ -464,7 +464,7 @@ function baseExtensions(
     ...(codeBlock === null
       ? [withGatedCodeLanguage(parts.CodeBlock, mergeAttributes)]
       : [codeBlock]),
-    safeTable(parts.Table),
+    safeTable(keepExtraCells(parts.Table)),
     safeTableCell(parts.TableCell, "td", mergeAttributes),
     safeTableCell(parts.TableHeader, "th", mergeAttributes),
     parts.TableRow,
@@ -485,7 +485,7 @@ async function loadSharedParts() {
     { CodeBlock },
   ] = await Promise.all([
     import("@tiptap/starter-kit"),
-    import("./safe-link"),
+    import("./safe-link.js"),
     import("@tiptap/extension-image"),
     import("@tiptap/extension-table"),
     import("@tiptap/extension-task-list"),
@@ -756,8 +756,8 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
     import("@tiptap/extension-color"),
     import("@tiptap/extension-highlight"),
     import("@tiptap/extension-find-and-replace"),
-    withCodeBlocks ? import("./code-block-highlight") : Promise.resolve(null),
-    withSlash ? import("./slash-command.svelte") : Promise.resolve(null),
+    withCodeBlocks ? import("./code-block-highlight.js") : Promise.resolve(null),
+    withSlash ? import("./slash-command.svelte.js") : Promise.resolve(null),
   ]);
 
   // The non-`common` grammars (powershell/dockerfile/nginx) load in the
@@ -838,10 +838,10 @@ async function createServerExtensions(): Promise<Extensions> {
   return [
     // The server set gets PLAIN `CodeBlock` — no lowlight, no node view — and
     // that is where the `language` gate has to live: the server path has no
-    // node view, so `generateHTML` here ran upstream's `renderHTML` and
+    // node view, so a host's `generateHTML` runs upstream's `renderHTML` and
     // interpolated the stored string straight into a class attribute, where a
     // space splits the class list and `.ed-panel` is a bare, unscoped
-    // `position: fixed; z-index: 70` selector. `pageContentToDocx` never calls
+    // `position: fixed; z-index: 70` selector. `generateHTML` never calls
     // `hasSafeContentAttributes`, so nothing else on this path audits the
     // attribute either.
     //
@@ -852,7 +852,7 @@ async function createServerExtensions(): Promise<Extensions> {
     // rather than imported by `code-block-language.ts`, which is what keeps
     // that file off the eager host barrel.
     ...baseExtensions(
-      shared,
+      { ...shared, SafeLink: keepImageLinks(shared.SafeLink) },
       withGatedCodeLanguage(CodeBlock, core.mergeAttributes),
       core.mergeAttributes,
     ),

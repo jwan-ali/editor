@@ -33,7 +33,7 @@
    `--ed-on-tint`.
 
    The inline style carries its own `var(--ed-on-tint, #171717)` fallback because
-   `generateHTML()` output also reaches the server DOCX export and any host
+   `generateHTML()` output also reaches server renders and any host
    rendering a bare fragment with no stylesheet, where the token is undeclared.
    Dark mode therefore needs no branch here: the ink over an authored pastel is
    constant across themes, which is why it is one token and not two. */

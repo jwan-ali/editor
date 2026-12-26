@@ -26,11 +26,12 @@ import JSZip from "jszip";
 import { randomBytes } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { markdownToPageContent } from "../to-json";
+import { markdownToPageContent } from "../to-json.js";
+import { restoreMergedCells } from "./table-merges.js";
 
-import { MAX_IMAGE_BYTES, MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from "../../constants";
-import { SAFE_IMAGE_MIME_RE } from "../../safe-content";
-import { DEFAULT_UPLOADS_BASE, DEFAULT_UPLOADS_DIR, uploadsPrefix } from "./uploads";
+import { MAX_IMAGE_BYTES, MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from "../../constants.js";
+import { SAFE_IMAGE_MIME_RE } from "../../safe-content.js";
+import { DEFAULT_UPLOADS_BASE, DEFAULT_UPLOADS_DIR, uploadsPrefix } from "./uploads.js";
 
 /** Cap for the input buffer: a whole .docx is re-encoded via Buffer and can
  * otherwise consume an unreasonable amount of memory, so reject oversized
@@ -433,6 +434,7 @@ export async function docxToPageContent(
     const markdown = helpers.htmlToMarkdown(result.value);
     assertByteLimit(markdown, MAX_DOCX_CONTENT_BYTES, "Converted Word document");
     content = await markdownToPageContent(markdown);
+    content = restoreMergedCells(content, result.value, helpers.decodeEntities);
     assertByteLimit(content, MAX_DOCX_CONTENT_BYTES, "Converted Word document");
     // `extractTitle` is INSIDE the guarded block, and that is the whole point
     // of its position. It calls the HOST-INJECTED `helpers.decodeEntities`, so a

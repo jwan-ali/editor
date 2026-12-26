@@ -1,6 +1,6 @@
 import type { AnyExtension, JSONContent, MarkdownRendererHelpers } from "@tiptap/core";
-import { codeFence } from "./markdown-code";
-import { safeCodeLanguage } from "./safe-content";
+import { codeFence } from "./markdown-code.js";
+import { safeCodeLanguage } from "./safe-content.js";
 
 /**
  * Upstream's own attribute merge, as an INJECTED value.

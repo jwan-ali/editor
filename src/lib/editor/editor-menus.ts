@@ -1,12 +1,12 @@
 import { DEV } from "esm-env";
 import type { Component } from "svelte";
 import type { Editor } from "@tiptap/core";
-import { mergeOrSplit, TABLE_BAND, tableHandleCommands } from "./table-handles";
-import { isRenderableHref, openInNewTab } from "./link-url";
-import { reportDegradation } from "./state/defer";
-import { copyText } from "./clipboard";
-import { PALETTE_LABELS, type PaletteId } from "./constants";
-import { deleteImageAtElement, editorMount, focusedChain, selectElement } from "./menu-dom";
+import { mergeOrSplit, TABLE_BAND, tableHandleCommands } from "./table-handles.js";
+import { isRenderableHref, openInNewTab } from "./link-url.js";
+import { reportDegradation } from "./state/defer.js";
+import { copyText } from "./clipboard.js";
+import { PALETTE_LABELS, type PaletteId } from "./constants.js";
+import { deleteImageAtElement, editorMount, focusedChain, selectElement } from "./menu-dom.js";
 import {
   ArrowDown,
   ArrowLeft,

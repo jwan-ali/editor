@@ -6,7 +6,7 @@ import type { Node as ProseNode, Schema, Slice } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { repairPastedSlice } from "./paste-guard";
 import { hasSafeContentAttributes } from "./safe-content";
-import { normaliseForSchema } from "./schema-repair";
+import { normaliseForSchema, wrapLoose } from "./schema-repair";
 
 /** The parser slows down faster than the text grows: about 3s here, in Chromium. */
 const MAX_OFFER_LENGTH = 100_000;
@@ -83,20 +83,6 @@ export function pastedRange(
     to = step.mapping.map(to, -1);
   }
   return from < to ? { from, to } : null;
-}
-
-/** Neighbouring inline nodes where only blocks may go, as one paragraph. */
-function wrapLoose(nodes: JSONContent[], schema: Schema): JSONContent[] {
-  const blocks: JSONContent[] = [];
-  let loose: JSONContent[] | null = null;
-  for (const node of nodes) {
-    if (!schema.nodes[node.type ?? ""]?.isInline) {
-      blocks.push(node);
-      loose = null;
-    } else if (loose) loose.push(node);
-    else blocks.push({ type: "paragraph", content: (loose = [node]) });
-  }
-  return blocks;
 }
 
 /**

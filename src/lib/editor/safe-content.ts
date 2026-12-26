@@ -11,8 +11,8 @@
 // of the link pipe, the span work bound, the type gate and the depth cap.
 
 import type { JSONContent } from "@tiptap/core";
-import { isSafeCssColor } from "./constants";
-import { isFetchableImageUrl, isSafeHref } from "./link-url";
+import { isSafeCssColor } from "./constants.js";
+import { isFetchableImageUrl, isSafeHref } from "./link-url.js";
 
 /** Cell `align` values a table cell may carry. */
 export const TABLE_ALIGNMENTS: ReadonlySet<string> = new Set(["left", "center", "right"]);
@@ -130,7 +130,7 @@ export const MAX_CONTENT_WALK_DEPTH = 100;
 /** The largest `colspan` / `rowspan` a table cell may carry — NOT a style
  * preference but a work bound: `TableView.updateColumns` runs
  * `for (let j = 0; j < colspan; j++)` reading `node.attrs.colspan` directly, on every
- * render and in the DOCX exporter's `createColGroup`.
+ * render; in the DOCX export a span becomes grid columns.
  *
  * Exported because the ceiling is a shared answer: the walk rejects above it,
  * {@link clampTableSpans} degrades to it, and `extensions.ts` clamps on the way out. */

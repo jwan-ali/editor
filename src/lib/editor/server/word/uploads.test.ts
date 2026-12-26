@@ -80,7 +80,7 @@ describe("the WebLARS uploads mount has one home", () => {
     // would also pass if one file deleted its use of the constant entirely.
     for (const file of ["convert.ts", "export.ts"]) {
       const src = readSource(join(HERE, file));
-      expect(src, `${file} must import from ./uploads`).toMatch(/from '\.\/uploads'/);
+      expect(src, `${file} must import from ./uploads`).toMatch(/from '\.\/uploads\.js'/);
     }
   });
 });

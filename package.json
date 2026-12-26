@@ -93,12 +93,11 @@
     "@sveltejs/kit": "^2.70.3",
     "@sveltejs/package": "^2.5.7",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
-    "@types/html-to-docx": "^1.8.1",
     "@types/jsdom": "^28.0.3",
     "@types/node": "^26.6.4",
     "@types/turndown": "^5.0.6",
+    "docx": "^9.21.0",
     "happy-dom": "^20.14.5",
-    "html-to-docx": "^1.8.0",
     "jsdom": "^30.0.1",
     "jszip": "^3.10.1",
     "mammoth": "^1.12.1",
@@ -114,7 +113,7 @@
   "peerDependencies": {
     "@ja/ui": "^0.6.0",
     "@lucide/svelte": "^1",
-    "html-to-docx": "^1.8.0",
+    "docx": "^9.21.0",
     "jszip": "^3.10.1",
     "mammoth": "^1.12.1",
     "svelte": "^5"
@@ -126,7 +125,7 @@
     "mammoth": {
       "optional": true
     },
-    "html-to-docx": {
+    "docx": {
       "optional": true
     }
   }

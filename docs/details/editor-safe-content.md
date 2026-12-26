@@ -110,11 +110,11 @@ written next to one of them covers one of them.** A gate inside
 `createCodeBlockNodeView` — so it covers the node view's class and **neither of
 the other two sinks**:
 
-| Sink                             | Path                                     | Reachable from the node view? |
-| -------------------------------- | ---------------------------------------- | ----------------------------- |
-| node view's `code.className`     | `code-block-highlight.ts`                | yes                           |
-| `renderHTML`'s `class`           | client extension **and** the DOCX export | **no**                        |
-| `renderMarkdown`'s ` ``` ` fence | `getMarkdown()` (`.md` export)           | **no**                        |
+| Sink                             | Path                                    | Reachable from the node view? |
+| -------------------------------- | --------------------------------------- | ----------------------------- |
+| node view's `code.className`     | `code-block-highlight.ts`               | yes                           |
+| `renderHTML`'s `class`           | client extension **and** `generateHTML` | **no**                        |
+| `renderMarkdown`'s ` ``` ` fence | `getMarkdown()` (`.md` export)          | **no**                        |
 
 Neither is overridable from the node view, because the node view is not in those
 code paths. `@tiptap/extension-code-block` declares `language` with
@@ -188,17 +188,13 @@ four are audited here and re-gated at the render end, and the same sink the
 
 `.ed-panel` is the bare, unscoped `position: fixed; z-index: 70` selector in
 `editor-floating.css`, so a stored `class` plants a full-screen overlay inside
-the document — on the client mount and on the DOCX export.
+the document — on the client mount and in a host's `generateHTML` output.
 
-**The export path runs the RENDER-side gates and deliberately not the STORE
-gate**, and the distinction is stated rather than left to be inferred:
-`hasSafeContentAttributes` is the store's arm and its image arm refuses `data:`,
-while the export path's own output IS `data:` URLs, so auditing after the walkers
-would reject that function's own product, and auditing before them would turn
-"always produce a file" into a 500 for documents saved before the arms existed.
-The gates that DO run there are the shared `createExportExtensions` re-gates — the
-same ones the importer's renderer uses, on the same document shape, for the same
-reason. See [editor-docx.md](editor-docx.md) for the export path's own contract.
+**The export path does not run the STORE gate**, and the distinction is stated
+rather than left to be inferred: `hasSafeContentAttributes` is the store's arm and
+its image arm refuses `data:`, while the export path's own output IS `data:` URLs.
+The Word writer gates each value where it writes it; see
+[editor-docx.md](editor-docx.md) for the table of those gates.
 
 `rel` is the second attribute with teeth: `mergeAttributes` gives the STORED
 attribute priority over `options.HTMLAttributes`, so a stored
@@ -287,8 +283,8 @@ because `resizable` defaults to `false` and `Table.addNodeView` returns it
 whenever it is false. So a stored `{"colspan": 5000000}` is about 10 kB of JSON,
 comfortably inside the 10 MB `MAX_PAGE_CONTENT_BYTES` cap, on a cell whose
 content is the schema-valid `block+` — and it allocates five million `<col>` nodes
-on every reader's mount and on every DOCX export of the page. The DOCX
-exporter's `createColGroup` runs the same loop.
+on every reader's mount. In the DOCX export a span becomes columns of the
+writer's grid, which has its own bound.
 
 Three gates, because the sinks genuinely differ and none of them is sufficient
 alone:
@@ -296,7 +292,7 @@ alone:
 | Gate                         | Where                                                           | Covers                                                                      |
 | ---------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `MAX_TABLE_SPAN` in the walk | the store — 3 KB routes, importer                               | nothing new can be STORED                                                   |
-| `clampTableSpans`            | `stored-document.ts`'s ingest, `server/word/export.ts`'s export | the first paint, `setValue`, pre-audit documents, and the DOCX exporter     |
+| `clampTableSpans`            | `stored-document.ts`'s ingest, `server/word/export.ts`'s export | the first paint, `setValue`, pre-audit documents, and the DOCX export       |
 | `safeTable`, `safeTableCell` | `extensions.ts`                                                 | `renderHTML`: `getHTML()`, a host's `generateHTML`, a paste past the others |
 
 `clampTableSpans` is deliberately NOT depth-capped, unlike the audit: the client
@@ -335,11 +331,22 @@ two places a span can be bounded there.
 ## Refused documents
 
 Loading must not change a stored document without saying so, because the next save makes the
-change permanent. `stored-document.ts` therefore refuses a string that is not JSON, is not a
+change permanent. The editor therefore refuses a string that is not JSON, is not a
 `doc`, has a node or mark the schema does not know, breaks a content rule, or holds a value in a
 field the schema would drop (an unknown attribute or key; `null` holds nothing). ProseMirror's own
 `nodeFromJSON` + `check` covers all but the last. An empty string, and a `doc` with no content and
 no other key, are empty documents.
+
+The rules are in `load-check.ts`. `stored-document.ts` applies them in the editor, and
+`checkStoredContent` (`@ja/editor/content`) applies them for a server, against the server
+extension set. So the two schemas must stay the same, and `stored-format.dom.test.ts` holds
+them to it.
+
+**The stored format is pinned** by that test: the schema's nodes, marks, attributes, defaults and
+mark order, and `testing/stored-format.json`, a document using all of them that must load and
+save unchanged. A failure means stored documents could stop loading or change on save. There is
+no migration step, so removing or renaming anything needs one written first. The test covers the
+tiptap version installed here; an app can resolve a newer `^3.30.1`.
 
 A refused string is held: `getValue()` returns it unchanged, the editor shows an empty document,
 and nothing can edit it. `editable: false` stops typing only, so the `edDocumentLock` extension
@@ -410,8 +417,7 @@ anything else, and `@tiptap/extension-text-align` interpolates into `style`. So
 without type-checking mark attrs — and each then throws out of `Link.renderHTML`.
 That is not the `[tiptap error]: Invalid content` the mount path recognises, so it
 surfaces as the permanent "The editor failed to load." panel with a Retry that
-re-runs the same failing mount, and the DOCX export swallows the same throw and
-returns an empty document with a 200. `isSafeStringAttr` is the one gate, and a
+re-runs the same failing mount. `isSafeStringAttr` is the one gate, and a
 coercion buys exactly one case — a link mark with no `href` at all, which
 `String(undefined ?? '')` turns into `''` and `isSafeHref('')` rejects anyway — so
 the type gate rejects nothing legitimate.
@@ -453,8 +459,8 @@ carrying `marks: [null]` otherwise passes every shape check in the module:
 - The DOCX exporter's `isContentNode` CALLS the shared check, and its own copy
   omitted the `marks` line altogether — so a stored document with a malformed mark
   passed the exporter's gate and then threw `RangeError: Invalid input for
-  Mark.fromJSON` inside ProseMirror, uncaught, on a route whose own contract is
-  that every degradation on it is a REPAIR.
+  Mark.fromJSON` inside ProseMirror, uncaught, with nothing saying which module
+  refused it.
 - The markdown importer's `normaliseMarks` dereferences `m.type` on an assumption
   the shape check must carry, so without the shared check the same input escapes
   as a raw `TypeError` from OUTSIDE the `try` that exists to convert third-party

@@ -908,7 +908,7 @@ describe("the render-side gate covers every codeBlock.language sink", () => {
 
   it("renderHTML drops a hostile class, on the server/DOCX extension set", async () => {
     // The path with no node view to fall back on: `createExportExtensions`
-    // installs plain `CodeBlock` and `pageContentToDocx` never calls
+    // installs plain `CodeBlock` and `generateHTML` never calls
     // `hasSafeContentAttributes`.
     const { createExportExtensions } = await import("./extensions");
     const { generateHTML } = await import("@tiptap/html");

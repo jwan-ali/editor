@@ -4,12 +4,12 @@
 //
 // See docs/details/editor-urls-and-content.md.
 
-import { FILE_PROTOCOL, SAFE_PROTOCOLS } from "./constants";
-import { clickTransientAnchor } from "./menu-dom";
+import { FILE_PROTOCOL, SAFE_PROTOCOLS } from "./constants.js";
+import { clickTransientAnchor } from "./menu-dom.js";
 import type { Editor, JSONContent } from "@tiptap/core";
 
-import { focusedChain } from "./menu-dom";
-import { reportDegradation } from "./state/defer";
+import { focusedChain } from "./menu-dom.js";
+import { reportDegradation } from "./state/defer.js";
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

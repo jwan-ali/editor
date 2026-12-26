@@ -7,7 +7,8 @@ import { Plugin } from "@tiptap/pm/state";
 import { createClientExtensions, createImportExtensions } from "./extensions";
 import { wireEditorInstance } from "./mount-editor";
 import { markdownToPageContent } from "./server/to-json";
-import { schemaFault } from "./stored-document";
+import { checkStoredContent } from "./content";
+import { schemaFault } from "./load-check";
 import type { EditorHandle } from "./types";
 
 // A real editor through the real mount: what a host saves after it loads.
@@ -218,6 +219,29 @@ describe.each(REFUSED)("a stored string with %s", (_, stored) => {
     expect(editor.getText()).toBe("");
     expect(fns.getValue()).toBe(stored);
     expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it("is refused by checkStoredContent with the editor's message", async () => {
+    const { onContentError } = await mount(stored);
+    expect((await checkStoredContent(stored))?.message).toBe(onContentError.mock.calls[0]![0]);
+  });
+});
+
+describe("checkStoredContent", () => {
+  it.each([null, "", "  ", '{"type":"doc"}', '{"type":"doc","content":[]}'])(
+    "passes the empty value %j",
+    async (stored) => expect(await checkStoredContent(stored)).toBeNull(),
+  );
+
+  it("says what the schema refused", async () => {
+    const refusal = await checkStoredContent(doc({ type: "callout" }));
+    expect((refusal!.cause as Error).message).toMatch(/callout/);
+  });
+
+  it("passes a table span the editor repairs on load", async () => {
+    const cell = { type: "tableCell", attrs: { colspan: 5_000_000 }, content: [para()] };
+    const table = { type: "table", content: [{ type: "tableRow", content: [cell] }] };
+    expect(await checkStoredContent(doc(table))).toBeNull();
   });
 });
 

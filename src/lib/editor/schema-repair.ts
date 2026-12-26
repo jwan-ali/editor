@@ -4,7 +4,21 @@
 
 import type { JSONContent } from "@tiptap/core";
 import type { Fragment, MarkType, Node, NodeType, Schema } from "@tiptap/pm/model";
-import { MAX_CONTENT_WALK_DEPTH, isContentShape, safeCodeLanguage } from "./safe-content";
+import { MAX_CONTENT_WALK_DEPTH, isContentShape, safeCodeLanguage } from "./safe-content.js";
+
+/** Neighbouring inline nodes where only blocks may go, as one paragraph. */
+export function wrapLoose(nodes: JSONContent[], schema: Schema): JSONContent[] {
+  const blocks: JSONContent[] = [];
+  let loose: JSONContent[] | null = null;
+  for (const node of nodes) {
+    if (!schema.nodes[node.type ?? ""]?.isInline) {
+      blocks.push(node);
+      loose = null;
+    } else if (loose) loose.push(node);
+    else blocks.push({ type: "paragraph", content: (loose = [node]) });
+  }
+  return blocks;
+}
 
 /**
  * Normalise the markdown parser's JSON to the editor's schema, structurally.
@@ -15,8 +29,8 @@ import { MAX_CONTENT_WALK_DEPTH, isContentShape, safeCodeLanguage } from "./safe
  * for ordinary markdown. The fix is to normalise rather than to stop
  * validating: both rules are read FROM THE SCHEMA.
  *
- * `keep` names a mark that wins over one that excludes it: a paste keeps `link`
- * over `code`, which the import drops.
+ * `keep` names a mark that wins over one that excludes it: the import and the paste
+ * conversion keep `link` over `code`.
  *
  * The shape gate is the FIRST line, before this function touches the node.
  * See docs/details/editor-docx.md.
@@ -52,12 +66,14 @@ export function normaliseForSchema(
   // guessed at here.
   if (!nodeType || !node.content) return [node];
 
+  // A refused image leaves its description as text, where the parser had a block.
+  const children = nodeType.inlineContent ? node.content : wrapLoose(node.content, schema);
   const kept: JSONContent[] = [];
   const hoisted: JSONContent[] = [];
   // Built ONCE, not per child: `nodeType` is fixed for the whole loop, so the
   // minimal valid content is too. See `minimalContentOf`.
   const minimal = minimalContentOf(nodeType);
-  for (const raw of node.content) {
+  for (const raw of children) {
     // A child can itself split, so each PIECE is placed independently: what a
     // grandchild hoisted out of the child has to be tested against THIS node,
     // not against the child it left.

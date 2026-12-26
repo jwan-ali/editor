@@ -5,7 +5,7 @@ import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { Node as ProseNode } from "@tiptap/pm/model";
 import type { createLowlight } from "lowlight";
-import { createTimeout } from "./state/defer";
+import { createTimeout } from "./state/defer.js";
 
 /** The pause in editing after which an auto-detected block is detected again. */
 export const CODE_REDETECT_DELAY_MS = 500;

@@ -3,7 +3,7 @@
 
 import { DEV } from "esm-env";
 import type { Editor } from "@tiptap/core";
-import { isFetchableImageUrl } from "./link-url";
+import { isFetchableImageUrl } from "./link-url.js";
 import {
   MAX_IMAGE_BYTES,
   IMAGE_INSERT_FAILED_MESSAGE,
@@ -17,12 +17,12 @@ import {
   UPLOAD_NOT_CONFIGURED_MESSAGE,
   imageTooLargeMessage,
   imageUploadHttpMessage,
-} from "./constants";
-import { SAFE_IMAGE_MIME_RE } from "./safe-content";
-import { liveEditor } from "./panel-focus";
-import { lastResortMount } from "./menu-dom";
-import { createInsertAnchor, type InsertAnchor } from "./insert-anchor";
-import { callHostCallback, createTimeout } from "./state/defer";
+} from "./constants.js";
+import { SAFE_IMAGE_MIME_RE } from "./safe-content.js";
+import { liveEditor } from "./panel-focus.js";
+import { lastResortMount } from "./menu-dom.js";
+import { createInsertAnchor, type InsertAnchor } from "./insert-anchor.js";
+import { callHostCallback, createTimeout } from "./state/defer.js";
 
 /**
  * Upload outcome: `{ url }` on success, `{ error }` on failure.

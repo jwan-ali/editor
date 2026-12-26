@@ -8,9 +8,9 @@
 
 import { claimEscape } from "@ja/ui";
 import type { Editor } from "@tiptap/core";
-import { composedActiveElement, focusedChain, isDetached } from "./menu-dom";
-import { isComposing } from "./roving";
-import { fireAndForget, reportDegradation } from "./state/defer";
+import { composedActiveElement, focusedChain, isDetached } from "./menu-dom.js";
+import { isComposing } from "./roving.js";
+import { fireAndForget, reportDegradation } from "./state/defer.js";
 
 /** Selectors already reported as matching nothing — one report per selector, not
  * one per panel open. */

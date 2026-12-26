@@ -2,9 +2,9 @@
 // ProseMirror JSON; markdown is a one-way serialization (`editor.getMarkdown()`),
 // so exporting is a pure download — nothing round-trips back through markdown.
 
-import { safeFilenameBase, stripOwnExtension } from "./filename";
-import { clickTransientAnchor } from "./menu-dom";
-import { deferOnce } from "./state/defer";
+import { safeFilenameBase, stripOwnExtension } from "./filename.js";
+import { clickTransientAnchor } from "./menu-dom.js";
+import { deferOnce } from "./state/defer.js";
 
 /** How long the blob URL lives before revocation (Firefox/mobile need a tick). */
 export const REVOKE_OBJECT_URL_MS = 1000;

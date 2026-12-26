@@ -5,21 +5,21 @@ import type {
   MarkdownRendererHelpers,
   MarkdownToken,
 } from "@tiptap/core";
-import { FILE_PROTOCOL } from "./constants";
+import { FILE_PROTOCOL } from "./constants.js";
 import {
   isRenderableHref,
   markdownDestination,
   markdownLinkText,
   markdownTitle,
   safeHrefOrNull,
-} from "./link-url";
+} from "./link-url.js";
 import {
   effectiveLinkTarget,
   safeLinkClass,
   safeLinkRel,
   safeLinkTarget,
   SAFE_LINK_REL,
-} from "./safe-content";
+} from "./safe-content.js";
 
 // The link mark, with the RENDER-path gates installed.
 //

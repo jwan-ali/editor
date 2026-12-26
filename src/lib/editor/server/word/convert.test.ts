@@ -384,6 +384,9 @@ describe("docxToPageContent", () => {
   });
 });
 
+const bodyOf = async (buf: Buffer) =>
+  (await JSZip.loadAsync(buf)).file("word/document.xml")!.async("string");
+
 describe("DOCX export past-cap degradation", () => {
   // `isContentNode` is a SHAPE check and must NOT answer `false` past the cap,
   // which `safeParseContent` turned into `emptyDoc()` — so the truncation arms
@@ -398,18 +401,17 @@ describe("DOCX export past-cap degradation", () => {
   const TOKEN = "DEEP-BODY-TOKEN";
 
   it("truncates rather than vanishing — the policy both docstrings describe", async () => {
-    const content = JSON.stringify(
-      nest(MAX_CONTENT_WALK_DEPTH + 20, {
-        type: "paragraph",
-        content: [{ type: "text", text: TOKEN }],
-      }),
-    );
-    const buf = await pageContentToDocx(content, "T");
-    // Not empty: the outer skeleton survived, so this is a degraded render
-    // rather than a wholesale replacement.
-    expect(buf.length).toBeGreaterThan(19782);
-    // …and the body past the cap is gone, which is the truncation.
-    expect(buf.toString("latin1")).not.toContain(TOKEN);
+    const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
+    const deep = nest(MAX_CONTENT_WALK_DEPTH + 20, paragraph(TOKEN));
+    const content = JSON.stringify({
+      type: "doc",
+      content: [paragraph("SHALLOW-SIBLING"), ...deep.content],
+    });
+    const xml = await bodyOf(await pageContentToDocx(content, "T"));
+    // What sits inside the cap survives…
+    expect(xml).toContain("SHALLOW-SIBLING");
+    // …and the body past it is gone, which is the truncation.
+    expect(xml).not.toContain(TOKEN);
   });
 
   it("still exports a shallow document in full", async () => {
@@ -417,26 +419,10 @@ describe("DOCX export past-cap degradation", () => {
       type: "doc",
       content: [{ type: "paragraph", content: [{ type: "text", text: TOKEN }] }],
     });
-    expect((await pageContentToDocx(content, "T")).toString("latin1")).toContain(TOKEN);
+    expect(await bodyOf(await pageContentToDocx(content, "T"))).toContain(TOKEN);
   });
 
-  it("REJECTS a render failure rather than degrading to an empty document", async () => {
-    // The third degradation path, and the only undocumented one.
-    //
-    // `docToHtml` caught `generateHTML`'s throw and returned `'<p></p>'`,
-    // justified by a comment saying it fires "only for a genuine render error
-    // on a valid tree". **That distinction is not available at that point** —
-    // the catch cannot know the tree was valid, because failing to render IS
-    // the evidence that it was not, and `hasSafeContentAttributes` is never
-    // called on the export path at all.
-    //
-    // So it swallowed a chunk-load failure, a `renderHTML` override's throw and
-    // a corrupt document alike, each as a valid, CONTENT-FREE `.docx` at HTTP
-    // 200.
-    //
-    // An unknown node type reaches `generateHTML` intact (the shape check
-    // accepts any `{type}`), which is what makes this a BEHAVIOURAL fence
-    // rather than a shape one.
+  it("REJECTS an unknown node rather than degrading to an empty document", async () => {
     await expect(
       pageContentToDocx(
         JSON.stringify({ type: "doc", content: [{ type: "totallyUnknownNode" }] }),
@@ -446,8 +432,7 @@ describe("DOCX export past-cap degradation", () => {
   });
 
   it("an EMPTY page still exports, so the fence above cannot be satisfied by refusing everything", async () => {
-    // The accept direction (audit lesson §3). `html-to-docx`'s parser crashes on
-    // an empty body, and an empty KB page is not a failure.
+    // The accept direction (audit lesson §3): an empty KB page is not a failure.
     const buf = await pageContentToDocx(JSON.stringify({ type: "doc" }), "T");
     expect(buf.length).toBeGreaterThan(0);
   });
@@ -456,8 +441,9 @@ describe("DOCX export past-cap degradation", () => {
     // The shape check has to keep doing its job — the cap is the only place
     // it was relaxed, and only for DEPTH, never for shape.
     for (const bad of [{}, { type: "doc", content: "nope" }, { type: "doc", attrs: 5 }]) {
-      const buf = await pageContentToDocx(JSON.stringify(bad), "T");
-      expect(buf.length).toBe(19782);
+      await expect(pageContentToDocx(JSON.stringify(bad), "T")).rejects.toThrow(
+        /not a valid document/,
+      );
     }
   });
 });

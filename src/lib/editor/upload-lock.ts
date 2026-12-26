@@ -4,7 +4,7 @@
 // docs/details/editor-upload.md.
 
 import type { Editor } from "@tiptap/core";
-import { PICKER_OPEN_MESSAGE, UPLOAD_IN_FLIGHT_MESSAGE } from "./constants";
+import { PICKER_OPEN_MESSAGE, UPLOAD_IN_FLIGHT_MESSAGE } from "./constants.js";
 
 export type UploadLockPhase = "pick" | "upload";
 

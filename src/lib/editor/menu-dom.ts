@@ -8,7 +8,7 @@
 // boundary, which `marksAt` includes, so extending the mark range covers it.
 
 import type { Editor } from "@tiptap/core";
-import { reportDegradation } from "./state/defer";
+import { reportDegradation } from "./state/defer.js";
 
 /** Anchor → document position, or null when detached. Shared by both helpers so
  * the `posAtDOM` try/catch lives once. Any throw maps to null: a stale anchor

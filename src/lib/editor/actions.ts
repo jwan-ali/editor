@@ -8,8 +8,8 @@
 // tests can drive it with a stub. See docs/details/editor-public-surface.md.
 
 import type { Editor } from "@tiptap/core";
-import { isSafeCssColor } from "./constants";
-import { liveEditor } from "./panel-focus";
+import { isSafeCssColor } from "./constants.js";
+import { liveEditor } from "./panel-focus.js";
 import {
   actionAllowedInReadonly,
   contextActionFailedMessage,
@@ -17,11 +17,11 @@ import {
   missingContextTypeWarning,
   warnOnce,
   type MenuTargetType,
-} from "./editor-menus";
-import type { ContextMenuActionCtx } from "./editor-menus";
+} from "./editor-menus.js";
+import type { ContextMenuActionCtx } from "./editor-menus.js";
 
-import { focusedChain } from "./menu-dom";
-import { reportDegradation } from "./state/defer";
+import { focusedChain } from "./menu-dom.js";
+import { reportDegradation } from "./state/defer.js";
 /** Dispatch + read seam as a bound prop: void callbacks report `true`/`false`,
  * value callbacks propagate their value (`false` when no editor was ready).
  * One type for the components that take it as a prop, and for

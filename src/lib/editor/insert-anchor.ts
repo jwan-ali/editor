@@ -4,7 +4,7 @@
 import { DEV } from "esm-env";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
-import { focusedChainIfFocused } from "./menu-dom";
+import { focusedChainIfFocused } from "./menu-dom.js";
 
 export type InsertAnchor = {
   /** Insert at the anchor; a second call inserts after the first image. */

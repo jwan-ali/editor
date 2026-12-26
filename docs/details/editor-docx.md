@@ -20,6 +20,7 @@ inside a `paragraph`/`heading` (WordPress's `text\n![img](url)` with no blank
 line), or `{bold, code}` / `{bold, bold}` on one text run. Each of those shapes
 makes the validator refuse a document a real post produced, with
 `Imported markdown produced invalid editor content`. So the repair
+wraps text that stands where a block goes (a refused image's description),
 hoists a child the parent cannot contain out to a sibling, drops a text block
 the hoist emptied, and resolves a mark set — each rule read from the schema
 (`NodeType.checkContent`, the mark spec's `excludes`, and a parent-child match
@@ -87,19 +88,17 @@ contract.
 
 **Past the cap the exporter's shape check must ACCEPT the remainder, and returning
 `false` is the whole bug.** `isContentNode` is a shape check, so a `false` there is
-not a local degradation — `safeParseContent` turns it into `emptyDoc()`, which makes
-the truncation arms in `sanitizeExportImages` / `inlineLocalExportImages`
-unreachable for the one case they exist for. A document nested 99 blockquotes deep
-then exports as a valid, 200-OK, completely empty `.docx`, and a 500 on the export
-route is the one response this module does not choose.
+not a local degradation — `parseContent` refuses the whole document, and the
+truncation arms in `sanitizeExportImages` become unreachable for the one case they
+exist for. Truncation is the one place the export leaves text out without saying so:
+a document that deep is one the store gate already rejects.
 
 **The structural lines are the SHARED shape check, and they are SHARED rather than
 restated.** `isContentShape` in `safe-content.ts` answers the same question, and
 the exporter CALLS it. The `marks` ENTRIES are part of that check: a stored document
 carrying `marks: [null]` would otherwise pass this gate and then throw
-`RangeError: Invalid input for Mark.fromJSON` inside ProseMirror, uncaught, on a
-route whose own contract is "every degradation on this path is a repair". Two
-walkers over one JSON therefore cannot disagree about the same malformed input.
+`RangeError: Invalid input for Mark.fromJSON` inside ProseMirror. Two walkers over
+one JSON therefore cannot disagree about the same malformed input.
 
 ## The docx entry count is rejected from the TRAILER, before anything parses
 
@@ -167,23 +166,15 @@ import — and covers the trailing-slash normalisation.
 
 The `.docx` import rejects oversized inputs, preflights ZIP expansion, caps
 images and content, and skips unsupported images rather than embedding data-URI
-fallbacks. The export strips remote image sources, embeds bounded local uploads,
-and falls back to an empty document for malformed trees. **That fallback is
-scoped, and the scoping is the point:** the renderer (`docToHtml`) catches
-NOTHING, so a failed chunk load for `@tiptap/html` or for
-`createExportExtensions()`'s dynamic imports rejects to the route (a 500)
-rather than quietly returning a valid, empty-looking `.docx` with a 200. The one
-catch that remains is around `html-to-docx` and names the single failure it
-covers — a body with no element to convert, which the caller already handles
-structurally with `html || '<p></p>'`. Every other throw rejects to the route.
+fallbacks. The export strips remote image sources and embeds bounded local uploads.
+**It throws rather than hand back a blank or partial file**: for a string that is not
+JSON or not a document, for an unknown node or mark, for a table too large to lay
+out (`MAX_TABLE_GRID_CELLS`), and for any failure inside the library. `''` is the
+blank document and exports.
 
-Import and export share one `createServerExtensions()` factory (two named
-aliases) so the server schema cannot drift between the two paths. The import
-extension set includes the styling delta (color/highlight/align are preserved,
-not stripped); the export set uses plain `CodeBlock` (same `language` attr as the
-client's highlight block, so code round-trips without server grammars) — with
-the render-side `withGatedCodeLanguage` wrapper applied to it, so the export
-path is gated on the same predicate the client mount is.
+The import's extension set includes the styling delta (color/highlight/align are
+preserved, not stripped). The export uses no extensions: `build-docx.ts` reads the
+stored JSON itself (below).
 
 There is no rewiring seam behind the `export` keywords on the budget constants
 and the two archive guards in `convert.ts` (nor `MAX_MARKDOWN_BYTES` /
@@ -200,31 +191,61 @@ built by the shared `oversizeMessage()` in `constants.ts` (the cap is passed, no
 read, so a message can never quote a different number than the guard it sits
 behind).
 
-**The export path runs the RENDER-side gates and deliberately not the STORE
-gate.** `hasSafeContentAttributes` is the store's arm and its image arm refuses
-`data:`, while the export path's own output IS `data:` URLs — so auditing after
-the walkers would reject that function's own product, and auditing before them
-would turn "always produce a file" into a 500 for documents saved before the
-arms existed. The gates that DO run there are the shared `createExportExtensions`
-re-gates — the same ones the importer's renderer uses, on the same document
-shape, for the same reason.
+**The export path does not run the STORE gate.** `hasSafeContentAttributes` is the
+store's arm and its image arm refuses `data:`, while the export path's own output IS
+`data:` URLs — so auditing after the walkers would reject that function's own
+product, and auditing before them would refuse documents saved before the arms
+existed. The writer gates each value where it writes it, with the same predicates the
+editor renders with:
 
-**Those re-gates run because `createExportExtensions` IS `createImportExtensions`.**
-`generateHTML` walks the same extension set the client editor renders with, so
-`SafeLink`'s `isAllowedUri` plus its per-attribute `renderHTML` arms (`href`,
-`target`, `rel`, `class`), `safeColor` on a `textStyle`/`highlight`,
-`safeTableCell`'s re-derivation from `TABLE_ALIGNMENTS`, the `TEXT_ALIGNMENTS`
-filter on `textAlign` and `withGatedCodeLanguage` all execute here exactly as they
-do on a reader's mount. Only `sanitizeExportImages`'s image-`src` allowlist is
-this path's own, and it is narrower than the render gate by design.
+| Stored value                  | Gate                                                  |
+| ----------------------------- | ----------------------------------------------------- |
+| link `href`                   | `safeRenderableHrefOrNull`; a refused link is text    |
+| `textStyle`, highlight colour | `cssColorToHex`; only six hex digits come out         |
+| `textAlign`, cell `align`     | `TEXT_ALIGNMENTS`, `TABLE_ALIGNMENTS`                 |
+| `colwidth`                    | `isSafeColwidth`                                      |
+| image `src`                   | `sanitizeExportImages`, narrower than the render gate |
 
-**The table span is CLAMPED on this path, not only gated at render.**
-`MAX_TABLE_SPAN` bounds
-`@tiptap/extension-table`'s `TableView.updateColumns` on the client, and
-`html-to-docx` is the same shape on this path: measured against the pinned
-converter, a cell's span drives its per-column table work LINEARLY (2 → 21 kB,
-20 000 → 681 kB), so `colspan: 5000000` — eight digits of stored JSON — asks for a
-~170 MB package. `clampTableSpans` is the SAME repair the editor mount applies, so
-this is one predicate answering one question at two ends of the pipe. See
-[editor-safe-content.md](editor-safe-content.md) for the sink table and the
-`colspan` work bound.
+Link `class`, `rel`, `target` and a code block's `language` are not written at all.
+
+**The table span is CLAMPED on this path.** `clampTableSpans` is the SAME repair the
+editor mount applies. Spans also multiply in the writer's grid, so it stops at
+`MAX_TABLE_GRID_CELLS`; see
+[editor-safe-content.md](editor-safe-content.md) for the `colspan` work bound.
+
+## Merged cells
+
+The import goes through Markdown, which has no merged cells, so `table-merges.ts` puts them
+back from the converter's HTML. Tables are matched by position, and one is changed only when
+its rows and cell texts (letters and digits) line up, the cells it drops are empty padding,
+and the spans fill a rectangle. Otherwise it stays as imported, with every cell. A table
+inside a table turns the step off for the file, and a row holding only merged cells is left
+out, with the spans over it shortened.
+
+It depends on the host's `htmlToMarkdown` writing one Markdown row per table row.
+
+## The Word writer
+
+`server/word/build-docx.ts` turns the stored tree into a `.docx` with the `docx`
+library, loaded only when an export runs. It writes from the JSON, not from HTML: an
+HTML converter in the middle dropped task lists, second paragraphs in list items and
+several marks without an error.
+
+The rule is that **nothing stored is left out silently**. `build-docx.test.ts` puts
+every block in every container and every pair of marks on one run, and fails when the
+editor's schema gains a node or mark the writer has not met. What Word cannot take is
+replaced by words or a near equivalent:
+
+- A task's box is the text `☒` or `☐`, so it survives a re-import.
+- An image with no bytes to embed (remote, missing, over a cap) is
+  `[Image: alt or title]`.
+- A highlight colour Word cannot take (`lab()` and newer) becomes yellow; such a text
+  colour is left black.
+- A code block's language and a link's title are not written.
+
+**WebP** is embedded although the library declares no content type for it, so
+`declareWebp` adds one to the package. Older versions of Word cannot display WebP.
+
+`image-size.ts` reads each image's format and size from its header, and `css-color.ts`
+turns a stored CSS colour into hex. A character XML cannot hold is removed: one is
+enough for Word to refuse the file.

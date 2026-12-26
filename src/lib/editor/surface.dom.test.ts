@@ -1186,6 +1186,8 @@ describe("eager tiptap graph", () => {
     const reachable = staticallyReachableFrom("index.ts");
     expect(reachable.size).toBeGreaterThan(10);
     expect(reachable.has("mount-editor.ts")).toBe(true);
+    // Reached only through a `./menu-dom.js` specifier, so the walk maps those.
+    expect(reachable.has("menu-dom.ts")).toBe(true);
     // The second: the walk really does follow a STATIC edge and not a
     // dynamic one. `mount-editor.ts` reaches `extensions.ts` only through
     // `import('./extensions')`, so it must NOT be in the barrel's static graph.
@@ -1379,14 +1381,19 @@ function staticRelativeSpecifiers(source: string): string[] {
  * Resolve one relative specifier to a module-relative file, or `null` when it
  * names nothing the walker can read.
  *
- * A specifier is written the way a bundler reads it: `./x` means the file
- * `x` in the same directory, with the extension it was written with (the
- * module writes `./safe-content` and `./Editor.svelte` both). A directory
- * resolves to its `index.ts`.
+ * `./x.js` names the source `x.ts`, which is how the files a server imports are
+ * written (`node-imports.test.ts`); the rest write `./x` or `./Editor.svelte`. A
+ * directory resolves to its `index.ts`.
  */
 function resolveRelativeModule(root: string, fromDir: string, specifier: string): string | null {
   const base = resolve(root, fromDir, specifier);
-  const candidates = [base, `${base}.ts`, `${base}.svelte`, join(base, "index.ts")];
+  const candidates = [
+    base,
+    base.replace(/\.js$/, ".ts"),
+    `${base}.ts`,
+    `${base}.svelte`,
+    join(base, "index.ts"),
+  ];
   for (const candidate of candidates) {
     if (existsSync(candidate) && statSync(candidate).isFile()) {
       return relative(root, candidate);
@@ -1540,10 +1547,10 @@ describe("no relative import escapes the module", () => {
     for (const { rel, source } of walkModule([".ts", ".svelte"], { includeServer: true })) {
       for (const { spec } of relativeSpecifiers(source)) {
         const abs = resolve(dirname(join(ROOT, rel)), spec);
-        // This module writes extensionless (`from './panel-focus'`), so a
-        // bare path that only resolves once the extension is supplied is
-        // normal, not a typo.
-        if (!existsSync(abs) && !existsSync(`${abs}.ts`)) missing.push(`${rel} -> '${spec}'`);
+        // Some specifiers leave the extension out and some name the built `.js`
+        // of a `.ts` source. Neither is a typo.
+        const found = [abs, `${abs}.ts`, abs.replace(/\.js$/, ".ts")].some((p) => existsSync(p));
+        if (!found) missing.push(`${rel} -> '${spec}'`);
       }
     }
     expect(missing).toEqual([]);

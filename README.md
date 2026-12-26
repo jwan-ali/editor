@@ -51,6 +51,21 @@ A string the editor cannot load unchanged (unknown node, mark or attribute, brok
 JSON), or one that makes `setValue` throw, is not edited: the editor shows an empty, locked
 document, `oncontenterror` fires, and `getValue()` returns the string as it was.
 
+To find such documents without opening them, for example before an upgrade, check the stored
+strings on your server:
+
+```ts
+import { checkStoredContent } from "@ja/editor/content";
+
+const refusal = await checkStoredContent(row.content);
+if (refusal) console.log(row.id, refusal.message, refusal.cause);
+```
+
+It returns `null` when the editor would load the string, else an `Error` with the message
+`oncontenterror` would get. `null` does not mean the next save is byte-identical (the editor
+fills in default attributes and repairs uneven tables) or that the content is safe (the check
+below).
+
 ### Check content on your server
 
 The editor shows an unsafe URL or style as inert, but `getValue()` still returns what the document
@@ -228,6 +243,10 @@ Switching either on cancels uploads in progress.
 
 ### Markdown limits
 
+Reading Markdown, an image whose address is not allowed becomes its description, and a table
+row with more cells than its header widens the table. A link on inline code replaces the code
+style, and a linked image gets its address as a link under it.
+
 `getMarkdown()` output read by `@ja/editor/server/markdown` keeps text and block types, with
 these exceptions:
 
@@ -244,6 +263,21 @@ these exceptions:
 - A relative link or image address holding a character reference, such as `&copy;`, comes back
   with `%26` for its `&`.
 
+## Word export
+
+```ts
+import { pageContentToDocx } from "@ja/editor/server/word/export";
+
+const buffer = await pageContentToDocx(json, title, uploadsDir, uploadsBase);
+```
+
+`json` is a stored `getValue()`. Every block and every text format is written. Only images
+under `uploadsBase` and inline `data:` images are embedded; any other reads
+`[Image: alt text]`. A task's box is the text `☒` or `☐`. WebP images need a recent Word.
+
+It throws for a string that is not a stored document, for a node or mark the editor does
+not have, and for a table too large to lay out, so handle the rejection in your route.
+
 ## Entry points
 
 | Import                          | Contents                                               |
@@ -253,7 +287,7 @@ these exceptions:
 | `@ja/editor/content`            | Import/export extension sets and stored-content checks |
 | `@ja/editor/server/markdown`    | Markdown to JSON                                       |
 | `@ja/editor/server/word/import` | `.docx` import (needs `jszip`, `mammoth`)              |
-| `@ja/editor/server/word/export` | `.docx` export (needs `jszip`, `html-to-docx`)         |
+| `@ja/editor/server/word/export` | `.docx` export (needs `jszip`, `docx`, Node 22+)       |
 
 ## Theming
 

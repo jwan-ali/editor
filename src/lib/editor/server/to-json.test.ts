@@ -123,23 +123,16 @@ describe("markdownToPageContent", () => {
   // The audit path. `hasSafeContentAttributes` is the last line of defence for
   // a KB write, and the only case exercised above is the byte cap — which
   // fires BEFORE `getManager()` is ever awaited.
-  it("rejects markdown whose parsed content fails the stored-content audit", async () => {
-    // Inline base64 is the shape the audit refuses and the render path allows
-    // (`isSafeImageSource` vs `isStorableImageSource`): it is never persisted,
-    // so it must not survive an import. The image extension's OWN parse gate
-    // catches it first, which is why this surfaces as the schema-validation
-    // throw rather than the audit's — two independent gates, either sufficient.
-    await expect(markdownToPageContent("![x](data:image/png;base64,AAAA)")).rejects.toThrow(
-      /invalid editor content/i,
-    );
-    // A protocol-relative image src: a silent subresource fetch that would
-    // leak the reader's IP and Referer. The markdown parse gate re-checks
-    // `isStorableImageSource` after normalizing specifically so this cannot
-    // slip through the way it would through `isSafeHref` alone.
-    await expect(markdownToPageContent("![x](//evil.example/pixel.png)")).rejects.toThrow(
-      /invalid editor content/i,
-    );
-    // A root-relative src is fine, so the rejections above are the shape gate
+  it("never stores an image address the content audit refuses", async () => {
+    // Inline base64 is never persisted, and a protocol-relative src is a silent
+    // subresource fetch that would leak the reader's IP and Referer. The image
+    // extension's parse gate leaves the description in place of either.
+    for (const src of ["data:image/png;base64,AAAA", "//evil.example/pixel.png"]) {
+      const stored = await markdownToPageContent(`![x](${src})`);
+      expect(stored).not.toContain('"image"');
+      expect(stored).not.toContain(src);
+    }
+    // A root-relative src is fine, so the refusals above are the shape gate
     // and not "images are always refused".
     const ok = JSON.parse(await markdownToPageContent("![x](/uploads/a.png)"));
     expect(ok.content[0].attrs.src).toBe("/uploads/a.png");
@@ -153,7 +146,8 @@ describe("markdownToPageContent", () => {
     // This is the closest reachable proxy without injecting a factory: run a
     // rejection, then a good import, in the same module instance. If the memo
     // were poisoned the second call would reject too.
-    await expect(markdownToPageContent("![x](data:image/png;base64,AAAA)")).rejects.toThrow();
+    // Past `marked`'s own recursion, so it fails inside the parse.
+    await expect(markdownToPageContent(">".repeat(4000))).rejects.toThrow(/nested too deeply/);
     const good = await markdownToPageContent("# still works");
     expect(good).toContain('"heading"');
   });
@@ -303,8 +297,8 @@ describe("structural normalisation", () => {
 
   it("leaves the stored-content audit in force after repairing", async () => {
     // The repair moves nodes and drops marks; it must not weaken the safety
-    // walk, which runs after it. An unsafe image destination still throws.
-    await expect(markdownToPageContent("![x](javascript:alert(1))\n")).rejects.toThrow();
+    // walk, which runs after it. An unsafe image destination is not stored.
+    expect(await markdownToPageContent("![x](javascript:alert(1))\n")).not.toContain("javascript");
   });
 });
 
@@ -575,5 +569,116 @@ describe("a code fence's info string", () => {
       expect(block.type).toBe("codeBlock");
       expect(block.attrs?.language).toBe(language);
     }
+  });
+});
+
+const read = async (markdown: string) =>
+  JSON.parse(await markdownToPageContent(markdown)) as JSONContent;
+
+/** Every text node's text, in order. */
+const words = (node: JSONContent): string[] => [
+  ...(node.text ? [node.text] : []),
+  ...(node.content ?? []).flatMap(words),
+];
+
+/** The cell count of each row of the first table in the tree. */
+const rowWidths = (node: JSONContent): number[] =>
+  node.type === "table"
+    ? node.content!.map((row) => row.content!.length)
+    : (node.content ?? []).flatMap(rowWidths);
+
+describe("a refused image keeps its description", () => {
+  it.each([
+    ["on its own", "![a chart](chart.png)"],
+    ["between paragraphs", "before\n\n![a chart](data:image/png;base64,AAAA)\n\nafter"],
+    ["in a quote", "> ![a chart](//host/chart.png)"],
+    ["in a quote in a list", "- item\n\n  > ![a chart](chart.png)"],
+  ])("%s", async (_name, markdown) => {
+    expect(words(await read(markdown))).toContain("a chart");
+  });
+
+  it("leaves nothing for an image with no description", async () => {
+    expect(words(await read("> ![](chart.png)\n\ntail"))).toEqual(["tail"]);
+  });
+});
+
+describe("a table row with more cells than its header keeps them", () => {
+  it.each([
+    ["on its own", "| a | b |\n|---|---|\n| 1 | 2 | 3 |"],
+    ["without outer pipes", "a | b\n-|-\n1 | 2 | 3"],
+    ["in a quote", "> | a | b |\n> |---|---|\n> | 1 | 2 | 3 |"],
+    ["in a list", "- x\n\n  | a | b |\n  |---|---|\n  | 1 | 2 | 3 |"],
+  ])("%s", async (_name, markdown) => {
+    const doc = await read(markdown);
+    expect(words(doc)).toEqual(expect.arrayContaining(["a", "b", "1", "2", "3"]));
+    expect(rowWidths(doc)).toEqual([3, 3]);
+  });
+
+  it("keeps marks and an escaped pipe in the added cells", async () => {
+    const doc = await read("| a |\n|---|\n| x \\| y | **bold** |\n| z |");
+    expect(words(doc)).toEqual(["a", "x | y", "bold", "z"]);
+    expect(rowWidths(doc)).toEqual([2, 2, 2]);
+    expect(JSON.stringify(doc)).toContain('"marks":[{"type":"bold"}]');
+  });
+
+  it("does not widen for trailing empty cells", async () => {
+    expect(rowWidths(await read("| a |\n|---|\n| 1 |  |  |"))).toEqual([1, 1]);
+  });
+
+  it("refuses a table that widening would blow up", async () => {
+    const markdown = `| a |\n|---|\n|${" x |".repeat(1000)}\n${"| y |\n".repeat(60)}`;
+    await expect(markdownToPageContent(markdown)).rejects.toThrow(/TableTooLarge/);
+  });
+});
+
+const link = (href: string) => ({ type: "link", attrs: expect.objectContaining({ href }) });
+
+describe("a link the content cannot carry", () => {
+  it("stays on inline code, which loses its code style", async () => {
+    const [paragraph] = (await read("**[`x`](https://e.com)**")).content!;
+    expect(paragraph!.content![0]!.marks).toEqual([link("https://e.com"), { type: "bold" }]);
+    expect(paragraph!.content![0]!.text).toBe("x");
+  });
+
+  it("leaves code alone when the address is refused", async () => {
+    const [paragraph] = (await read("[`x`](javascript:alert)")).content!;
+    expect(paragraph!.content![0]!.marks).toEqual([{ type: "code" }]);
+  });
+
+  it.each([
+    ["on its own", "[![a](/x.png)](https://e.com)"],
+    ["in a heading", "# [![a](/x.png)](https://e.com)"],
+    ["in a list", "- [![a](/x.png)](https://e.com)"],
+    ["in a quote", "> [![a](/x.png)](https://e.com)"],
+    ["in a table cell", "| h |\n|---|\n| [![a](/x.png)](https://e.com) |"],
+  ])("is written under a linked image %s", async (_name, markdown) => {
+    const stored = await markdownToPageContent(markdown);
+    const found: JSONContent[] = [];
+    const walk = (node: JSONContent) => {
+      node.content?.forEach((child, i) => {
+        if (child.type === "image") found.push(node.content![i + 1]!);
+        walk(child);
+      });
+    };
+    walk(JSON.parse(stored) as JSONContent);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.content).toEqual([
+      { type: "text", text: "https://e.com", marks: [link("https://e.com")] },
+    ]);
+    expect(stored).not.toContain('"marks":[{"type":"link"}]');
+  });
+
+  it("is not written under an image whose link is refused", async () => {
+    const stored = await markdownToPageContent("[![a](/x.png)](javascript:alert)");
+    expect(stored).toContain('"image"');
+    expect(stored).not.toContain('"link"');
+  });
+
+  it("is not repeated for a refused image, whose description carries it", async () => {
+    const [paragraph, ...rest] = (await read("[![a](x.png)](https://e.com)")).content!;
+    expect(rest).toEqual([]);
+    expect(paragraph!.content).toEqual([
+      { type: "text", text: "a", marks: [link("https://e.com")] },
+    ]);
   });
 });

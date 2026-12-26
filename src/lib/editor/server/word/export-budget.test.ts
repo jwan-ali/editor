@@ -14,7 +14,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // rejected must do none of it.
 //
 // Everything else stays real, so the walk that reaches them is the shipped one.
-// `html-to-docx` is stubbed for the same reason: these tests are about how many
+// The writer is stubbed for the same reason: these tests are about how many
 // images the walker tried to embed, and running the converter would turn each
 // into a second-by-second wait for an answer the walker already decided.
 const readFile = vi.hoisted(() => vi.fn());
@@ -25,8 +25,8 @@ vi.mock("node:fs/promises", async (importOriginal) => ({
   stat,
 }));
 
-const htmlToDocx = vi.hoisted(() => vi.fn(async () => Buffer.from("docx")));
-vi.mock("html-to-docx", () => ({ default: htmlToDocx }));
+const buildDocx = vi.hoisted(() => vi.fn(async () => Buffer.from("docx")));
+vi.mock("./build-docx", () => ({ buildDocx }));
 
 const { pageContentToDocx } = await import("./export");
 const { MAX_DOCX_IMAGES } = await import("./convert");
@@ -52,7 +52,7 @@ describe("DOCX export image probe budget", () => {
     stat.mockReset();
     readFile.mockRejectedValue(Object.assign(new Error("ENOENT"), { code: "ENOENT" }));
     stat.mockRejectedValue(Object.assign(new Error("ENOENT"), { code: "ENOENT" }));
-    htmlToDocx.mockClear();
+    buildDocx.mockClear();
   });
 
   it("caps DISK PROBES when every upload is missing, not just embeds", async () => {

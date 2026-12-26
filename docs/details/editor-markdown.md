@@ -64,6 +64,15 @@ markdown using those is read the same way. A `<br>` in code stays text.
 An empty quote (`>`) or numbered item (`1. `) parses into a node with no content.
 `normaliseForSchema` fills it, where the import used to be refused.
 
+Two things are kept that the parser alone would lose, on import and on paste:
+
+- A refused image address leaves its description as text. Where that is where a block goes, it
+  is wrapped in a paragraph (`wrapLoose`), or the whole document would be refused.
+- A table row with more cells than its header keeps them: `marked` drops them, so
+  `keepExtraCells` widens the table with empty cells. A merged cell in a Word import is one
+  way to get such a row. The merge is not restored, so cells can sit under another column.
+  A table that would widen past 50,000 cells is refused.
+
 ## Pasting Markdown
 
 A paste stays literal ([editor-upload.md](editor-upload.md#paste-and-drop) says why). When it
@@ -93,8 +102,10 @@ the import's repair ([editor-docx.md](editor-docx.md#servertojsonts-normalizes-t
 - An image inside a line, a heading or a table cell becomes a block after it. The editor's
   image is a block with no link, so a linked badge keeps its picture and loses its address.
 - Inline code takes no other mark, so `**` around it is dropped. A link on it stays and the
-  code style goes: the import does the opposite, but here the address is what cannot be typed
-  again.
+  code style goes, as on import: the address is what cannot be typed again.
+
+The import differs on a linked image: it writes the address as a link under the picture
+(`keepImageLinks`, only in the server extension set).
 
 If a conversion still fails, the box stays, says so, and offers only ✕. The text is untouched.
 
