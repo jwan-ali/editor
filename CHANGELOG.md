@@ -85,6 +85,12 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   attributes and keys used to be dropped without a word, so check stored documents before
   upgrading. The `oncontenterror` messages changed, and it no longer fires for an insert
   refused after mount (`onEditorError` does).
+- A `setValue` that throws while applying a document locks the editor the same way, with
+  "Stored content could not be loaded". It used to leave the previous document on screen and
+  editable without telling the host, so the next save could write one record into another.
+- `setValue` starts a new undo history. Ctrl+Z used to bring back the previous document, or insert
+  text deleted from it into the new one. For a change the user can undo, use the editor's commands
+  (`ctx.editor` in an action or slash command) instead.
 - `getValue()` returns `''` only for one blank paragraph. An empty table, heading, list, quote,
   code block, centred paragraph or several blank lines are now saved; they used to be `''`.
 - A pending `onchange` is no longer dropped. It runs at once on unmount, before `setValue`
@@ -138,6 +144,9 @@ Fixed:
 - A pasted code block with a language `hasSafeContentAttributes` refuses no longer keeps it.
 - `setValue('')` clears the document. It used to keep the previous one and report an error, as
   did `setValue` with an invalid string, so a reused editor could save one record into another.
+- `setValue` turned an address written as plain text (`www.example.com`, also `install.sh`) into
+  a link when it ended the first block of text and another block followed. This also brought back
+  links the user had removed. Documents saved after such a load can hold these links.
 - A document with an unknown node used to leave a blank editable editor that saved `''`.
 - Markdown and Word import no longer refuse a whole file over a code fence such as
   `js {1,3}`: the first word is kept if it is a valid language, else none.

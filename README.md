@@ -30,13 +30,13 @@ editor renders in the browser.
 
 `onready(editor)` and `onchange(editor)` hand you an `EditorHandle`:
 
-| Method          | What it does                                                         |
-| --------------- | -------------------------------------------------------------------- |
-| `getValue()`    | The document as a JSON string, `''` when blank. Store this.          |
-| `getMarkdown()` | A one-way export.                                                    |
-| `setValue(v)`   | Loads a stored string; `''` or `null` clears. No `onchange`.         |
-| `isEmpty()`     | `true` for a blank document.                                         |
-| `focus()`       | Focuses the document, readonly included. Does nothing when disabled. |
+| Method          | What it does                                                              |
+| --------------- | ------------------------------------------------------------------------- |
+| `getValue()`    | The document as a JSON string, `''` when blank. Store this.               |
+| `getMarkdown()` | A one-way export.                                                         |
+| `setValue(v)`   | Loads a stored string; `''` or `null` clears. No `onchange`; resets undo. |
+| `isEmpty()`     | `true` for a blank document.                                              |
+| `focus()`       | Focuses the document, readonly included. Does nothing when disabled.      |
 
 An `onchange` still waiting (next frame, or `changeDebounceMs`) runs at once on unmount, before
 `setValue`, before `readonly` or `disabled` takes effect, and when the page is hidden or closed.
@@ -48,8 +48,8 @@ while the page closes is cancelled unless it can outlive the page: use `fetch` w
 return the final document.
 
 A string the editor cannot load unchanged (unknown node, mark or attribute, broken structure, not
-JSON) is not edited: the editor shows an empty, locked document, `oncontenterror` fires, and
-`getValue()` returns the string as it was.
+JSON), or one that makes `setValue` throw, is not edited: the editor shows an empty, locked
+document, `oncontenterror` fires, and `getValue()` returns the string as it was.
 
 ### Check content on your server
 

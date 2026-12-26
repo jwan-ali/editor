@@ -4,7 +4,7 @@ import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ACTION_FAILED_MESSAGE } from "./constants";
 import ModeHost from "./testing/ModeHost.svelte";
-import type { EditorProps, SlashCommandAction } from "./types";
+import type { EditorHandle, EditorProps, SlashCommandAction } from "./types";
 import { acquireUploadLock, releaseUploadLock } from "./upload-lock";
 
 const closers: (() => Promise<void>)[] = [];
@@ -15,12 +15,22 @@ afterEach(async () => {
 
 async function open(initial: EditorProps) {
   let ready = false;
+  let handle!: EditorHandle;
   const target = document.createElement("div");
   document.body.appendChild(target);
   const host = mount(ModeHost, {
     target,
     // With an uploader, so the menu has all its rows.
-    props: { initial: { uploadUrl: "/upload", ...initial, onready: () => (ready = true) } },
+    props: {
+      initial: {
+        uploadUrl: "/upload",
+        ...initial,
+        onready: (value) => {
+          handle = value;
+          ready = true;
+        },
+      },
+    },
   });
   await vi.waitFor(() => expect(ready).toBe(true), { timeout: 20_000 });
   flushSync();
@@ -32,6 +42,7 @@ async function open(initial: EditorProps) {
   return {
     target,
     editor,
+    handle: () => handle,
     /** Types at the caret, which opens the menu when it starts with `/`. */
     type(text: string) {
       editor.commands.focus();
@@ -185,5 +196,19 @@ describe("the `slashCommands` prop", () => {
     row("Signature")!.click();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(m.target.textContent).not.toContain(ACTION_FAILED_MESSAGE);
+  });
+});
+
+describe("setValue while the menu is open", () => {
+  // The load rebuilds every plugin view, the menu's among them.
+  it("closes it, and it opens again afterwards", async () => {
+    const m = await open({});
+    m.type("/");
+    await settled("Paragraph");
+    m.handle().setValue("");
+    await vi.waitFor(() => expect(rows()).toHaveLength(0));
+    m.type("/");
+    await settled("Paragraph");
+    expect(titles()).toHaveLength(13);
   });
 });

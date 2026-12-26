@@ -346,7 +346,22 @@ and nothing can edit it. `editable: false` stops typing only, so the `edDocument
 also drops every transaction that changes the document, which keeps commands, host actions and
 `onchange` out. It also `untrack`s every dispatch
 ([editor-focus.md §Removing a focused editor](editor-focus.md#removing-a-focused-editor)). The toolbar and table handles go, as in readonly. The next `setValue` that loads
-(`''` included) unlocks, and neither replacement is an undo step.
+(`''` included) unlocks.
+
+`setValue` also refuses a string that passes these checks but throws while it is applied, from a
+plugin or a node view, and holds it the same way: keeping the previous document would let the host
+save it under the new record's id. At mount such a throw is a failed load with Retry.
+
+**A load starts a new history.** `setValue` empties undo and redo, by registering the history
+plugin again, and is not an undo step itself. Keeping the load out of history is not enough:
+ProseMirror maps the previous document's entries onto the new one, so undoing a deletion made
+there can insert the old text here.
+
+**A load adds no links.** Autolink reads a replacement as typing, so `edDocumentLock` marks the
+transaction `preventAutolink`. A table repair appended to it carries no mark, and is safe because
+it changes attributes, adds empty cells or removes a table with no cells, never text. That repair
+is itself still open: `setValue` rewrites an irregular table (column widths, missing cells, long
+row spans, no cells at all), which `initialValue` leaves as stored until the table is edited.
 
 The strings are checked BEFORE tiptap builds from them (`onBeforeCreate`, where the schema first
 exists). Its own `contentError` fallback loads the refused document as it is.

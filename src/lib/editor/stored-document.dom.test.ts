@@ -3,6 +3,7 @@
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { getSchema, type JSONContent } from "@tiptap/core";
+import { Plugin } from "@tiptap/pm/state";
 import { createClientExtensions, createImportExtensions } from "./extensions";
 import { wireEditorInstance } from "./mount-editor";
 import { markdownToPageContent } from "./server/to-json";
@@ -246,5 +247,155 @@ describe("leaving the lock", () => {
     fns.setValue(doc(para(text("next"))));
     editor.commands.undo();
     expect(editor.getText()).toBe("next");
+  });
+});
+
+const table = (...rows: object[][]) => ({
+  type: "table",
+  content: rows.map((content) => ({ type: "tableRow", content })),
+});
+const cell = (value: string, attrs?: object) => ({
+  type: "tableCell",
+  attrs,
+  content: [para(text(value))],
+});
+const bullet = (value: string) => ({ type: "listItem", content: [para(text(value))] });
+const links = (json: string) => json.match(/"type":"link"/g)?.length ?? 0;
+
+describe("plain text that looks like an address, through setValue", () => {
+  it.each([
+    ["a paragraph before another", doc(para(text("go to www.example.com")), para(text("b")))],
+    ["a heading", doc({ type: "heading", content: [text("example.com")] }, para(text("b")))],
+    ["a list", doc({ type: "bulletList", content: [bullet("www.a.com"), bullet("www.b.com")] })],
+    ["a file name", doc(para(text("run install.sh")), para(text("b")))],
+    ["a table with a row short", doc(table([cell("www.a.com"), cell("b")], [cell("www.c.com")]))],
+    [
+      "a table with a row span too long",
+      doc(table([cell("www.a.com", { rowspan: 3 }), cell("www.b.com")], [cell("www.c.com")])),
+    ],
+    [
+      "a table with uneven widths",
+      doc(
+        table([cell("www.a.com", { colwidth: [100] })], [cell("www.b.com", { colwidth: [300] })]),
+      ),
+    ],
+  ])("stays text in %s", async (_, stored) => {
+    const { fns } = await mount(doc(para(text("PREVIOUS"))));
+    fns.setValue(stored);
+    expect(links(fns.getValue())).toBe(0);
+  });
+
+  it("still becomes a link when typed afterwards", async () => {
+    const { editor, fns } = await mount();
+    fns.setValue(doc(para(text("a"))));
+    editor.commands.focus("end");
+    editor.commands.insertContent(" www.example.com ");
+    expect(links(fns.getValue())).toBe(1);
+  });
+});
+
+describe("a valid document that throws while setValue applies it", () => {
+  const stored = doc(para(text("BOOM")));
+  const boom = (textContent: string) => {
+    if (textContent.includes("BOOM")) throw new Error("boom");
+  };
+  const failures: [string, Plugin][] = [
+    [
+      "before the editor takes it",
+      new Plugin({ filterTransaction: (tr) => (boom(tr.doc.textContent), true) }),
+    ],
+    [
+      "while it is drawn",
+      new Plugin({ view: () => ({ update: (view) => boom(view.state.doc.textContent) }) }),
+    ],
+  ];
+
+  it.each(failures)("is kept and locks the editor when it throws %s", async (_, plugin) => {
+    const { editor, fns, onContentError, onUpdate } = await mount(doc(para(text("PREVIOUS"))));
+    editor.registerPlugin(plugin);
+    fns.setValue(stored);
+
+    expect(fns.getValue()).toBe(stored);
+    expect(editor.getText()).toBe("");
+    expect(editor.isEditable).toBe(false);
+    expect(onContentError).toHaveBeenCalledExactlyOnceWith(
+      "Stored content could not be loaded — showing an empty, read-only document.",
+    );
+    editor.commands.undo();
+    await nextFrame();
+    expect(fns.getValue()).toBe(stored);
+    expect(onUpdate).not.toHaveBeenCalled();
+
+    fns.setValue(doc(para(text("next"))));
+    expect(editor.isEditable).toBe(true);
+    expect(editor.getText()).toBe("next");
+  });
+
+  // The highlighter reads `language` as a string, and the schema does not check the type.
+  it("covers a code language that is not a string", async () => {
+    const code = doc({ type: "codeBlock", attrs: { language: 5 }, content: [text("x")] });
+    const { fns, onContentError } = await mount();
+    fns.setValue(code);
+    expect(fns.getValue()).toBe(code);
+    expect(onContentError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("undo across setValue", () => {
+  const A = doc(para(text("first of A")), para(text("middle of A")), para(text("last of A")));
+  const B = doc(para(text("record B")));
+
+  /** What the user did to A before the host opened B. */
+  const before: [string, (editor: Awaited<ReturnType<typeof mount>>["editor"]) => void][] = [
+    ["nothing", () => {}],
+    ["typing", (editor) => editor.commands.insertContent("typed ")],
+    ["deleting its first block", (editor) => editor.commands.deleteRange({ from: 0, to: 12 })],
+    [
+      "deleting its last block",
+      (editor) => {
+        const end = editor.state.doc.content.size;
+        editor.commands.deleteRange({ from: end - 11, to: end });
+      },
+    ],
+    [
+      "an edit it then undid",
+      (editor) => {
+        editor.commands.insertContent("typed ");
+        editor.commands.undo();
+      },
+    ],
+  ];
+
+  it.each(before)("cannot reach the previous document after %s", async (_, edit) => {
+    const { editor, fns } = await mount(A);
+    edit(editor);
+    await nextFrame();
+    fns.setValue(B);
+    const loaded = fns.getValue();
+    expect(editor.can().undo()).toBe(false);
+    expect(editor.can().redo()).toBe(false);
+    editor.commands.undo();
+    editor.commands.redo();
+    expect(fns.getValue()).toBe(loaded);
+    expect(editor.getText()).toBe("record B");
+  });
+
+  it("still undoes what is typed after the load, and no further", async () => {
+    const { editor, fns } = await mount(A);
+    fns.setValue(B);
+    editor.commands.focus("end");
+    editor.commands.insertContent(" edited");
+    editor.commands.undo();
+    editor.commands.undo();
+    expect(editor.getText()).toBe("record B");
+    editor.commands.redo();
+    expect(editor.getText()).toBe("record B edited");
+  });
+
+  it("keeps every plugin in its place", async () => {
+    const { editor, fns } = await mount(A);
+    const plugins = [...editor.state.plugins];
+    fns.setValue(B);
+    expect(editor.state.plugins).toEqual(plugins);
   });
 });

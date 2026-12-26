@@ -35,6 +35,7 @@ let editorStub: {
   setEditable: ReturnType<typeof vi.fn>;
   setOptions: ReturnType<typeof vi.fn>;
   createNodeViews: ReturnType<typeof vi.fn>;
+  unregisterPlugin: ReturnType<typeof vi.fn>;
   options: { editorProps: Record<string, unknown> };
   getJSON: () => unknown;
   getMarkdown: () => string;
@@ -139,6 +140,7 @@ beforeEach(() => {
     state: {
       selection: { from: 0, to: 5, empty: false },
       doc: { textBetween: () => "hello world" },
+      plugins: [],
     },
     view: { dom: document.createElement("div") },
     isDestroyed: false,
@@ -154,6 +156,7 @@ beforeEach(() => {
     setEditable: vi.fn(),
     setOptions: vi.fn(),
     createNodeViews: vi.fn(),
+    unregisterPlugin: vi.fn(),
     options: { editorProps: {} },
     getJSON: () => ({ type: "doc" }),
     getMarkdown: () => "# hello",
@@ -839,7 +842,8 @@ describe("wireEditorInstance", () => {
     consoleError.mockRestore();
   });
 
-  it("does not clear or report content corruption when applying valid content fails", async () => {
+  it("locks and reports when applying valid content throws", async () => {
+    // Keeping the previous document would let the host save it over the one it asked for.
     const onContentError = vi.fn();
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     editorStub.commands.setContent!.mockImplementationOnce(() => {
@@ -849,13 +853,13 @@ describe("wireEditorInstance", () => {
     await trackedWireEditorInstance(deps);
     const handle = deps.onReady.mock.calls[0]![0];
     handle.setValue('{"type":"doc"}');
-    expect(editorStub.commands.setContent).toHaveBeenCalledTimes(1);
-    expect(onContentError).not.toHaveBeenCalled();
-    // Through `reportDegradation`, so the `Editor: ` prefix is the SEAM's to add
-    // (the rule `contextActionFailedMessage` is fenced on) and the whole report
-    // is DEV-only.
+    // The refused load, then the empty document in its place.
+    expect(editorStub.commands.setContent).toHaveBeenCalledTimes(2);
+    expect(onContentError).toHaveBeenCalledTimes(1);
+    expect(editorStub.setEditable).toHaveBeenLastCalledWith(false, false);
+    expect(handle.getValue()).toBe('{"type":"doc"}');
     expect(consoleError).toHaveBeenCalledWith(
-      "Editor: failed to apply valid stored content.",
+      "Editor: stored content could not be loaded.",
       expect.any(Error),
     );
     consoleError.mockRestore();

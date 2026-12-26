@@ -5,13 +5,13 @@ import type { Editor, EditorOptions, Extension, JSONContent } from "@tiptap/core
 import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
 import { untrack } from "svelte";
 import { clampTableSpans, emptyDoc, isRecord } from "./safe-content";
-import { reportDegradation } from "./state/defer";
 
 // Hosts render these verbatim.
 const NOT_JSON = "Stored content is not valid JSON — showing an empty, read-only document.";
 const NOT_A_DOC = "Stored content is not a valid document — showing an empty, read-only document.";
 const NOT_LOADABLE =
   "Stored content failed schema validation — showing an empty, read-only document.";
+const NOT_APPLIED = "Stored content could not be loaded — showing an empty, read-only document.";
 
 /** `json` parsed. An empty string and a bare doc with no content are empty, not faults. */
 function parseStored(json: string): { doc: JSONContent; refusal: string | null } {
@@ -83,6 +83,15 @@ export function isBlankDocument(doc: ProseMirrorNode): boolean {
   );
 }
 
+/** Empties undo and redo: what the old document left there would apply to the new one. */
+function forgetHistory(editor: Editor): void {
+  const { plugins } = editor.state;
+  editor.unregisterPlugin("history");
+  // Registered again, in its place, it starts empty.
+  const history = plugins.find((plugin) => !editor.state.plugins.includes(plugin));
+  if (history) editor.registerPlugin(history, () => [...plugins]);
+}
+
 type DocumentHost = {
   /** Whether the mode lets an unlocked document be edited. */
   editable: () => boolean;
@@ -96,7 +105,7 @@ type DocumentHost = {
 export function createStoredDocument(host: DocumentHost) {
   // The refused string. While it is held nothing may change the document.
   let held: string | null = null;
-  let replacing = false;
+  let loading = false;
 
   return {
     /** What `getValue` must hand back instead of the document, or `null`. */
@@ -110,8 +119,8 @@ export function createStoredDocument(host: DocumentHost) {
         name: "edDocumentLock",
         dispatchTransaction({ transaction, next }) {
           if (held !== null && transaction.docChanged) return;
-          // A refusal is not an edit, so undo must not step across it.
-          if (replacing) transaction.setMeta("addToHistory", false);
+          // A load is not an edit: autolink would turn its text into links.
+          if (loading) transaction.setMeta("preventAutolink", true).setMeta("addToHistory", false);
           // Listeners write state, and a removed editor blurs while Svelte is updating.
           untrack(() => next(transaction));
         },
@@ -144,24 +153,27 @@ export function createStoredDocument(host: DocumentHost) {
     /** Replace a live editor's document with `json`. */
     load(editor: Editor, json: string): void {
       const { doc, refusal } = parseStored(json);
-      const fault = refusal ? null : schemaFault(doc, editor.schema);
-      const message = refusal ?? (fault ? NOT_LOADABLE : null);
+      let fault = refusal ? null : schemaFault(doc, editor.schema);
+      let message = refusal ?? (fault ? NOT_LOADABLE : null);
+      const show = (content: JSONContent): boolean => {
+        try {
+          editor.commands.setContent(content, { emitUpdate: false, errorOnInvalidContent: true });
+          return true;
+        } catch (error) {
+          fault ??= error;
+          return false;
+        }
+      };
       const previous = held;
       held = null;
-      replacing = message !== null || previous !== null;
-      let applied = false;
-      try {
-        editor.commands.setContent(message ? emptyDoc() : doc, {
-          emitUpdate: false,
-          errorOnInvalidContent: true,
-        });
-        applied = true;
-      } catch (error) {
-        reportDegradation("failed to apply valid stored content.", error);
-      }
-      replacing = false;
+      untrack(() => forgetHistory(editor));
+      loading = true;
+      // A plugin or node view can throw on a document the schema accepts.
+      if (!message && !show(doc)) message = NOT_APPLIED;
+      if (message) show(emptyDoc());
+      loading = false;
       // A refusal locks even when the empty document could not be shown.
-      held = message ? json : applied ? null : previous;
+      held = message ? json : null;
       if ((previous === null) !== (held === null)) {
         editor.setEditable(held === null && host.editable(), false);
         host.onLockChange(held !== null);

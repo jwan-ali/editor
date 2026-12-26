@@ -1048,8 +1048,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     onRefused: (message, fault) => {
       // The host's sentence has no room for the cause. It logs once in production too.
       if (fault) {
-        reportDegradation("stored content failed schema validation.", fault);
-        if (!DEV) console.error("Editor: stored content failed schema validation.", fault);
+        reportDegradation("stored content could not be loaded.", fault);
+        if (!DEV) console.error("Editor: stored content could not be loaded.", fault);
       }
       reportContentError(message, currentContentErrorHandler(deps));
     },
