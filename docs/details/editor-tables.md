@@ -126,6 +126,13 @@ the column band behind a row handle. `handleFor(handles, 'row')` is the one
 lookup, and `sameBandRect` is the one value-compare for the overlay — beside
 `BandRect`, so a fifth field cannot be silently uncompared.
 
+## The grid sets the panel's width
+
+The panel is as wide as its widest part. The typed size form under the grid has `width: 0;
+min-width: 100%`, so it adds nothing to that width: it fills the grid's and wraps, with Insert on
+a row of its own. A translation with longer words adds a row instead of widening the panel and
+leaving space beside the grid.
+
 ## The grid's keyboard path, and why the cursor is truncated
 
 Tab from a cell advances into the typed size form. Closing the panel on that Tab

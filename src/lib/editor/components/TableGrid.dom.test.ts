@@ -190,9 +190,9 @@ describe("the typed size form on a narrow screen", () => {
   // A shape fence: happy-dom does no layout, so the overflow cannot be measured here.
   const css = readSource(resolve(import.meta.dirname, "../editor-floating-panels.css"));
 
-  it("wraps, and keeps the Insert button at the end of its row", () => {
-    expect(css).toMatch(/\.ed-tsize \{[^}]*flex-wrap: wrap;/);
-    expect(css).toMatch(/\.ed-tsize \.ed-btn \{[^}]*margin-inline-start: auto;/);
+  it("wraps inside the grid's width, with the Insert button on its own row", () => {
+    expect(css).toMatch(/\.ed-tsize \{[^}]*width: 0;\s*min-width: 100%;\s*flex-wrap: wrap;/);
+    expect(css).toMatch(/\.ed-tsize \.ed-btn \{[^}]*flex: 1 0 100%;/);
   });
 });
 
