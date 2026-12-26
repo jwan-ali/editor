@@ -9,6 +9,7 @@ import {
   isRenderableHref,
   isSafeHref,
   markdownAlt,
+  markdownDestination,
   markdownLinkText,
   normalizeUrl,
   openInNewTab,
@@ -700,6 +701,38 @@ describe("a spaced absolute url keeps its spaces", () => {
  * what stops a code-marked label from re-parsing as a link). Both names are kept
  * so each call site reads as the position it writes to.
  */
+describe("markdownDestination and character references", () => {
+  /** What an HTML parser reads from the `href` of a reader that copies it unescaped. */
+  const asHref = (destination: string) => {
+    const box = document.createElement("div");
+    box.innerHTML = `<a href="${destination.slice(1, -1)}">x</a>`;
+    return box.querySelector("a")!.getAttribute("href")!;
+  };
+
+  it.each([
+    "javascript&colon;alert%281%29",
+    "&#106;avascript:alert%281%29",
+    "&#x6A;avascript:alert%281%29",
+    "javascript&#58alert%281%29",
+    "java&Tab;script&colon;alert%281%29",
+    "/&sol;evil.example/a",
+  ])("leaves nothing to decode in %s", (href) => {
+    expect(isSafeHref(href)).toBe(true);
+    const destination = markdownDestination(href);
+    expect(destination).not.toMatch(/&(?:#\d|#x[\da-f]|[a-z][a-z\d]*;)/i);
+    expect(asHref(destination)).not.toMatch(/^(?:javascript:|\/\/)/i);
+  });
+
+  it.each([
+    "https://example.com/?a=1&copy;=2",
+    "mailto:a@example.com?subject=a&amp;b",
+    "/search?a=1&b=2",
+    "/a&b",
+  ])("keeps %s", (href) => {
+    expect(markdownDestination(href)).toBe(`<${href}>`);
+  });
+});
+
 describe("markdownAlt and markdownLinkText are one escaper under two names", () => {
   it("are the same function, not two copies", () => {
     expect(markdownLinkText).toBe(markdownAlt);

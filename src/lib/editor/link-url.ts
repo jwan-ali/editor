@@ -55,6 +55,13 @@ const LOOPBACK_RE = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/
 // See docs/details/editor-urls-and-content.md.
 const MAILTO_SHAPE_RE = /^[^\s/@]+@[^\s@/]+$/;
 
+/** A leading `scheme:` as written: what tells an absolute URL from a relative one. */
+const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+
+/** The `&` opening a character reference. A numeric one counts without its `;`: an HTML
+ * parser still reads it, and `marked` copies it into the `href` unescaped. */
+const REFERENCE_AMP_RE = /&(?=#\d|#x[\da-f]|[a-z][a-z\d]*;)/gi;
+
 /**
  * The bare-domain shape, tested on a PARSER VIEW: `something-dot-something`
  * TLD-ish at the start, with an optional path/query/fragment tail.
@@ -320,7 +327,7 @@ export function isSafeHref(raw: string | null | undefined): boolean {
   // to resolve off-host), and blocking them breaks pasted dev links.
   if (LOOPBACK_RE.test(view)) return true;
   // No scheme at all → browser-resolved relative, never executable.
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(view)) return true;
+  if (!SCHEME_RE.test(view)) return true;
   return false;
 }
 
@@ -406,6 +413,9 @@ const LINE_END_RE = /[\r\n\u2028\u2029]+/g;
  * characters that would otherwise terminate or restructure the destination —
  * including `(` and `)`, without which `![a](x/a)b)` parses as a different
  * src, and whitespace, which terminates the destination outright.
+ *
+ * Without a written scheme, a character reference's `&` becomes `%26`: a markdown
+ * reader decodes it, and `javascript&colon;x` would come out a `javascript:` link.
  */
 export function markdownDestination(value: string): string {
   const encoded = value
@@ -415,7 +425,8 @@ export function markdownDestination(value: string): string {
     .replace(/\(/g, "%28")
     .replace(/\)/g, "%29")
     .replace(/\s/g, "%20");
-  return `<${encoded}>`;
+  // After a written scheme a reference cannot change it, and the URL stays as it is.
+  return `<${SCHEME_RE.test(encoded) ? encoded : encoded.replace(REFERENCE_AMP_RE, "%26")}>`;
 }
 
 /** Escape a markdown link/image title: backslashes and the delimiting quote. */

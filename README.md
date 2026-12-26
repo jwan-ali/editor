@@ -51,6 +51,41 @@ A string the editor cannot load unchanged (unknown node, mark or attribute, brok
 JSON) is not edited: the editor shows an empty, locked document, `oncontenterror` fires, and
 `getValue()` returns the string as it was.
 
+### Check content on your server
+
+The editor shows an unsafe URL or style as inert, but `getValue()` still returns what the document
+holds, and a request to your endpoint need not come from the editor. Check every document on the
+server before you store it:
+
+```ts
+import { hasSafeContentAttributes } from "@ja/editor/content";
+
+/** `json` is the submitted `getValue()`. */
+function isSafeToStore(json: string): boolean {
+  if (json === "") return true; // a blank document
+  try {
+    return hasSafeContentAttributes(JSON.parse(json));
+  } catch {
+    return false;
+  }
+}
+```
+
+It checks attributes: link destinations, image sources, colours, alignment, table spans and widths,
+and code languages. It does not check the document's size, or that it fits the editor's schema.
+
+To show a stored document as HTML, render it with the editor's extensions, which drop unsafe
+values. Stock tiptap extensions and your own renderer do not apply all of these checks.
+
+```ts
+import { generateHTML } from "@tiptap/html";
+import { createExportExtensions } from "@ja/editor/content";
+
+const html = generateHTML(JSON.parse(json), await createExportExtensions()); // `json` is not ''
+```
+
+On a server `@tiptap/html` needs `happy-dom`.
+
 ## Images
 
 Pass `uploadUrl` or `uploadImage`; no endpoint is built in. With neither, the editor offers no
@@ -201,6 +236,8 @@ these exceptions:
 - Bold, italic or strikethrough that touches other formatting with punctuation at the seam can
   come back as literal asterisks or tildes.
 - `\|` written in code inside a table cell loses its backslash.
+- A relative link or image address holding a character reference, such as `&copy;`, comes back
+  with `%26` for its `&`.
 
 ## Entry points
 

@@ -39,6 +39,12 @@ installed package's class rather than transcribing it, so a tiptap bump that wid
 the test instead of waiting for a reader. `\s` is not a substitute: JavaScript's excludes U+200B,
 U+200C and U+180E.
 
+**Markdown export is a serialiser that does not keep an entity literal.** A markdown reader decodes
+character references in a destination, and `marked` copies them into the `href` for the HTML parser
+to decode, a numeric one even without its `;`. `javascript&colon;x` passes both gates as a relative
+value, so `markdownDestination` writes `&` as `%26` where it opens a reference in a destination with
+no written scheme. After a written scheme a reference cannot change it, and the URL is left alone.
+
 `normalizeUrl` also treats dotless `user@host` shapes (`user@localhost`) as `mailto:` instead of
 a relative 404, and schemeless loopback shapes (`localhost:3000/x`, `127.0.0.1:4000`) as
 `http://` for the same reason (no dot, so the bare-domain branch never fires).

@@ -192,3 +192,42 @@ describe("markdown text", () => {
     );
   });
 });
+
+describe("placeholder characters in a document", () => {
+  const image = (attrs: Record<string, string>): Node => ({ type: "image", attrs });
+  const src = "https://e.example/a.png";
+  const href = "https://e.example/";
+
+  /** The same content with and without them. `_` marks where one goes. */
+  const cases: [string, (mark: (value: string) => string) => Node][] = [
+    ["text", (m) => p(m("a_b_106_c"))],
+    ["a marked run of nothing else", (m) => p("a", ...(m("_") ? [t(m("_"), "bold")] : []), "b")],
+    ["link text", (m) => p(link(m("a_b"), { href }))],
+    ["a link destination", (m) => p(link("a", { href: m("_106_avascript:alert%281%29") }))],
+    ["a link title", (m) => p(link("a", { href, title: m("<img src=x onerror=alert(1)>_") }))],
+    ["an image source", (m) => image({ src: m("https://e.example/_a.png") })],
+    ["an image alt", (m) => image({ src, alt: m("<img src=x onerror=alert(1)>_") })],
+    ["an image title", (m) => image({ src, title: m("<img src=x onerror=alert(1)>_") })],
+    ["a code span", (m) => p(t(m("a_`_b"), "code"))],
+    ["a code block", (m) => node("codeBlock", t(m("a_```_b")))],
+    ["a table cell", (m) => table(p(m("a_|_b")))],
+  ];
+
+  describe.each(["\uFDD0", "\uFDD1", "\uFDD2", "\uFDD3"])("placeholder %#", (placeholder) => {
+    it.each(cases)("leaves %s as if it were not there", (_name, content) => {
+      const dirty = markdownOf(content((value) => value.replaceAll("_", placeholder)));
+      expect(dirty).toBe(markdownOf(content((value) => value.replaceAll("_", ""))));
+    });
+  });
+
+  it("never becomes a character reference", () => {
+    const destination = "\uFDD1106\uFDD2avascript:alert%281%29";
+    expect(markdownOf(p(link("c", { href: destination })))).toBe(
+      "[c](<106avascript:alert%281%29>)",
+    );
+  });
+
+  it("cannot hide a scheme from the URL gate", () => {
+    expect(markdownOf(p(link("c", { href: "java\uFDD0script:alert(1)" })))).toBe("c");
+  });
+});

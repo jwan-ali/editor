@@ -2,7 +2,10 @@
 // ProseMirror's `data-pm-slice` wrappers carry attributes no `parseHTML` saw.
 // See docs/details/editor-safe-content.md §Pasted slices.
 
-import { cellAttrRepairs, safeCodeLanguage } from "./safe-content";
+import { TEXT_ALIGNMENTS, cellAttrRepairs, safeCodeLanguage } from "./safe-content";
+
+/** The `type` values HTML gives an `<ol>`. */
+const LIST_TYPES: ReadonlySet<unknown> = new Set(["1", "a", "A", "i", "I"]);
 
 type PastedNode = {
   type: { name: string; create: (attrs: unknown, content: unknown, marks: unknown) => PastedNode };
@@ -26,11 +29,32 @@ function repairFragment(fragment: PastedFragment): PastedFragment {
   return repaired;
 }
 
-function attrRepairs({ type, attrs }: PastedNode): Record<string, unknown> | null {
+/** A heading level or list numbering the renderer would not honour. */
+function blockRepairs({ type, attrs }: PastedNode): Record<string, unknown> {
+  const repairs: Record<string, unknown> = {};
+  const { textAlign, level, start } = attrs;
+  if (textAlign != null && !TEXT_ALIGNMENTS.has(textAlign as string)) repairs.textAlign = null;
+  // `1` is what an unknown level already renders as.
+  if (
+    type.name === "heading" &&
+    !(Number.isInteger(level) && Number(level) >= 1 && Number(level) <= 6)
+  )
+    repairs.level = 1;
+  if (type.name === "orderedList") {
+    if (start != null && !Number.isSafeInteger(start)) repairs.start = 1;
+    if (attrs.type != null && !LIST_TYPES.has(attrs.type)) repairs.type = null;
+  }
+  return repairs;
+}
+
+function attrRepairs(node: PastedNode): Record<string, unknown> | null {
+  const { type, attrs } = node;
   if (type.name === "tableCell" || type.name === "tableHeader") return cellAttrRepairs(attrs);
-  const refused =
-    type.name === "codeBlock" && attrs.language != null && !safeCodeLanguage(attrs.language);
-  return refused ? { language: null } : null;
+  if (type.name === "codeBlock") {
+    return attrs.language != null && !safeCodeLanguage(attrs.language) ? { language: null } : null;
+  }
+  const repairs = blockRepairs(node);
+  return Object.keys(repairs).length > 0 ? repairs : null;
 }
 
 function repairNode(node: PastedNode): PastedNode {

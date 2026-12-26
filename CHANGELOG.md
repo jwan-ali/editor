@@ -112,6 +112,14 @@ Changes of behaviour, compared with WebLARS:
 
 Fixed:
 
+- A document holding the characters U+FDD0 to U+FDD3, which a paste can bring in, could turn a
+  title into live HTML, or a link address into a `javascript:` link, in a page rendered from
+  `getMarkdown()` output. The output now leaves them out. Stored documents are unchanged.
+- A link written with character references, such as `javascript&colon;…`, became a live
+  `javascript:` link in a page rendered from `getMarkdown()` output. In a link or image address
+  without a scheme, the `&` of a reference now exports as `%26`. Stored documents are unchanged.
+- A crafted clipboard could paste an alignment that `hasSafeContentAttributes` refuses, or an
+  invalid heading level or list numbering. Pasted and dropped content now loses them.
 - Removing an editor that had focus, as `{#key}` or `{#if}` does, threw Svelte's
   `state_unsafe_mutation`.
 - A table `colwidth` could inject CSS into `getHTML()` and `generateHTML()` output.

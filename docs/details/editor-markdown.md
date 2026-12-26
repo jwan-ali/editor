@@ -16,6 +16,11 @@ and `restoreMarkdownEscapes` turns them into a backslash, a numeric reference or
 `<br>` afterwards. It records only the positions it changes, because
 A host may call `getMarkdown()` on every `onchange`.
 
+The placeholders are U+FDD0 to U+FDD3. A paste or stored JSON can hold them too, and one
+restored from the document would write a backslash, a `<br>` or a reference of the author's
+choosing, after the URL gate had read something else. `stripPlaceholders` removes them from
+every string before the pass, so they never appear in the output.
+
 ## What it escapes
 
 - **Line starts** that would open another block: `#`, `-`, `+`, `1.`, a rule, a
@@ -34,6 +39,9 @@ A host may call `getMarkdown()` on every `onchange`.
   a code fence.
 - **`!` before a link**, which makes an image.
 - **`|` in a table cell**, in text and in link attributes.
+
+Link and image destinations are escaped by `markdownDestination`, outside this pass:
+[editor-urls-and-content.md](editor-urls-and-content.md) says why a `&` can become `%26`.
 
 ## Line breaks written as `<br>`
 

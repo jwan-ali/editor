@@ -61,6 +61,38 @@ describe("repairPastedSlice", () => {
   });
 });
 
+describe("a forged data-pm-slice", () => {
+  const forged = (context: unknown[]) =>
+    `<span data-pm-slice="0 0 ${JSON.stringify(context).replaceAll('"', "&quot;")}">x</span>`;
+  const list = (attrs: object) => ["orderedList", attrs, "listItem", null, "paragraph", null];
+
+  it.each([
+    [["heading", { textAlign: "x;position:fixed" }], { textAlign: null }],
+    [["heading", { level: "1 onclick=x" }], { level: 1 }],
+    [["heading", { level: 7 }], { level: 1 }],
+    [list({ start: '1" x="' }), { start: 1 }],
+    [list({ type: "<script>" }), { type: null }],
+  ])("is repaired: %j", async (context, kept) => {
+    const editor = await mount();
+    editor.view.pasteHTML(forged(context));
+    const json = editor.getJSON();
+    expect(json.content?.[0]?.type).toBe(context[0]);
+    expect(json.content?.[0]?.attrs).toMatchObject(kept);
+    expect(hasSafeContentAttributes(json)).toBe(true);
+    editor.destroy();
+  });
+
+  it.each([
+    ['<h3 style="text-align: center">x</h3>', { level: 3, textAlign: "center" }],
+    ['<ol start="4" type="a"><li>x</li></ol>', { start: 4, type: "a" }],
+  ])("leaves ordinary markup alone: %s", async (html, kept) => {
+    const editor = await mount();
+    editor.view.pasteHTML(html);
+    expect(editor.getJSON().content?.[0]?.attrs).toMatchObject(kept);
+    editor.destroy();
+  });
+});
+
 describe("pasted link attributes", () => {
   it.each([
     'class="btn btn-primary"',

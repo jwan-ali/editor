@@ -4,7 +4,7 @@
 // Type-only tiptap imports: `extensions.ts` is on the eager host barrel.
 
 import type { AnyExtension, JSONContent, MarkdownRendererHelpers } from "@tiptap/core";
-import { prepareTextForMarkdown, restoreMarkdownEscapes } from "./markdown-text";
+import { prepareTextForMarkdown, restoreMarkdownEscapes, stripPlaceholders } from "./markdown-text";
 
 /** A `code` span with a delimiter of its own: serializer only, never in the schema. */
 const CODE_SPAN = "edCodeSpan";
@@ -82,7 +82,9 @@ export function withSafeMarkdown<T extends AnyExtension>(
       );
       const serialize = manager.serialize.bind(manager);
       manager.serialize = (content: JSONContent) => {
-        const prepared = prepareTextForMarkdown(prepareCodeForMarkdown(content));
+        // Stripped first, so the URL gate reads the address that is written out.
+        const clean = stripPlaceholders(content);
+        const prepared = prepareTextForMarkdown(prepareCodeForMarkdown(clean));
         return restoreMarkdownEscapes(serialize(prepared));
       };
     },

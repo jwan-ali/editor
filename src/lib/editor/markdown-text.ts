@@ -3,11 +3,25 @@
 
 import type { Extension, Extensions, JSONContent, MarkdownToken } from "@tiptap/core";
 
-// Noncharacters, so no document text collides with them.
+// Noncharacters. A document can still hold them, so `stripPlaceholders` removes them first.
 const BACKSLASH = "\uFDD0";
 const BREAK = "\uFDD3";
 const REFERENCE = /\uFDD1(\d+)\uFDD2/g;
 const reference = (char: string) => `\uFDD1${char.codePointAt(0)}\uFDD2`;
+
+const PLACEHOLDERS = /[\uFDD0-\uFDD3]/g;
+
+function stripValue(value: unknown): unknown {
+  if (typeof value === "string") return value.replace(PLACEHOLDERS, "");
+  // A text node that held nothing else goes: an empty one would still write its delimiters.
+  if (Array.isArray(value))
+    return value.map(stripValue).filter((item) => (item as JSONContent | null)?.text !== "");
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, stripValue(item)]));
+}
+
+/** A copy of `node` in which no text or attribute can pass for a placeholder of this pass. */
+export const stripPlaceholders = (node: JSONContent) => stripValue(node) as JSONContent;
 
 export function restoreMarkdownEscapes(markdown: string): string {
   return markdown.replaceAll(BACKSLASH, "\\").replaceAll(BREAK, "<br>").replace(REFERENCE, "&#$1;");

@@ -376,6 +376,9 @@ not produce a document the host cannot save.
   becomes `plaintext`); the slice repair covers the wrappers.
 - **Images.** The `![alt](src)` input rule bypasses the image `parseHTML`, so
   `safeImage` gates it with `isStorableImageSource`; a refused source stays text.
+- **Alignment, heading level, list numbering.** A wrapper can set them to anything.
+  The slice repair drops an alignment outside `TEXT_ALIGNMENTS`, and resets a
+  level, `start` or `type` that is not one HTML has.
 
 ## The audit gates attribute TYPE, not just its value
 
