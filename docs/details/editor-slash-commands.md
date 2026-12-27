@@ -197,6 +197,9 @@ about the file rather than two guards that can drift. See
 [editor-accessibility.md](editor-accessibility.md) §"The always-mounted live
 region".
 
+**Once mounted, a loading call writes nothing.** `onUpdate` keeps the settled list until the new
+one arrives. Writing the empty one announced "No matching commands" before every result.
+
 **`props` is read at CALL time, so the deferred mount floats against the settled
 props.** `createMount` closes over `getReferenceRect`, and every props object the
 plugin builds carries a fresh one — so a mount that captured the props object

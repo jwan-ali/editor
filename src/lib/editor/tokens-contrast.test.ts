@@ -275,6 +275,14 @@ describe.each(["light", "dark"] as const)("%s derived tokens", (theme) => {
 
 // A fill one step off the bar's colour is invisible as a state (1.00:1 in dark),
 // so the pressed buttons carry a ring in the control-boundary token measured above.
+describe("link card", () => {
+  // The fill hue is the same in both themes: as text it read at 3.99:1 on the dark card.
+  it("writes the URL in the link colour", () => {
+    const css = readSource(resolve(import.meta.dirname, "editor-floating-bubble.css"));
+    expect(css).toMatch(/\.ed-linkcard-url a \{[^}]*color: var\(--ed-link\);/);
+  });
+});
+
 describe("pressed state", () => {
   it("rings every pressed toolbar and bubble button", () => {
     const chrome = readSource(resolve(import.meta.dirname, "editor-chrome.css"));

@@ -249,7 +249,7 @@ export function focusEdge(
  * keeps prior behavior there. */
 function isTipProxy(el: HTMLElement): boolean {
   try {
-    return el.matches('.ed-tbc[tabindex="0"]');
+    return el.matches(".ed-tbc[tabindex]");
   } catch {
     return false;
   }
@@ -318,7 +318,7 @@ export function isTypingTarget(t: EventTarget | null): boolean {
  * see TipWrap.svelte). `roveFocus` already skips disabled/hidden buttons, so
  * arrows land on the proxy span (which shows the tip on focus) instead of
  * skipping the action entirely. */
-export const ROVE_BUTTON_SELECTOR = 'button, .ed-tbc[tabindex="0"]';
+export const ROVE_BUTTON_SELECTOR = "button, .ed-tbc[tabindex]";
 
 /** Rove selector for the selection-bubble action row: bubble buttons, the
  * link-card actions, and the same TipWrap disabled proxies. */

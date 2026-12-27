@@ -29,6 +29,9 @@ not at all.
 So the region is always mounted and only its BODY is conditional — the shape
 `components/LiveRegion.svelte` exists to make unrepresentable.
 
+The find bar shows "1/3" (`.ed-count`, `aria-hidden`) and announces "1 of 3" from a region
+beside it, since a screen reader reads the slash form as a fraction or a slash.
+
 **The blank-then-write repaint is one implementation.** A live region speaks a text CHANGE, so
 saying the same sentence twice means emptying the region for one task first. That choreography (a
 `''` write followed by a 0 ms timer) lived in `state/panel.svelte.ts` and
@@ -68,6 +71,9 @@ matches, then announced the real count a moment later: two announcements per key
 first one false. The empty frame reaches the DOM rather than being coalesced away, because
 Svelte flushes on a real `queueMicrotask` and the suggestion continuation's microtask is queued
 after that flush.
+
+The same held for every later keystroke, on the mounted list: `onUpdate` now writes nothing while
+`loading`.
 
 So `mountPopup` is deferred until a lifecycle call arrives with `!loading` — the exact question
 rather than a heuristic, since `!loading` is also true for a genuinely empty result, where
@@ -555,6 +561,10 @@ because an emptied rule styles as little as no rule; and the class-existence che
 dark), so the pressed toolbar and bubble buttons carry an inset ring in `--ed-ctl-border`, which
 `tokens-contrast.test.ts` holds at 3:1 against both surfaces (WCAG 1.4.11).
 
+**In forced colors a pressed control is filled with `Highlight`, and a selected swatch wears a
+thick border.** The outline there is the focus ring: used for "pressed" too, a pressed button
+looked the same focused or not (WCAG 2.4.7).
+
 **A selected image wears the focus ring.** A node selection has no caret, so arrowing onto an
 image showed nothing, and the context-menu key that opens its actions had no visible target.
 
@@ -939,12 +949,27 @@ controls inside one tip target a hide/re-show cycle, and threw outright on the `
 handler, and the file defining that handler must read `relatedTarget`. See
 `docs/details/editor-keyboard.md` § `bubbleFocusLatch`.
 
+### The pointer can move onto the tip
+
+WCAG 1.4.13 wants hover content to be hoverable. The tip takes pointer events, a strip
+(`.ed-tip::after`) bridges the gap to its control, and `tooltip.holds(event)` keeps it up. A
+press on it is not an outside press: `doc-listeners.ts` returns early, the table handles count
+`.ed-tip` as their own, and the overlay prevents `mousedown` so focus and the selection stay.
+
+### The surface names the shortcuts nothing else does
+
+Shift+F10 and Alt+Shift+T have no control to carry `aria-keyshortcuts`, so the surface's
+description says them, in edit mode. Each sentence is there only while it works: the first
+with menus on, the second while tables have their menu.
+
 ### Escape dismisses the tip, and nothing else
 
 A tooltip has no focusable content, so Escape cannot "belong" to it. `doc-listeners.ts` routes
-`keydown` to `tooltip.onDocKeyDown`, which hides the visible tip and does nothing else: no
-`preventDefault`, no `stopPropagation`, so a panel or menu beneath the tip still receives the
-same Escape. It also leaves focus where it was — and because hiding does not re-fire
+`keydown` to `tooltip.onDocKeyDown`, which hides the visible tip and calls neither
+`preventDefault` nor `stopPropagation`, so a panel or menu beneath the tip still receives the
+same Escape. A kit dialog around the editor does not: the tip claims the press from it (see
+[editor-keyboard.md](editor-keyboard.md#a-surface-that-closes-on-escape-claims-the-press)).
+It also leaves focus where it was — and because hiding does not re-fire
 `focusin`, the tip stays dismissed instead of springing back on the next render.
 
 ## Two editors on one page: the chrome's names are props

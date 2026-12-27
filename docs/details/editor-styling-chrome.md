@@ -72,8 +72,8 @@ bars still wants the row to start below all of them, so a fence that pinned the 
 be pinning the wrong thing.
 
 **A second sticky row inherits the obligation, which is why the fence pins the COUNT as well as the
-token.** `media-queries.test.ts` asserts that `.ed-tb` is the ONLY `position: sticky` rule in
-`editor-chrome.css`, so the next sticky surface is a deliberate edit rather than a silent
+token.** `media-queries.test.ts` asserts that `.ed-tb` and `.ed-tabhint` are the only `position: sticky` rules
+in `editor-chrome.css` (the hint sticks to the bottom, so it sets no `top`), so the next sticky surface is a deliberate edit rather than a silent
 divergence. The defect the rule prevents is a row whose own comment claims parity with the toolbar
 while its offset says `top: 0`: that row sticks to the viewport top and slides under the host's
 header, taking the only affordance it had with it.

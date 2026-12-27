@@ -35,8 +35,12 @@ type DocListenerDeps = {
  * timer and grace-close logic are event-sequence-sensitive.
  */
 export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps): () => void {
-  const onPointerMove = (e: PointerEvent) => bubble.onWindowPointerMove(e, panel.openPanelEl);
+  // The tip floats outside the surface it describes: the pointer on it has left nothing.
+  const onPointerMove = (e: PointerEvent) => {
+    if (!tooltip.holds(e)) bubble.onWindowPointerMove(e, panel.openPanelEl);
+  };
   const onPointerDown = (e: PointerEvent) => {
+    if (tooltip.holds(e)) return;
     tooltip.onDocPointerDown(e);
     bubble.onDocPointerDown(e, panel.openPanelEl, panel.openTriggerEl, panel.closeMenu);
   };
@@ -88,10 +92,11 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
   document.addEventListener("pointerup", onPointerUp, { capture: true, signal });
   document.addEventListener("pointercancel", onPointerUp, { capture: true, signal });
   document.addEventListener("pointerover", tooltip.onDocPointerOver, { signal });
-  // Not captured: Escape is a dismissal of the tip, not a key the tip claims
-  // before anything else can see it. The tip never prevents a default or
-  // stops propagation, so a panel beneath it still closes on the same press.
-  document.addEventListener("keydown", tooltip.onDocKeyDown, { signal });
+  // Captured, so the tip's claim on Escape is made before a kit dialog's own
+  // `document` listener reads it, also one added before the editor mounted. The tip never prevents
+  // a default or stops propagation, so a panel beneath it still closes on the
+  // same press.
+  document.addEventListener("keydown", tooltip.onDocKeyDown, { capture: true, signal });
   document.addEventListener("focusin", tooltip.onDocFocusIn, { signal });
   document.addEventListener("focusout", tooltip.onDocFocusOut, { signal });
 

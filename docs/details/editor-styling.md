@@ -531,31 +531,3 @@ reason is the kind worth keeping: its colours are the authored swatch palettes,
 so `#f59e0b` is there because it reads as amber on white — the same reason
 `--ed-find-match` is that hue, but retheming the decoration must not move a
 user's swatch. Coupling them would be the bug, not the fix.
-
-## The deferred grammar chunk and its fallback
-
-The chunk's own contract is in
-[editor-code-blocks.md](editor-code-blocks.md); it is here because it is the
-module's other progressive-enhancement pair, and the pair has the same asymmetry
-the `@supports` gates have.
-
-**The grammar chunk is loaded only when the document can contain a code block.**
-`extensions.ts#mayHaveCodeBlock` answers that question before the `Promise.all`, so the 37
-`common` grammars — measured at 389 KB raw / **124 KB gzip** — stay off the critical path of
-every editor mount, including a readonly view of a document with no code block in it.
-
-The probe is deliberately ONE-SIDED, and the asymmetry decides its shape. A false POSITIVE
-costs a wasted chunk fetch; a false NEGATIVE costs the reader a document whose code blocks
-render unhighlighted and whose language menu does not exist — far worse than bytes. So
-anything not cheaply decidable answers YES: a non-string, empty content, multi-line content,
-a fence of either character, an **indented** markdown block (which has no marker, so "no
-fence" is not "no code block"), or the stored-JSON node type. Only a single line with no
-marker of any kind answers no — and inline code is deliberately NOT matched, because
-`` `x` `` is a `code` MARK, not a `codeBlock` node.
-
-When the chunk is declined, `baseExtensions` asks StarterKit for its own plain `CodeBlock`
-instead of passing `null`. `null` would drop the `codeBlock` node from the schema entirely —
-StarterKit's is configured off and this slot is the replacement — and a stored document
-containing one would then fail to LOAD, which is worse by an order of magnitude than
-rendering it unhighlighted. (`StarterKitOptions.codeBlock` is `false | Partial<CodeBlockOptions>`:
-leaving StarterKit's own enabled means OMITTING the key, not passing `true`.)

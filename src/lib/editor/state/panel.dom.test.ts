@@ -97,6 +97,19 @@ describe("panel state", () => {
     expect(focus).toHaveBeenCalled();
   });
 
+  // The menu sits elsewhere in the DOM, so a Tab left on its row moves on from there.
+  it("panelKeys: Tab on a menu returns to the trigger and leaves the key to the browser", () => {
+    const p = makePanel();
+    const trg = document.createElement("button");
+    const focus = vi.spyOn(trg, "focus");
+    p.toggleMenu("color", trg);
+    const e = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
+    p.panelKeys(e as unknown as KeyboardEvent);
+    expect(p.openMenu).toBe(null);
+    expect(focus).toHaveBeenCalled();
+    expect(e.defaultPrevented).toBe(false);
+  });
+
   it("panelKeys: Escape preventDefaults so the mount handler skips its double-close", () => {
     const p = makePanel();
     p.toggleMenu("color", document.createElement("button"));

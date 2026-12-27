@@ -123,6 +123,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     getOnChange: () => undefined,
     onReady: vi.fn(),
     showImageStatus: vi.fn(),
+    onTabStuck: vi.fn(),
     ...rest,
   };
 }

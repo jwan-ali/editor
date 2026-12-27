@@ -335,12 +335,14 @@ describe("the sticky chrome row starts below the host chrome", () => {
     expect(toolbar).toMatch(/var\(--ed-header-h,\s*0px\)/);
   });
 
-  it("is the ONLY sticky row, so the pair invariant cannot rot back in", () => {
+  it("is the ONLY row stuck to the top, so the pair invariant cannot rot back in", () => {
     // A second sticky surface is a legitimate addition — but it inherits this
     // obligation. Naming the count makes the next one a deliberate edit.
     const css = readSource(resolve(process.cwd(), "src/lib/editor/editor-chrome.css"));
     const sticky = [...css.matchAll(/\.([\w-]+)\s*\{[^}]*position:\s*sticky/g)].map((m) => m[1]);
-    expect([...new Set(sticky)]).toEqual(["ed-tb"]);
+    // `.ed-tabhint` sticks to the BOTTOM, where the host's header is not.
+    expect([...new Set(sticky)].sort()).toEqual(["ed-tabhint", "ed-tb"]);
+    expect(stickyTop("ed-tabhint")).toBeNull();
   });
 });
 
@@ -515,6 +517,16 @@ describe("forced-colors", () => {
     expect(missing, "every ON-state rule that paints a forced property").toEqual([]);
   });
 
+  it("never marks an ON state with an outline, which is the focus ring", () => {
+    const rules = [...block.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    for (const selector of [".ed-tbb.is-on", "button.ed-sw.is-on"]) {
+      const own = rules.filter((rule) => rule[1]!.includes(selector));
+      expect(own, selector).toHaveLength(1);
+      expect(own[0]![2], selector).not.toMatch(/outline/);
+      expect(own[0]![2], selector).toMatch(/Highlight/);
+    }
+  });
+
   it("covers the destructive actions, whose only signal is a forced colour", () => {
     // `button.ed-danger` paints `color: var(--ed-destructive)` and nothing
     // else, and `color` is a FORCED property under HCM — so every
@@ -684,6 +696,8 @@ describe("print", () => {
       // worst: it renders whenever the document is taller than the clamp,
       // which is every document worth printing.
       ".ed-scrollmore",
+      // Keyboard help, which paper has no use for.
+      ".ed-tabhint",
     ].sort();
     expect(hiddenSelectors()).toEqual(expected);
   });

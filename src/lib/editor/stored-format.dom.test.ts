@@ -138,9 +138,8 @@ describe("the stored schema", () => {
     expect(Object.keys(schema.marks)).toEqual(FORMAT.marks.map((mark) => mark.name));
   });
 
-  // With and without a code block to highlight, which picks the code block extension.
-  it.each(["```", "text"])("is the same one in the editor (%s)", async (initialContent) => {
-    const extensions = await createClientExtensions({ withSlash: true, initialContent });
+  it("is the same one in the editor", async () => {
+    const extensions = await createClientExtensions({ withSlash: true });
     expect(format(getSchema(extensions))).toEqual(FORMAT);
   });
 });

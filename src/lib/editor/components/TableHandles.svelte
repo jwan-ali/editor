@@ -387,7 +387,7 @@
 	// The cell handle (`TableCellHandle`) wears `.tbl-handle` but is ANOTHER
 	// surface's: counting it as ours would let a press on it leave an open band
 	// bubble up, and a hover over it pass for a band hover.
-	const OVERLAY_CHROME_SELECTOR = '.tbl-handle:not(.tbl-handle--cell), .tbl-bubble';
+	const OVERLAY_CHROME_SELECTOR = '.tbl-handle:not(.tbl-handle--cell), .tbl-bubble, .ed-tip';
 
 	/** A host label function, contained — ONE function for both handles, since the
 	 * two differ only in which callback and noun they use.

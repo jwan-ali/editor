@@ -385,6 +385,28 @@ button.ed-linkcard-act.ed-danger {
   font-size: var(--ed-fs-xs);
   line-height: var(--ed-lh-sm);
 }
+/* A zero-height sticky anchor: it takes no room, and stays on screen under a tall document. */
+.ed-tabhint {
+  position: sticky;
+  bottom: 0;
+  height: 0;
+}
+/* No `display` here: it would beat the `hidden` attribute. */
+.ed-tabhint > span {
+  position: absolute;
+  inset-inline-end: var(--ed-pad-sm);
+  bottom: var(--ed-pad-2xs);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--ed-pad-sm));
+  padding: var(--ed-pad-3xs, 0.125rem) var(--ed-pad-sm);
+  border: 1px solid var(--ed-border);
+  border-radius: var(--ed-radius-sm);
+  background: var(--ed-muted-bg);
+  color: var(--ed-muted-fg);
+  font-size: var(--ed-fs-xs);
+  line-height: var(--ed-lh-sm);
+  pointer-events: none;
+}
 .ed-tb {
   position: sticky;
   top: var(--ed-header-h, 0px);

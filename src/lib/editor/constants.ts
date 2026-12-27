@@ -252,6 +252,8 @@ export const FIND_CONTROL_LABELS = Object.freeze({
    * word belongs here with the bar's other user-facing text, or a localising
    * host gets a translated counter that says "No results" in English. */
   noResults: "No results",
+  /** The counter as it is announced, since "1/3" is read as a fraction or a slash. */
+  matchPosition: "{index} of {total}",
 });
 
 /** Toolbar picker pressed while the native dialog is still open. The first
@@ -325,26 +327,8 @@ export function oversizeMessage(label: string, bytes: number, maxBytes: number):
 export const MAX_IMPORT_CONTENT_BYTES = 10 * 1024 * 1024;
 
 /**
- * Ceiling for a SHAPE test that backtracks superlinearly, past which the caller
- * skips the heuristic and answers from the cheap signal instead.
- *
- * **One value for every module that needs one, because a ceiling re-declared in
- * a second file is a second ceiling that drifts.** Two sites use it:
- * `extensions.ts#mayHaveCodeBlock`, an `m`-flagged fence probe that is
- * quadratic in the length of a blank-line run, and
- * `state/find.svelte.ts#isInvalidRegex`, which refuses to hand a longer pattern
- * to RE2JS — the same "skip the expensive shape test" answer, and the value it
- * used to spell as its own `2048`.
- *
- * **Why bound this one rather than rewrite it.** A linear spelling of the fence
- * probe is not obvious, and the answer past the line is the cheap side of that
- * asymmetry (a wasted chunk fetch). The two URL shapes in `link-url.ts` used to
- * gate here too; they are now linear with the SAME accept set, so they no
- * longer carry a ceiling. The gate was only ever a per-value bound — and an
- * import is thousands of values — which is exactly why removing it matters.
- *
- * The lesson this encodes is `editor-audit-lessons.md` §15: a sample is not a
- * bound.
+ * The longest find term handed to RE2JS as a pattern (`state/find.svelte.ts#isInvalidRegex`):
+ * past it the term counts as invalid rather than being compiled.
  */
 export const MAX_SHAPE_TEST_LENGTH = 2048;
 
@@ -795,6 +779,13 @@ export const EDITOR_LOAD_FAILED_MESSAGE = "The editor failed to load.";
 export const EDITOR_LOADING_MESSAGE = "Loading editor…";
 export const EDITOR_RETRY_LABEL = "Retry";
 export const EDITOR_MORE_BELOW_LABEL = "More below";
+/** The editing surface's description: Tab is taken inside code blocks and tables. */
+export const EDITOR_TAB_EXIT_HINT = "Press Escape, then Tab, to move focus out of the text.";
+
+/** The surface's description of the two shortcuts nothing else announces. */
+export const EDITOR_MENU_SHORTCUT_HINT =
+  "Press Shift+F10 for actions on the selection, a link or an image.";
+export const EDITOR_TABLE_SHORTCUT_HINT = "In a table, press Alt+Shift+T for table actions.";
 
 /** The status row's ROOT class, shared by the component that renders it and the
  * store that asks "does the row hold focus or the pointer?"

@@ -2,7 +2,7 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ACTION_FAILED_MESSAGE } from "./constants";
+import { ACTION_FAILED_MESSAGE, SLASH_EMPTY_MESSAGE } from "./constants";
 import ModeHost from "./testing/ModeHost.svelte";
 import type { EditorHandle, EditorProps, SlashCommandAction } from "./types";
 import { acquireUploadLock, releaseUploadLock } from "./upload-lock";
@@ -65,6 +65,26 @@ const signature = (over: Partial<SlashCommandAction> = {}): SlashCommandAction =
   label: "Signature",
   run: () => true,
   ...over,
+});
+
+describe("the menu's announcement", () => {
+  // The plugin empties the list while it resolves each query. The region must not say so.
+  it("never says nothing matched on the way to a result", async () => {
+    const m = await open({});
+    m.type("/");
+    const region = () => document.querySelector(".sc-live")?.textContent?.trim() ?? "";
+    await vi.waitFor(() => expect(region()).toMatch(/^Paragraph, 1 of/));
+    const said: string[] = [];
+    const observer = new MutationObserver(() => said.push(region()));
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    for (const char of "head") {
+      m.type(char);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await vi.waitFor(() => expect(region()).toMatch(/^Heading 1, 1 of/));
+    observer.disconnect();
+    expect(said).not.toContain(SLASH_EMPTY_MESSAGE);
+  });
 });
 
 describe("the `slashCommands` prop", () => {

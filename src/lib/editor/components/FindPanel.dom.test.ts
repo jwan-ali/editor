@@ -105,6 +105,37 @@ describe("FindPanel count honesty", () => {
   });
 });
 
+describe("FindPanel count announcement", () => {
+  it("shows 1/3 and says 1 of 3", async () => {
+    const panel = createPanelState({ getReadonly: () => false });
+    const find = {
+      ...createFindState({
+        getEditor: () => null,
+        getContainerEl: () => null,
+        getReadonly: () => false,
+        getPanel: () => panel,
+      }),
+      findCountState: "hits",
+      findCountLabel: "1/3",
+      findPosition: { index: 1, total: 3 },
+    };
+    const instance = mount(FindPanel, {
+      target: document.body,
+      props: { panel, find: find as never, readonly: false, closeFindBar: vi.fn() },
+    });
+    try {
+      await tick();
+      const shown = document.body.querySelector(".ed-count")!;
+      expect(shown.textContent).toBe("1/3");
+      expect(shown.getAttribute("aria-hidden")).toBe("true");
+      expect(document.body.querySelector("[aria-live]")!.textContent).toBe("1 of 3");
+    } finally {
+      await unmount(instance);
+      document.body.replaceChildren();
+    }
+  });
+});
+
 describe("FindPanel replace availability", () => {
   it("stays pressable while a term is pending, even though the count is zero", async () => {
     // THE MUTATION THIS GUARDS: gating on `findTotal === 0` alone. That count

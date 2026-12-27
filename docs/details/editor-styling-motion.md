@@ -77,6 +77,10 @@ neither arm names the other, so retuning a find-decoration colour is a two-file 
 `media-queries.test.ts` checks each arm's SHAPE, not that the pair agree. Retune both, or move
 the base rule beside its arms.
 
+**An ON state is never an outline.** `Highlight` outlines are the focus ring, so the `is-on`
+group fills (`forced-color-adjust: none`, `Highlight` behind `HighlightText`) and the selected
+swatch takes a 3px border. `media-queries.test.ts` fences both.
+
 ## The fallback question needs a fence in either direction
 
 **And the fallback question needs a fence in either direction.** The block's `is-on`

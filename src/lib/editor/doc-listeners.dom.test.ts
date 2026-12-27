@@ -149,8 +149,9 @@ describe("attachDocListeners", () => {
     expect(new Set(registered.map((o) => o.signal)).size).toBe(1);
     // The capture-phase listeners still ask for the capture PHASE, which is a
     // different concern from the abort wiring and does not merge with it:
-    // window scroll, document pointerup, document pointercancel.
-    expect(registered.filter((o) => o.capture).length).toBe(3);
+    // window scroll, document pointerup, document pointercancel, and document
+    // keydown, where the tooltip claims Escape ahead of a kit dialog's listener.
+    expect(registered.filter((o) => o.capture).length).toBe(4);
     const signal = registered[0]!.signal!;
     expect(signal.aborted).toBe(false);
     detach();
@@ -309,19 +310,19 @@ describe("no hand-mirrored listener pairs outside the abort-signal shape", () =>
     }
   });
 
-  it("still has the twelve controllers, so the fence is not passing by absence", () => {
+  it("still has the thirteen controllers, so the fence is not passing by absence", () => {
     // A fence that reads "no removeEventListener" passes just as happily on a
     // module that never registered anything, so the positive count is asserted
     // here — and comments are blanked first, because a comment NAMES
     // `new AbortController()` without the code having one.
     //
-    // TWELVE runtime controllers: TEN are listener bundles (the `doc-listeners`
+    // THIRTEEN runtime controllers: ELEVEN are listener bundles (the `doc-listeners`
     // bundle, `state/viewport-watch.svelte.ts`, `Editor.svelte`'s scroll-more
     // listener, `mount-editor`'s mode bundle, `Editor.svelte`'s `formdata` listener,
     // the code-language menu's, the upload's file-picker, the upload ATTEMPT's own — which is what lets the
     // timeout ceiling cancel the request rather than only the answer —
     // `TableHandles`' layout-shift re-anchor pair, and `TableGrid`'s
-    // hover-capability `change`), and TWO are not listeners at all (the fetch
+    // hover-capability `change`, and the toolbar's `focusin`), and TWO are not listeners at all (the fetch
     // request in `upload.ts` and the per-editor upload lease in `upload-lock.ts`).
     //
     // The count is a NON-VACUITY FLOOR: a `removeEventListener` fence whose walk
@@ -331,6 +332,6 @@ describe("no hand-mirrored listener pairs outside the abort-signal shape", () =>
       if (rel === "doc-listeners.dom.test.ts") continue;
       controllers += (blankSourceComments(source).match(/new AbortController\(\)/g) ?? []).length;
     }
-    expect(controllers).toBe(12);
+    expect(controllers).toBe(13);
   });
 });

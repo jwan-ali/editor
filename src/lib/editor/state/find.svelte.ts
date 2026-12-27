@@ -306,10 +306,6 @@ export function createFindState(opts: {
    * syntax error, and the panel renders a different sentence for it. */
   function isPatternTooLong(term: string, useRegex: boolean): boolean {
     if (!useRegex || !term) return false;
-    // The shared superlinear-shape ceiling, not a second `2048`: a bound
-    // re-declared in a second file is a bound that drifts, and this is the same
-    // question `extensions.ts#mayHaveCodeBlock` asks — how long an input this
-    // module will hand to a backtracking parser.
     return term.length > MAX_SHAPE_TEST_LENGTH;
   }
 
@@ -1175,6 +1171,10 @@ export function createFindState(opts: {
     /** The counter's text; empty whenever the counter must stay silent. */
     get findCountLabel() {
       return findCountLabel;
+    },
+    /** The same numbers for the spoken form, `null` when the counter shows none. */
+    get findPosition() {
+      return findCountState === "hits" ? { index: findIndex + 1, total: findTotal } : null;
     },
     /**
      * The replace-all outcome line, for the bar to render under the counter.

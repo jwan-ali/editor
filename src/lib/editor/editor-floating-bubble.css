@@ -115,7 +115,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--ed-primary);
+  color: var(--ed-link);
 }
 .ed-linkcard-actions {
   display: flex;

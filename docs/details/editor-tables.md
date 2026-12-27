@@ -626,7 +626,8 @@ the caret recomputes it — and a keyboard user's band is dropped rather than mo
 ## Reaching the handles from the keyboard
 
 The handles render after the document, so Tab order puts them behind it, and Tab inside a table
-moves between cells. `Alt+Shift+T` is the way in: `mount-editor.ts` asks `openTableMenu` first
+moves between cells ([Escape first](editor-keyboard.md#escape-then-tab-leaves-the-document) to
+leave). `Alt+Shift+T` is the way in: `mount-editor.ts` asks `openTableMenu` first
 (merge/split) and then `TableHandles.focusCaretHandle`, which drops any pointer's claim, rebuilds
 the set around the caret (a scroll may have dropped it) and focuses the row handle. Tab reaches
 the column handle; Enter opens the band bubble.

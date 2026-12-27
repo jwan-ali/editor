@@ -7,7 +7,13 @@
 import { claimEscape } from "@ja/ui";
 import type { Action } from "svelte/action";
 import { composedElementFromEvent, isDetached, observeSize } from "../menu-dom";
-import { handleDismissKeys, handleMenuKeys, isTypingTarget, ROVE_BUTTON_SELECTOR } from "../roving";
+import {
+  handleDismissKeys,
+  handleMenuKeys,
+  isComposing,
+  isTypingTarget,
+  ROVE_BUTTON_SELECTOR,
+} from "../roving";
 import {
   attachBelowOrFlipAbove,
   chromeHeightPx,
@@ -513,6 +519,9 @@ export function createPanelState(opts: {
       if (!owner) return;
       // A dialog keeps the key: see `PANEL_TRAITS.link` / `.find`.
       if (PANEL_TRAITS[owner].dialog) return;
+      // From the trigger, so the browser's Tab moves on from where the menu was opened and
+      // not from the panel's place in the DOM. The IME keeps a composing Tab.
+      if (!isComposing(e)) openTriggerEl?.focus();
       handleDismissKeys(e, () => closeIfMenu(owner));
       return;
     }

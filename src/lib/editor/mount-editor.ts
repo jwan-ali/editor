@@ -42,6 +42,7 @@ import {
 } from "./constants";
 import { CONTENTEDITABLE_SELECTOR, isComposing, TEXT_FIELD_SELECTOR } from "./roving";
 import { liveEditor } from "./panel-focus";
+import { createTabExit } from "./tab-exit";
 import {
   asElement,
   closestEditorWrap,
@@ -81,10 +82,15 @@ type EditorSurface = {
   ariaDescribedby?: string | null;
   ariaInvalid?: EditorProps["aria-invalid"];
   required?: boolean;
+  /** The element saying how to Tab out of the document; described in edit mode. */
+  tabExitHintId?: string;
+  shortcutsHintId?: string;
 };
 
 /** Everything the tiptap wiring needs from Editor.svelte. */
 type EditorInstanceDeps = {
+  /** A Tab was kept in a code block or a table, or that moment has passed. */
+  onTabStuck: (stuck: boolean) => void;
   initialValue: string;
   /** Read at mount and again by `sync`. */
   getSurface: () => EditorSurface;
@@ -363,8 +369,8 @@ function editorMode(deps: EditorInstanceDeps): EditorMode {
 
 /** Every attribute of the surface the module decides. `locked` is a refused document. */
 function surfaceAttributes(deps: EditorInstanceDeps, locked: boolean): Record<string, string> {
-  const { id, ariaLabel, ariaLabelledby, ariaDescribedby, ariaInvalid, required } =
-    deps.getSurface();
+  const surface = deps.getSurface();
+  const { id, ariaLabel, ariaLabelledby, ariaDescribedby, ariaInvalid, required } = surface;
   const mode = editorMode(deps);
   const attributes: Record<string, string> = {
     "aria-multiline": "true",
@@ -378,7 +384,9 @@ function surfaceAttributes(deps: EditorInstanceDeps, locked: boolean): Record<st
   };
   if (ariaLabelledby) attributes["aria-labelledby"] = ariaLabelledby;
   if (id) attributes.id = id;
-  if (ariaDescribedby) attributes["aria-describedby"] = ariaDescribedby;
+  const hints = mode === "edit" && !locked ? [surface.shortcutsHintId, surface.tabExitHintId] : [];
+  const describedBy = [ariaDescribedby, ...hints].filter(Boolean).join(" ");
+  if (describedBy) attributes["aria-describedby"] = describedBy;
   if (ariaInvalid && ariaInvalid !== "false") attributes["aria-invalid"] = String(ariaInvalid);
   if (required) attributes["aria-required"] = "true";
   if (deps.getReadonly() || locked) attributes["aria-readonly"] = "true";
@@ -431,6 +439,7 @@ function buildEditorOptions(
   // click it invalidates and (b) independent of whether the browser puts the
   // two dispatches in one task or two, which is not specified.
   let claimedEl: HTMLElement | null = null;
+  const tabExit = createTabExit(deps.onTabStuck);
   return {
     element: containerEl,
     extensions,
@@ -442,7 +451,14 @@ function buildEditorOptions(
     editorProps: {
       attributes: surfaceAttributes(deps, false),
       handleDOMEvents: {
+        // Before every keymap, and without preventing Tab: see `tab-exit.ts`.
+        keydown: (view: EditorView, event: KeyboardEvent) => tabExit.keydown(view, event),
+        blur: () => {
+          tabExit.reset();
+          return false;
+        },
         pointerdown: () => {
+          tabExit.reset();
           // A new gesture invalidates the previous press's claim (see
           // the `claimedEl` declaration). This is also the ONLY thing
           // that clears a claim whose click never arrived, so it
@@ -1027,13 +1043,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 
   if (!deps.isAlive() || !containerEl) return null;
 
-  // `initialValue` goes in so `mayHaveCodeBlock` can decide whether the grammar
-  // chunk is needed at all — 124 KB gzip that a document with no code block in
-  // it should never download. See `extensions.ts`.
   const extensions = await createClientExtensions({
     // Always: the mode can change, and the popup only opens on an editable document.
     withSlash: true,
-    initialContent: deps.initialValue,
     getHints: deps.getHints,
     getSlashCommands: deps.getSlashCommands,
     canUploadImage: deps.canUploadImage,
@@ -1238,6 +1250,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     // blur to the page arrives — ends the session.
     const next = asElement((event as FocusEvent).relatedTarget);
     if (next && editor.view.dom.contains(next)) return;
+    // Nor is focus going into the bubble: a failed action hands it back to its button.
+    if (next && bubble.contextMenuEl?.contains(next)) return;
     // Opening a bubble palette is exempt: its trigger's press is
     // preventDefault'd by the bubble, so focus should never leave.
     if (

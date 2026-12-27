@@ -23,7 +23,7 @@ A tiptap rich-text editor for Svelte 5, built on the `@ja/ui` kit.
 />
 ```
 
-Peer dependencies: `svelte` ^5, `@lucide/svelte` ^1, `@ja/ui` ^0.6.0. The
+Peer dependencies: `svelte` ^5, `@lucide/svelte` ^1, `@ja/ui` 0.6 to 0.8. The
 editor renders in the browser.
 
 ## Saving and loading
@@ -207,8 +207,18 @@ request. A stored string the editor refuses goes to that editor's `oncontenterro
 ## Wording
 
 `placeholder` is the empty editor's hint. `labels` translates the toolbar, menu and status
-wording it lists, including `loading`, `loadFailed`, `retry`, `moreBelow` and `emptyDocument`.
+wording it lists, including `loading`, `loadFailed`, `retry`, `moreBelow`, `emptyDocument`,
+`tabExitHint`, `menuShortcutHint` and `tableShortcutHint`.
 Messages outside that type are English.
+
+## Keyboard
+
+The toolbar is one Tab stop: arrows, Home and End move among its buttons. In the text, Shift+F10
+opens the actions for the selection, a link or an image, and Alt+Shift+T those of a table.
+
+Tab indents in a code block and moves between cells in a table. To move focus out instead, press
+**Escape**, then Tab or Shift+Tab. The editor says so at its bottom edge once Tab has been used in
+either place, and screen readers announce it on the editing area.
 
 ## In a form
 
@@ -375,6 +385,29 @@ change both.
 `Dialog`, `Drawer` and `TaskModal` can hold the editor. **`Popover` is not a supported
 container.** The slash menu is mounted on `body`, so a click on one of its commands counts as a
 press outside and closes the popover, and the popover is small for the editor's floating panels.
+
+**A minimized `TaskModal` unmounts its body**, the editor included, and restoring it mounts a new
+one from `initialValue`. Keep the draft yourself, or the text typed so far is lost:
+
+```svelte
+<script>
+  // The stored document, or "" for a new one. A plain object, not `$state`: the editor reads
+  // `initialValue` only when it mounts, and warns about a change after that.
+  const draft = { json: "" };
+</script>
+
+{#snippet body()}
+  <Editor initialValue={draft.json} onchange={(editor) => (draft.json = editor.getValue())} />
+{/snippet}
+
+<TaskModal bind:open title="Write" {body} />
+```
+
+A pending `onchange` runs as the editor unmounts, so the last keystrokes are kept. An image
+upload still in progress is cancelled.
+
+From a code block or a table, a dialog closes on the second Escape: the first hands the next Tab
+to the browser (see [Keyboard](#keyboard)).
 
 The editor's floating surfaces are `position: fixed`. Any host element around the editor that
 sets `transform`, `filter` or `contain` becomes their containing block and offsets them.

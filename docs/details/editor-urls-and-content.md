@@ -131,8 +131,8 @@ mattered was the aggregate. Measured end to end through `markdownToPageContent` 
 destinations each took 4.3 s benign and **14.4 s** hostile — about ten seconds of pure
 backtracking on the authenticated route, inside a document cap that was never exceeded. Linear
 tests remove the amplification instead of capping it one value at a time, so the two URL branches
-no longer gate. `MAX_SHAPE_TEST_LENGTH` still bounds `extensions.ts#mayHaveCodeBlock`, where the
-fence probe remains quadratic and the cheap-side answer (a wasted chunk fetch) is still right.
+no longer gate. `MAX_SHAPE_TEST_LENGTH` still bounds the pattern the find bar hands to RE2JS
+(`state/find.svelte.ts`).
 
 The durable claim is `link-url.dom.test.ts`. Each shape has a two-magnitude budget — a fence that
 samples one coordinate on a quadratic curve cannot see growth, because 400 dots cost 4 ms and the

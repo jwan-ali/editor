@@ -75,7 +75,8 @@
 	const refreshFrame = createRafCoalescer();
 	onDestroy(() => refreshFrame.destroy());
 
-	const HANDLE_SELECTOR = '.tbl-handle--cell';
+	// The handle, and a tooltip: a press on a bubble button's tip is not a press elsewhere.
+	const HANDLE_SELECTOR = '.tbl-handle--cell, .ed-tip';
 	function isOwnChrome(el: Element | null | undefined): boolean {
 		return Boolean(el?.closest?.(HANDLE_SELECTOR) || (el && bubble.el?.contains(el)));
 	}

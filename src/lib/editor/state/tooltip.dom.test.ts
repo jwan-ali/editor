@@ -53,7 +53,7 @@ describe("tooltip state", () => {
     b.remove();
   });
 
-  it("Escape hides the visible tip and leaves the key alone", () => {
+  it("Escape hides the visible tip and neither prevents nor stops the key", () => {
     const t = createTooltipState();
     const el = tipEl("Hello");
     t.showTipFor(el, 0);
@@ -470,5 +470,26 @@ describe("tooltip state", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the pointer on the tip", () => {
+  it("keeps it up, and leaving it for anywhere without a tip hides it", () => {
+    const t = createTooltipState();
+    const el = tipEl("Hello");
+    const tip = document.createElement("div");
+    tip.id = t.tipId;
+    document.body.appendChild(tip);
+    t.showTipFor(el, 0);
+
+    t.onDocPointerOver({ target: tip } as unknown as PointerEvent);
+    expect(t.tip?.label).toBe("Hello");
+
+    t.onDocPointerOver({ target: document.body } as unknown as PointerEvent);
+    expect(t.tip).toBe(null);
+
+    t.destroy();
+    el.remove();
+    tip.remove();
   });
 });

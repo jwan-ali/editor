@@ -49,7 +49,7 @@ everything the user cannot land on filtered out. **A disabled, hidden or
 `aria-disabled` item is not rovable**, because landing on one looks like stuck
 focus. The filter has three arms — the `disabled` attribute, `hidden` /
 `aria-hidden`, and `inert` — and one exception: TipWrap's disabled-action proxy
-(`span.ed-tbc[tabindex="0"]`, a plain focusable span exposing the tip + label of
+(`span.ed-tbc[tabindex]`, a plain focusable span exposing the tip + label of
 an action whose inner button left the tab order) STAYS rovable. It is the
 keyboard path to an action the mouse cannot reach.
 
@@ -155,6 +155,14 @@ panel is only correct once the panel has been told which axis the surface has. T
 in `Swatches` that recorded the deferral read as though it were self-sufficient, and a
 reader could not have supplied the missing half.
 
+## The toolbar is one Tab stop
+
+Arrows and Home/End move among its controls; Tab and Shift+Tab leave it (the ARIA toolbar
+pattern). `toolbar-tab-stop.ts`, attached to the bar, keeps `tabindex="0"` on one control: the
+one last focused, or before that the first enabled button. It watches the DOM, because
+`disabled` flips as the caret moves and each flip swaps a button for its TipWrap proxy. So a
+rove selector matches a proxy by having a `tabindex`, not by its value.
+
 ## A dialog panel keeps Tab
 
 A menu is one tab stop, so dismissing on Tab costs nothing. A DIALOG is not: the find bar
@@ -163,7 +171,7 @@ and the link panel has a second field plus Apply/Cancel. The shared dismissal ma
 them pointer-only — focus started in the search field, so the first Tab closed the bar.
 
 `PANEL_TRAITS[id].dialog` says which contract a panel follows: `false` (the default, menus)
-closes on Tab through `handleDismissKeys`; `true` (find, link) leaves the key to the browser
+focuses the trigger and closes on Tab, so the browser moves on from where the menu was opened; `true` (find, link) leaves the key to the browser
 so focus moves through the panel's controls, and `PanelShell`'s `focusout` closes the panel
 once focus lands on a node OUTSIDE it — otherwise Tab walked into the page behind an open
 dialog. A focus lost to nowhere (`relatedTarget` null: a window blur, a click on the panel's
@@ -202,7 +210,30 @@ press inside the bubble, and answer only a press the editor owns (`pressIsForEdi
 - The claim has to happen before the dialog's listener runs. A readonly editor's keydown listener
   is on `document` and registered after it, so `mount-editor.ts` claims for it in a second,
   capture-phase listener.
-- The tooltip is the exception and lets the press through, as the kit's own tooltip does.
+- The tooltip claims the press it is dismissed by, as the kit's own tooltip does, so the first
+  Escape hides the tip and the next one reaches the dialog. It listens on `document`, where the
+  dialog's listener is the older one if the editor mounted after the dialog opened, so it is bound
+  in the capture phase. It still prevents no default: an editor panel behind the tip closes on that
+  same press.
+
+## Escape, then Tab, leaves the document
+
+Tab indents in a code block and moves between cells in a table, adding a row at the last one, so it
+never leaves either (WCAG 2.1.2). Escape hands the next Tab or Shift+Tab to the browser
+(`tab-exit.ts`). Any other key, a press or a blur ends that. It works wherever the caret is, but
+only matters where Tab was taken.
+
+- It runs from `handleDOMEvents.keydown`, ahead of every keymap. Returning `true` there keeps the
+  key from ProseMirror without preventing its default; `handleKeyDown` would prevent it.
+- In a code block or a table the first Escape is claimed, so a kit dialog stays open for it and
+  closes on the second. Elsewhere it is not claimed.
+- A Tab whose target is a control inside the document (a code block's frame, a task's box) is
+  always the browser's. That frame is where Tab goes first after Escape, and the caret has not
+  moved: without this the next Tab indented or added a row from there.
+- The surface is described by a sentence saying so (`labels.tabExitHint`), in edit mode. The
+  same element shows at the bottom edge once a Tab has been kept in a code block or a table, and
+  goes on the next key, a press or a blur. So a sighted keyboard user is told when it matters,
+  and nobody else sees it.
 
 ## An IME owns Escape and Tab while it is composing
 
@@ -506,8 +537,9 @@ stops matching the moment the list is edited.
 | `Ctrl/Cmd+Shift+M`    | same                                          | Merges the selected cells, or splits the caret's merged cell. A raw-DOM arm because `extensions.ts` cannot statically reach `table-handles`; no toolbar row advertises it, so it is not in `SHORTCUTS`.                                                                                                                                                             |
 
 The floating tooltip has its own Escape arm outside this bundle: `doc-listeners.ts` hands
-`keydown` to `tooltip.onDocKeyDown`, which hides the tip without preventing the key, so an open
-panel still closes on the same press.
+`keydown` in the capture phase to `tooltip.onDocKeyDown`, which hides the tip without preventing
+the key, so an open panel still closes on the same press. It claims the press from a kit dialog
+around the editor ([above](#a-surface-that-closes-on-escape-claims-the-press)).
 
 Five of the six rows run the typing guard first (`inTextField` in `mount-editor.ts`) —
 every modifier combo plus the ContextMenu key. The `Escape` arm deliberately does not: it

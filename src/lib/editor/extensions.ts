@@ -24,7 +24,7 @@ import type { Extensions, InputRule, MarkdownParseHelpers, MarkdownToken } from 
 import type { DOMOutputSpec } from "@tiptap/pm/model";
 import type { EditorState, Plugin } from "@tiptap/pm/state";
 import type { EditorProps } from "./types.js";
-import { isSafeCssColor, MAX_SHAPE_TEST_LENGTH } from "./constants.js";
+import { isSafeCssColor } from "./constants.js";
 import { markdownAlt, markdownDestination, markdownTitle, safeHrefOrNull } from "./link-url.js";
 import { withGatedCodeLanguage } from "./code-block-language.js";
 import { withSafeMarkdown } from "./markdown-code.js";
@@ -427,21 +427,9 @@ function baseExtensions(
     pmState: { EditorState: typeof EditorState; Plugin: typeof Plugin };
     TaskList: AnyExtension;
     TaskItem: { configure: (opts: { nested: boolean }) => AnyExtension };
-    /** StarterKit's own plain code block, for the `codeBlock === null` fallback. */
-    CodeBlock: AnyExtension;
   },
-  /**
-   * The highlighting code block, or `null` when the grammar chunk was declined.
-   *
-   * `null` is NOT "no code block". StarterKit's own is configured OFF below and
-   * this slot is where the replacement goes, so passing `null` would drop the
-   * `codeBlock` node from the schema entirely — and a stored document containing
-   * one then fails to LOAD, which is a far worse outcome than rendering it
-   * unhighlighted. So `null` means "ask StarterKit for the plain one instead", and
-   * the degradation is exactly: correct node, correct schema, correct editing, no
-   * syntax colours and no language menu.
-   */
-  codeBlock: AnyExtension | null,
+  /** Stands in for StarterKit's own, which is off: the highlighting one, or the server's plain one. */
+  codeBlock: AnyExtension,
   mergeAttributes: CoreMergeAttributes,
 ): Extensions {
   return [
@@ -459,15 +447,7 @@ function baseExtensions(
     }),
     parts.SafeLink,
     safeImage(parts.Image, mergeAttributes),
-    // The slot is conditional rather than filtered, so the array shape does not
-    // depend on which extensions loaded — a filter would make the returned
-    // length a function of a content probe, which is not a thing a reader of this
-    // function can check. `null` resolves to StarterKit's plain code block,
-    // GATED — the degradation is correct node, correct schema, correct editing
-    // and no syntax colours, and it is not a hole in the language audit.
-    ...(codeBlock === null
-      ? [withGatedCodeLanguage(parts.CodeBlock, mergeAttributes)]
-      : [codeBlock]),
+    codeBlock,
     withTableRepair(safeTable(keepExtraCells(parts.Table)), parts.pmState),
     safeTableCell(parts.TableCell, "td", mergeAttributes),
     safeTableCell(parts.TableHeader, "th", mergeAttributes),
@@ -486,7 +466,6 @@ async function loadSharedParts() {
     { Table, TableCell, TableHeader, TableRow },
     { TaskList },
     { TaskItem },
-    { CodeBlock },
     pmState,
   ] = await Promise.all([
     import("@tiptap/starter-kit"),
@@ -495,11 +474,6 @@ async function loadSharedParts() {
     import("@tiptap/extension-table"),
     import("@tiptap/extension-task-list"),
     import("@tiptap/extension-task-item"),
-    // The ungated plain code block, for the `codeBlock === null` fallback in
-    // `baseExtensions`. Free in bundle terms: `@tiptap/starter-kit` depends on
-    // this exact module, so the dynamic import resolves to the chunk already in
-    // the graph rather than adding one.
-    import("@tiptap/extension-code-block"),
     import("@tiptap/pm/state"),
   ]);
   return {
@@ -513,7 +487,6 @@ async function loadSharedParts() {
     TableRow,
     TaskList,
     TaskItem,
-    CodeBlock,
   };
 }
 
@@ -668,11 +641,6 @@ function taskListKeymap(Extension: CoreExtension): AnyExtension {
 type ClientExtensionOpts = {
   /** Include the / slash palette. It opens on an editable document only. */
   withSlash?: boolean;
-  /**
-   * The document about to be loaded, for `mayHaveCodeBlock`. Omitting it — or
-   * passing anything falsy — answers YES, the expensive and safe direction.
-   */
-  initialContent?: string | null;
   /** The host's wording for the two empty-document hints, read at render. */
   getHints?: () => { placeholder?: string; emptyDocument?: string };
   /** The host's own slash commands, read on every keystroke of the query. */
@@ -683,64 +651,8 @@ type ClientExtensionOpts = {
   canUploadImage?: () => boolean;
 };
 
-/**
- * Might this stored document contain a code block? CONSERVATIVE BY DESIGN.
- *
- * A false POSITIVE costs a wasted chunk fetch on a document that did not need
- * it. A false NEGATIVE costs the reader a document whose code blocks render
- * unhighlighted and whose language menu does not exist — a functional
- * regression, far worse than bytes. So every shape this cannot cheaply rule
- * out answers YES:
- *
- *  - not a string, or empty: unknown, and `mount-editor` falls back to
- *    `emptyDoc()` when `initialValue` does not parse — neither is visible here
- *  - a fence of either kind, or an INDENTED block: markdown's indented-code
- *    form has no marker, so "no fence" is not "no code block"
- *  - the stored-JSON node type (the shape `initialValue` actually has)
- *  - anything this cannot decide cheaply
- */
-export function mayHaveCodeBlock(content: string | null | undefined): boolean {
-  if (typeof content !== "string") return true;
-  const trimmed = content.trim();
-  // Empty answers YES, not no: the reader can type a code block into an empty
-  // document, and an unhighlighted one is a worse outcome than a wasted fetch.
-  if (trimmed === "") return true;
-  // The stored JSON shape: `{"type":"codeBlock","attrs":{"language":…}}`.
-  if (/"type"\s*:\s*"codeBlock"/.test(trimmed)) return true;
-  // Markdown. Fenced (``` or ~~~) and indented both, because an indented
-  // block is indistinguishable from a continuation line without parsing.
-  //
-  // LENGTH-GATED, and the reason is the `m` flag. `\s` matches `\n`, and `^`
-  // restarts at every line start, so each of the *k* line-starts inside a
-  // blank-line run re-scans the rest of that run: 2 000 newlines took 7 ms,
-  // 32 000 took 1 680 ms, and the ratio is a clean x4 per doubling —
-  // quadratic, measured on Node 24. `initialContent` is a host-facing
-  // argument on the PUBLIC barrel (`index.ts`), so a host passing a markdown
-  // document with a long blank-line run blocked the main thread at mount.
-  //
-  // The gate answers YES past the ceiling, which is this function's documented
-  // direction for anything it cannot cheaply decide — a document over 2 KB
-  // without a fence is vanishingly rare to get wrong, and a wasted chunk fetch
-  // is the cheap side of the asymmetry stated above. This is now the LAST
-  // `MAX_SHAPE_TEST_LENGTH` user: the two URL shape tests in `link-url.ts` were
-  // rewritten to linear equivalents with the same accept set, so their gate is
-  // gone. The constant's own argument explains why a ceiling is the right
-  // answer here and was only ever a partial one there.
-  if (trimmed.length > MAX_SHAPE_TEST_LENGTH) return true;
-  if (/^\s*(?:```|~~~)/m.test(trimmed)) return true;
-  if (/^(?: {4}|\t)/m.test(trimmed)) return true;
-  // The only shape left is a single line with no marker of any kind, which
-  // cannot be a code block. Longer or multi-line is NOT confidently
-  // decidable from here, so it answers yes.
-  return !/^\s*\S[^\n]*$/.test(trimmed);
-}
-
 export async function createClientExtensions(opts: ClientExtensionOpts = {}): Promise<Extensions> {
   const { withSlash = false } = opts;
-  // Decided BEFORE the `Promise.all` below, because the decision is what keeps
-  // the grammars out of the array — asking afterwards would have loaded them.
-  const withCodeBlocks = mayHaveCodeBlock(opts.initialContent);
-
   const [
     core,
     shared,
@@ -763,7 +675,9 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
     import("@tiptap/extension-color"),
     import("@tiptap/extension-highlight"),
     import("@tiptap/extension-find-and-replace"),
-    withCodeBlocks ? import("./code-block-highlight.js") : Promise.resolve(null),
+    // Always: a block can be typed into any document, and Tab indentation and the language
+    // menu come with this.
+    import("./code-block-highlight.js"),
     withSlash ? import("./slash-command.svelte.js") : Promise.resolve(null),
   ]);
 
@@ -775,16 +689,8 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
   // code-block-highlight.ts), so nothing stays stale. Best-effort: a failed
   // chunk never rejects into the mount (the loader resolves silently and
   // retries on the next call).
-  //
-  // `CodeBlockHighlight` is `AnyExtension | null` — the honest shape, because
-  // `mayHaveCodeBlock` can decline the chunk. `baseExtensions` asks StarterKit
-  // for its PLAIN `CodeBlock` in that case, so the node and the schema are
-  // unchanged either way; a document that turned out to have a code block after
-  // all still loads and edits correctly, it just renders unhighlighted and has
-  // no language menu. That is the deliberate cost of the cheap probe, and
-  // `mayHaveCodeBlock` is conservative precisely to make it rare.
   const extensions: Extensions = [
-    ...baseExtensions(shared, codeBlockMod?.CodeBlockHighlight ?? null, core.mergeAttributes),
+    ...baseExtensions(shared, codeBlockMod.CodeBlockHighlight, core.mergeAttributes),
     // Markdown stays registered for `getMarkdown()` only — the form's
     // markdown tab is a read-only source view, see frontend-conventions.
     withSafeMarkdown(Markdown, core.Mark),

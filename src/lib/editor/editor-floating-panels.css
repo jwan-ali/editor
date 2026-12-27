@@ -496,6 +496,7 @@ button.ed-clear.is-on {
 	   sides, so the toggles never crowd the field's border. */
 button.ed-ftgl {
   display: inline-flex;
+  min-width: var(--ed-target);
   height: var(--ed-target);
   min-height: var(--ed-target);
   align-items: center;

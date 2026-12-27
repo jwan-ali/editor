@@ -45,12 +45,15 @@
 </script>
 
 {#if tooltip.tip}
+	<!-- A press on the tip keeps focus and the selection where they are. -->
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div
 		bind:this={tipEl}
 		id={tooltip.tipId}
 		class="ed-tip"
 		class:is-below={tooltip.tip.below}
 		role="tooltip"
+		onmousedown={(e) => e.preventDefault()}
 		style:left={`${tooltip.tip.x}px`}
 		style:top={`${tooltip.tip.y}px`}
 	>

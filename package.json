@@ -111,7 +111,7 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "@ja/ui": "^0.6.0",
+    "@ja/ui": "^0.6.0 || ^0.7.0 || ^0.8.0",
     "@lucide/svelte": "^1",
     "docx": "^9.21.0",
     "jszip": "^3.10.1",

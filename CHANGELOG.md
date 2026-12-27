@@ -28,6 +28,11 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   page, and returns the unsubscribe function.
 - Types `UploadImageOptions` and `UploadAndInsertOptions`.
 - `labels` also translates `loading`, `loadFailed`, `retry`, `moreBelow` and `emptyDocument`.
+- Escape, then Tab or Shift+Tab, moves focus out of a code block or a table, where Tab is
+  otherwise the editor's. The editor says so at its bottom edge once a Tab has been used there,
+  and the editing area is described by the same sentence. `labels.tabExitHint` translates it.
+- The editing area's description names Shift+F10 (actions) and Alt+Shift+T (table actions).
+  `labels.menuShortcutHint` and `labels.tableShortcutHint` translate them.
 - A plain-text paste that looks like Markdown stays as typed and is offered a **Convert** button,
   up to 100,000 characters. The button sits at the top right,
   under the toolbar. `labels.markdownOffer`
@@ -51,12 +56,41 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   It used to stay in memory for 30 seconds or more.
 - The toolbar shows the block type and alignment at the caret as soon as the editor has loaded,
   not only after the first click or edit.
+- A bubble action run from the keyboard that opens a dialog leaves focus in the dialog. Focus
+  used to jump back to the text behind it, where typing changed the document. Such an action's
+  `run` is now called with the text focused, not the bubble's button.
+- Inside a kit `Dialog` or `Drawer`, Escape with an editor tooltip showing hides only the tip. It
+  used to close the overlay too. A test that closed one with a single press while a tip was up
+  presses twice.
+- The `@ja/ui` peer range also takes 0.7 and 0.8.
+- A code block added to a short document that had none now has its language menu and syntax
+  colours, and Tab indents in it. The code block chunk (about 124 KB gzip) is now loaded by
+  every editor, not skipped for such a document.
+- Tab on a code block's frame no longer indents or adds a table row at the caret.
+- Inside a kit `Dialog` or `Drawer`, Escape with the caret in a code block or a table no longer
+  closes the overlay at once. The next Escape does. A test that closed one from there with a
+  single press presses twice.
+- The editing area's `aria-describedby` holds two ids after yours: the shortcuts and the Tab
+  sentence. A test that compared the whole value finds three ids.
+- WCAG 2.2 AA:
+  - A tooltip stays up with the pointer on it.
+  - In forced colors, a pressed button is filled and a selected swatch has a thick border. Both
+    used to look like the focus ring.
+  - The link card's URL uses `--ed-link`, not `--ed-primary`, and reads in the dark theme.
+  - The slash menu no longer announces "No matching commands" between keystrokes.
+  - Tab or Shift+Tab from an open toolbar or bubble menu goes on from the button that opened it.
+  - The find counter is announced as "1 of 3". `labels.findControls.matchPosition` translates it,
+    with `{index}` and `{total}`.
+  - "Match case" and "Use regular expression" are 24px wide, and a task's checkbox has a 24px
+    press target.
 - In the dark theme, fields in the find bar, the link and image forms and the table panel no longer
   take the colour of the panel behind them. They use the kit's `ui-raised-fields` class; a kit
   without that class leaves them as they were.
 
 ### Breaking
 
+- The toolbar is one Tab stop. Tab no longer goes from button to button: use the arrow keys,
+  Home and End. A test that tabbed to a toolbar button presses arrows instead.
 - When unmount, `setValue`, `readonly` or `disabled` cancels an upload, `onuploadingchange(false)`
   now comes before the pending `onchange`, not after it. Both still see the document being left. In
   the `false` handler, read `getValue()` from the handle instead of a copy that `onchange` stored,
@@ -69,7 +103,7 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   It used to return a blank `.docx` for the first. Handle the rejection where you call it.
 - Exported `.docx` files look different: A4 paper with 2.54 cm margins, the `docx` library's
   heading styles, and code, quotes and task boxes drawn as described in the README.
-- The `@ja/ui` peer is `^0.6.0`, which renames every colour token to `--color-*` / `--shadow-*`.
+- The `@ja/ui` peer starts at `0.6.0`, which renames every colour token to `--color-*` / `--shadow-*`.
   The editor reads the new names, so it does not work with an older kit. An app that overrode an
   old kit token to restyle the editor renames it, using the table in the kit's CHANGELOG (0.6.0).
 - `setValue` no longer repairs an irregular table as it loads it. It used to add empty cells,

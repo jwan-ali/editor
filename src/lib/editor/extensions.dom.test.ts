@@ -11,7 +11,6 @@ import {
   safeTextAlign,
   createExportExtensions,
   createImportExtensions,
-  mayHaveCodeBlock,
 } from "./extensions";
 import { readSource } from "./testing/read-source";
 
@@ -855,143 +854,10 @@ describe("textAlign is re-gated on the render path", () => {
   });
 });
 
-/**
- * The grammar chunk is loaded only when the document can contain a code block.
- *
- * The probe is deliberately one-sided: the POSITIVE cases are the ones that must
- * never regress into a false negative, because a false negative drops the syntax
- * highlighting and the language menu. Only the clearly-single-line case answers
- * no. See docs/details/editor-code-blocks.md §Grammar loading.
- */
-describe("mayHaveCodeBlock", () => {
-  it("finds a stored-JSON code block", () => {
-    // The shape `initialValue` actually has (`types.ts`).
-    expect(mayHaveCodeBlock('{"type":"doc","content":[{"type":"codeBlock"}]}')).toBe(true);
-    expect(mayHaveCodeBlock('{"type":"codeBlock","attrs":{"language":"ts"}}')).toBe(true);
-  });
-
-  it("finds fenced markdown, either fence character", () => {
-    expect(mayHaveCodeBlock("intro\n\n```ts\nconst a = 1;\n```\n")).toBe(true);
-    expect(mayHaveCodeBlock("~~~\nplain\n~~~\n")).toBe(true);
-    // An INDENTED fence — the fence marker does not have to be in column 0 for
-    // a list item's fenced block, and the regex allows leading whitespace for
-    // exactly that.
-    expect(mayHaveCodeBlock("- item\n\n  ```ts\n  const a = 1;\n  ```\n")).toBe(true);
-  });
-
-  it("does NOT treat inline code as a code block", () => {
-    // The negative half, and it is a real distinction rather than a gap in the
-    // probe: `` `x` `` and even ``` ```x``` ``` mid-line are INLINE code, which
-    // markdown renders as a `code` MARK on a text node — not a `codeBlock` node.
-    expect(mayHaveCodeBlock("use `const a = 1;` here")).toBe(false);
-    expect(mayHaveCodeBlock("text ```inline``` more")).toBe(false);
-  });
-
-  it("finds an INDENTED markdown code block, which has no marker", () => {
-    // The case a fence-only probe gets wrong, and the reason "no fence" cannot
-    // mean "no code block".
-    expect(mayHaveCodeBlock("intro:\n\n    const a = 1;\n")).toBe(true);
-    expect(mayHaveCodeBlock("intro:\n\tconst a = 1;\n")).toBe(true);
-  });
-
-  it("answers yes for anything it cannot decide — the expensive direction", () => {
-    expect(mayHaveCodeBlock("")).toBe(true);
-    expect(mayHaveCodeBlock("   \n  ")).toBe(true);
-    expect(mayHaveCodeBlock(null)).toBe(true);
-    expect(mayHaveCodeBlock(undefined)).toBe(true);
-    // Multi-line prose is not confidently decidable from a cheap regex.
-    expect(mayHaveCodeBlock("one\ntwo\n")).toBe(true);
-    // A non-string is not something this can inspect at all.
-    expect(mayHaveCodeBlock(42 as unknown as string)).toBe(true);
-  });
-
-  it("answers no only for a single line with no marker of any kind", () => {
-    expect(mayHaveCodeBlock("just a sentence")).toBe(false);
-    expect(mayHaveCodeBlock("  padded  ")).toBe(false);
-  });
-
-  it("bounds the superlinear fence probe, so host content cannot block the mount", () => {
-    // THE MUTATION THIS GUARDS: deleting the `trimmed.length >
-    // MAX_SHAPE_TEST_LENGTH` line makes the TIMING assertion below fail.
-    //
-    // `/^\s*(?:```|~~~)/m` is quadratic in the length of a blank-line run: `\s`
-    // matches `\n`, and `^` restarts at every line start, so each of the *k*
-    // line-starts re-scans the rest of the run. `initialContent` is a
-    // host-facing argument on the PUBLIC barrel (`index.ts`), so a host
-    // passing markdown with a long blank-line run would block the main thread
-    // at mount.
-    //
-    // ONE magnitude with a budget that has three orders of magnitude of
-    // margin, which is what makes this deterministic. A ratio over two sizes
-    // was tried and REMOVED: both samples sat above the gate, so the "curve"
-    // compared two no-ops costing ~0.02 ms each — and a ratio of two near-zero
-    // samples measures GC and scheduler noise, which is how it reported 81x
-    // under a loaded worker pool while the gate was present and working.
-    //
-    // Measured on Node 24: the gated path costs ~0.02 ms at this size and the
-    // ungated one 1.87 s (7 ms at 2 000 newlines, 1 872 ms at 32 000), so
-    // deleting the gate overshoots this budget by more than an order of
-    // magnitude even on a machine several times slower than the one that set
-    // it.
-    //
-    // The leading `x` is load-bearing: a pure newline run is caught by the
-    // `trimmed === ''` short-circuit two lines above the regex, so the
-    // "ungated" measurement reads fast and the fence passes whether or not the
-    // gate exists.
-    const blankRun = (n: number) => `x${"\n".repeat(n)}y`;
-    // Warm the JIT on a sample that is itself gated: without it the measured
-    // call pays the regex engines' compilation.
-    mayHaveCodeBlock(blankRun(2_000));
-    const input = blankRun(32_000);
-    const started = performance.now();
-    mayHaveCodeBlock(input);
-    expect(performance.now() - started).toBeLessThan(100);
-  });
-
-  it("answers YES past the shape-test ceiling, which is the cheap side here", () => {
-    // The gate must not become a way to answer `false` for a document that
-    // really does carry a fence — the asymmetry this function's own docstring
-    // states. A false positive costs a wasted chunk fetch; a false negative
-    // costs an unhighlighted document with no language menu.
-    const longProse = "lorem ipsum dolor sit amet ".repeat(200);
-    expect(longProse.length).toBeGreaterThan(2048);
-    expect(mayHaveCodeBlock(longProse)).toBe(true);
-    expect(mayHaveCodeBlock(`${longProse}\n\`\`\`ts\nx\n\`\`\``)).toBe(true);
-    // And just under the ceiling, the probe still answers honestly — the gate
-    // is a ceiling, not a switch.
-    const justUnder = "a".repeat(2047);
-    expect(mayHaveCodeBlock(justUnder)).toBe(false);
-  });
-
-  it("is what the extension factory actually consults", () => {
-    // Otherwise the probe could be perfect and unused — which is the shape the
-    // unconditional import had.
+describe("the code block slot", () => {
+  it("leaves StarterKit's own code block off, which has no `language` gate", () => {
     const src = readSource(resolve(import.meta.dirname, "extensions.ts"));
-    expect(src).toMatch(/withCodeBlocks\s*\?\s*import\('\.\/code-block-highlight\.js'\)/);
-    expect(src).not.toMatch(/^\t\timport\('\.\/code-block-highlight\.js'\),$/m);
-  });
-
-  it("keeps the code block NODE when the chunk is declined", () => {
-    // The dangerous failure: StarterKit's code block is configured OFF and this
-    // slot is the replacement, so a `null` here would drop `codeBlock` from the
-    // schema and a stored document containing one would fail to LOAD — worse
-    // than unhighlighted by an order of magnitude.
-    const src = readSource(resolve(import.meta.dirname, "extensions.ts"));
-    // `codeBlock: false` UNCONDITIONALLY: `false` + the gated plain extension in
-    // the slot below keeps the node in the schema, and leaving StarterKit's OWN
-    // `@tiptap/extension-code-block` installed would add a FOURTH sink for the
-    // attribute `code-block-language.ts` exists to cover — its `renderHTML`
-    // interpolates `node.attrs.language` into a class attribute and its
-    // `renderMarkdown` into a fence delimiter, with NO gate.
     expect(src).toMatch(/codeBlock: false/);
-    expect(src).not.toMatch(/codeBlock: codeBlock === null \? undefined/);
-    // …and the `null` branch installs the GATED plain one, not nothing.
-    // The `mergeAttributes` argument is load-bearing for the BUNDLE, not for
-    // the gate: `code-block-language.ts` must not import it as a value, which
-    // would put a static `@tiptap/core` value import into a file the public
-    // barrel reaches statically. See `code-block-language.ts`'s header and
-    // `surface.dom.test.ts`'s eager-barrel fence.
-    expect(src).toMatch(/withGatedCodeLanguage\(parts\.CodeBlock, mergeAttributes\)/);
   });
 });
 

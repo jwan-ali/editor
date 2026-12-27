@@ -162,12 +162,33 @@ describe("the surface's id and ARIA state", () => {
     const m = await open({ id: "body", required: true, "aria-describedby": "body-hint" });
     expect(m.surface().id).toBe("body");
     expect(m.surface().getAttribute("aria-required")).toBe("true");
-    expect(m.surface().getAttribute("aria-describedby")).toBe("body-hint");
+    // The host's description, then the module's: the shortcuts and how to Tab out.
+    const described = () => m.surface().getAttribute("aria-describedby")!.split(" ");
+    const read = (at: number) => m.target.querySelector(`[id="${described()[at]}"]`)?.textContent;
+    const shortcuts = () => read(1);
+    const hint = () => read(2);
+    expect(described()[0]).toBe("body-hint");
+    expect(shortcuts()).toBe(
+      "Press Shift+F10 for actions on the selection, a link or an image. " +
+        "In a table, press Alt+Shift+T for table actions.",
+    );
+    expect(hint()).toBe("Press Escape, then Tab, to move focus out of the text.");
     expect(m.surface().hasAttribute("aria-invalid")).toBe(false);
 
     m.set({ "aria-invalid": true, "aria-describedby": "body-err", required: false });
     expect(m.surface().getAttribute("aria-invalid")).toBe("true");
+    expect(described()[0]).toBe("body-err");
+    m.set({
+      labels: { tabExitHint: "Esc, Tab", menuShortcutHint: "F10.", tableShortcutHint: "T." },
+    });
+    expect(hint()).toBe("Esc, Tab");
+    expect(shortcuts()).toBe("F10. T.");
+    // A shortcut that opens nothing is not named.
+    m.set({ menus: { enabled: false } as never });
+    expect(shortcuts()).toBe("");
+    m.set({ readonly: true });
     expect(m.surface().getAttribute("aria-describedby")).toBe("body-err");
+    m.set({ readonly: false });
     expect(m.surface().hasAttribute("aria-required")).toBe(false);
 
     m.set({ "aria-invalid": "false", "aria-labelledby": "body-label" });

@@ -410,10 +410,16 @@
 .tiptap-wrap .tiptap ul[data-type="taskList"] > li > div {
   min-width: 0;
 }
+/* The label is the checkbox's press target, 24px around a 16px box (WCAG 2.5.8). The negative
+   margins give the 4px on each side back, so the box and the text stay where they were. */
 .tiptap-wrap .tiptap ul[data-type="taskList"] > li > label {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
   flex-shrink: 0;
-  margin-top: var(--ed-pad-2xs);
+  margin: calc(var(--ed-pad-2xs) - 0.25rem) -0.25rem -0.25rem;
   cursor: pointer;
 }
 .tiptap-wrap .tiptap ul[data-type="taskList"] > li input[type="checkbox"] {

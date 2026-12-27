@@ -54,6 +54,7 @@
 	import PanelTrigger from './PanelTrigger.svelte';
 
 	import { composedElementFromEvent, focusedChain } from '../menu-dom';
+	import { toolbarTabStop } from '../toolbar-tab-stop';
 
 	// The bar's axis, named once so `toolbarKeys` and the container's
 	// `aria-orientation` below are visibly the same decision rather than two that
@@ -260,10 +261,9 @@
 		busy?: boolean;
 	};
 
-	// APG toolbar contract: arrows move among the buttons (every button stays
-	// Tab-reachable too — a single-tab-stop roving tabindex would strand
-	// pointer-first users). Disabled actions are reached via their TipWrap
-	// proxy spans (ROVE_BUTTON_SELECTOR) so their tips stay discoverable.
+	// APG toolbar contract: the bar is one Tab stop (`toolbarTabStop`) and arrows move
+	// among the buttons. Disabled actions are reached via their TipWrap proxy spans
+	// (ROVE_BUTTON_SELECTOR) so their tips stay discoverable.
 	// Home/End jump to first/last; other keys (Enter /
 	// Space activate natively) pass through.
 	//
@@ -505,6 +505,7 @@
 	inert={!ready || disabled}
 	onkeydown={toolbarKeys}
 	onfocusin={toolbarScrollFocusedIntoView}
+	{@attach toolbarTabStop}
 >
 	{#snippet blockTypeChildren()}<toolbar.currentBlock.icon class="ed-ic" aria-hidden="true"
 		></toolbar.currentBlock.icon>{toolbar.currentBlock.label}<ChevronDown

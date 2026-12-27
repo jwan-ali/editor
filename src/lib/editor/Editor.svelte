@@ -11,6 +11,9 @@
 		EDITOR_LOADING_MESSAGE,
 		EDITOR_MORE_BELOW_LABEL,
 		EDITOR_RETRY_LABEL,
+		EDITOR_MENU_SHORTCUT_HINT,
+		EDITOR_TABLE_SHORTCUT_HINT,
+		EDITOR_TAB_EXIT_HINT,
 		UPLOAD_NOT_CONFIGURED_HINT,
 		UPLOAD_NOT_CONFIGURED_MESSAGE
 	} from './constants';
@@ -193,6 +196,9 @@
 	// page must not describe their Retry buttons with each other's error.
 	const uid = $props.id();
 	const loadErrorId = $derived(`${uid}-loaderr`);
+	const tabExitHintId = $derived(`${uid}-tabexit`);
+	let tabStuck = $state(false);
+	const shortcutsHintId = $derived(`${uid}-shortcuts`);
 	// Retry seam: the template's Retry button re-runs the mount without a full
 	// page reload, which would lose unsaved host form state. Assigned inside
 	// onMount where `cancelled` lives; a no-op before mount.
@@ -527,8 +533,12 @@
 					ariaLabelledby,
 					ariaDescribedby,
 					ariaInvalid,
-					required
+					required,
+					tabExitHintId,
+					shortcutsHintId
 				}),
+				// Deferred: a removed editor blurs while Svelte is updating, where a write throws.
+				onTabStuck: (stuck) => queueMicrotask(() => (tabStuck = stuck)),
 				getMenus: () => activeMenus,
 				getSlashCommands: () => slashCommands,
 				canUploadImage: () => canUploadImage,
@@ -861,4 +871,24 @@
 	<LiveRegion message={panel.liveMessage} />
 	<LiveRegion message={shell.bandLiveMessage} />
 	<LiveRegion message={markdownOffer.liveMessage} />
+
+	<!-- The shortcuts nothing else announces, for the surface's description. Only those that
+	     open something: an app can turn the menus off. -->
+	<span id={shortcutsHintId} hidden
+		>{[
+			activeMenus.enabled && (labels?.menuShortcutHint ?? EDITOR_MENU_SHORTCUT_HINT),
+			menusEnableTableHandles(activeMenus) &&
+				(labels?.tableShortcutHint ?? EDITOR_TABLE_SHORTCUT_HINT)
+		]
+			.filter(Boolean)
+			.join(' ')}</span
+	>
+
+	<!-- How to Tab out: the surface's description, and shown once a Tab has been kept. Last, so
+	     that it sticks to the bottom edge and paints over `.ed-scrollmore`. -->
+	<div class="ed-tabhint">
+		<span id={tabExitHintId} hidden={!tabStuck || viewOnly}
+			>{labels?.tabExitHint ?? EDITOR_TAB_EXIT_HINT}</span
+		>
+	</div>
 </div>

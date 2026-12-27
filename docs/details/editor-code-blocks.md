@@ -90,6 +90,9 @@ Text that is not code is [editor-markdown.md](editor-markdown.md).
 Only the editor's `getMarkdown()` has the inline half. A `MarkdownManager` a host
 builds from `createExportExtensions()` gets the fence sizing alone.
 
+Inside the block Tab indents and Shift+Tab outdents; leaving takes
+[Escape first](editor-keyboard.md#escape-then-tab-leaves-the-document).
+
 ## The node view
 
 `code-block-highlight.ts` owns the code block's rendering surface: the `pre >
@@ -194,24 +197,16 @@ incremental result against a highlight of the same document from scratch.
 
 ## Grammar loading
 
-**The extra grammars are a deferred chunk, loaded only when the document can
-contain a code block.** `common` (~35 grammars) ships synchronously with the
-code-block chunk; the few ops-y grammars missing from it (powershell,
-dockerfile, nginx) are loaded lazily, so a page without a code block never pays
-for them. The load is fire-and-forget when a document first contains a code
-block — awaiting a best-effort chunk blocked first paint on slow or offline
-networks — so a saved powershell block renders through the `highlightAuto`
-fallback until the grammars land.
+**The code block chunk is loaded with every editor.** It carries Tab indentation, the language
+menu and `common` (~35 grammars), and a block can be typed, pasted or set into any document, so
+what a document holds at mount says nothing. A probe used to skip the chunk for a short stored
+document without a code block; a block added there had no menu, and Tab left it.
 
-**Whether the document can contain a code block is decided by a content probe
-(`mayHaveCodeBlock`, in `extensions.ts`), and the probe is CONSERVATIVE BY
-DESIGN.** A false POSITIVE costs a wasted chunk fetch on a document that did not
-need it. A false NEGATIVE costs the reader a document whose code blocks render
-unhighlighted and whose language menu does not exist — a functional regression,
-far worse than bytes. So every shape the probe cannot cheaply rule out answers
-YES: a non-string or empty input, a fence of either kind, an INDENTED markdown
-block (which has no marker, so "no fence" is not "no code block"), the stored-JSON
-node type, and anything the probe cannot decide cheaply.
+**The extra grammars are a deferred chunk.** The few ops-y grammars missing from `common`
+(powershell, dockerfile, nginx) are loaded lazily, so a page without a code block never pays
+for them. The load is fire-and-forget when a document first contains a code block — awaiting a
+best-effort chunk blocked first paint on slow or offline networks — so a saved powershell block
+renders through the `highlightAuto` fallback until the grammars land.
 
 **The presence test is depth-bounded, and the bound is the module's generic
 content cap.** A hand-counted depth is not a bound: `blockquote` and `listItem`

@@ -84,6 +84,14 @@ form has focused its own field, so `editLink` and the image alt opener use a bar
 `editor.chain()` (`selectImageElement(…, takeFocus = false)`). A mouse press hides the fault: the
 editor still holds focus, so `focus` is a no-op. A keyboard press does not.
 
+**A bubble action gets the text focused before it runs.** By keyboard the pressed button holds
+focus, and the bubble unmounts under it. An action may open a dialog, and a reclaim made after it
+lands a frame late, behind that dialog. So `runBubbleAction` (`ContextBubble.svelte`) calls
+`view.focus()`, which is synchronous and is none of the three policies above, and only when the
+bubble holds focus. The dialog then returns focus to the text when it closes. A `copies` action
+and a `hook` are left alone. A failed action keeps the bubble and hands focus back to its button,
+so the editor's `blur` handler in `mount-editor.ts` ignores focus moving into the bubble.
+
 `focusedChain` itself is the ONE spelling of the first two, and `menu-dom.dom.test.ts`
 fences the shorthand back out. The reclaim half — the one caller that passes
 `false` — is `focusEditor`, below.

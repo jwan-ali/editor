@@ -76,6 +76,14 @@
 	const countMessage = $derived(
 		find.findCountState === 'miss' ? controlName('noResults') : find.findCountLabel
 	);
+	/** The same, as words: a screen reader reads "1/3" as a fraction or a slash. */
+	const spokenCount = $derived.by(() => {
+		const position = find.findPosition;
+		if (!position) return countMessage;
+		return controlName('matchPosition')
+			.replace('{index}', String(position.index))
+			.replace('{total}', String(position.total));
+	});
 
 	// The gates and the counter state are the STORE's answers — this panel never
 	// re-combines the input flags into a fifth answer (see `state/find.svelte.ts`).
@@ -203,14 +211,13 @@
 				})}
 			</span>
 		</div>
+		<span class="ed-count{find.findCountState === 'miss' ? ' ed-miss' : ''}" aria-hidden="true"
+			>{countMessage}</span
+		>
 		<!-- Always mounted (a region that mounts with its text is announced
-		     unreliably) and empty while `pending`, so the label speaks once the
+		     unreliably) and empty while `pending`, so the count speaks once the
 		     debounced commit lands. -->
-		<LiveRegion
-			srOnly={false}
-			class="ed-count{find.findCountState === 'miss' ? ' ed-miss' : ''}"
-			message={countMessage}
-		/>
+		<LiveRegion message={spokenCount} />
 	</div>
 	<!-- Per-instance id from `createFormIds`; the alert names it, the count region stays empty. -->
 	{#if find.findPatternUnusable}

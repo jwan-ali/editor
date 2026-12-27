@@ -1,3 +1,4 @@
+import { claimEscape } from "@ja/ui";
 // Tooltip singleton — delegated `data-tip` / `data-kbd` overlay.
 import { untrack } from "svelte";
 import { asNode, composedElementFromEvent, isContainingShadowHost, isDetached } from "../menu-dom";
@@ -400,6 +401,11 @@ export function createTooltipState(
     if (el) showTipFor(el, delay);
   }
 
+  /** Whether the event is on the tip itself, or on the strip bridging it to its control. */
+  function holds(e: Event): boolean {
+    return composedElementFromEvent(e)?.closest?.(`#${TIP_ID}`) != null;
+  }
+
   function onDocPointerOver(e: PointerEvent) {
     // Touch has no hover: a tap can otherwise schedule a tip that fires
     // after the tap already activated the control.
@@ -407,6 +413,8 @@ export function createTooltipState(
       hideTip();
       return;
     }
+    // The tip stays up with the pointer on it (WCAG 1.4.13).
+    if (holds(e)) return;
     retargetTip(tipTargetFrom(e), TOOLTIP_DELAY_MS, true);
   }
 
@@ -416,18 +424,17 @@ export function createTooltipState(
   }
 
   /**
-   * Escape dismisses the visible tip, and nothing else.
+   * Escape dismisses the visible tip.
    *
-   * A tooltip has no focusable content, so Escape can never "belong" to it;
-   * the key is therefore only a DISMISS here — no `preventDefault`, no
-   * `stopPropagation` — and an open panel or menu behind the tip still gets
-   * its own Escape arm. Before this the hint was the one surface in the
-   * module with no keyboard exit: a keyboard user who did not want the tip
-   * covering the control beside the focused one had no way to remove it
-   * except by moving focus.
+   * No `preventDefault` and no `stopPropagation`: an open panel or menu behind the tip
+   * still gets its own Escape arm. The press IS claimed from the kit, as the kit's own
+   * tooltip does, so a dialog or drawer around the editor takes the next one. The claim
+   * has to come before that dialog's `document` listener, which may be the older one,
+   * so `doc-listeners.ts` binds this one in the capture phase.
    */
   function onDocKeyDown(e: KeyboardEvent) {
     if (e.key !== "Escape" || !tip) return;
+    claimEscape(e);
     hideTip();
   }
 
@@ -506,6 +513,7 @@ export function createTooltipState(
      */
     showTipFor,
     hideTip,
+    holds,
     reclampTip,
     onDocPointerOver,
     onDocPointerDown,

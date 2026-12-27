@@ -53,6 +53,7 @@ async function mount(initialValue = "", readonly = false) {
     onLockChange,
     onReady: (ready) => (fns = ready),
     showImageStatus: noop,
+    onTabStuck: noop,
   });
   teardowns.push(instance!.teardown);
   return { editor: instance!.editor, fns, onContentError, onUpdate, onLockChange };

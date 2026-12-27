@@ -22,6 +22,23 @@ The bubbles, table handles and slash menu follow the selection, which no kit com
 
 _Reopen if_ the kit gets a menu that leaves focus alone and can be opened from outside.
 
+### The toolbar is one Tab stop
+
+Arrows move inside it, as the ARIA toolbar pattern has it, so the text is one Tab away instead of
+behind every button. A sighted keyboard user who does not try the arrows will not find the other
+buttons by Tab.
+
+_Reopen if_ users report that.
+
+### Tab indents and moves between cells; Escape first leaves
+
+A code block keeps Tab for indentation and a table for its cells. Escape, then Tab, moves focus
+out, as in CodeMirror. Giving Tab back to the browser would be simpler, but loses both.
+
+The way out is written at the bottom of the editor once a Tab has been kept, not all the time.
+
+_Reopen if_ people who use Tab to indent find the hint in the way.
+
 ### `@ja/ui` is a peer dependency
 
 An app then has one copy of the kit and its styles. The cost is that an app may have to update the

@@ -101,6 +101,12 @@ export type EditorLabels = {
   moreBelow?: string;
   /** An empty document that cannot be edited. */
   emptyDocument?: string;
+  /** The editing surface's description: how to Tab out of it. */
+  tabExitHint?: string;
+  /** In the same description, while menus are on: the Shift+F10 sentence. */
+  menuShortcutHint?: string;
+  /** And, while tables have their menu: the Alt+Shift+T sentence. */
+  tableShortcutHint?: string;
   /** The formatting toolbar's `aria-label`. */
   toolbar?: string;
   /** The bar's CONTROL names, keyed by control. The two SURFACE keys below

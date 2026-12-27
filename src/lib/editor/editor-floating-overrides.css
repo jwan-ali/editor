@@ -196,26 +196,10 @@
     box-shadow: none;
     border: 1px solid var(--ed-sw-hairline-hcm);
   }
-  /* `is-on`, listed BEFORE the shared hover group on purpose — which is the whole
-	   reason it carries `:hover` in its selector list now.
-
-	   The shared hover group sets 1px at the SAME specificity (0,2,1) and comes
-	   later, so a `:hover` here would "already be overridden". The reasoning was
-	   right and the conclusion was inverted: without `:hover` in the list, this
-	   rule did not stop colliding with the hover group, it stopped THIS one from
-	   winning the collision. `button.ed-sw.is-on` alone is (0,2,1) and the hover
-	   group is (0,2,1) and comes later, so a swatch that is BOTH selected and
-	   hovered — the only combination that occurs in practice, since you hover a
-	   swatch to judge whether it is the one you picked — rendered the 1px HOVER
-	   ring rather than the 2px SELECTED one. The stated goal ("`is-on` is a
-	   STATE the user has chosen and keeps the heavier ring") was not achieved.
-
-	   With `:hover` in the list this is (0,3,1) and wins outright, which is what
-	   makes the comment true rather than aspirational. */
-  button.ed-sw.is-on,
-  button.ed-sw.is-on:hover {
-    outline: 2px solid Highlight;
-    outline-offset: var(--ed-ring-outset);
+  /* The selected swatch is a heavier BORDER, leaving the outline to focus and hover:
+	   as an outline it looked the same as the focus ring. */
+  button.ed-sw.is-on {
+    border: 3px solid Highlight;
   }
   /* Hover feedback, which forced-colors otherwise erases module-wide: the
 	   whole editor expresses hover as a background+color pair, and BOTH are
@@ -442,8 +426,12 @@
 	   that a forced-colors `is-on` state must be visible, and this one was
 	   not. */
 	.tiptap-wrap button.ed-btn--ghost.is-on {
-    outline: 2px solid Highlight;
-    outline-offset: var(--ed-ring-outset);
+    /* A FILL, never an outline: the outline is the focus ring, and a pressed button that
+	     wore one looked the same focused or not. */
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    box-shadow: none;
   }
   .tiptap-wrap .find-and-replace-result {
     outline: 1px solid Highlight;
@@ -506,6 +494,7 @@
 	   literal words "More below" across the last line of the document. It
 	   renders whenever `moreBelow.visible` (`Editor.svelte`, from `state/more-below.svelte.ts`), which is true for
 	   any document taller than the clamp — i.e. every document worth printing. */
+	.ed-tabhint,
 	.ed-scrollmore {
     display: none !important;
   }

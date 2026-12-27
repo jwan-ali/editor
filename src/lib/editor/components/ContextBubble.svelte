@@ -67,7 +67,7 @@
 	} from '../editor-menus';
 	import { bubbleFocusLatchPair, BUBBLE_CARD_ROVE_SELECTOR } from '../roving';
 	import { makeEditorSeam } from '../panel-focus';
-	import { observeSize } from '../menu-dom';
+	import { composedActiveElement, isDetached, observeSize } from '../menu-dom';
 	import { createCopyFlash } from '../state/copy-flash.svelte';
 	import { track } from '../state/track';
 	import { BUBBLE_GAP_PX, clampBubbleY, clampCenter } from '../placement';
@@ -666,6 +666,15 @@
 		// value has moved on, which is the whole point of the check.
 		const stillOnTarget = () =>
 			sameContextTarget(bubble.contextMenu, target) && anchorExtra(target) === targetExtra;
+		// By keyboard the pressed button holds focus, and the bubble unmounts under it. The
+		// action may open a dialog, so the text gets focus back BEFORE it runs: the caret
+		// reclaim of a closing bubble lands a frame late and takes focus from that dialog.
+		// A `copies` action keeps its bubble, and a `hook` opens a form of its own.
+		const view = activeEditor()?.view;
+		const held = action.copies || action.hook ? null : composedActiveElement();
+		const pressed =
+			held && bubble.contextMenuEl?.contains(held) ? (held as HTMLElement) : null;
+		if (pressed) view?.focus();
 		// `runMenuAction` returns the ALREADY-SETTLED `boolean | Promise<boolean>`:
 		// the store applies `settleActionResult` once, with its own `finish`, and a
 		// rejection is logged there. This surface awaits that value directly, so
@@ -691,6 +700,8 @@
 		// has always had.
 		if (!ok) {
 			if (stillOnTarget()) {
+				// The bubble stays, so the button gets focus back, unless it has moved on.
+				if (!isDetached(pressed) && composedActiveElement() === view?.dom) pressed?.focus();
 				bubble.announce(action.copies ? COPY_FAILED_MESSAGE : ACTION_FAILED_MESSAGE);
 			}
 			return;

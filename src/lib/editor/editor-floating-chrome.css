@@ -73,9 +73,21 @@
   white-space: normal;
   max-width: min(var(--size-tooltip-max), var(--ed-clamp-lg));
   text-align: center;
-  pointer-events: none;
   box-shadow: var(--shadow-overlay);
   animation: ed-tip-in var(--ed-dur-pop) ease-out;
+}
+/* Bridges the gap to the control, so the pointer can move onto the tip without losing it. The
+   height is `TOOLTIP_GAP_PX` (6px) plus the tip's own border. */
+.ed-tip::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  height: 7px;
+}
+.ed-tip.is-below::after {
+  top: auto;
+  bottom: 100%;
 }
 .ed-tip-kbd {
   background: var(--color-neutral-subtle);

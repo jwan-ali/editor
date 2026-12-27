@@ -85,6 +85,44 @@ afterEach(() => {
   resetPlatformMemo();
 });
 
+describe("the toolbar is one Tab stop", () => {
+  const stops = () => [...document.querySelectorAll<HTMLElement>('.ed-tb [tabindex="0"]')];
+  const names = () => stops().map((el) => el.getAttribute("aria-label"));
+  const press = (key: string) =>
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+    );
+
+  it("starts on the first enabled button and follows the arrows", async () => {
+    const instance = mountToolbar(makeDeps());
+    try {
+      // Undo and Redo lead the bar and are disabled here.
+      expect(names()).toEqual(["Block type: Paragraph"]);
+      stops()[0]!.focus();
+      press("ArrowRight");
+      await vi.waitFor(() => expect(names()).toEqual(["Bold"]));
+      expect(document.activeElement).toBe(stops()[0]);
+      // Home reaches the disabled Undo's proxy, which holds the stop while it has focus.
+      press("Home");
+      await vi.waitFor(() => expect(names()).toEqual(["Undo"]));
+      expect(document.activeElement).toBe(stops()[0]);
+    } finally {
+      unmount(instance);
+    }
+  });
+
+  it("stays one stop when a control is disabled", async () => {
+    const instance = mountToolbar(makeDeps());
+    try {
+      document.querySelector<HTMLButtonElement>('.ed-tb button[aria-label="Bold"]')!.disabled =
+        true;
+      await vi.waitFor(() => expect(stops()).toHaveLength(1));
+    } finally {
+      unmount(instance);
+    }
+  });
+});
+
 describe("the toolbar consumes only the axis it declares", () => {
   // The invariant: the axis the bar CONSUMES and the axis it DECLARES are the
   // same one. Asserted on the MOUNTED component because the failure is a
