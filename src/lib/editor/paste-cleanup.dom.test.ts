@@ -72,6 +72,44 @@ describe("Word lists", () => {
   });
 });
 
+// Docs writes a deeper list straight inside the outer one, with an item for no level between.
+describe("Google Docs lists that skip levels", () => {
+  const docs = (html: string) => paste(`<b id="docs-internal-guid-1">${html}</b>`);
+  const li = (text: string) => `<li><p>${text}</p></li>`;
+  const ol = (...inner: string[]) => `<ol>${inner.join("")}</ol>`;
+  const ul = (...inner: string[]) => `<ul>${inner.join("")}</ul>`;
+
+  it("adds no empty items below an item, and keeps the numbering", async () => {
+    const out = await docs(ol(li("a"), ol(ol(ol(li("deep"))), li("b"), ol(li("c"))), li("d")));
+    expect(shapes(out)).toEqual([
+      "orderedList(listItem(a,orderedList(listItem(deep),listItem(b,orderedList(listItem(c))))),listItem(d))",
+    ]);
+  });
+
+  it("adds none for a selection that starts deep", async () => {
+    const out = await docs(ol(ol(ol(li("deep")), li("middle")), li("top"), ol(li("under"))));
+    expect(shapes(out)).toEqual([
+      "orderedList(listItem(deep),listItem(middle),listItem(top,orderedList(listItem(under))))",
+    ]);
+  });
+
+  it("keeps bullets and numbers apart", async () => {
+    const out = await docs(ul(ol(li("number")), li("bullet")));
+    expect(shapes(out)).toEqual(["orderedList(listItem(number))", "bulletList(listItem(bullet))"]);
+  });
+
+  it("keeps a checklist and its ticks apart from bullets", async () => {
+    const task = `<li role="checkbox" aria-checked="true"><p>task</p></li>`;
+    const out = await docs(ul(ul(task), li("bullet")));
+    expect(shapes(out)).toEqual(["taskList(taskItem[x](task))", "bulletList(listItem(bullet))"]);
+  });
+
+  it("leaves an empty item the author made", async () => {
+    const out = await docs(ul(li("a"), li("<br>"), li("b")));
+    expect(shapes(out)).toEqual(["bulletList(listItem(a),listItem(),listItem(b))"]);
+  });
+});
+
 describe("highlights and checklists", () => {
   it("keeps Word's highlighter, and leaves shading alone", async () => {
     const out = await paste(

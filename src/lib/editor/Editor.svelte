@@ -552,7 +552,7 @@
 				// Live wrappers (not captured values): a host swapping callbacks
 				// post-mount takes effect without remounting. onchange goes one
 				// step further as a getter: presence is evaluated per delivery.
-				onImageFiles: (files, at) => {
+				onImageFiles: (files, at, skipped) => {
 					if (!canUploadImage) {
 						if (DEV) console.warn(UPLOAD_NOT_CONFIGURED_HINT);
 						showImageStatus(UPLOAD_NOT_CONFIGURED_MESSAGE);
@@ -562,7 +562,7 @@
 					// the paste/drop path, and a `void promise` with no handler is an
 					// unhandled-rejection seam — a future throw inside that function
 					// would become a console error instead of a status row.
-					fireAndForget(uploadState.uploadAndInsertFiles(files, at));
+					fireAndForget(uploadState.uploadAndInsertFiles(files, at, skipped));
 				},
 				onDocumentReplace: abandonUploads,
 				markdownOffer,

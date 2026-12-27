@@ -3,10 +3,12 @@
 
 import { DEV } from "esm-env";
 import type { Editor } from "@tiptap/core";
-import type { Transaction } from "@tiptap/pm/state";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { focusedChainIfFocused } from "./menu-dom.js";
 
 export type InsertAnchor = {
+  /** Await before `insert`: loads what keeps the image its own undo step. */
+  ready: Promise<void>;
   /** Insert at the anchor; a second call inserts after the first image. */
   insert: (attrs: { src: string; alt: string }) => boolean;
   release: () => void;
@@ -47,7 +49,32 @@ export function createInsertAnchor(editor: Editor, target?: number): InsertAncho
     if (DEV) console.warn("Editor: position remapping unavailable.", error);
   }
 
+  // Dynamic: a static `@tiptap/*` value import would reach the eager barrel.
+  let closeHistory: ((tr: EditorState["tr"]) => EditorState["tr"]) | null = null;
+  const ready = import("@tiptap/pm/history").then(
+    (history) => {
+      closeHistory = history.closeHistory;
+    },
+    (error: unknown) => {
+      if (DEV) console.warn("Editor: the image will share an undo step with typing.", error);
+    },
+  );
+
+  /** Undo groups edits made close together, which would take typed text out with the image. */
+  function closeUndoStep() {
+    // Editor doubles have no transaction to mark.
+    const tr = editor.state?.tr;
+    if (tr && closeHistory) editor.view.dispatch(closeHistory(tr));
+  }
+
   function insert(attrs: { src: string; alt: string }): boolean {
+    closeUndoStep();
+    const inserted = insertImage(attrs);
+    if (inserted) closeUndoStep();
+    return inserted;
+  }
+
+  function insertImage(attrs: { src: string; alt: string }): boolean {
     const chain = focusedChainIfFocused(editor);
     if (at === null) return chain.setImage(attrs).run() !== false;
     const position = Math.max(0, Math.min(at, editor.state.doc.content.size));
@@ -90,6 +117,7 @@ export function createInsertAnchor(editor: Editor, target?: number): InsertAncho
   }
 
   return {
+    ready,
     insert,
     release() {
       try {

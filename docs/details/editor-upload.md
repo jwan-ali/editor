@@ -62,6 +62,11 @@ it was. The status row's Retry inserts at the caret.
 The added paragraph is part of the same transaction, so one undo removes both. A container that
 cannot take a paragraph there keeps the selection as ProseMirror mapped it.
 
+**Each image is its own undo step.** History groups edits made close together, so an upload that
+landed just after typing was undone together with the text. The anchor closes the history group
+before and after the insert, with empty transactions. `closeHistory` is imported dynamically to
+stay off the eager barrel, and `uploadAndInsertImageAt` awaits `anchor.ready` for it.
+
 A batch shares ONE anchor, which advances past each image it inserts. Reading the selection per
 file would put each image where the previous one left the caret.
 
@@ -87,6 +92,13 @@ runs after the caller has finished.
 
 **A file the client gate refuses is not offered for Retry** (`uploadRefusalFor`): too large or
 the wrong format will be refused every time.
+
+**A rejected file leaves a pending Retry alone.** When every file of an attempt is refused, no
+attempt starts, because starting one clears the failed set. The picker keeps the set too, until
+it has a file that passes. Reports from outside an attempt (`showImageStatus`: a refusal, a
+non-image drop, the dropped-images notice, another surface) end with `retryPendingMessage` while
+Retry is showing, so the button is not read as being about them. An attempt's own result is
+written without it.
 
 **`imageUploading` is "a lease is held AND the pick is done", not "a lease is held".** Counting
 the `pick` phase makes the toolbar show a spinner and "Uploading image…" for the whole duration of
@@ -548,7 +560,9 @@ pasted is dropped. The opposite answer lets the default paste run, so the browse
 it can and nothing is lost. The reads are recoverable-by-design (a browser that refuses to
 hand over `text/html`), so the catch earns a DEV breadcrumb rather than a log.
 
-Multi-image paste/drop uploads sequentially under one lock. Non-images defer to the default paste.
+Multi-image paste/drop uploads sequentially under one lock. A payload with no image defers to the
+default paste. Non-images that come with images are counted, and the attempt's closing row names
+how many were skipped, as an error row. Retry re-sends images only and does not repeat it.
 
 **A dropped file never reaches the browser,** which would open it and leave the page. In the text,
 a file that is not an image is consumed with `NON_IMAGE_MESSAGE`; on the toolbar and the rest of
@@ -569,6 +583,10 @@ protocol-relative address is refused by the schema, and `droppedImagesMessage` s
 - Word's list paragraphs become nested lists, ordered when the typed marker counts.
 - Word's highlighter and a Docs background become highlights. Word shading does not.
 - Docs checklists become task lists, ticks included.
+- Docs nests one list straight inside another when levels are skipped or a selection starts deep.
+  A list with no item above it makes no level, so no empty items appear. The same kind of list
+  merges with the one around it; a different kind stays a list of its own, just before. Items
+  deeper than those after them therefore paste at the same level.
 - Docs' explicit black text colour is removed, so it follows the theme.
 
 `mount-editor.dom.test.ts` covers all of it: the whole batch is handed over at once (one lock for the

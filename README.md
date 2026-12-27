@@ -396,12 +396,12 @@ one from `initialValue`. Keep the draft yourself, or the text typed so far is lo
   const draft = { json: "" };
 </script>
 
-{#snippet body()}
+<TaskModal bind:open title="Write">
   <Editor initialValue={draft.json} onchange={(editor) => (draft.json = editor.getValue())} />
-{/snippet}
-
-<TaskModal bind:open title="Write" {body} />
+</TaskModal>
 ```
+
+An older `@ja/ui`, from before the snippet was renamed, takes the content as a `body` snippet instead.
 
 A pending `onchange` runs as the editor unmounts, so the last keystrokes are kept. An image
 upload still in progress is cancelled.

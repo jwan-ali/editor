@@ -6,6 +6,17 @@ What an app needs to know before upgrading `@ja/editor`. Newest first.
 
 First package version, moved from WebLARS `src/lib/editor`. For code coming from there:
 
+### Fixed
+
+- An uploaded image is its own undo step, so one undo no longer takes text typed just before or
+  after it. Each image of a batch is its own step too.
+- A paste or drop with images and other files now says how many files were skipped.
+- "Too large" messages round the sizes and use KB or bytes for small limits.
+- A rejected file, or a cancelled image picker, no longer discards a pending Retry. A message
+  shown beside that Retry says the earlier image can still be retried.
+- A Google Docs list that skips levels no longer pastes empty items, or turns the numbered items
+  after them into bullets.
+
 ### Added
 
 - `checkStoredContent(json)` in `@ja/editor/content`: whether the editor would load a stored

@@ -308,15 +308,24 @@ export function imageTooLargeMessage(bytes: number, maxBytes = MAX_IMAGE_BYTES):
   return oversizeMessage("Image", bytes, maxBytes);
 }
 
+/** `bytes` in the largest unit that keeps it at 1 or more, to one decimal. */
+function sizeIn(bytes: number, round: (n: number) => number): [value: number, unit: string] {
+  const [unit, per] =
+    bytes >= 1024 ** 2 ? ["MB", 1024 ** 2] : bytes >= 1024 ? ["KB", 1024] : ["bytes", 1];
+  return [round((bytes / per) * 10) / 10, unit];
+}
+
 /** The `N.N MB — maximum M MB` oversize sentence every import/upload path
  * reports through. A function so the division, the rounding and the em-dash
  * clause cannot drift between the three callers (image, markdown, .docx).
  * `label` is the subject noun; `maxBytes` is passed rather than read so the
  * sentence can never quote a different cap than the guard it sits behind. */
 export function oversizeMessage(label: string, bytes: number, maxBytes: number): string {
-  // Rounded UP: a file one byte over must not read as exactly the maximum.
-  const size = (Math.ceil((bytes / 1024 / 1024) * 10) / 10).toFixed(1);
-  return `${label} too large (${size} MB — maximum ${maxBytes / 1024 / 1024} MB).`;
+  // The file rounds up and the cap down, so one byte over never reads as the maximum.
+  const [size, unit] = sizeIn(bytes, Math.ceil);
+  const [max, maxUnit] = sizeIn(maxBytes, Math.floor);
+  const shown = unit === "bytes" ? size : size.toFixed(1);
+  return `${label} too large (${shown} ${unit} — maximum ${max} ${maxUnit}).`;
 }
 
 /** Cap on the CONTENT an import may produce (the markdown document and the
@@ -396,6 +405,20 @@ export function partialImagesInsertedMessage(
  * Named here with the other upload contract values so the picker, the
  * direct uploader and their tests cannot drift. */
 export const NON_IMAGE_MESSAGE = "Only image files can be uploaded.";
+
+/** Files that came in one paste or drop with images, and are not images. */
+export function skippedFilesMessage(count: number): string {
+  return count === 1
+    ? "1 other file was skipped — only images can be uploaded."
+    : `${count} other files were skipped — only images can be uploaded.`;
+}
+
+/** Ends a message shown beside a Retry it is not about. */
+export function retryPendingMessage(count: number): string {
+  return count === 1
+    ? "The earlier image can still be retried."
+    : `The ${count} earlier images can still be retried.`;
+}
 
 /** Pasted `<img>`s whose source cannot be stored. */
 export function droppedImagesMessage(count: number): string {

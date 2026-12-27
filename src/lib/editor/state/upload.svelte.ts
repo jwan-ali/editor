@@ -37,6 +37,8 @@ import {
   UPLOAD_CANCELLED_MESSAGE,
   imagesInsertedMessage,
   partialImagesInsertedMessage,
+  retryPendingMessage,
+  skippedFilesMessage,
 } from "../constants";
 import { liveEditor } from "../panel-focus";
 import { createLatch, createTimeout, fireAndForget, reportDegradation } from "./defer";
@@ -373,7 +375,7 @@ export function createUploadState(opts: {
    * surface's report lands here.
    * See docs/details/editor-upload.md §`state/upload.svelte.ts`.
    */
-  function showImageStatus(message: string, kind: "error" | "success" | "notice" = "error") {
+  function writeStatus(message: string, kind: "error" | "success" | "notice" = "error") {
     if (!latch.guard()) return;
     // A repeated sentence is not a new announcement: `ImageStatusRow`'s two
     // live regions key off the row's TEXT, so "Image inserted." twice in a row
@@ -412,6 +414,29 @@ export function createUploadState(opts: {
     // left to clear it again, because nothing moved.
     if (failedFiles.length > 0 || statusPauses.size > 0) return;
     armStatusTimer();
+  }
+
+  /** A report that is not an attempt's own result. Beside a pending Retry, an error says
+   * what the button is for. */
+  function showImageStatus(message: string, kind: "error" | "success" | "notice" = "error") {
+    const retryShows = kind === "error" && failedFiles.length > 0;
+    writeStatus(
+      retryShows ? `${message} ${retryPendingMessage(failedFiles.length)}` : message,
+      kind,
+    );
+  }
+
+  const withSkipped = (message: string, skipped: number) =>
+    skipped ? `${message} ${skippedFilesMessage(skipped)}` : message;
+
+  /** An attempt's closing row. Files left out of it make even a success an error row. */
+  function showResult(message: string, skipped: number, kind: "error" | "success" = "error") {
+    writeStatus(withSkipped(message, skipped), skipped ? "error" : kind);
+  }
+
+  /** Files the client gate refuses never start an attempt, which would drop a pending Retry. */
+  function reportRefused(message: string, skipped: number) {
+    showImageStatus(withSkipped(message, skipped));
   }
 
   /** Which reasons hold the fade, so two sources cannot resume each other's
@@ -498,8 +523,9 @@ export function createUploadState(opts: {
    * still has to be abortable by `destroy()`, and the pick → upload handoff
    * must not need a second registration.
    *
-   * Also the one place that clears the previous attempt's status + failed
-   * set, so a new upload never sits on yesterday's error row.
+   * Also clears the previous attempt's status + failed set, so a new upload never sits
+   * on yesterday's error row. A pick keeps a pending Retry: the dialog may be cancelled,
+   * and `uploadAndInsert` clears it once a file is taken on.
    */
   /** The fade and Dismiss. Mid-upload only the message goes: the rest of the clear is the
    * running attempt's progress and batch counters. */
@@ -520,7 +546,7 @@ export function createUploadState(opts: {
     }
     leases.set(controller, editor);
     // "A new upload clears yesterday's error row": the whole pair, never one half.
-    clearImageStatus();
+    if (phase === "upload" || failedFiles.length === 0) clearImageStatus();
     return controller;
   }
 
@@ -648,6 +674,8 @@ export function createUploadState(opts: {
     existingController?: AbortController,
     /** A drop point, in place of the caret. */
     at?: number,
+    /** Files that came with it and are not images. */
+    skipped = 0,
   ): Promise<UploadOutcome> {
     if (!latch.guard()) {
       // Symmetric with the `!editor` branch below: an abandoned lease must
@@ -665,9 +693,14 @@ export function createUploadState(opts: {
       if (existingController) releaseUpload(existingController, null);
       return "abandoned";
     }
-    // `acquireUpload` already registered the controller (both when it made
-    // it here and when the pick phase handed it over) and cleared the
-    // previous attempt's status — nothing to repeat.
+    const refusal = uploadRefusalFor(file, opts.getMaxBytes?.());
+    if (refusal) {
+      if (existingController) releaseUpload(existingController, editor);
+      reportRefused(refusal, skipped);
+      return "done";
+    }
+    // A pick hands its lease over with any pending Retry still standing.
+    if (existingController) clearImageStatus();
     const controller = existingController ?? acquireUpload(editor);
     if (!controller) return "refused";
     const signal = controller.signal;
@@ -684,7 +717,7 @@ export function createUploadState(opts: {
     let reported = false;
     const report = (message: string) => {
       reported = true;
-      showImageStatus(message);
+      showResult(message, skipped);
     };
     const anchor = at === undefined ? undefined : createInsertAnchor(editor, at);
     try {
@@ -721,7 +754,7 @@ export function createUploadState(opts: {
         markStatusRetryable();
       } else if (ok) {
         failedFiles = [];
-        showImageStatus(IMAGE_INSERTED_MESSAGE, "success");
+        showResult(IMAGE_INSERTED_MESSAGE, skipped, "success");
       }
       // The `else` is the silent arm and it is deliberately EMPTY: an
       // unreported failure has no row to make retryable, so there is nothing
@@ -741,11 +774,20 @@ export function createUploadState(opts: {
    * UPLOAD_IN_FLIGHT_MESSAGE. All-success announces a summary; any failure
    * surfaces the first error retryably (inserted images stay inserted) and
    * Retry re-attempts the whole failed subset, not just the first file. */
-  async function uploadAndInsertFiles(files: File[], at?: number): Promise<UploadOutcome> {
+  async function uploadAndInsertFiles(
+    files: File[],
+    at?: number,
+    skipped = 0,
+  ): Promise<UploadOutcome> {
     if (!latch.guard() || files.length === 0) return "abandoned";
     const editor = liveEditor(opts.getEditor());
     if (!editor) return "abandoned";
-    if (files.length === 1) return uploadAndInsert(files[0]!, editor, undefined, at);
+    if (files.length === 1) return uploadAndInsert(files[0]!, editor, undefined, at, skipped);
+    const refusals = files.map((file) => uploadRefusalFor(file, opts.getMaxBytes?.()));
+    if (refusals.every((refusal) => refusal !== null)) {
+      reportRefused(refusals[0]!, skipped);
+      return "done";
+    }
     const controller = acquireUpload(editor, "upload");
     if (!controller) return "refused";
     const signal = controller.signal;
@@ -834,8 +876,9 @@ export function createUploadState(opts: {
       if (failed.length > 0) {
         const error = firstError ?? IMAGE_INSERT_FAILED_MESSAGE;
         failedFiles = failed.filter((f) => !uploadRefusalFor(f, opts.getMaxBytes?.()));
-        showImageStatus(
+        showResult(
           inserted > 0 ? partialImagesInsertedMessage(inserted, files.length, error) : error,
+          skipped,
         );
         // Retryable, like the single-file path above.
         markStatusRetryable();
@@ -845,7 +888,7 @@ export function createUploadState(opts: {
         // cases produce a byte-identical string. Reaching here with
         // `inserted === 0` and no failures means the loop ran out of
         // files — every abort/destroy exit returns above.
-        showImageStatus(imagesInsertedMessage(inserted), "success");
+        showResult(imagesInsertedMessage(inserted), skipped, "success");
       }
     } catch (error) {
       // The body above is a sequential `await` chain over host code, so a
@@ -862,10 +905,11 @@ export function createUploadState(opts: {
       if (latch.guard() && !signal.aborted) {
         const left = [...failed, ...files.slice(inFlight)];
         failedFiles = left.filter((f) => !uploadRefusalFor(f, opts.getMaxBytes?.()));
-        showImageStatus(
+        showResult(
           inserted > 0
             ? partialImagesInsertedMessage(inserted, files.length, IMAGE_INSERT_FAILED_MESSAGE)
             : IMAGE_INSERT_FAILED_MESSAGE,
+          skipped,
         );
         markStatusRetryable();
       }

@@ -171,6 +171,27 @@ describe("an image that lands while the caret has not moved", () => {
   });
 });
 
+// Undo groups edits made close together, so each of these happens well inside that window.
+describe("undo around an uploaded image", () => {
+  it("leaves the text typed just before it", async () => {
+    const m = await open();
+    m.type("keep me");
+    m.paste("a.png");
+    await m.calls[0]!.settle();
+    m.editor.commands.undo();
+    expect(m.outline()).toEqual(["keep me"]);
+  });
+
+  it("leaves the image when it takes text typed just after it", async () => {
+    const m = await open();
+    m.paste("a.png");
+    await m.calls[0]!.settle();
+    m.type("after");
+    m.editor.commands.undo();
+    expect(m.outline()).toEqual(["img:a", ""]);
+  });
+});
+
 describe("an image that lands after the caret moved on", () => {
   it("leaves the caret where the user is typing", async () => {
     const m = await open(p("top"), p("bottom"));
@@ -459,6 +480,102 @@ describe("what the host and the status row are told", () => {
     m.paste("b.png");
     await m.close();
     expect(m.uploading).toEqual([true, false, true, false]);
+  });
+
+  it.each(["handlePaste", "handleDrop"] as const)(
+    "names the other files a %s left behind",
+    async (kind) => {
+      const m = await open();
+      m.send(kind, [m.image("a.png"), m.image("doc.pdf", "application/pdf")]);
+      await m.calls[0]!.settle();
+      expect(m.row()).toContain("Image inserted. 1 other file was skipped");
+      expect(m.row()).not.toContain("Retry");
+    },
+  );
+
+  it("names them after a failed batch too, and not again on Retry", async () => {
+    const m = await open();
+    const pdf = (name: string) => m.image(name, "application/pdf");
+    m.send("handleDrop", [m.image("a.png"), pdf("b.pdf"), m.image("c.png"), pdf("d.pdf")]);
+    await m.calls[0]!.settle();
+    await vi.waitFor(() => expect(m.calls).toHaveLength(2));
+    await m.calls[1]!.settle({ error: "Nope." });
+    expect(m.row()).toContain("1 of 2 images inserted — Nope. 2 other files were skipped");
+    const retry = [...m.target.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Retry",
+    )!;
+    retry.click();
+    await vi.waitFor(() => expect(m.calls).toHaveLength(3));
+    await m.calls[2]!.settle();
+    expect(m.row()).toContain("Image inserted.");
+    expect(m.row()).not.toContain("skipped");
+  });
+
+  describe("a rejected file beside a pending Retry", () => {
+    const OVERSIZE = 6 * 1024 * 1024;
+    const big = () => new File([new Uint8Array(OVERSIZE)], "big.png", { type: "image/png" });
+
+    async function failed() {
+      const m = await open();
+      m.paste("a.png");
+      await m.calls[0]!.settle({ error: "Nope." });
+      const button = (name: string) =>
+        [...m.target.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
+      return { m, button };
+    }
+
+    it.each([
+      ["a PDF", (m) => [m.image("b.pdf", "application/pdf")], "Only image files"],
+      ["an SVG", (m) => [m.image("b.svg", "image/svg+xml")], "SVG"],
+      ["an oversized image", () => [big()], "Image too large"],
+      ["several refused images", (m) => [big(), m.image("c.gif", "image/gif")], "Image too large"],
+    ] as [string, (m: Awaited<ReturnType<typeof open>>) => File[], string][])(
+      "keeps it, and says what it is for, after %s",
+      async (_, files, reason) => {
+        const { m, button } = await failed();
+        m.send("handleDrop", files(m));
+        await vi.waitFor(() => expect(m.row()).toContain(reason));
+        expect(m.row()).toContain("The earlier image can still be retried.");
+        button("Retry")!.click();
+        await vi.waitFor(() => expect(m.calls).toHaveLength(2));
+        expect(m.calls[1]!.name).toBe("a.png");
+      },
+    );
+
+    it("says so under the pasted-images notice too", async () => {
+      const { m, button } = await failed();
+      m.send("handlePaste", [], { html: '<p>a</p><img src="file:///c/a.png">' });
+      expect(m.row()).toContain("could not be included");
+      expect(m.row()).toContain("The earlier image can still be retried.");
+      expect(button("Retry")).toBeDefined();
+    });
+
+    it("gives it up once a new upload starts", async () => {
+      const { m } = await failed();
+      m.send("handleDrop", [m.image("b.png"), m.image("c.pdf", "application/pdf")]);
+      await m.calls[1]!.settle();
+      expect(m.row()).not.toContain("retried");
+      expect(m.row()).not.toContain("Retry");
+    });
+
+    it.each([
+      ["a cancelled dialog", null],
+      ["a refused choice", big],
+    ])("survives the picker with %s", async (_, choose) => {
+      const { m, button } = await failed();
+      vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (
+        this: HTMLInputElement,
+      ) {
+        if (choose) Object.defineProperty(this, "files", { value: [choose()] });
+        this.dispatchEvent(new Event(choose ? "change" : "cancel"));
+      });
+      m.target.querySelector<HTMLButtonElement>('button[aria-label*="mage"]')!.click();
+      await vi.waitFor(() => expect(HTMLInputElement.prototype.click).toHaveBeenCalled());
+      await new Promise((done) => setTimeout(done, 0));
+      flushSync();
+      expect(button("Retry")).toBeDefined();
+      vi.restoreAllMocks();
+    });
   });
 
   it("offers no Retry for a file that would be refused again", async () => {

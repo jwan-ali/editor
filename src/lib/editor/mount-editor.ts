@@ -115,7 +115,8 @@ type EditorInstanceDeps = {
   toolbar: ToolbarState;
   find: FindState;
   /** `at` is the drop point; a paste has none. */
-  onImageFiles: (files: File[], at?: number) => void;
+  /** `skipped` counts the files that came with them and are not images. */
+  onImageFiles: (files: File[], at?: number, skipped?: number) => void;
   /** `setValue` is about to replace the document. */
   onDocumentReplace?: () => void;
   /** Offers to convert a plain-text paste that looks like Markdown. */
@@ -246,7 +247,8 @@ function takeImagePayload(
   // third-party code by definition, and a host handler written `async` would
   // have its rejection escape as an unhandled rejection. `onchange` and
   // `oncontenterror` are both guarded; this one was the odd member out.
-  callHostCallback("image-files handler", () => deps.onImageFiles(images, at));
+  const skipped = (data?.files.length ?? 0) - images.length;
+  callHostCallback("image-files handler", () => deps.onImageFiles(images, at, skipped));
   return !text;
 }
 

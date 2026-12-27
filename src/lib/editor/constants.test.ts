@@ -84,6 +84,17 @@ describe("size constants", () => {
   });
 });
 
+describe("the oversize sentence", () => {
+  it.each([
+    [101, 100, "(101 bytes — maximum 100 bytes)"],
+    [500 * 1024 + 1, 500 * 1024, "(500.1 KB — maximum 500 KB)"],
+    [10_000_001, 10_000_000, "(9.6 MB — maximum 9.5 MB)"],
+    [MAX_IMAGE_BYTES + 1, MAX_IMAGE_BYTES, "(5.1 MB — maximum 5 MB)"],
+  ])("rounds %i bytes over a %i byte cap", (bytes, cap, sizes) => {
+    expect(imageTooLargeMessage(bytes, cap)).toBe(`Image too large ${sizes}.`);
+  });
+});
+
 describe("the band-move confirmation", () => {
   it("names the AXIS, so the two sentences cannot collapse into one", () => {
     // The live region's sentence for a committed drag. It is announced, and the

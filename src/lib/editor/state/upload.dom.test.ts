@@ -672,7 +672,7 @@ describe("upload state", () => {
 
     // The other surface reports, and the message is adopted…
     state.showImageStatus("image command failed");
-    expect(state.imageStatus).toBe("image command failed");
+    expect(state.imageStatus).toBe("image command failed The earlier image can still be retried.");
     // …but the retry set outlives the row that introduced it.
     vi.advanceTimersByTime(IMAGE_STATUS_MS * 2);
     expect(state.canRetryUpload).toBe(true);
@@ -950,10 +950,9 @@ describe("uploadAndInsert guards its whole post-await block", () => {
       "the retry write",
     ).toBeGreaterThan(guard);
     expect(b.indexOf("failedFiles = [];"), "the success clear").toBeGreaterThan(guard);
-    expect(
-      b.indexOf("showImageStatus(IMAGE_INSERTED_MESSAGE"),
-      "the success status",
-    ).toBeGreaterThan(guard);
+    expect(b.indexOf("showResult(IMAGE_INSERTED_MESSAGE"), "the success status").toBeGreaterThan(
+      guard,
+    );
     // Non-vacuity: the guard must come AFTER the await it protects, or it would
     // be the pre-await guard that already existed and the post-await writes
     // would again be uncovered.

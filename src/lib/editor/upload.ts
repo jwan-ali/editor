@@ -744,6 +744,8 @@ export async function uploadAndInsertImageAt(
       if (DEV) console.error(uploadFailedMessage("host-callback"), err);
       result = { error: IMAGE_UPLOAD_FAILED_MESSAGE };
     }
+    // Before the liveness check, so nothing can tear down between it and the insert.
+    await anchor.ready;
     if (signal?.aborted || !liveEditor(editor)) {
       return false;
     }

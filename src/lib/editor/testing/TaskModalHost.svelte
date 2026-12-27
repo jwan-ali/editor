@@ -14,12 +14,10 @@
 	const draft = { json: initialValue };
 </script>
 
-{#snippet body()}
+<TaskModal bind:open title="Task">
 	<Editor
 		initialValue={draft.json}
 		{onready}
 		onchange={(editor) => (draft.json = editor.getValue())}
 	/>
-{/snippet}
-
-<TaskModal bind:open title="Task" {body} />
+</TaskModal>

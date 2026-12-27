@@ -20,6 +20,7 @@ export function cleanPastedHtml(html: string): string {
   }
   if (docs) {
     docsChecklists(body);
+    docsSkippedLevels(body);
     docsColours(body);
   }
   return body.innerHTML;
@@ -101,6 +102,24 @@ function docsChecklists(body: HTMLElement): void {
       // The drawn checkbox.
       for (const child of [...item.children]) if (child.tagName === "IMG") child.remove();
     }
+  }
+}
+
+/**
+ * Docs puts a list straight inside another when levels are skipped or a selection starts deep,
+ * and each would paste as an empty item. A list with no item above it makes no level.
+ * After `docsChecklists`, so a checklist is not merged into plain bullets.
+ */
+function docsSkippedLevels(body: HTMLElement): void {
+  const kind = (list: Element) => `${list.tagName} ${list.getAttribute("data-type")}`;
+  for (const list of body.querySelectorAll("ul, ol")) {
+    let child = list.firstElementChild;
+    while (child?.matches("ul, ol")) {
+      if (kind(child) === kind(list)) child.replaceWith(...child.childNodes);
+      else list.before(child);
+      child = list.firstElementChild;
+    }
+    if (!child) list.remove();
   }
 }
 
