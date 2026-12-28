@@ -3,6 +3,9 @@
 	import type { MenuAction } from '../editor-menus';
 	import { isRenderableHref } from '../link-url';
 	import TipWrap from './TipWrap.svelte';
+	import { menuActionLabel, useLabels } from '../labels-context';
+	const { labels: hostLabels } = useLabels();
+	const nameOf = (action: MenuAction) => menuActionLabel(action, hostLabels());
 
 	/**
 	 * The link preview card: the URL first, then the labeled actions.
@@ -108,8 +111,9 @@
 			     click guard to keep in step: a natively disabled button fires no
 			     click. -->
 			{@const actionDisabled = disabled(action)}
-			{@const cardTip = disabledReason(action) ?? action.label}
-			<TipWrap tip={cardTip} disabled={actionDisabled} label={action.label} pressed={pressed(action)}>
+			{@const name = nameOf(action)}
+			{@const cardTip = disabledReason(action) ?? name}
+			<TipWrap tip={cardTip} disabled={actionDisabled} label={name} pressed={pressed(action)}>
 				<button
 					type="button"
 					class="ed-linkcard-act"
@@ -117,11 +121,11 @@
 					class:is-on={pressed(action)}
 					aria-pressed={pressed(action)}
 					disabled={actionDisabled}
-					aria-label={action.label}
+					aria-label={name}
 					onclick={() => onaction(action)}
 				>
 					{#if action.icon}<action.icon class="ed-ic" aria-hidden="true"></action.icon>{/if}
-					<span>{action.label}</span>
+					<span>{name}</span>
 					{#if copied(action.id)}<Check class="ed-ic ed-copy-check" aria-hidden="true" />{/if}
 				</button>
 			</TipWrap>

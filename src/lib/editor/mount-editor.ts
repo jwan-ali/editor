@@ -9,6 +9,7 @@
 // (upload spinner, status messages) stays in Editor.svelte and is injected as
 // callbacks; everything tiptap-shaped lives here. See docs/editor.md.
 
+import { abortRuns } from "./run-signal.js";
 import { claimEscape } from "@ja/ui";
 import { DEV } from "esm-env";
 import { untrack } from "svelte";
@@ -32,14 +33,7 @@ import { repairPastedSlice } from "./paste-guard";
 import { cleanPastedHtml, countRefusedImages, isOfficeHtml } from "./paste-cleanup";
 import { reseatCaret } from "./reseat-caret";
 import { createStoredDocument, isBlankDocument } from "./stored-document";
-import {
-  ACTION_FAILED_MESSAGE,
-  CODE_LANG_MENU_CLASS,
-  droppedImagesMessage,
-  EDITOR_OWNER_ATTR,
-  NON_IMAGE_MESSAGE,
-  UPDATE_DEBOUNCE_MAX_MS,
-} from "./constants";
+import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR, UPDATE_DEBOUNCE_MAX_MS } from "./constants";
 import { CONTENTEDITABLE_SELECTOR, isComposing, TEXT_FIELD_SELECTOR } from "./roving";
 import { liveEditor } from "./panel-focus";
 import { createTabExit } from "./tab-exit";
@@ -53,6 +47,8 @@ import {
 } from "./menu-dom";
 import { sectionOpensOnPress, warnUnreachableMenus } from "./editor-menus";
 import { mergeOrSplit } from "./table-handles";
+import { DEFAULT_MESSAGES, type EditorMessages } from "./messages.js";
+import type { LabelsContext } from "./labels-context.js";
 
 /**
  * The READONLY editor that owns the PAGE-CHROME Ctrl+F.
@@ -94,6 +90,9 @@ type EditorInstanceDeps = {
   initialValue: string;
   /** Read at mount and again by `sync`. */
   getSurface: () => EditorSurface;
+  messages?: Readonly<EditorMessages>;
+  /** The `labels` and messages for the parts drawn outside Svelte's tree. */
+  getLabelsContext?: () => LabelsContext;
   getHints?: () => { placeholder?: string; emptyDocument?: string };
   /** The mode. `sync` applies a change to the live editor. */
   getReadonly: () => boolean;
@@ -121,6 +120,8 @@ type EditorInstanceDeps = {
   onDocumentReplace?: () => void;
   /** Offers to convert a plain-text paste that looks like Markdown. */
   markdownOffer?: MarkdownOfferState;
+  /** `EditorHandle.insertImage`, once the document is known to be editable. */
+  insertImage?: (file: File, editor: Editor) => Promise<boolean>;
   /** The slash palette's Image row: see `slash-handlers.ts`. */
   pickImage?: (beforeUpload: () => boolean) => Promise<void>;
   /** Focus the row handle of the caret's table cell; `false` when there is none. */
@@ -150,6 +151,8 @@ export type EditorInstance = {
   handle: EditorHandle;
   /** Apply the current mode and surface attributes. */
   sync: () => void;
+  /** Deliver a waiting `onchange` now. */
+  flush: () => void;
   /** Unbinds keydown, clears the slash handler, destroys the editor. */
   teardown: () => void;
 };
@@ -267,7 +270,7 @@ function reportRefusedImages(data: DataTransfer | null, deps: EditorInstanceDeps
   // Image files on the clipboard are the images and upload, Office's bitmap aside.
   if (imageFiles(data.files).length && !(isOffice(data) && hasTextPayload(data))) return;
   const count = countRefusedImages(cleanPastedHtml(data.getData?.("text/html") ?? ""));
-  if (count) deps.showImageStatus(droppedImagesMessage(count));
+  if (count) deps.showImageStatus((deps.messages ?? DEFAULT_MESSAGES).imagesDropped(count));
 }
 
 /** Surface a corrupt-content message to the host callback, else a breadcrumb. */
@@ -382,7 +385,8 @@ function surfaceAttributes(deps: EditorInstanceDeps, locked: boolean): Record<st
     // got a surface with no accessible name at all. The `aria-labelledby` arm
     // collapses "absent" to the same literal, so the empty string takes the
     // same route.
-    "aria-label": ariaLabelledby || !ariaLabel ? "Rich text editor" : ariaLabel,
+    "aria-label":
+      ariaLabelledby || !ariaLabel ? (deps.messages ?? DEFAULT_MESSAGES).editorLabel : ariaLabel,
   };
   if (ariaLabelledby) attributes["aria-labelledby"] = ariaLabelledby;
   if (id) attributes.id = id;
@@ -572,7 +576,7 @@ function buildEditorOptions(
         const data = event.dataTransfer;
         // Consumed, or the browser opens the file and leaves the page.
         if (data?.files.length && !imageFiles(data.files).length && !hasTextPayload(data)) {
-          deps.showImageStatus(NON_IMAGE_MESSAGE);
+          deps.showImageStatus((deps.messages ?? DEFAULT_MESSAGES).notAnImage);
           return true;
         }
         const point = { left: event.clientX, top: event.clientY };
@@ -1050,9 +1054,10 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     withSlash: true,
     getHints: deps.getHints,
     getSlashCommands: deps.getSlashCommands,
+    getLabelsContext: deps.getLabelsContext,
     canUploadImage: deps.canUploadImage,
     // The menu is gone by then, so the failure goes to a region that is always mounted.
-    onSlashCommandFailed: () => panel.announce(ACTION_FAILED_MESSAGE),
+    onSlashCommandFailed: () => panel.announce((deps.messages ?? DEFAULT_MESSAGES).actionFailed),
   });
   if (!deps.isAlive()) return null;
 
@@ -1081,6 +1086,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   /** Writes only: reads stay open, so a host can still save from its `onDestroy`. */
   const alive = () => !tornDown && deps.isAlive() && liveEditor(editor) !== null;
   let tornDown = false;
+  // True inside `setValue`: its handlers run before the document is swapped, so an image
+  // they asked for would land in the incoming one.
+  let replacing = false;
   const handle: EditorHandle = {
     getValue: () => {
       if (stored.held !== null) return stored.held;
@@ -1089,21 +1097,36 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     getMarkdown: () => editor.getMarkdown(),
     setValue: (json) => {
       if (!alive()) return;
-      // Uploads end first: a host that holds its save during one hears `false` while the
-      // outgoing document can still be read. `untrack`: a caller's effect must not subscribe.
-      untrack(() => deps.onDocumentReplace?.());
-      if (!alive()) return;
-      // Then report the outgoing edit.
-      untrack(updates.flush);
-      if (!alive()) return;
-      // All of it: loading runs host callbacks and reads props.
-      untrack(() => {
-        deps.markdownOffer?.dismiss();
-        // These act on the old document, and would write its content into the new one.
-        panel.closeIfMenu("link");
-        bubble.dropDocument();
-        stored.load(editor, json ?? "");
-      });
+      const outer = replacing;
+      replacing = true;
+      try {
+        // Uploads end first: a host that holds its save during one hears `false` while the
+        // outgoing document can still be read. `untrack`: a caller's effect must not subscribe.
+        untrack(() => deps.onDocumentReplace?.());
+        if (!alive()) return;
+        // Then report the outgoing edit.
+        untrack(updates.flush);
+        if (!alive()) return;
+        // Last before the load, so it also reaches a run the handlers above started.
+        untrack(() => abortRuns(editor));
+        if (!alive()) return;
+        // All of it: loading runs host callbacks and reads props.
+        untrack(() => {
+          deps.markdownOffer?.dismiss();
+          // These act on the old document, and would write its content into the new one.
+          panel.closeIfMenu("link");
+          bubble.dropDocument();
+          stored.load(editor, json ?? "");
+        });
+      } finally {
+        replacing = outer;
+      }
+    },
+    insertImage: (file) => {
+      const editable = alive() && editorMode(deps) === "edit" && stored.held === null;
+      if (!editable || replacing || !deps.insertImage) return Promise.resolve(false);
+      // `untrack`: a caller's effect must not subscribe to the upload state.
+      return untrack(() => deps.insertImage!(file, editor));
     },
     isEmpty: () => stored.held === null && isBlankDocument(editor.state.doc),
     focus: () => {
@@ -1393,14 +1416,25 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   };
   bindListeners();
 
+  const codeBlockNames = () => deps.getLabelsContext?.().labels()?.codeBlock;
+  let drawnNames = untrack(codeBlockNames);
   const sync = () => {
     if (!alive()) return;
+    // A node view draws its own text, so a new wording takes a redraw.
+    const names = codeBlockNames();
+    if (names !== drawnNames) {
+      drawnNames = names;
+      redrawNodeViews();
+    }
     const next = editorMode(deps);
     const changed = next !== mode;
     if (changed) {
       // Uploads end before the pending change is delivered, as in `setValue`. Both belong to
       // the mode being left, and either handler may unmount us.
-      if (mode === "edit") untrack(() => deps.onLeaveEdit?.());
+      if (mode === "edit") {
+        untrack(() => deps.onLeaveEdit?.());
+        untrack(() => abortRuns(editor));
+      }
       if (!alive()) return;
       untrack(updates.flush);
       if (!alive()) return;
@@ -1423,6 +1457,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     if (tornDown) return;
     tornDown = true;
     updates.flush();
+    untrack(() => abortRuns(editor));
     updates.destroy();
     refreshCoalescer.destroy();
     unwatchTaskBoxes();
@@ -1452,5 +1487,5 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   // `types.ts#onready` and docs/details/editor-shell.md §The one logging policy.
   callHostCallback("onready handler", () => deps.onReady?.(handle));
 
-  return { editor, handle, sync, teardown };
+  return { editor, handle, sync, flush: updates.flush, teardown };
 }

@@ -1,3 +1,6 @@
+import type { CodeBlockOptions } from "@tiptap/extension-code-block";
+import type { LabelsContext } from "./labels-context.js";
+import type { EditorLabels } from "./types.js";
 import type { Editor, NodeViewRenderer, NodeViewRendererProps } from "@tiptap/core";
 // `Fragment` and `Slice` are model types; `Transaction` is a STATE type, and
 // `@tiptap/pm/model` does not re-export it (same split `slash-command.svelte.ts`
@@ -582,6 +585,7 @@ export function buildLanguageMenu(opts: {
   currentLanguage: string | null;
   trigger: HTMLButtonElement | null;
   ownerId?: string | null;
+  names?: CodeBlockNames;
   onPick: (language: string) => void;
   /** Escape path — refocuses the trigger (shared floating-menu contract). */
   onClose: () => void;
@@ -616,7 +620,7 @@ export function buildLanguageMenu(opts: {
   listEl.className = "code-lang-list";
   listEl.id = nextFormUid("code-lang-list");
   listEl.setAttribute("role", "listbox");
-  listEl.setAttribute("aria-label", "Code language");
+  listEl.setAttribute("aria-label", opts.names?.language ?? "Code language");
   el.append(listEl);
 
   // Trigger wiring: the picker button owns the open listbox while mounted.
@@ -648,7 +652,7 @@ export function buildLanguageMenu(opts: {
     row.append(checkTpl.cloneNode(true));
     const lbl = document.createElement("span");
     lbl.className = "code-lang-opt-label";
-    lbl.textContent = label;
+    lbl.textContent = languageName(value, label, opts.names);
     row.append(lbl);
     row.addEventListener("click", () => opts.onPick(value));
     listEl.append(row);
@@ -662,7 +666,8 @@ export function buildLanguageMenu(opts: {
       header.className = "code-lang-group";
       header.setAttribute("role", "presentation");
       header.dataset.group = item.group;
-      header.textContent = item.group;
+      header.textContent =
+        opts.names?.[item.group.toLowerCase() as Lowercase<typeof item.group>] ?? item.group;
       listEl.append(header);
     } else {
       addRow(item.value, item.label, item.group);
@@ -698,6 +703,8 @@ export function buildLanguageMenu(opts: {
 // stub editors (the node view itself needs a live editor).
 
 export type CodeBlockViewProps = {
+  /** The host's wording, read at each draw. */
+  names?: () => CodeBlockNames | undefined;
   node: { type: { name: string }; attrs: Record<string, unknown> };
   /**
    * The node view's own handle on the instance.
@@ -750,6 +757,14 @@ export type CodeBlockNodeView = {
  * covered by the same predicate — and it does not own the catalog either. See
  * docs/details/editor-code-blocks.md §The node view.
  */
+type CodeBlockNames = NonNullable<EditorLabels["codeBlock"]>;
+
+/** A language keeps its own name; only the two entries that are words are the host's. */
+function languageName(value: string, label: string, names: CodeBlockNames | undefined): string {
+  if (!value) return names?.auto ?? label;
+  return (value === "plaintext" ? names?.plainText : undefined) ?? label;
+}
+
 export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNodeView {
   let node = props.node;
   const editor = props.editor;
@@ -761,7 +776,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
   const pre = document.createElement("pre");
   pre.tabIndex = 0;
   pre.setAttribute("role", "region");
-  pre.setAttribute("aria-label", "Code block");
+  pre.setAttribute("aria-label", props.names?.()?.codeBlock ?? "Code block");
   const code = document.createElement("code");
   pre.append(code);
   container.append(pre);
@@ -815,8 +830,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
     const initialLanguage = (node.attrs.language as string) ?? "";
     const initialLang = labelForId(initialLanguage) ?? initialLanguage;
     code.className = codeLanguageClass(initialLanguage);
-    labelEl.textContent = initialLang;
-    trigger.setAttribute("aria-label", `Code language: ${initialLang || "auto"}`);
+    showLanguage(initialLanguage, initialLang);
 
     trigger.addEventListener("click", () => (open ? close(true) : openMenu()));
     trigger.addEventListener("keydown", (e) => {
@@ -830,6 +844,17 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
       }
     });
     container.append(trigger);
+  }
+
+  /** The picker button's text and its name. */
+  function showLanguage(language: string, label: string) {
+    const names = props.names?.();
+    const shown = language ? languageName(language, label, names) : "";
+    if (labelEl) labelEl.textContent = shown;
+    trigger?.setAttribute(
+      "aria-label",
+      `${names?.language ?? "Code language"}: ${shown || (names?.auto ?? "auto")}`,
+    );
   }
 
   function labelFor(language: string): string {
@@ -890,6 +915,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
       currentLanguage: (node.attrs.language as string | null) ?? null,
       trigger,
       ownerId: owner,
+      names: props.names?.(),
       onPick: (value) => {
         setLanguage(value || null);
         close(false);
@@ -1136,9 +1162,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
       node = updatedNode;
       const language = (node.attrs.language as string) ?? "";
       code.className = codeLanguageClass(language);
-      const label = labelFor(language);
-      if (labelEl) labelEl.textContent = label;
-      trigger?.setAttribute("aria-label", `Code language: ${label || "auto"}`);
+      showLanguage(language, labelFor(language));
       if (open) syncSelection();
       return true;
     },
@@ -1171,7 +1195,11 @@ export const CodeBlockHighlight = withGatedCodeLanguage(
     tabSize: 4,
   }),
   mergeAttributes,
-).extend({
+).extend<CodeBlockOptions & { getLabelsContext?: () => LabelsContext }>({
+  addOptions() {
+    // There is a parent: `CodeBlock` declares these.
+    return { ...this.parent!(), getLabelsContext: undefined };
+  },
   addProseMirrorPlugins() {
     return [...(this.parent?.() ?? []), codeBlockHighlightPlugin(this.name, lowlight)];
   },
@@ -1194,7 +1222,9 @@ export const CodeBlockHighlight = withGatedCodeLanguage(
     // stubs). Only the return is cast: `NodeViewRenderer` is tiptap's alias for
     // a function returning ProseMirror's `NodeView`, and the factory is
     // deliberately typed without either package's view type.
-    const renderer = (props: NodeViewRendererProps) => createCodeBlockNodeView(props);
+    const context = this.options.getLabelsContext;
+    const renderer = (props: NodeViewRendererProps) =>
+      createCodeBlockNodeView({ ...props, names: () => context?.().labels()?.codeBlock });
     return renderer as unknown as NodeViewRenderer;
   },
 });

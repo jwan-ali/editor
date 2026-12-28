@@ -36,13 +36,8 @@ export { safeFilenameBase, MAX_FILENAME_BYTES } from "./filename";
 export { downloadMarkdownFile, markdownFilename } from "./export-markdown";
 
 // Images.
-export { pickImageFile, uploadImageFile, uploadAndInsertImage } from "./upload";
-export type {
-  UploadResult,
-  UploadProgress,
-  UploadImageOptions,
-  UploadAndInsertOptions,
-} from "./upload";
+export { pickImageFile, uploadImageFile } from "./upload";
+export type { UploadResult, UploadProgress, UploadImageOptions } from "./upload";
 export { MAX_IMAGE_BYTES } from "./constants";
 
 // The styles come with `Editor.svelte`; importing them here would inject them twice.

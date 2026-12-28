@@ -114,7 +114,7 @@ describe("the `slashCommands` prop", () => {
     await vi.waitFor(() => expect(titles()).toEqual(["Signature"]));
     row("Signature")!.click();
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run).toHaveBeenCalledWith({ editor: m.editor });
+    expect(run).toHaveBeenCalledWith({ editor: m.editor, signal: expect.any(AbortSignal) });
     expect(textAtRun).toBe("");
     expect(m.editor.getText()).toBe("Kind regards");
   });

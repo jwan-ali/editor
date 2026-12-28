@@ -996,15 +996,14 @@ name inside the `table` dialog, and it was the one name a host could not reach: 
 translated panel still announced "Table size" in English. `tableSizeForm` closes the same gap for
 the typed form's own name, which stayed a bare constant after every sibling had become a prop.
 
-It is deliberately NOT every user-facing string. Status sentences and the forms' error copy stay
-at their sites: those need a message catalogue rather than a prop, because a partially translated
-editor (an English error paragraph inside a localised dialog) is worse than a uniformly English
-one. The CONTROL half is complete: `findControls`, `imageStatusActions`, `linkFormControls` and
+`labels` reaches every string, status sentences and error copy included
+([editor-public-surface.md](editor-public-surface.md#wording)): a partially translated editor (an
+English error paragraph inside a localised dialog) is worse than a uniformly English one. For the
+controls, `findControls`, `imageStatusActions`, `linkFormControls` and
 `imageFormControls` are keyed records with one shipped English default each
 (`FIND_CONTROL_LABELS`, `IMAGE_STATUS_LABELS`, `LINK_FORM_LABELS`, `IMAGE_FORM_LABELS`), so a host
 translating the chrome gets a translated body for the link and alt-text forms rather than a
-translated dialog label over English fields. `labels` was the first slice, chosen because it is
-the slice that has a second bug behind it rather than only localisation.
+translated dialog label over English fields.
 
 The two editors are not hypothetical: `KbPageForm` mounts the editable editor and a readonly
 preview, and the degradation-sink registry, the readonly `lastReadonlyEditor` arbitration and

@@ -1,3 +1,14 @@
+/// <reference types="@tiptap/starter-kit" preserve="true" />
+/// <reference types="@tiptap/extension-table" preserve="true" />
+/// <reference types="@tiptap/extension-task-list" preserve="true" />
+/// <reference types="@tiptap/extension-text-align" preserve="true" />
+/// <reference types="@tiptap/extension-text-style" preserve="true" />
+/// <reference types="@tiptap/extension-color" preserve="true" />
+/// <reference types="@tiptap/extension-highlight" preserve="true" />
+/// <reference types="@tiptap/extension-image" preserve="true" />
+/// <reference types="@tiptap/markdown" preserve="true" />
+// Without these a consumer's `editor` knows only core commands; `preserve` keeps them in `dist`.
+
 // Shared editor types — split from Editor.svelte so hosts that only need the
 // types don't have to import from the component file. They reach consumers
 // through the module's barrel (`index.ts`), NOT through `Editor.svelte`: that
@@ -10,6 +21,7 @@ import type { Component } from "svelte";
 import type { HTMLAttributes } from "svelte/elements";
 import type { ContextMenuAction, EditorMenusConfig } from "./editor-menus.js";
 import type { UploadProgress, UploadResult } from "./upload.js";
+import type { EditorMessages } from "./messages.js";
 // Type-only (erased): the id unions below are `keyof typeof` the label objects.
 import type {
   FIND_CONTROL_LABELS,
@@ -29,12 +41,13 @@ export type SlashCommandAction = {
   /** More words that find it. */
   keywords?: string[];
   icon?: Component;
-  /** Runs once the typed `/…` text is gone. `false` means it failed. */
-  run: (ctx: { editor: Editor }) => void | boolean | Promise<void | boolean>;
+  /** Runs after the `/…` text is gone; `false` means failed. Check `signal` after an `await`. */
+  run: (ctx: { editor: Editor; signal: AbortSignal }) => void | boolean | Promise<void | boolean>;
 };
 
 /** The handle `onready` and `onchange` pass to the host. After unmount the getters still return
- * the final document, and `setValue` and `focus` are silent no-ops. */
+ * the final document, `setValue` and `focus` are silent no-ops, and `insertImage` resolves
+ * `false`. */
 export type EditorHandle = {
   /** Stored-document JSON, `''` for one blank paragraph. While a refused string holds the
    * editor locked, that string, unchanged. */
@@ -58,6 +71,10 @@ export type EditorHandle = {
   isEmpty: () => boolean;
   /** Move focus to the document. No-op while disabled. */
   focus: () => void;
+  /** Upload `file` and insert it at the caret, with the toolbar button's limits, status row and
+   * Retry. `true` once it is in the document, `false` otherwise (a later Retry does not change
+   * that). `setValue`, `readonly`, `disabled` and unmount cancel it. Never rejects. */
+  insertImage: (file: File) => Promise<boolean>;
 };
 
 /**
@@ -80,6 +97,86 @@ export type LinkFormLabelId = keyof typeof LINK_FORM_LABELS;
 
 /** An alt-text form control's name, as `EditorLabels.imageFormControls` keys it. */
 export type ImageFormLabelId = keyof typeof IMAGE_FORM_LABELS;
+
+/** A built-in bubble or table menu button, as `EditorLabels.menuActions` keys it. */
+export type MenuActionLabelId =
+  | "open"
+  | "copy"
+  | "copyText"
+  | "editLink"
+  | "removeLink"
+  | "editImage"
+  | "removeImage"
+  | "addRowBefore"
+  | "addRowAfter"
+  | "addColumnBefore"
+  | "addColumnAfter"
+  | "moveRowUp"
+  | "moveRowDown"
+  | "moveColumnLeft"
+  | "moveColumnRight"
+  | "deleteRow"
+  | "deleteColumn"
+  | "deleteTable"
+  | "toggleHeaderRow"
+  | "toggleHeaderColumn"
+  | "mergeOrSplit"
+  | "bold"
+  | "italic"
+  | "strike"
+  | "code"
+  | "bubbleLink"
+  | "color"
+  | "highlight"
+  | "clear";
+
+export type CommandLabelId =
+  | "paragraph"
+  | "heading1"
+  | "heading2"
+  | "heading3"
+  | "heading4"
+  | "bulletList"
+  | "numberedList"
+  | "taskList"
+  | "blockquote"
+  | "codeBlock"
+  | "table"
+  | "image"
+  | "divider";
+
+type BlockTypeLabelId = "paragraph" | "heading1" | "heading2" | "heading3" | "heading4";
+type AlignmentLabelId = "left" | "center" | "right" | "justify";
+
+type Hue =
+  | "Red"
+  | "Orange"
+  | "Amber"
+  | "Yellow"
+  | "Green"
+  | "Emerald"
+  | "Teal"
+  | "Blue"
+  | "Indigo"
+  | "Violet"
+  | "Purple"
+  | "Pink"
+  | "Rose"
+  | "Gray";
+/** A swatch, and `none` for the button that clears the colour. */
+export type ColorLabelId = Lowercase<Hue> | `light${Hue}` | "none";
+
+/** The code block and its language picker. Language names stay as they are. */
+type CodeBlockLabelId =
+  | "codeBlock"
+  | "language"
+  | "auto"
+  | "plainText"
+  | "general"
+  | "web"
+  | "data"
+  | "ops"
+  | "other";
 
 /**
  * The module's own accessible NAMES, as host overrides — the strings a screen-reader
@@ -188,6 +285,18 @@ export type EditorLabels = {
    * (`rowHandle`): without it a translated name is followed by an English role. */
   rowHandleRole?: string;
   columnHandleRole?: string;
+  /** Built-in bubble and table buttons; a host's own action keeps its label. */
+  menuActions?: Partial<Record<MenuActionLabelId, string>>;
+  /** Built-in slash commands. `keywords` replaces the extra search words. */
+  commands?: Partial<
+    Record<CommandLabelId, { label?: string; description?: string; keywords?: string[] }>
+  >;
+  blockTypes?: Partial<Record<BlockTypeLabelId, string>>;
+  alignments?: Partial<Record<AlignmentLabelId, string>>;
+  colors?: Partial<Record<ColorLabelId, string>>;
+  codeBlock?: Partial<Record<CodeBlockLabelId, string>>;
+  /** Status and error sentences. Those with a number or a name in them are functions. */
+  messages?: Partial<EditorMessages>;
 };
 
 /** Props of `Editor.svelte`. Kept structurally in sync with its `$props()` destructure.
@@ -197,6 +306,16 @@ export type EditorLabels = {
  * all-optional is what makes the check possible. A required host prop is therefore
  * not expressible here without replacing that mechanism. */
 export type EditorProps = {
+  /** Any `data-*` attribute, such as `data-testid`, goes on the editor's outer element. */
+  [key: `data-${string}`]: unknown;
+  /** Focus entered the editor: the text, the toolbar or one of its menus. */
+  onfocus?: (editor: EditorHandle) => void;
+  /** Focus left the editor as a whole, after any pending `onchange`. The toolbar, the menus,
+   * another window and the file picker do not count; nor does unmount. */
+  onblur?: (editor: EditorHandle) => void;
+  /** Focus the start of the document once, when the editor has loaded, unless something else
+   * has focus by then. Nothing when disabled. */
+  autofocus?: boolean;
   /** Read once at mount: later changes are ignored — drive post-mount updates via
    * `EditorHandle.setValue`. `null` is an empty document. */
   initialValue?: string | null;
@@ -204,7 +323,8 @@ export type EditorProps = {
    * works. Switching cancels uploads and delivers a pending `onchange`; undo and caret stay. */
   readonly?: boolean;
   /** Nothing can be edited, focused or opened, the toolbar is greyed out and `name` is not
-   * submitted. Switching cancels uploads and delivers a pending `onchange`. */
+   * submitted. Switching cancels uploads and delivers a pending `onchange`. A surrounding
+   * `<fieldset disabled>` does the same. */
   disabled?: boolean;
   /** `id` of the editing surface. */
   id?: string;

@@ -16,6 +16,8 @@
 //
 // See docs/details/editor-slash-commands.md.
 
+import { labelsContextMap, type LabelsContext } from "./labels-context.js";
+import type { CommandLabelId, EditorLabels } from "./types.js";
 import { claimEscape } from "@ja/ui";
 import { Extension, type Editor, type Range } from "@tiptap/core";
 import { PluginKey } from "@tiptap/pm/state";
@@ -38,6 +40,7 @@ import {
 } from "@lucide/svelte";
 import SlashCommandList from "./components/SlashCommandList.svelte";
 import { runSettled } from "./actions.js";
+import { runSignal } from "./run-signal.js";
 import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_HINT } from "./constants.js";
 import { warnOnce } from "./editor-menus.js";
 import { asElement, syncPortalTheme } from "./menu-dom.js";
@@ -52,6 +55,8 @@ import { fireAndForget } from "./state/defer.js";
 import type { SlashCommandAction } from "./types.js";
 
 export type SlashCommandItem = {
+  /** A built-in row's key in `labels.commands`. */
+  name?: CommandLabelId;
   title: string;
   /** `""` for a host command without one: the row then has no second line. */
   description: string;
@@ -169,6 +174,7 @@ const IMAGE_COMMAND_ID = "ed.image";
 
 export const slashCommands: SlashCommandItem[] = [
   {
+    name: "paragraph",
     title: "Paragraph",
     description: "Plain text block",
     keywords: ["text", "normal", "body"],
@@ -178,6 +184,7 @@ export const slashCommands: SlashCommandItem[] = [
     },
   },
   {
+    name: "heading1",
     title: "Heading 1",
     description: "Large section heading",
     keywords: ["h1", "title"],
@@ -185,6 +192,7 @@ export const slashCommands: SlashCommandItem[] = [
     command: ({ editor, range }) => ensureHeading(editor, range, 1),
   },
   {
+    name: "heading2",
     title: "Heading 2",
     description: "Section heading",
     keywords: ["h2", "subtitle"],
@@ -192,6 +200,7 @@ export const slashCommands: SlashCommandItem[] = [
     command: ({ editor, range }) => ensureHeading(editor, range, 2),
   },
   {
+    name: "heading3",
     title: "Heading 3",
     description: "Subsection heading",
     keywords: ["h3"],
@@ -199,6 +208,7 @@ export const slashCommands: SlashCommandItem[] = [
     command: ({ editor, range }) => ensureHeading(editor, range, 3),
   },
   {
+    name: "heading4",
     title: "Heading 4",
     description: "Minor heading",
     keywords: ["h4"],
@@ -206,6 +216,7 @@ export const slashCommands: SlashCommandItem[] = [
     command: ({ editor, range }) => ensureHeading(editor, range, 4),
   },
   {
+    name: "bulletList",
     title: "Bullet list",
     description: "Unordered list",
     keywords: ["ul", "list", "unordered"],
@@ -214,6 +225,7 @@ export const slashCommands: SlashCommandItem[] = [
       ensureToggle(editor, range, "bulletList", (c) => c.toggleBulletList()),
   },
   {
+    name: "numberedList",
     title: "Numbered list",
     description: "Ordered list",
     keywords: ["ol", "list", "ordered"],
@@ -222,6 +234,7 @@ export const slashCommands: SlashCommandItem[] = [
       ensureToggle(editor, range, "orderedList", (c) => c.toggleOrderedList()),
   },
   {
+    name: "taskList",
     title: "Task list",
     description: "Checklist with checkboxes",
     keywords: ["todo", "checklist"],
@@ -230,6 +243,7 @@ export const slashCommands: SlashCommandItem[] = [
       ensureToggle(editor, range, "taskList", (c) => c.toggleTaskList()),
   },
   {
+    name: "blockquote",
     title: "Blockquote",
     description: "Quote or callout",
     keywords: ["quote"],
@@ -238,6 +252,7 @@ export const slashCommands: SlashCommandItem[] = [
       ensureToggle(editor, range, "blockquote", (c) => c.toggleBlockquote()),
   },
   {
+    name: "codeBlock",
     title: "Code block",
     description: "Monospace code block",
     keywords: ["pre", "fenced", "snippet"],
@@ -246,6 +261,7 @@ export const slashCommands: SlashCommandItem[] = [
       ensureToggle(editor, range, "codeBlock", (c) => c.toggleCodeBlock()),
   },
   {
+    name: "table",
     title: "Table",
     // The size is named once and used for BOTH the label and the command, so
     // changing what the command inserts cannot leave the row promising a
@@ -262,6 +278,7 @@ export const slashCommands: SlashCommandItem[] = [
     },
   },
   {
+    name: "image",
     title: IMAGE_COMMAND_TITLE,
     description: "Insert an image from your device",
     keywords: ["picture", "photo", "upload", "img"],
@@ -286,6 +303,7 @@ export const slashCommands: SlashCommandItem[] = [
     },
   },
   {
+    name: "divider",
     title: "Divider",
     description: "Horizontal rule",
     keywords: ["hr", "line", "separator"],
@@ -295,6 +313,18 @@ export const slashCommands: SlashCommandItem[] = [
     },
   },
 ];
+
+/** A built-in row in the host's words. */
+function renamed(item: SlashCommandItem, names: EditorLabels["commands"]): SlashCommandItem {
+  const own = item.name ? names?.[item.name] : undefined;
+  if (!own) return item;
+  return {
+    ...item,
+    title: own.label ?? item.title,
+    description: own.description ?? item.description,
+    keywords: own.keywords ?? item.keywords,
+  };
+}
 
 /**
  * A host's `slashCommands` as catalog rows. A plain-JS host can pass anything, and one bad entry
@@ -338,10 +368,12 @@ function hostCommandRows(
       icon: action.icon,
       command: ({ editor, range }) => {
         runBlockCommand(editor, range, () => {
-          const outcome = runSettled(action.id, () => action.run({ editor }));
+          const signal = runSignal(editor);
+          const outcome = runSettled(action.id, () => action.run({ editor, signal }), signal);
           fireAndForget(
             Promise.resolve(outcome).then((ok) => {
-              if (!ok) onFailed?.();
+              // An aborted run has nothing to tell the user: its document is gone or locked.
+              if (!ok && !signal.aborted) onFailed?.();
             }),
           );
         });
@@ -685,6 +717,8 @@ type SlashCommandOptions = {
   /** This editor's own commands, shown after `commands`. */
   getHostCommands?: () => readonly SlashCommandAction[] | undefined;
   onHostCommandFailed?: () => void;
+  /** The host's wording for the built-in rows and the popup. */
+  getLabelsContext?: () => LabelsContext;
   /** `false` leaves the Image row out. */
   canUploadImage?: () => boolean;
 };
@@ -708,16 +742,20 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
     // list's. Held per editor, because a row reports its failure to the editor it ran in.
     let host: readonly SlashCommandAction[] | undefined;
     let images = true;
+    let names: EditorLabels["commands"];
     let catalog = this.options.commands;
     const currentCatalog = (): SlashCommandItem[] => {
       const next = this.options.getHostCommands?.();
       const nextImages = this.options.canUploadImage?.() ?? true;
-      if (next !== host || nextImages !== images) {
+      const nextNames = this.options.getLabelsContext?.().labels()?.commands;
+      if (next !== host || nextImages !== images || nextNames !== names) {
         host = next;
         images = nextImages;
-        const builtIn = images
+        names = nextNames;
+        const offered = images
           ? this.options.commands
           : this.options.commands.filter((item) => item.id !== IMAGE_COMMAND_ID);
+        const builtIn = names ? offered.map((item) => renamed(item, names)) : offered;
         catalog = Array.isArray(next)
           ? [...builtIn, ...hostCommandRows(next, this.options.onHostCommandFailed)]
           : builtIn;
@@ -736,6 +774,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
         },
         items: ({ query }) => filterCommands(currentCatalog(), query),
         render: () => {
+          const getLabelsContext = this.options.getLabelsContext;
           // Rendered once per editor; the object below runs per popup
           // open/close, so the mounted component and props must reset in
           // onStart/onExit while the `$state` survives across opens. The popup ELEMENT
@@ -799,7 +838,11 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
               // Detached view — light fallback.
             }
             removeFloating = props.mount(el);
-            component = mount(SlashCommandList, { target: el, props: { popup: state } });
+            component = mount(SlashCommandList, {
+              target: el,
+              props: { popup: state },
+              context: labelsContextMap(getLabelsContext?.()),
+            });
           }
 
           return {

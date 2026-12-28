@@ -242,6 +242,7 @@ export function* relativeSpecifiers(source: string): Generator<{ spec: string; a
 export const MODULE_WALKER_USERS = {
   "actions.dom.test.ts": { includeServer: true },
   "components/a11y.dom.test.ts": { includeServer: true },
+  "Editor.labels.dom.test.ts": { includeServer: false },
   "doc-listeners.dom.test.ts": { includeServer: true },
   "escape-claim.test.ts": { includeServer: false },
   "menu-dom.dom.test.ts": { includeServer: true },

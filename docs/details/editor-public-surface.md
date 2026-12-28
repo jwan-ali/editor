@@ -70,8 +70,9 @@ becomes barrel-reachable fails one of the two.
 `MenuTargetType`); link helpers (`normalizeUrl`, `openInNewTab`, `isSafeHref`, `isRenderableHref`,
 `applyLink`, `SAFE_PROTOCOLS`, `FILE_PROTOCOL`); copy and download (`copyText`,
 `safeFilenameBase`, `MAX_FILENAME_BYTES`, `downloadMarkdownFile`, `markdownFilename`); images
-(`pickImageFile`, `uploadImageFile`, `uploadAndInsertImage`, `MAX_IMAGE_BYTES`, and the types
-`UploadResult`, `UploadProgress`).
+(`pickImageFile`, `uploadImageFile`, `MAX_IMAGE_BYTES`, and the types `UploadResult`,
+`UploadProgress`, `UploadImageOptions`). Inserting is `EditorHandle.insertImage`, not a helper: an
+upload the component does not know about is not cancelled when the document changes under it.
 
 A name here can break an app when it changes, so messages, timings, colour and language tables,
 input attribute sets, resolvers and the extension factories are not on it. The factories are on
@@ -182,16 +183,20 @@ Names follow the platform: callbacks are lowercase (`onchange`), ARIA and `class
 as the attributes, so the kit's `FieldAria` object spreads straight onto the editor.
 
 `EditorHandle` is what `onready` and `onchange` hand over: `getValue`, `getMarkdown`, `setValue`,
-`isEmpty`, `focus`. There is one per editor, built in `wireEditorInstance`. **A throw from
+`isEmpty`, `focus`, `insertImage`. There is one per editor, built in `wireEditorInstance`. **A throw from
 `onready` is contained**, like every other host callback: it is reported through the module's one
 logging policy and the editor stays mounted. The handoff runs at the end of
 `wireEditorInstance`, so before the containment existed a host's own coding error tore the
 instance down and was reported to the user as "the editor failed to load" — the one failure
 class where the message named the wrong cause.
 
-**The image helpers take their optional arguments as an object** (`UploadImageOptions`,
-`UploadAndInsertOptions`). `uploadAndInsertImageAt`, which also takes a batch's insert anchor, is
-the module's own and is not exported, so the anchor's type stays private.
+**`uploadImageFile` takes its optional arguments as an object** (`UploadImageOptions`).
+`uploadAndInsertImageAt` is the module's own and is not exported.
+
+**`insertImage` goes through the upload store**, so a host's file has the toolbar's lease, status
+row, Retry and cancellation. It answers `false` without sending anything when the document cannot
+be edited, and inside `setValue`: the handlers that run there (`onuploadingchange`, the pending
+`onchange`) still see the outgoing document, but an image they asked for would land in the next one.
 
 **`labels` is the accessible-name seam for the module's chrome** (`EditorLabels` in `types.ts`):
 `toolbar`, `blockType`, `align`, `find`, `table`, `tableSize`, `tableSizeForm`, `link`, `tableControls`,
@@ -207,10 +212,8 @@ beside it — separate names for separate surfaces, since the dialog, the grid a
 and the form are three control groups.) It exists because two editors on one page otherwise ship two identically named
 toolbars — the same per-editor-not-per-page argument as `createFormIds`' instance ids — and because
 a host localising the chrome had no reachable string. Read live, like the other optional props. It
-is not every user-facing string: status sentences and the forms' error copy stay at their sites
-pending a message catalogue, which is what a partial translation would need to avoid shipping an
-English error paragraph inside a localised dialog. The typed table-size form's four fields are NOT
-withheld: `tableRows`, `tableColumns`, `tableInsert` and `tableSizeHint` are fields here beside
+covers every string the editor shows or announces; see [Wording](#wording). The typed table-size
+form's `tableRows`, `tableColumns`, `tableInsert` and `tableSizeHint` are fields here beside
 `tablePreview`, because each names a control inside that panel. `paletteGroup` is a FUNCTION taking
 the palette's own name and returning its swatch menu's whole name — a suffix left in English would
 survive a translated `toolbarActions.textColor`, which is the partial translation the seam removes. See
@@ -219,10 +222,44 @@ survive a translated `toolbarActions.textColor`, which is the partial translatio
 **Only `initialValue` is read once at mount.** `Editor.svelte` DEV-warns on a later change, and in
 production it stays a silent no-op. Every other prop is live.
 
+## Wording
+
+Three rules keep `labels` complete, and `Editor.labels.dom.test.ts` checks the first two: it marks
+every key of `EditorLabels`, opens the editor's surfaces and fails on any English left over.
+
+- **A status or error sentence is read through `messages.ts`**, never from `constants.ts` at its
+  site. The table there gives `labels.messages` its type, so a new sentence gets its key by being
+  added to it. It is read at each use, so a new `labels` object shows.
+- **A new surface is added to the walk** in that test. The walk only proves what it opens.
+- **A component reads the wording with `useLabels()`** (`labels-context.ts`). A `mount()`ed one gets
+  `labelsContextMap` as its context, and one mounted alone reads the English defaults.
+
+A code block's node view draws its own text, so `sync` redraws it when `labels.codeBlock` changes.
+A built-in button is renamed only while the registry still holds the built-in under that id, so a
+host's own action keeps its `label`.
+
+**Left in English:** the `oncontenterror` message, `uploadImageFile` called by the host itself,
+code language names, and the developer warnings.
+
+## Focus on the editor as a whole
+
+`onfocus` and `onblur` come from `state/focus-within.ts`, not from the text area's events, which
+also fire for every press on the toolbar. The wrapper, the slash popup and the code language menu
+count as inside. Focus that the editor drops by itself (a press on a part that cannot hold it, a
+button that disables itself, a control that is removed) is not a leave until a press or focus lands
+outside. `onblur` delivers a waiting `onchange` first.
+
 ## Mode and surface attributes
 
 `readonly` and `disabled` switch the one tiptap instance, so the document, selection and undo history
 stay. `Editor.svelte` calls the instance's `sync()` when either, or an id or ARIA prop, changes.
+
+**A `<fieldset disabled>` counts as `disabled`.** The browser disables only native controls, so the
+editing surface would stay editable and submitted. An unnamed hidden input in the wrapper answers
+`:disabled` for us, the `<legend>` exemption included, and `state/fieldset-disabled.ts` watches the
+fieldsets around it, as found at mount. A submit reads the input directly, because the observer
+runs a microtask later. happy-dom does not apply `:disabled` through a fieldset, so those suites
+run on jsdom.
 Attributes and editability are applied in one `setOptions`, which makes ProseMirror and tiptap's
 own plugins re-read them; `surfaceAttributes` in `mount-editor.ts` is the one list of them.
 
@@ -362,7 +399,15 @@ upload. Each belongs to one editor; see
 
 `ContextMenuAction.run` and `pressed`, and `SlashCommandAction.run`, receive the raw Tiptap
 `Editor`. The public API hands it out nowhere else, and it follows Tiptap's versions, not this
-package's. There is no prop for custom Tiptap extensions.
+package's. There is no prop for custom Tiptap extensions. Each also receives an `AbortSignal`,
+because the `Editor` outlives the document it was started on
+([editor-context-menus.md](editor-context-menus.md#a-hosts-own-actions)).
+
+**Its commands are typed by reference lines at the top of `types.ts`.** Tiptap's commands are module
+augmentations, one per extension package, and a consumer sees only the ones the built declarations
+reach. Packaging drops `import type {}` lines, and TypeScript drops a reference without
+`preserve="true"`. An extension that adds commands gets a line there. `pnpm package` type-checks
+`typecheck/consumer.ts` against `dist/`; a check against the sources passes whatever the lines say.
 
 `needsSafeHref` disables a row on an unsafe link. It has to be a flag per action: one test applied
 to every row once disabled `editLink` and `removeLink` too, the only in-place ways to fix or delete

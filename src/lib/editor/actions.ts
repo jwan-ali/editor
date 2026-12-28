@@ -22,6 +22,7 @@ import type { ContextMenuActionCtx } from "./editor-menus.js";
 
 import { focusedChain } from "./menu-dom.js";
 import { reportDegradation } from "./state/defer.js";
+import { runSignal } from "./run-signal.js";
 /** Dispatch + read seam as a bound prop: void callbacks report `true`/`false`,
  * value callbacks propagate their value (`false` when no editor was ready).
  * One type for the components that take it as a prop, and for
@@ -93,7 +94,7 @@ export function withEditor<T>(
 /** Anchor + flags for {@link runContextAction}. `el`/`href`/`src` come from
  * `Partial<Omit<ContextMenuActionCtx,'editor'>>`; `type` is re-declared here
  * because a programmatic caller can dispatch with a `type` and no anchor. */
-export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, "editor">> & {
+export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, "editor" | "signal">> & {
   type?: MenuTargetType;
 };
 
@@ -121,6 +122,7 @@ export function settleActionResult(
   id: string,
   result: void | boolean | PromiseLike<unknown>,
   onOk?: (ok: boolean) => boolean,
+  signal?: AbortSignal,
 ): boolean | Promise<boolean> {
   const finish = (raw: unknown): boolean => {
     const ok = raw !== false;
@@ -147,7 +149,10 @@ export function settleActionResult(
     // Two arms, not three. `finish` wraps `onOk`, so the fulfilled handler
     // cannot throw and a trailing `.catch` would be unreachable.
     return Promise.resolve(result).then(finish, (error: unknown) => {
-      reportDegradation(contextActionFailedMessage(id), error);
+      // A `fetch` given the signal rejects once it aborts, which is no fault.
+      if (!(signal?.aborted && (error as Error | null)?.name === "AbortError")) {
+        reportDegradation(contextActionFailedMessage(id), error);
+      }
       return false;
     });
   }
@@ -170,6 +175,7 @@ export function settleActionResult(
 export function runSettled(
   id: string,
   run: () => void | boolean | Promise<void | boolean>,
+  signal?: AbortSignal,
 ): boolean | Promise<boolean> {
   let result: void | boolean | Promise<void | boolean>;
   try {
@@ -181,7 +187,7 @@ export function runSettled(
     reportDegradation(contextActionFailedMessage(id), error);
     return false;
   }
-  return settleActionResult(id, result);
+  return settleActionResult(id, result, undefined, signal);
 }
 
 /**
@@ -252,12 +258,17 @@ export function runContextAction(
   // this one call is the only place a third party's return value is inspected,
   // and it is the same call `TableHandles`' band arm makes. See
   // docs/details/editor-context-menus.md §The dispatch ladder.
-  return runSettled(id, () =>
-    run({
-      editor: live,
-      ...rest,
-      type: type ?? (rest.href ? "link" : rest.src ? "image" : "table"),
-    }),
+  const signal = runSignal(live);
+  return runSettled(
+    id,
+    () =>
+      run({
+        editor: live,
+        ...rest,
+        type: type ?? (rest.href ? "link" : rest.src ? "image" : "table"),
+        signal,
+      }),
+    signal,
   );
 }
 

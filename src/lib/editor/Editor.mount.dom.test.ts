@@ -76,6 +76,7 @@ function makeInstance(): EditorInstance {
     editor,
     handle: { getValue: () => "" } as EditorInstance["handle"],
     sync: vi.fn(),
+    flush: vi.fn(),
     teardown: vi.fn(() => h.calls.push("inst.teardown")),
   };
 }

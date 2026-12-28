@@ -103,6 +103,18 @@ and a repeated id, with a warning: a repeated key would throw in the menu's `{#e
 
 The array is read as a value: a change inside it is not seen, so pass a new one.
 
+**`run` and `pressed` get a `signal`** (`run-signal.ts`, one per editor). `setValue`, leaving edit
+mode and unmount abort it, and a run that starts afterwards gets a fresh one. A `run` that awaits
+would otherwise write into the next record. The editor cannot stop that write by itself: it is the
+same instance and the same commands, so the run has to check. In readonly and disabled it need not,
+as `edDocumentLock` drops every document change there
+([editor-safe-content.md](editor-safe-content.md#refused-documents)).
+
+`setValue` aborts last before the load, after the handlers it runs, so it reaches a run they
+started. An aborted run is silent: its `AbortError` is not logged, and the bubble announces nothing
+and stays open. The bubble has to check this itself, because `readonly` reopens it on the same
+selection, which its target check cannot tell from the old one.
+
 **The memo is keyed on the config and the list's CONTENTS.**
 `resolveMenuActionsMemo` is keyed on `(menus, type, isReadonly)` plus the contents of
 `menus[type][mode]`. A host's `actions` are part of the config object, so a new array is a new

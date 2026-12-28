@@ -9,17 +9,15 @@
 	import {
 		BUTTON_PROPS,
 		hostLabel,
-		LINK_APPLY_FAILED_MESSAGE,
 		LINK_FORM_LABELS,
-		LINK_REMOVE_FAILED_MESSAGE,
-		LINK_SCHEME_BLOCKED_MESSAGE,
-		LINK_URL_REQUIRED_MESSAGE,
 		PLAIN_TEXT_INPUT_ATTRS
 	} from '../constants';
 	import type { EditorLabels, LinkFormLabelId } from '../types';
 	import TextField from './TextField.svelte';
 	import TipWrap from './TipWrap.svelte';
 	import FormShell from './FormShell.svelte';
+	import { useLabels } from '../labels-context';
+	const { messages } = useLabels();
 
 	/**
 	 * The shared link form, rendered by the toolbar's `link` panel (`PanelSwitch`)
@@ -137,7 +135,7 @@
 			// The ACTION's error, not the URL's — and the focus STAYS on the
 			// Remove button, which is where the user is and where the retry is.
 			// Moving it to the URL field said the URL was what needed fixing.
-			actionError = LINK_REMOVE_FAILED_MESSAGE;
+			actionError = messages.linkRemoveFailed;
 			return;
 		}
 		bubble.contextLinkUrl = '';
@@ -151,10 +149,10 @@
 		// Blocked: the user typed something that normalizes, and the gate
 		// rejected it. Keep the form open — closing as if applied would silently
 		// drop the selection's link.
-		if (typed && !canOpen) return LINK_SCHEME_BLOCKED_MESSAGE;
+		if (typed && !canOpen) return messages.linkSchemeBlocked;
 		// Empty URL clears an existing link; with no link to clear it is a
 		// missing input, not a remove — keep the form open.
-		if (!typed && !bubble.contextLinkHasLink) return LINK_URL_REQUIRED_MESSAGE;
+		if (!typed && !bubble.contextLinkHasLink) return messages.linkUrlRequired;
 		return null;
 	}
 
@@ -176,7 +174,7 @@
 		if (result === false || result === 'failed') {
 			// The ACTION's error, not the URL's. Focus stays on the submit button
 			// the user pressed, which is where the retry is.
-			actionError = LINK_APPLY_FAILED_MESSAGE;
+			actionError = messages.linkApplyFailed;
 			return;
 		}
 		bubble.contextLinkUrl = '';

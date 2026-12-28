@@ -310,20 +310,21 @@ describe("no hand-mirrored listener pairs outside the abort-signal shape", () =>
     }
   });
 
-  it("still has the thirteen controllers, so the fence is not passing by absence", () => {
+  it("still has the fifteen controllers, so the fence is not passing by absence", () => {
     // A fence that reads "no removeEventListener" passes just as happily on a
     // module that never registered anything, so the positive count is asserted
     // here — and comments are blanked first, because a comment NAMES
     // `new AbortController()` without the code having one.
     //
-    // THIRTEEN runtime controllers: ELEVEN are listener bundles (the `doc-listeners`
+    // FIFTEEN runtime controllers: TWELVE are listener bundles (the `doc-listeners`
     // bundle, `state/viewport-watch.svelte.ts`, `Editor.svelte`'s scroll-more
     // listener, `mount-editor`'s mode bundle, `Editor.svelte`'s `formdata` listener,
     // the code-language menu's, the upload's file-picker, the upload ATTEMPT's own — which is what lets the
     // timeout ceiling cancel the request rather than only the answer —
     // `TableHandles`' layout-shift re-anchor pair, and `TableGrid`'s
-    // hover-capability `change`, and the toolbar's `focusin`), and TWO are not listeners at all (the fetch
-    // request in `upload.ts` and the per-editor upload lease in `upload-lock.ts`).
+    // hover-capability `change`, the toolbar's `focusin`, and `state/focus-within.ts`), and THREE are not listeners at all (the fetch
+    // request in `upload.ts`, the per-editor upload lease in `upload-lock.ts` and the signal a
+    // host's `run` gets, in `run-signal.ts`).
     //
     // The count is a NON-VACUITY FLOOR: a `removeEventListener` fence whose walk
     // returns nothing reports nothing.
@@ -332,6 +333,6 @@ describe("no hand-mirrored listener pairs outside the abort-signal shape", () =>
       if (rel === "doc-listeners.dom.test.ts") continue;
       controllers += (blankSourceComments(source).match(/new AbortController\(\)/g) ?? []).length;
     }
-    expect(controllers).toBe(13);
+    expect(controllers).toBe(15);
   });
 });

@@ -887,3 +887,21 @@ export function rowHandleLabel(index: number): string {
 export function columnHandleLabel(index: number): string {
   return `Column ${index} actions`;
 }
+
+/** The URL failed `isRenderableHref`. The link card and the bubble row both say this. */
+export const UNSAFE_TARGET_REASON = "Unsafe link — not opened";
+
+/** The action's label cannot follow the selection shape, so the reason does. */
+export const MERGE_SPLIT_REASON = "Select several cells to merge, or one merged cell to split.";
+
+/** The text area's name when the host gives none. */
+export const EDITOR_SURFACE_LABEL = "Rich text editor";
+
+/** The name of a pressed toolbar button that is not a toggle. */
+export function activeControlLabel(label: string): string {
+  return `${label} (active)`;
+}
+
+export function slashPositionMessage(title: string, index: number, total: number): string {
+  return `${title}, ${index} of ${total}`;
+}

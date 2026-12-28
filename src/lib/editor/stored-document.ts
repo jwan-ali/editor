@@ -52,13 +52,16 @@ export function createStoredDocument(host: DocumentHost) {
       return held;
     },
 
-    /** `editable: false` stops typing only, so commands are refused here. */
+    /** `editable: false` stops typing only, so changes by commands are refused here. */
     lockExtension(extension: typeof Extension, plugin: typeof Plugin) {
       return extension.create({
         name: "edDocumentLock",
         addProseMirrorPlugins: () => [
           new plugin({
-            filterTransaction: (tr) => !(loading && tr.docChanged && !tr.getMeta("edLoad")),
+            // While loading only the load itself passes; otherwise only an editable document
+            // changes, so a late command cannot write into a readonly or disabled one.
+            filterTransaction: (tr) =>
+              !tr.docChanged || (loading ? tr.getMeta("edLoad") === true : host.editable()),
           }),
         ],
         dispatchTransaction({ transaction, next }) {

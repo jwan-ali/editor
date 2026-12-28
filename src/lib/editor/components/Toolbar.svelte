@@ -44,10 +44,6 @@
 		EDITOR_TOOLBAR_LABEL,
 		hostLabel,
 		TOOLBAR_ACTION_LABELS,
-		TOOLBAR_REDO_UNAVAILABLE_REASON,
-		TOOLBAR_REMOVE_IMAGE_UNAVAILABLE_REASON,
-		TOOLBAR_UNDO_UNAVAILABLE_REASON,
-		UPLOADING_IMAGE_MESSAGE
 	} from '../constants';
 	import { track } from '../state/track';
 	import IconToggle from './IconToggle.svelte';
@@ -55,6 +51,8 @@
 
 	import { composedElementFromEvent, focusedChain } from '../menu-dom';
 	import { toolbarTabStop } from '../toolbar-tab-stop';
+	import { useLabels } from '../labels-context';
+	const { messages } = useLabels();
 
 	// The bar's axis, named once so `toolbarKeys` and the container's
 	// `aria-orientation` below are visibly the same decision rather than two that
@@ -167,7 +165,7 @@
 	// A transient STATE is not the control's identity (voice control's "click
 	// Image" would stop matching), the state is already carried by `aria-busy` and
 	// the tip, and "the reason rides in the TIP, never in the name" is the rule.
-	const imageTip = $derived(imageUploading ? UPLOADING_IMAGE_MESSAGE : undefined);
+	const imageTip = $derived(imageUploading ? messages.uploadingImage : undefined);
 
 	// The two SURFACE names, from the host's `labels` — the SAME defaults
 	// `PanelSwitch` passes the panels these triggers open, so the trigger and the
@@ -454,7 +452,7 @@
 	     center`) — so a fourth toggling trigger could miss it, and a translated
 	     label would have had to reproduce the suffix. A caller that needs the
 	     value-name form still passes `accessibleLabel` explicitly. -->
-	{@const ariaLabel = accessibleLabel ?? (active ? `${label} (active)` : label)}
+	{@const ariaLabel = accessibleLabel ?? (active ? messages.activeControl(label) : label)}
 	<!-- `PanelTrigger` owns the `triggerAction` / `aria-expanded` / `toggleMenu`
 	     quadruple and the `haspopup` promise; this snippet supplies the name, the
 	     class, the shortcut pair and the glyph. -->
@@ -525,7 +523,7 @@
 		Icon: Undo2,
 		label: act('undo'),
 		disabled: !toolbar.tb.undo,
-		reason: toolbar.tb.undo ? null : TOOLBAR_UNDO_UNAVAILABLE_REASON,
+		reason: toolbar.tb.undo ? null : messages.nothingToUndo,
 		action: undoAction,
 		shortcut: 'UNDO'
 	})}
@@ -533,7 +531,7 @@
 		Icon: Redo2,
 		label: act('redo'),
 		disabled: !toolbar.tb.redo,
-		reason: toolbar.tb.redo ? null : TOOLBAR_REDO_UNAVAILABLE_REASON,
+		reason: toolbar.tb.redo ? null : messages.nothingToRedo,
 		action: redoAction,
 		shortcut: 'REDO'
 	})}
@@ -689,7 +687,7 @@
 		Icon: ImageOff,
 		label: act('removeImage'),
 		disabled: !toolbar.tb.image,
-		reason: toolbar.tb.image ? null : TOOLBAR_REMOVE_IMAGE_UNAVAILABLE_REASON,
+		reason: toolbar.tb.image ? null : messages.noImageSelected,
 		action: deleteAction
 	})}
 	<span aria-hidden="true" class="ed-sep"></span>

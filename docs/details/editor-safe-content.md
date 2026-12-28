@@ -351,7 +351,8 @@ tiptap version installed here; an app can resolve a newer `^3.30.1`.
 A refused string is held: `getValue()` returns it unchanged, the editor shows an empty document,
 and nothing can edit it. `editable: false` stops typing only, so the `edDocumentLock` extension
 also drops every transaction that changes the document, which keeps commands, host actions and
-`onchange` out. It also `untrack`s every dispatch
+`onchange` out. It does the same in readonly and disabled, where only a load changes the document,
+so a command that arrives late cannot write there. It also `untrack`s every dispatch
 ([editor-focus.md §Removing a focused editor](editor-focus.md#removing-a-focused-editor)). The toolbar and table handles go, as in readonly. The next `setValue` that loads
 (`''` included) unlocks.
 
@@ -379,6 +380,13 @@ mark or attribute locks every document that uses it, so it needs a migration fir
 
 This is the editor's gate. It is not `hasSafeContentAttributes`, which audits values and answers
 `true` for an unknown node.
+
+**`contentToHtml` (`content-html.ts`) shows a document without the editor.** It runs this gate
+first and rejects with the same error, so a page never shows part of a document the editor would
+refuse. It renders with `createExportExtensions`, whose `renderHTML` drops unsafe values. It is in
+the package so that an app needs no tiptap import of its own, whose `@tiptap/core` could differ
+from the schema's. `@tiptap/html` loads on the first call, so the other checks in the entry need no
+`happy-dom`.
 
 ## Pasted slices
 

@@ -18,6 +18,7 @@ import {
 import { liveEditor } from "../panel-focus";
 
 import { focusedChain } from "../menu-dom";
+import type { EditorLabels } from "../types";
 // Platform sniff, evaluated lazily and memoized per module lifetime (not
 // once at module load): shortcut labels render on every rAF-coalesced
 // toolbar refresh, and a module-load sniff bakes the SSR host's platform into
@@ -427,7 +428,18 @@ function sameToolbarSnapshot(a: ToolbarSnapshot, b: ToolbarSnapshot): boolean {
   return true;
 }
 
-export function createToolbarState(getEditor: () => Editor | null) {
+export function createToolbarState(
+  getEditor: () => Editor | null,
+  getLabels?: () => EditorLabels | undefined,
+) {
+  /** An option under the host's name for it. */
+  const named = <T extends { key: string; label: string }>(
+    option: T,
+    names: Partial<Record<T["key"], string>> | undefined,
+  ): T => {
+    const label = names?.[option.key as T["key"]];
+    return label ? { ...option, label } : option;
+  };
   // `$state.raw`: the snapshot is only ever REPLACED wholesale by `readToolbar`
   // and never mutated field-wise — the module's own rule, and the write path
   // is the hottest in the module. One replacement also makes the SNAPSHOT
@@ -582,16 +594,19 @@ export function createToolbarState(getEditor: () => Editor | null) {
       // template on every caret move, so a linear scan of five entries ran
       // per keystroke per read site. A lookup table next to the array it
       // indexes, built once at module load.
-      return BLOCK_TYPE_BY_KEY.get(tb.blockType) ?? BLOCK_TYPES[0];
+      const option = BLOCK_TYPE_BY_KEY.get(tb.blockType) ?? BLOCK_TYPES[0];
+      return named(option, getLabels?.()?.blockTypes);
     },
     get currentAlign() {
-      return ALIGN_BY_KEY.get(tb.align) ?? ALIGN_OPTIONS[0];
+      return named(ALIGN_BY_KEY.get(tb.align) ?? ALIGN_OPTIONS[0], getLabels?.()?.alignments);
     },
     get blockTypeItems() {
-      return BLOCK_TYPES;
+      const names = getLabels?.()?.blockTypes;
+      return names ? BLOCK_TYPES.map((option) => named(option, names)) : BLOCK_TYPES;
     },
     get alignItems() {
-      return ALIGN_OPTIONS;
+      const names = getLabels?.()?.alignments;
+      return names ? ALIGN_OPTIONS.map((option) => named(option, names)) : ALIGN_OPTIONS;
     },
   };
 }

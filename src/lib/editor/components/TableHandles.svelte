@@ -12,14 +12,11 @@
 		scrollMovesContainer
 	} from '../menu-dom';
 	import {
-		ACTION_FAILED_MESSAGE,
-		BAND_ACTION_DONE_MESSAGE,
 		COLUMN_HANDLE_ROLE,
 		columnHandleLabel,
 		ROW_HANDLE_ROLE,
 		rowHandleLabel,
 		TABLE_ACTIONS_LABEL,
-		TABLE_BAND_INSTRUCTION,
 		TABLE_BAND_KEYSHORTCUTS,
 		TABLE_CONTROLS_LABEL
 	} from '../constants';
@@ -52,6 +49,9 @@
 	import BubbleButton from './BubbleButton.svelte';
 	import TableBubble from './TableBubble.svelte';
 	import { createTableHandleActions } from '../table-handle-actions';
+	import { menuActionLabel, useLabels } from '../labels-context';
+	const { labels: hostLabels, messages } = useLabels();
+	const nameOf = (action: MenuAction) => menuActionLabel(action, hostLabels());
 
 	let {
 		editor = null,
@@ -239,6 +239,7 @@
 	// state; everything that touches the handle set or the focus latch it borrows
 	// back through these callbacks, so those rules stay in one file.
 	const bandDrag = createBandDrag({
+		messages,
 		getEditor: activeEditor,
 		getTableEl: () => handlesTableEl,
 		closeBubble: () => {
@@ -862,7 +863,7 @@
 			// The seam adds the `Editor:` prefix. Reported as well as announced, and
 			// not DEV-gated: `false` is the DOCUMENTED NORMAL answer for a stale band.
 			reportDegradation(bandActionDeclinedMessage(id));
-			announce(ACTION_FAILED_MESSAGE);
+			announce(messages.actionFailed);
 			// The async arm tore down before its await, so it passes `true`.
 			if (!tornDown) teardownBandBubble();
 		};
@@ -919,11 +920,11 @@
 			// teardown ran BEFORE the await, so a surface torn down while the promise
 			// was pending must not speak a completion into its channel.
 			if (!alive.guard()) return;
-			announce(BAND_ACTION_DONE_MESSAGE);
+			announce(messages.tableUpdated);
 			return;
 		}
 		teardownBandBubble();
-		announce(BAND_ACTION_DONE_MESSAGE);
+		announce(messages.tableUpdated);
 	}
 
 	// Header toggles are band-scoped (not caret-scoped): pressed state comes
@@ -1117,12 +1118,13 @@
 	pressed?: boolean;
 	fallbackIcon?: Component;
 })}
+	{@const name = nameOf(action)}
 	<BubbleButton
 		{action}
-		label={action.label}
+		label={name}
 		{pressed}
 		{fallbackIcon}
-		dataTip={action.label}
+		dataTip={name}
 		onclick={() => fireAndForget(act(action.id))}
 	/>
 {/snippet}
@@ -1170,7 +1172,7 @@
 		<!-- The reorder shortcut is announced here, once: it is the only way to
 		     move a band without a pointer, and the handles' own names stay
 		     `Row N actions` / `Column N actions` (a name is not an instruction). -->
-		<span id={bandHintId} class="ed-sr-only">{TABLE_BAND_INSTRUCTION}</span>
+		<span id={bandHintId} class="ed-sr-only">{messages.tableBandInstruction}</span>
 		{#each handles as handle (handleKey(handle))}
 			<!-- **No `data-tip` here, deliberately.** The handle is a positional
 			     affordance sitting under the pointer at the band's own edge, and its

@@ -6,7 +6,6 @@
 	import {
 		BUTTON_PROPS,
 		hostLabel,
-		IMAGE_ALT_SAVE_FAILED_MESSAGE,
 		IMAGE_FORM_LABELS,
 		PROSE_INPUT_ATTRS
 	} from '../constants';
@@ -14,6 +13,8 @@
 	import { clampImageAlt, MAX_ALT_LENGTH } from '../upload';
 	import FormShell from './FormShell.svelte';
 	import TextField from './TextField.svelte';
+	import { useLabels } from '../labels-context';
+	const { messages } = useLabels();
 
 	let {
 		alt = $bindable(''),
@@ -92,7 +93,7 @@
 			// A FAILED apply keeps the form open — same policy as LinkForm's, and
 			// the reason `FormShell` separates `onsubmit` from `onclose`: closing a
 			// dialog whose write did not land loses the user's draft silently.
-			error = IMAGE_ALT_SAVE_FAILED_MESSAGE;
+			error = messages.altSaveFailed;
 			input?.focus();
 			return;
 		}

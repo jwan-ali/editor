@@ -4,7 +4,9 @@
 	import { onMount, untrack } from 'svelte';
 	import { CircleAlert } from '@lucide/svelte';
 	import { editorMenus, menusEnableTableHandles, withHostActions } from './editor-menus';
-	import { uploadImageFile, type UploadProgress } from './upload';
+	import { uploadImageFileWith, type UploadProgress } from './upload';
+	import { liveMessages } from './messages';
+	import { provideLabels } from './labels-context';
 	import {
 		BUTTON_PROPS,
 		EDITOR_LOAD_FAILED_MESSAGE,
@@ -15,7 +17,8 @@
 		EDITOR_TABLE_SHORTCUT_HINT,
 		EDITOR_TAB_EXIT_HINT,
 		UPLOAD_NOT_CONFIGURED_HINT,
-		UPLOAD_NOT_CONFIGURED_MESSAGE
+		CODE_LANG_MENU_CLASS,
+		EDITOR_OWNER_ATTR
 	} from './constants';
 	import {
 		callHostCallback,
@@ -35,6 +38,8 @@
 	import { createRafCoalescer } from './state/raf-coalesce';
 	import { createMoreBelow } from './state/more-below.svelte';
 	import { createFocusReclaim } from './state/focus-reclaim';
+	import { watchFieldsetDisabled } from './state/fieldset-disabled';
+	import { focusIfIdle, watchFocusWithin } from './state/focus-within';
 	import { attachDocListeners } from './doc-listeners';
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
 	import Toolbar from './components/Toolbar.svelte';
@@ -97,7 +102,11 @@
 		placeholder,
 		maxImageBytes,
 		headerHeight,
-		contentMaxHeight
+		contentMaxHeight,
+		onfocus,
+		onblur,
+		autofocus = false,
+		...rest
 	}: EditorProps = $props();
 
 	// The other half of the `EditorProps` sync: every prop the type declares must be
@@ -133,11 +142,19 @@
 			placeholder,
 			maxImageBytes,
 			headerHeight,
-			contentMaxHeight
+			contentMaxHeight,
+			onfocus,
+			onblur,
+			autofocus
 		}))
 	);
 
 	const mountInitialValue = untrack(() => initialValue ?? '');
+	let autofocusPending = untrack(() => autofocus);
+
+	const dataAttributes = $derived(
+		Object.fromEntries(Object.entries(rest).filter(([key]) => key.startsWith('data-')))
+	);
 
 	// Typed optional so the mount wiring's null path (`!containerEl`) is honest
 	// instead of hidden; `bind:this` fills them.
@@ -156,6 +173,11 @@
 	let containerEl = $state<HTMLDivElement | undefined>();
 	let tableHandles = $state<ReturnType<typeof TableHandles> | undefined>();
 
+	// The wording, read at each use so that a new `labels` object shows.
+	const messages = liveMessages(() => labels?.messages);
+	const labelsContext = { labels: () => labels, messages };
+	provideLabels(labelsContext);
+
 	// Portable upload: no baked-in endpoint. A host supplies `uploadUrl` or
 	// `uploadImage`, and passing `onProgress` selects the XHR transport (fetch
 	// cannot report progress). With neither, `canUploadImage` below takes the
@@ -169,11 +191,12 @@
 	const doUpload = $derived(
 		uploadImage ??
 			((file: File, signal?: AbortSignal, onProgress?: (p: UploadProgress) => void) =>
-				uploadImageFile(file, uploadUrl ?? '', {
-					signal,
-					onProgress,
-					maxBytes: maxImageBytes
-				}))
+				uploadImageFileWith(
+					file,
+					uploadUrl ?? '',
+					{ signal, onProgress, maxBytes: maxImageBytes },
+					messages
+				))
 	);
 
 	// With neither prop there is nowhere to send a file, so Image is not offered.
@@ -216,10 +239,49 @@
 	// A refused document: the editing controls go, as in readonly.
 	let contentLocked = $state(false);
 	const viewOnly = $derived(readonly || contentLocked);
+	// A surrounding `<fieldset disabled>` counts as the `disabled` prop: see the watcher.
+	let probeEl = $state<HTMLInputElement | undefined>();
+	let fieldsetDisabled = $state(false);
+	const isDisabled = $derived(disabled || fieldsetDisabled);
+	$effect(() => {
+		const el = probeEl;
+		if (el) return watchFieldsetDisabled(el, (value) => (fieldsetDisabled = value));
+	});
+	// The menus portalled to the body. Only the focused editor has a slash menu open; the
+	// code-language menu names the editor it belongs to.
+	const ownsPortal = (node: Element) => {
+		if (node.closest('.sc-pop-wrap')) return true;
+		const menu = node.closest(`.${CODE_LANG_MENU_CLASS}`);
+		const owner = menu?.getAttribute(EDITOR_OWNER_ATTR);
+		return !!owner && owner === instance?.editor.view.dom.getAttribute(EDITOR_OWNER_ATTR);
+	};
+	$effect(() => {
+		const el = wrapEl;
+		if (!el) return;
+		return untrack(() =>
+			watchFocusWithin(el, {
+				owns: ownsPortal,
+				// `untrack`: focus can move while an effect runs, which must not subscribe.
+				onEnter: () =>
+					untrack(() => {
+						const current = instance;
+						if (current) callHostCallback('onfocus handler', () => onfocus?.(current.handle));
+						return current !== null;
+					}),
+				onLeave: () =>
+					untrack(() => {
+						const current = instance;
+						if (!current) return;
+						current.flush();
+						callHostCallback('onblur handler', () => onblur?.(current.handle));
+					})
+			})
+		);
+	});
 	// Disabled opens nothing: hover, press, context key and table handles all gate on this.
 	const activeMenus = $derived.by(() => {
 		const own = hostActions?.length ? withHostActions(menus, hostActions) : menus;
-		return disabled ? { ...own, enabled: false } : own;
+		return isDisabled ? { ...own, enabled: false } : own;
 	});
 	let toolbarEl: HTMLDivElement | null = $state(null);
 	let toolbarHeight = $state(0);
@@ -266,7 +328,9 @@
 		getHeaderHeight: () => headerHeight ?? 0,
 		getContainerEl,
 		getWrapEl,
-		onFindOpen: (open) => onfindopenchange?.(open)
+		onFindOpen: (open) => onfindopenchange?.(open),
+		getLabels: () => labels,
+		messages
 	});
 
 	// Keep short local names used by the mount wiring + template (no API change).
@@ -288,7 +352,8 @@
 		// progress closure is bound per attempt inside the state.
 		doUpload: (file, signal, onProgress) => doUpload(file, signal, onProgress),
 		getMaxBytes: () => maxImageBytes,
-		getWrapEl
+		getWrapEl,
+		messages
 	});
 	const markdownOffer = createMarkdownOfferState({ getLabels: () => labels });
 	// The ONE liveness fact for the async mount, at COMPONENT scope so the mount
@@ -395,6 +460,12 @@
 	const pickImage = () => fireAndForget(uploadState.pickImage());
 	const showImageStatus = uploadState.showImageStatus;
 
+	/** For a file that arrives with nowhere to send it: pasted, dropped or passed in. */
+	const refuseUnconfigured = () => {
+		if (DEV) console.warn(UPLOAD_NOT_CONFIGURED_HINT);
+		showImageStatus(messages.uploadNotConfigured);
+	};
+
 	/**
 	 * A status-row verb plus the focus reclaim every one of them ends with — one
 	 * shape, so a fourth verb cannot arrive without it.
@@ -435,10 +506,12 @@
 	// The mode and the surface's attributes, applied to the live instance.
 	$effect(() => {
 		track(readonly);
-		track(disabled);
+		track(isDisabled);
 		track(id);
 		track(required);
 		track(ariaDescribedby);
+		track(messages.editorLabel);
+		track(labels?.codeBlock);
 		track(ariaInvalid);
 		track(ariaLabel);
 		track(ariaLabelledby);
@@ -458,7 +531,9 @@
 		el.getRootNode().addEventListener(
 			'formdata',
 			(event) => {
-				if (disabled || !name || event.target !== el.closest('form')) return;
+				// The probe is read here because the watcher hears of a fieldset a microtask late.
+				const off = disabled || probeEl?.matches(':disabled');
+				if (off || !name || event.target !== el.closest('form')) return;
 				// Before the editor exists there is only what the host passed in, unchanged.
 				(event as FormDataEvent).formData.append(
 					name,
@@ -525,8 +600,10 @@
 			wireEditorInstance({
 				initialValue: mountInitialValue,
 				getReadonly: () => readonly,
-				getDisabled: () => disabled,
+				getDisabled: () => isDisabled,
 				getHints: () => ({ placeholder, emptyDocument: labels?.emptyDocument }),
+				messages,
+				getLabelsContext: () => labelsContext,
 				getSurface: () => ({
 					id,
 					ariaLabel,
@@ -554,8 +631,7 @@
 				// step further as a getter: presence is evaluated per delivery.
 				onImageFiles: (files, at, skipped) => {
 					if (!canUploadImage) {
-						if (DEV) console.warn(UPLOAD_NOT_CONFIGURED_HINT);
-						showImageStatus(UPLOAD_NOT_CONFIGURED_MESSAGE);
+						refuseUnconfigured();
 						return;
 					}
 					// `.catch` here rather than inside `uploadAndInsertFiles`: this is
@@ -565,6 +641,11 @@
 					fireAndForget(uploadState.uploadAndInsertFiles(files, at, skipped));
 				},
 				onDocumentReplace: abandonUploads,
+				insertImage: (file, editor) => {
+					if (canUploadImage) return uploadState.insertImage(file, editor);
+					refuseUnconfigured();
+					return Promise.resolve(false);
+				},
 				markdownOffer,
 				pickImage: (beforeUpload) => uploadState.pickImage(beforeUpload),
 				isAlive: () => epoch === mountEpoch,
@@ -592,6 +673,10 @@
 					instance = inst;
 					// Only now can the toolbar read the editor.
 					if (inst && !readonly) toolbar.refreshToolbar();
+					if (inst && autofocusPending) {
+						autofocusPending = false;
+						focusIfIdle(wrapEl, inst.handle.focus);
+					}
 				})
 				.catch((err: unknown) => {
 					// The dynamic tiptap chunk failed to load (offline import, stale
@@ -637,9 +722,10 @@
      which is the one thing that region exists to deliver. The host is also the
      honest subject: it is the element whose content is loading. -->
 <div
+	{...dataAttributes}
 	bind:this={wrapEl}
 	class="tiptap-wrap {readonly ? 'tiptap-view' : 'tiptap-edit'} {className ?? ''}"
-	class:is-disabled={disabled}
+	class:is-disabled={isDisabled}
 	tabindex="-1"
 	style:--ed-header-h={chromeHeight + 'px'}
 	style:--ed-toolbar-h={toolbarHeight && !viewOnly ? `${toolbarHeight}px` : undefined}
@@ -661,7 +747,7 @@
 			{canUploadImage}
 			imageUploading={uploadState.imageUploading}
 			{ready}
-			{disabled}
+			disabled={isDisabled}
 			label={labels?.toolbar}
 			{labels}
 			bind:element={toolbarEl}
@@ -883,6 +969,9 @@
 			.filter(Boolean)
 			.join(' ')}</span
 	>
+
+	<!-- Asks the browser whether a fieldset disables the editor. Unnamed, so never submitted. -->
+	<input type="hidden" bind:this={probeEl} />
 
 	<!-- How to Tab out: the surface's description, and shown once a Tab has been kept. Last, so
 	     that it sticks to the bottom edge and paints over `.ed-scrollmore`. -->

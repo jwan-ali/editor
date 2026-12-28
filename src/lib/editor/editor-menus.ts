@@ -330,6 +330,8 @@ export type ContextMenuActionCtx = {
   el?: HTMLElement;
   href?: string;
   src?: string;
+  /** Aborted by `setValue`, `readonly`, `disabled` and unmount. Check it after an `await`. */
+  signal: AbortSignal;
 };
 
 /** A host's own menu button, passed to one editor through its `actions` prop. */

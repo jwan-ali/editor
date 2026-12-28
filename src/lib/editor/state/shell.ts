@@ -21,7 +21,7 @@
 import type { Editor } from "@tiptap/core";
 import type { EditorMenusConfig } from "../editor-menus";
 import { createEditorActions, runSettled } from "../actions";
-import { ACTION_FAILED_MESSAGE, TEXT_COLORS, HIGHLIGHT_COLORS, PALETTE_LABELS } from "../constants";
+import { TEXT_COLORS, HIGHLIGHT_COLORS, PALETTE_LABELS } from "../constants";
 import { createPanelState, isCtxPaletteMenu, type PaletteId } from "./panel.svelte";
 // Re-exported for `PanelSwitch.svelte`, which types the `palettes` record it is
 // handed. The id is declared in `panel.svelte.ts` (which owns the `MenuId`
@@ -35,6 +35,8 @@ import { createTooltipState } from "./tooltip.svelte";
 import { createTableGridState } from "./table-grid.svelte";
 import { createLiveMessage } from "./live-message.svelte";
 import { fireAndForget } from "./defer";
+import { DEFAULT_MESSAGES, type EditorMessages } from "../messages";
+import type { EditorLabels } from "../types";
 
 /** Config for one swatch palette panel (toolbar slot and bubble slot share it).
  *
@@ -66,6 +68,8 @@ type EditorShellOpts = {
   getHeaderHeight: () => number;
   getContainerEl: () => HTMLElement | null | undefined;
   getWrapEl?: () => HTMLElement | null | undefined;
+  getLabels?: () => EditorLabels | undefined;
+  messages?: Readonly<EditorMessages>;
   /** Host mirror: fires on find-bar transitions while readonly. */
   onFindOpen?: (open: boolean) => void;
 };
@@ -80,9 +84,11 @@ export function createEditorShellState(opts: EditorShellOpts) {
     headerHeight: opts.getHeaderHeight,
   });
 
-  const toolbar = createToolbarState(getEditor);
+  const messages = opts.messages ?? DEFAULT_MESSAGES;
+  const toolbar = createToolbarState(getEditor, opts.getLabels);
 
   const find = createFindState({
+    messages,
     getEditor,
     getContainerEl: opts.getContainerEl,
     getReadonly,
@@ -208,7 +214,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
       const epoch = panel.openEpoch;
       fireAndForget(
         Promise.resolve(runSettled(key, () => run(hex))).then((ok) => {
-          if (!ok) panel.announceIfOpen(epoch, ACTION_FAILED_MESSAGE);
+          if (!ok) panel.announceIfOpen(epoch, messages.actionFailed);
         }),
       );
     },

@@ -22,8 +22,6 @@
 		BUTTON_PROPS,
 		FIND_CONTROL_LABELS,
 		FIND_PANEL_LABEL,
-		FIND_PATTERN_INVALID_MESSAGE,
-		FIND_PATTERN_TOO_LONG_MESSAGE,
 		hostLabel,
 		PLAIN_TEXT_INPUT_ATTRS
 	} from '../constants';
@@ -31,6 +29,8 @@
 	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import IconToggle from './IconToggle.svelte';
+	import { useLabels } from '../labels-context';
+	const { messages } = useLabels();
 
 	let {
 		panel,
@@ -224,7 +224,7 @@
 		<!-- Two sentences: an over-long pattern is never compiled, so "invalid"
 		     would be a false claim. -->
 		<p id={errorId} class="ed-form-err" role="alert">
-			{find.findPatternTooLong ? FIND_PATTERN_TOO_LONG_MESSAGE : FIND_PATTERN_INVALID_MESSAGE}
+			{find.findPatternTooLong ? messages.findPatternTooLong : messages.findInvalidPattern}
 		</p>
 	{/if}
 	<!-- The replace-all outcome. `role="status"` on a paragraph that mounts with

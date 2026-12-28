@@ -76,6 +76,10 @@ The upload belongs to the document being replaced, so `setValue` abandons it bef
 `abandonUploads()` aborts the store's leases (the native picker included), drops the failed set
 behind Retry, and reports a cancel if a transfer was running.
 
+A file the host passes to `EditorHandle.insertImage` is one of the store's own uploads, so this
+covers it too. While `setValue` runs, the handle refuses new ones: see
+[editor-public-surface.md](editor-public-surface.md#editorprops-and-editorhandle).
+
 ## `state/upload.svelte.ts`
 
 **Leaving edit mode (`readonly` or `disabled`) abandons uploads**, as `setValue` does.
@@ -323,7 +327,7 @@ outside the allow-list (GIF, BMP, AVIF, TIFF, HEIC) gets `UNSUPPORTED_IMAGE_MESS
 POST, instead of being uploaded and coming back as a generic 415.
 
 **Both gates live in `uploadRefusalFor`, ABOVE the transport split — so they cover the HOST
-transport too.** `uploadAndInsertImage` takes an arbitrary host callback that `Editor.svelte`
+transport too.** `uploadAndInsertImageAt` takes an arbitrary host callback that `Editor.svelte`
 **prefers** over the built-in uploader whenever one is passed, so a gate that lives inside
 `uploadImageFile` — the built-in path — covers one of the two paths and not the other: a host
 using the documented `uploadImage` extension point gets no `MAX_IMAGE_BYTES` and no
@@ -425,7 +429,7 @@ already-in-flight upload to explain, and reporting it as "timed out" puts a mess
 region for work the user never sees, so the `signal?.aborted` test comes first.
 
 **A host callback is bounded by the same ceiling, and the transaction listener is always
-detached.** `uploadAndInsertImage` races the host's `upload` against a timeout, because a custom
+detached.** `uploadAndInsertImageAt` races the host's `upload` against a timeout, because a custom
 `uploadImage` is free to ignore the signal — and a callback that never settles would otherwise
 leave `imageUploading` pinned true for the editor's lifetime and leak one `transaction` listener
 per hang, since the detach only ran after the awaited promise resolved.
@@ -509,7 +513,7 @@ standing duplication argument — and the reason the fence had to be timed to ca
 file, since cancelling during the first aborts it before it counts and never reaches the arm.
 
 In-flight uploads and the native dialog abort on teardown via the session
-`AbortSignal` threaded through `doUpload` / `uploadImageFile` / `uploadAndInsertImage` (custom
+`AbortSignal` threaded through `doUpload` / `uploadImageFile` / `uploadAndInsertImageAt` (custom
 `uploadImage` hosts may ignore the signal — their late result is still dropped silently).
 
 Upload transport failures and a host `uploadImage` that THREW are distinguished by
@@ -679,7 +683,7 @@ button together, with no explanation and no announcement; a retry that SUCCEEDED
 `acquireUpload` already owns the start-of-attempt clear, so the handler has no remaining job;
 `fireAndForget` stays for the reason its own comment gives.
 
-**A silent failure arms nothing, and the store has to know one happened.** `uploadAndInsertImage`
+**A silent failure arms nothing, and the store has to know one happened.** `uploadAndInsertImageAt`
 returns `false` for a reported failure AND for its one unreported outcome —
 `{ aborted: true }`, which is also what a host's `uploadImage` may return. The two are
 indistinguishable through that boolean, so `uploadAndInsert` wraps the `onError` it already owns

@@ -4,25 +4,13 @@
 import { DEV } from "esm-env";
 import type { Editor } from "@tiptap/core";
 import { isFetchableImageUrl } from "./link-url.js";
-import {
-  MAX_IMAGE_BYTES,
-  IMAGE_INSERT_FAILED_MESSAGE,
-  IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE,
-  IMAGE_UPLOAD_FAILED_MESSAGE,
-  IMAGE_UPLOAD_TIMEOUT_MESSAGE,
-  NON_IMAGE_MESSAGE,
-  SVG_NOT_SUPPORTED_MESSAGE,
-  UNSUPPORTED_IMAGE_MESSAGE,
-  UPLOAD_NOT_CONFIGURED_HINT,
-  UPLOAD_NOT_CONFIGURED_MESSAGE,
-  imageTooLargeMessage,
-  imageUploadHttpMessage,
-} from "./constants.js";
+import { MAX_IMAGE_BYTES, UPLOAD_NOT_CONFIGURED_HINT } from "./constants.js";
 import { SAFE_IMAGE_MIME_RE } from "./safe-content.js";
 import { liveEditor } from "./panel-focus.js";
 import { lastResortMount } from "./menu-dom.js";
 import { createInsertAnchor, type InsertAnchor } from "./insert-anchor.js";
 import { callHostCallback, createTimeout } from "./state/defer.js";
+import { DEFAULT_MESSAGES, type EditorMessages } from "./messages.js";
 
 /**
  * Upload outcome: `{ url }` on success, `{ error }` on failure.
@@ -95,7 +83,10 @@ type AcceptedUploadResult =
  *
  * See docs/details/editor-upload.md §The format and size gates.
  */
-function acceptUploadResult(value: unknown): AcceptedUploadResult | null {
+function acceptUploadResult(
+  value: unknown,
+  messages: Readonly<EditorMessages>,
+): AcceptedUploadResult | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const result = value as Record<string, unknown>;
   // An ERROR result is a result, so it is checked FIRST and on its own value.
@@ -118,7 +109,7 @@ function acceptUploadResult(value: unknown): AcceptedUploadResult | null {
     if (typeof result.url === "string" && isFetchableImageUrl(result.url)) {
       return { outcome: "url", url: result.url };
     }
-    return { outcome: "error", error: IMAGE_UPLOAD_FAILED_MESSAGE };
+    return { outcome: "error", error: messages.uploadFailed };
   }
   if (!Object.hasOwn(result, "url")) return null;
   // `isFetchableImageUrl`, NOT the looser `isSafeHref`: the link gate admits a
@@ -379,6 +370,7 @@ function uploadImageFileViaXhr(
   timedOut: () => boolean,
   outerSignalAborted: () => boolean,
   onProgress: (p: UploadProgress) => void,
+  messages: Readonly<EditorMessages>,
 ): Promise<UploadResult> {
   return new Promise<UploadResult>((resolve) => {
     const xhr = new XMLHttpRequest();
@@ -398,7 +390,7 @@ function uploadImageFileViaXhr(
       xhr.abort();
       // Silent, matching the fetch path's `if (signal?.aborted) return { aborted: true }`:
       // a teardown is not something to report to a user who is leaving.
-      finish(outerSignalAborted() ? { aborted: true } : { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE });
+      finish(outerSignalAborted() ? { aborted: true } : { error: messages.uploadTimedOut });
     };
     if (signal) {
       if (signal.aborted) {
@@ -412,7 +404,7 @@ function uploadImageFileViaXhr(
       if (xhr.status >= 200 && xhr.status < 300) {
         const url = acceptedUploadUrl(xhr.response);
         if (url === null) {
-          finish({ error: IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE });
+          finish({ error: messages.uploadBadResponse });
           return;
         }
         finish({ url });
@@ -427,19 +419,19 @@ function uploadImageFileViaXhr(
         // the user-facing report, and an upload failure is not the
         // silent-forever class `onEditorError` exists for.
         if (DEV) console.error(uploadFailedMessage("xhr"), new Error("XHR status 0"));
-        finish({ error: timedOut() ? IMAGE_UPLOAD_TIMEOUT_MESSAGE : IMAGE_UPLOAD_FAILED_MESSAGE });
+        finish({ error: timedOut() ? messages.uploadTimedOut : messages.uploadFailed });
         return;
       }
-      finish({ error: imageUploadHttpMessage(xhr.status) });
+      finish({ error: messages.uploadHttpError(xhr.status) });
     };
     xhr.onerror = () => {
       signal?.removeEventListener("abort", onAbort);
       if (DEV) console.error(uploadFailedMessage("xhr"), new Error("XHR network error"));
-      finish({ error: timedOut() ? IMAGE_UPLOAD_TIMEOUT_MESSAGE : IMAGE_UPLOAD_FAILED_MESSAGE });
+      finish({ error: timedOut() ? messages.uploadTimedOut : messages.uploadFailed });
     };
     xhr.onabort = () => {
       signal?.removeEventListener("abort", onAbort);
-      finish(outerSignalAborted() ? { aborted: true } : { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE });
+      finish(outerSignalAborted() ? { aborted: true } : { error: messages.uploadTimedOut });
     };
     try {
       const fd = new FormData();
@@ -448,7 +440,7 @@ function uploadImageFileViaXhr(
     } catch (err) {
       signal?.removeEventListener("abort", onAbort);
       if (DEV) console.error(uploadFailedMessage("xhr"), err);
-      finish({ error: IMAGE_UPLOAD_FAILED_MESSAGE });
+      finish({ error: messages.uploadFailed });
     }
   });
 }
@@ -474,7 +466,7 @@ function rearmOnProgress(
  *
  * **ONE gate, above the transport split, so it covers every transport** — the
  * built-in one and the host's own `uploadImage` callback, which
- * `uploadAndInsertImage` prefers whenever one is supplied. Validating the
+ * `uploadAndInsertImageAt` prefers whenever one is supplied. Validating the
  * RESULT url is not a substitute: the request has already been made by then,
  * and the request is the part that costs the host bandwidth, their storage and
  * their quota.
@@ -484,12 +476,16 @@ function rearmOnProgress(
  * rather than a local deny-list, and SVG keeps its own message.
  * See docs/details/editor-upload.md §The format and size gates.
  */
-export function uploadRefusalFor(file: File, maxBytes = MAX_IMAGE_BYTES): string | null {
+export function uploadRefusalFor(
+  file: File,
+  maxBytes = MAX_IMAGE_BYTES,
+  messages: Readonly<EditorMessages> = DEFAULT_MESSAGES,
+): string | null {
   const mime = file.type.toLowerCase();
-  if (mime === "image/svg+xml") return SVG_NOT_SUPPORTED_MESSAGE;
-  if (mime && !mime.startsWith("image/")) return NON_IMAGE_MESSAGE;
-  if (mime && !SAFE_IMAGE_MIME_RE.test(mime)) return UNSUPPORTED_IMAGE_MESSAGE;
-  if (file.size > maxBytes) return imageTooLargeMessage(file.size, maxBytes);
+  if (mime === "image/svg+xml") return messages.svgNotSupported;
+  if (mime && !mime.startsWith("image/")) return messages.notAnImage;
+  if (mime && !SAFE_IMAGE_MIME_RE.test(mime)) return messages.unsupportedImage;
+  if (file.size > maxBytes) return messages.imageTooLarge(file.size, maxBytes);
   return null;
 }
 
@@ -512,14 +508,24 @@ export type UploadImageOptions = {
 export async function uploadImageFile(
   file: File,
   uploadUrl: string,
-  { signal, onProgress, maxBytes = MAX_IMAGE_BYTES }: UploadImageOptions = {},
+  options: UploadImageOptions = {},
+): Promise<UploadResult> {
+  return uploadImageFileWith(file, uploadUrl, options, DEFAULT_MESSAGES);
+}
+
+/** `uploadImageFile` in the wording of one editor's `labels`. */
+export async function uploadImageFileWith(
+  file: File,
+  uploadUrl: string,
+  { signal, onProgress, maxBytes = MAX_IMAGE_BYTES }: UploadImageOptions,
+  messages: Readonly<EditorMessages>,
 ): Promise<UploadResult> {
   if (signal?.aborted) return { aborted: true };
   if (!uploadUrl) {
     if (DEV) console.warn(UPLOAD_NOT_CONFIGURED_HINT);
-    return { error: UPLOAD_NOT_CONFIGURED_MESSAGE };
+    return { error: messages.uploadNotConfigured };
   }
-  const refused = uploadRefusalFor(file, maxBytes);
+  const refused = uploadRefusalFor(file, maxBytes, messages);
   if (refused) return { error: refused };
   const requestController = new AbortController();
   let timedOut = false;
@@ -564,6 +570,7 @@ export async function uploadImageFile(
         () => timedOut,
         () => Boolean(signal?.aborted),
         rearmOnProgress(armTimeout, onProgress),
+        messages,
       );
     }
     const fd = new FormData();
@@ -581,10 +588,10 @@ export async function uploadImageFile(
       // the whole point of draining — and the upload timeout already bounds
       // it.
       await res.json().catch(() => null);
-      return { error: imageUploadHttpMessage(res.status) };
+      return { error: messages.uploadHttpError(res.status) };
     }
     const url = acceptedUploadUrl(await res.json().catch(() => null));
-    if (url === null) return { error: IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE };
+    if (url === null) return { error: messages.uploadBadResponse };
     return { url };
   } catch (err) {
     const isAbortError = Boolean(
@@ -595,17 +602,17 @@ export async function uploadImageFile(
     // flight upload to explain, and reporting it as "timed out" puts a
     // message in a live region for work the user never sees.
     if (signal?.aborted) return { aborted: true };
-    if (timedOut || isAbortError) return { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE };
+    if (timedOut || isAbortError) return { error: messages.uploadTimedOut };
     // DEV-only, like the XHR arm's three: the returned message IS the status row,
     // and an upload failure is not the silent-forever class `onEditorError` exists for.
     if (DEV) console.error(uploadFailedMessage("fetch"), err);
-    return { error: IMAGE_UPLOAD_FAILED_MESSAGE };
+    return { error: messages.uploadFailed };
   } finally {
     release();
   }
 }
 
-export type UploadAndInsertOptions = {
+type UploadAndInsertOptions = {
   /** The transport, with the same arguments as the `uploadImage` prop. */
   upload: (
     file: File,
@@ -619,16 +626,8 @@ export type UploadAndInsertOptions = {
   onProgress?: (p: UploadProgress) => void;
   /** The largest file accepted. Default 5 MB. */
   maxBytes?: number;
+  messages?: Readonly<EditorMessages>;
 };
-
-/** Upload `file` and insert it at the caret; `true` when the image is in the document. */
-export function uploadAndInsertImage(
-  editor: Editor,
-  file: File,
-  options: UploadAndInsertOptions,
-): Promise<boolean> {
-  return uploadAndInsertImageAt(editor, file, options);
-}
 
 /**
  * Upload `file` and insert the resulting image at the caret. Shared core of
@@ -652,7 +651,14 @@ export function uploadAndInsertImage(
 export async function uploadAndInsertImageAt(
   editor: Editor,
   file: File,
-  { upload, onError, signal, onProgress, maxBytes = MAX_IMAGE_BYTES }: UploadAndInsertOptions,
+  {
+    upload,
+    onError,
+    signal,
+    onProgress,
+    maxBytes = MAX_IMAGE_BYTES,
+    messages = DEFAULT_MESSAGES,
+  }: UploadAndInsertOptions,
   /** Shared by a batch, so its images keep their order. The caller releases it. */
   shared?: InsertAnchor,
 ): Promise<boolean> {
@@ -664,7 +670,7 @@ export async function uploadAndInsertImageAt(
   // validated below; this bounds the REQUEST, which is the part that costs
   // the host bandwidth, storage and quota.
   // See docs/details/editor-upload.md §The format and size gates.
-  const refused = uploadRefusalFor(file, maxBytes);
+  const refused = uploadRefusalFor(file, maxBytes, messages);
   if (refused) {
     // Through the SAME guarded call every other error path below uses:
     // `onError` is a HOST callback — third-party code by definition — and a
@@ -706,7 +712,7 @@ export async function uploadAndInsertImageAt(
           ceiling.set(() => {
             timedOut = true;
             attempt.abort();
-            resolve({ error: IMAGE_UPLOAD_TIMEOUT_MESSAGE });
+            resolve({ error: messages.uploadTimedOut });
           }, UPLOAD_FETCH_TIMEOUT_MS);
         // A host may ignore the signal, so a cancel ends the wait here, not at the ceiling.
         // `destroy`, so a transfer that keeps reporting progress cannot arm it again.
@@ -727,7 +733,7 @@ export async function uploadAndInsertImageAt(
       try {
         const progress = onProgress && rearmOnProgress(arm, onProgress);
         result = await Promise.race([upload(file, attempt.signal, progress), bounded]);
-        if (timedOut) result = { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE };
+        if (timedOut) result = { error: messages.uploadTimedOut };
       } finally {
         ceiling.destroy();
         // The listener half of the release: a caller-supplied signal that
@@ -742,7 +748,7 @@ export async function uploadAndInsertImageAt(
       // callback, and the user-facing message below cannot distinguish it from
       // a plain failure.
       if (DEV) console.error(uploadFailedMessage("host-callback"), err);
-      result = { error: IMAGE_UPLOAD_FAILED_MESSAGE };
+      result = { error: messages.uploadFailed };
     }
     // Before the liveness check, so nothing can tear down between it and the insert.
     await anchor.ready;
@@ -755,9 +761,9 @@ export async function uploadAndInsertImageAt(
     // value instead of casting it: an error result short-circuits, which is the
     // precedence a host's `{url, error}` deserves — it said something went
     // wrong, so the image is not inserted.
-    const accepted = acceptUploadResult(result);
+    const accepted = acceptUploadResult(result, messages);
     if (!accepted) {
-      reportError(IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE);
+      reportError(messages.uploadBadResponse);
       return false;
     }
     // The ABORT sentinel: no image, and NO message. A cancelled transfer or a
@@ -773,14 +779,14 @@ export async function uploadAndInsertImageAt(
     const url = accepted.url;
     try {
       if (!anchor.insert({ src: url, alt: sanitizeImageAlt(file.name) })) {
-        reportError(IMAGE_INSERT_FAILED_MESSAGE);
+        reportError(messages.imageInsertFailed);
         return false;
       }
       return true;
     } catch (error) {
       if (!signal?.aborted && liveEditor(editor)) {
         if (DEV) console.error("Editor: image insertion failed.", error);
-        reportError(IMAGE_INSERT_FAILED_MESSAGE);
+        reportError(messages.imageInsertFailed);
       }
       return false;
     }

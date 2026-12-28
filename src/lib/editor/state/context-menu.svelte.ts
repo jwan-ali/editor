@@ -17,6 +17,7 @@ import {
   contextActionFailedMessage,
 } from "../editor-menus";
 import { runContextAction, settleActionResult } from "../actions";
+import { runSignal } from "../run-signal";
 import {
   anchorVisibleInContainer,
   CONTEXT_MENU_FLIP_PX,
@@ -1175,6 +1176,7 @@ export function createContextMenuState(opts: {
       src: menu.src,
     };
     const registered = lookupContextAction(action.id);
+    const signal = runSignal(editor);
     let result: void | boolean | Promise<void | boolean>;
     try {
       if (registered && action === registered) {
@@ -1204,14 +1206,14 @@ export function createContextMenuState(opts: {
         // host's `readonly: 1` would be dispatched here and dropped at render by
         // `resolveMenuActions` — two answers to one question.
         if (editor.isEditable === false && !actionAllowedInReadonly(action)) return false;
-        result = action.run?.({ editor, ...ctx });
+        result = action.run?.({ editor, ...ctx, signal });
       }
     } catch (error) {
       reportDegradation(contextActionFailedMessage(action.id), error);
       return false;
     }
     const finish = (ok: boolean) => {
-      if (ok && !keepOpen && sameContextTarget(contextMenu, menu)) {
+      if (ok && !keepOpen && !signal.aborted && sameContextTarget(contextMenu, menu)) {
         setMenu(null);
       }
       return ok;
@@ -1226,7 +1228,7 @@ export function createContextMenuState(opts: {
     // an already-settled `boolean | Promise<boolean>`, and the surface awaits
     // it directly. One ladder, applied once, at the surface that owns the
     // outcome.
-    return settleActionResult(action.id, result, finish);
+    return settleActionResult(action.id, result, finish, signal);
   }
 
   // `contextMenu`/`activeContextEl` are read-only outside the module: every

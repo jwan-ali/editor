@@ -16,6 +16,7 @@ src/lib/index.ts         package entry (re-exports the editor barrel)
 src/lib/editor/          the editor: components/, state/, server/, styles, tests beside the code
 src/lib/editor/testing/  test-only helpers (not published)
 src/routes/              playground (not published)
+typecheck/               an app's view of dist/, type-checked by `pnpm package`
 docs/editor.md           start here; deep dives in docs/details/
 ```
 
@@ -25,7 +26,7 @@ docs/editor.md           start here; deep dives in docs/details/
 pnpm dev        # playground, port 5002
 pnpm check      # svelte-kit sync && svelte-check: AUTHORITATIVE, 0 errors
 pnpm test       # vitest: "server" + "dom" (happy-dom) projects
-pnpm package    # svelte-package -> dist/ + publint
+pnpm package    # svelte-package -> dist/ + publint + consumer type check
 pnpm exec vp fmt .   # oxfmt defaults, as in ja-ui; .svelte files are not covered
 ```
 

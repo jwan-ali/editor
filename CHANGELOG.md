@@ -16,14 +16,32 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   shown beside that Retry says the earlier image can still be retried.
 - A Google Docs list that skips levels no longer pastes empty items, or turns the numbered items
   after them into bullets.
+- The `editor` that `actions` and `slashCommands` receive is typed with the editor's commands
+  (`toggleBold`, `toggleHeading`, `getMarkdown` and so on). An app's type check used to know only
+  Tiptap's core commands.
+- A surrounding `<fieldset disabled>` now disables the editor. See Breaking.
+- A command run against a readonly or disabled editor, such as an action finishing late, no longer
+  changes the document. See Breaking.
 
 ### Added
 
+- `ctx.signal` in `actions` and `slashCommands`: an `AbortSignal` aborted by `setValue`,
+  `readonly`, `disabled` and unmount. Check it after an `await`, or a late write lands in the
+  document `setValue` loaded.
+- `EditorHandle.insertImage(file)`: uploads a file your code holds and inserts it, through the
+  toolbar's upload path. Resolves to `false` when nothing was inserted.
+- `contentToHtml(json)` in `@ja/editor/content`: a stored string as HTML, with no Tiptap import in
+  the app. On a server it needs `happy-dom`, a new optional peer dependency (`^20.8.9`).
 - `checkStoredContent(json)` in `@ja/editor/content`: whether the editor would load a stored
   string, for checking a database before an upgrade. Resolves to `null` or an `Error` with the
   `oncontenterror` message.
 - Props `disabled`, `id`, `name` (submits the JSON with the surrounding form), `required`,
   `aria-describedby`, `aria-invalid` and `class`.
+- Props `onfocus`, `onblur` and `autofocus`, and `data-*` attributes on the editor's outer element.
+  `onfocus` and `onblur` follow the editor as a whole, toolbar and menus included, and a pending
+  `onchange` runs before `onblur`.
+- `labels` reaches every string the editor shows or announces, through the new groups
+  `menuActions`, `commands`, `blockTypes`, `alignments`, `colors`, `codeBlock` and `messages`.
 - `EditorHandle.isEmpty()` and `focus()`. `setValue` also accepts `null`.
 - Types `UploadProgress` and `ContextMenuActionCtx` are exported.
 - `initialValue={null}` is accepted and means an empty document.
@@ -37,7 +55,7 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 - Props `placeholder` and `maxImageBytes`.
 - `onEditorError(handler)` reports the failures the editor contains, from every editor on the
   page, and returns the unsubscribe function.
-- Types `UploadImageOptions` and `UploadAndInsertOptions`.
+- Type `UploadImageOptions`.
 - `labels` also translates `loading`, `loadFailed`, `retry`, `moreBelow` and `emptyDocument`.
 - Escape, then Tab or Shift+Tab, moves focus out of a code block or a table, where Tab is
   otherwise the editor's. The editor says so at its bottom edge once a Tab has been used there,
@@ -100,6 +118,9 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Breaking
 
+- The upload bar uses `Progress`'s `formatValue`, which the `@ja/ui` release after 0.8.0 has. On
+  0.6 to 0.8 the bar still works, but assistive tech hears the percentage during a batch and not
+  "2 of 5 images". Upgrade the kit with the editor.
 - The toolbar is one Tab stop. Tab no longer goes from button to button: use the arrow keys,
   Home and End. A test that tabbed to a toolbar button presses arrows instead.
 - When unmount, `setValue`, `readonly` or `disabled` cancels an upload, `onuploadingchange(false)`
@@ -147,8 +168,17 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   is unchanged.
 - `uploadImageFile(file, url, signal, onProgress)` is now
   `uploadImageFile(file, url, { signal, onProgress, maxBytes })`.
-- `uploadAndInsertImage(editor, file, upload, onError, signal, onProgress)` is now
-  `uploadAndInsertImage(editor, file, { upload, onError, signal, onProgress, maxBytes })`.
+- `uploadAndInsertImage` and `UploadAndInsertOptions` are gone. Call `insertImage(file)` on the
+  `EditorHandle`: it uses the editor's `uploadImage` or `uploadUrl`, and shows its own messages.
+  The old helper could put an image into the document `setValue` had since loaded, or into a
+  readonly one.
+- A surrounding `<fieldset disabled>` disables the editor as the `disabled` prop does: it cannot be
+  edited or focused, `name` is not submitted and uploads are cancelled. It used to stay editable.
+  Move the editor out of a fieldset that must not reach it.
+- A readonly or disabled editor drops every document change made through the raw `editor`, so a
+  `showInReadonly` action that edits no longer does. Load a new document with `setValue`.
+- `ContextMenuActionCtx` has a required `signal`. A test that calls `run` or `pressed` itself
+  passes one, e.g. `new AbortController().signal`.
 - `ariaLabel` is now `aria-label` and `ariaLabelledby` is now `aria-labelledby`.
 - `onUpdate(markdown)` is now `onchange(editor)`: call `editor.getMarkdown()` or
   `editor.getValue()` for what you save. Nothing is serialized unless you ask, so the DEV warning
@@ -270,7 +300,7 @@ Fixed:
 - A paste from Word or Excel takes the text and ignores the picture of it on the clipboard.
 - An uploaded image is no longer left selected. If the caret has not moved, it goes to the line
   after the image, and an empty paragraph is added when there is none; otherwise the selection is
-  left alone. This applies to `uploadAndInsertImage` too.
+  left alone. This applies to `insertImage` too.
 - Code highlighting re-reads only the block you edit. A block with no language keeps the
   detected one while you type and is detected again after a half-second pause, so a new block
   has no colours until then.

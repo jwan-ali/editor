@@ -4,7 +4,7 @@
 // docs/details/editor-upload.md.
 
 import type { Editor } from "@tiptap/core";
-import { PICKER_OPEN_MESSAGE, UPLOAD_IN_FLIGHT_MESSAGE } from "./constants.js";
+import { DEFAULT_MESSAGES, type EditorMessages } from "./messages.js";
 
 export type UploadLockPhase = "pick" | "upload";
 
@@ -58,6 +58,9 @@ export function abortUploadLock(editor: Editor, controller: AbortController): vo
  * command (`slash-command.svelte.ts`) cannot spell the two-message choice two
  * ways. See docs/details/editor-upload.md.
  */
-export function uploadLockRefusedMessage(editor: Editor): string {
-  return getUploadLockPhase(editor) === "pick" ? PICKER_OPEN_MESSAGE : UPLOAD_IN_FLIGHT_MESSAGE;
+export function uploadLockRefusedMessage(
+  editor: Editor,
+  messages: Readonly<EditorMessages> = DEFAULT_MESSAGES,
+): string {
+  return getUploadLockPhase(editor) === "pick" ? messages.pickerOpen : messages.uploadInFlight;
 }

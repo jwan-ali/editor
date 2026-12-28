@@ -216,7 +216,7 @@ describe("upload state", () => {
     // and a `throw` surfaces as an unhandled rejection with no status row.
     //
     // A SHAPE fence over the module's own source, because the failure is
-    // invisible from the outside: `uploadAndInsertImage` swallows its own
+    // invisible from the outside: `uploadAndInsertImageAt` swallows its own
     // failures, so no behavioural test can tell a wrapped call from an
     // unwrapped one while both work. Derived from the call the sites actually
     // make — the module's own async verbs — so a fourth entry point is
@@ -441,7 +441,7 @@ describe("upload state", () => {
   });
 
   it("a SILENT failure arms no retry, because there is no row to arm it on", async () => {
-    // `uploadAndInsertImage` has exactly one unreported failure — the
+    // `uploadAndInsertImageAt` has exactly one unreported failure — the
     // `{ aborted: true }` result — and it returns the same `false` a
     // reported failure does, so the two cannot be told apart: `canRetryUpload`
     // would be true in a state `ImageStatusRow` cannot render (it gates its
@@ -946,11 +946,11 @@ describe("uploadAndInsert guards its whole post-await block", () => {
     expect(guard, "the guard exists").toBeGreaterThan(-1);
     // …and it sits above BOTH writes, which is the whole claim.
     expect(
-      b.indexOf("failedFiles = uploadRefusalFor(file, opts.getMaxBytes?.())"),
+      b.indexOf("failedFiles = uploadRefusalFor(file, opts.getMaxBytes?.(), messages)"),
       "the retry write",
     ).toBeGreaterThan(guard);
     expect(b.indexOf("failedFiles = [];"), "the success clear").toBeGreaterThan(guard);
-    expect(b.indexOf("showResult(IMAGE_INSERTED_MESSAGE"), "the success status").toBeGreaterThan(
+    expect(b.indexOf("showResult(messages.imageInserted"), "the success status").toBeGreaterThan(
       guard,
     );
     // Non-vacuity: the guard must come AFTER the await it protects, or it would

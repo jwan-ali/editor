@@ -21,34 +21,14 @@ import { isRenderableHref } from "./link-url";
 import { makeEditorSeam } from "./panel-focus";
 import { headerAxisFor, mergeOrSplitEnabled } from "./table-handles";
 import type { ContextMenuTarget } from "./state/context-menu.svelte";
+import { runSignal } from "./run-signal.js";
+import { DEFAULT_MESSAGES, type EditorMessages } from "./messages.js";
 
 /** The fields of a menu action these predicates read. */
 type ActionFacts = Pick<MenuAction, "id" | "pressed" | "needsSafeHref">;
 
 /** The two axes a header toggle can report on — `headerAxisFor`'s answer. */
 type HeaderAxis = "row" | "column";
-
-/**
- * Why an href-gated action is unavailable: the target's URL failed the
- * `isRenderableHref` gate, so opening or copying it would carry a scheme the module
- * refuses.
- *
- * ONE sentence, in one place: the link preview card and the bubble's action row
- * both render it, and two literals would drift.
- */
-export const UNSAFE_TARGET_REASON = "Unsafe link — not opened";
-
-/**
- * Why the merge/split action is unavailable: the current selection is neither
- * a multi-cell selection (to merge) nor a selection inside a cell that spans
- * (to split).
- *
- * The action's own LABEL is state-independent on purpose — "Merge or split
- * cells" — because the bubble cannot know the selection shape without a layout
- * read, and the action picks correctly at dispatch. So the reason is where the
- * state-dependent part of the sentence lives.
- */
-export const MERGE_SPLIT_REASON = "Select several cells to merge, or one merged cell to split.";
 
 /**
  * Does this action's answer come from the EDITOR rather than from Svelte state?
@@ -88,6 +68,7 @@ export function createBubbleActionPredicates(opts: {
    * rather than a second implementation.
    */
   getEditor: () => Editor | null;
+  messages?: Readonly<EditorMessages>;
   /**
    * The band's header-toggled state, or `null` when this bubble has no table
    * section. A GETTER because it is a `$derived` that must stay with the state
@@ -144,7 +125,8 @@ export function createBubbleActionPredicates(opts: {
       if (!editor) return false;
       const type = menu?.type ?? "text";
       const href = type === "link" ? linkHref || menu?.href : menu?.href;
-      return action.pressed({ editor, type, el: menu?.el, href, src: menu?.src }) === true;
+      const signal = runSignal(editor);
+      return action.pressed({ editor, type, el: menu?.el, href, src: menu?.src, signal }) === true;
     } catch {
       return false;
     }
@@ -193,8 +175,10 @@ export function createBubbleActionPredicates(opts: {
    */
   function reasonWhenDisabled(action: ActionFacts): string | null {
     const url = opts.getTargetUrl();
-    if (action.needsSafeHref) return url === "" ? null : UNSAFE_TARGET_REASON;
-    if (action.id === "mergeOrSplit") return MERGE_SPLIT_REASON;
+    if (action.needsSafeHref)
+      return url === "" ? null : (opts.messages ?? DEFAULT_MESSAGES).unsafeLink;
+    if (action.id === "mergeOrSplit")
+      return (opts.messages ?? DEFAULT_MESSAGES).mergeSplitUnavailable;
     // A disabled action with no named reason: the state alone is the
     // information, and inventing a sentence for it would be noise.
     return null;

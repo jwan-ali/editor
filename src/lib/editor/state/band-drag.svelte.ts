@@ -9,12 +9,7 @@
 // docs/details/editor-tables.md §The gesture's transport.
 
 import type { Editor } from "@tiptap/core";
-import {
-  ACTION_FAILED_MESSAGE,
-  bandDropTargetMessage,
-  bandEdgeMessage,
-  bandMovedMessage,
-} from "../constants";
+import {} from "../constants";
 import { DRAG_THRESHOLD_PX } from "../placement";
 import {
   bandCount,
@@ -26,6 +21,7 @@ import {
   type HandleSide,
 } from "../table-handles";
 import { fireAndForget, reportDegradation } from "./defer";
+import { DEFAULT_MESSAGES, type EditorMessages } from "../messages";
 
 type BandRef = { side: HandleSide; index: number };
 
@@ -41,6 +37,7 @@ export function createBandDrag(deps: {
   /** Liveness of the surface, for the two async continuations (the commit and the
    * move's exit): after unmount they must not announce or reclaim focus. */
   alive: { guard: () => boolean };
+  messages?: Readonly<EditorMessages>;
   /** The handle set's own exits. A completed move renames the buttons, so the
    * pointer path drops the set and reclaims the caret while the keyboard path
    * hands the band back (`resumeBand`) so the key can be pressed again. */
@@ -50,6 +47,7 @@ export function createBandDrag(deps: {
   /** The mounted band describes the pre-move document: release it at next blur. */
   markStale: () => void;
 }) {
+  const messages = deps.messages ?? DEFAULT_MESSAGES;
   // An armed or live drag. `$state.raw` because the template reads it through
   // `isCarried`, and it is replaced wholesale on press and never mutated.
   let drag: {
@@ -148,7 +146,7 @@ export function createBandDrag(deps: {
     // than a timer, so the region speaks once per band crossed.
     if (target !== dragTarget) {
       dragTarget = target;
-      deps.announce(bandDropTargetMessage(state.side, target));
+      deps.announce(messages.bandDropTarget(state.side, target));
     }
     deps.setPreview(targetBandRect({ side: state.side, index: target }, tableEl, tableRect));
   }
@@ -171,7 +169,7 @@ export function createBandDrag(deps: {
       deps.focusDocument();
       // A gap release is a cancel — nothing was attempted; a gone editor or table
       // is the failure this announces.
-      if (!ed || !tableEl) deps.announce(ACTION_FAILED_MESSAGE);
+      if (!ed || !tableEl) deps.announce(messages.actionFailed);
       return;
     }
     fireAndForget(commitDrop(ed, state, target, tableEl));
@@ -211,7 +209,7 @@ export function createBandDrag(deps: {
       // that can fail halfway would make this arm wrong — say so before adding one.
       if (!deps.alive.guard() || drag) return;
       await releaseAfterMove(ed, state.side, keepBand);
-      deps.announce(ACTION_FAILED_MESSAGE);
+      deps.announce(messages.actionFailed);
       return;
     }
     // A new drag may have started while that promise settled: its band is not this
@@ -230,7 +228,7 @@ export function createBandDrag(deps: {
     if (!ok) {
       reportDegradation(`table band move was declined (${state.side} ${state.index} → ${target}).`);
     }
-    deps.announce(ok ? bandMovedMessage(state.side) : ACTION_FAILED_MESSAGE);
+    deps.announce(ok ? messages.bandMoved(state.side) : messages.actionFailed);
   }
 
   /** The move's exit. The moved DOM invalidates the mounted band (its buttons name
@@ -256,7 +254,7 @@ export function createBandDrag(deps: {
     // The edge is a no-op — see `bandCount` — but not a silent one: the band
     // preview is a painted div and there is no other feedback.
     if (target < 1 || target > bandCount(tableEl, handle.side)) {
-      deps.announce(bandEdgeMessage(handle.side, target < 1 ? "start" : "end"));
+      deps.announce(messages.bandEdge(handle.side, target < 1 ? "start" : "end"));
       return;
     }
     // The drag's commit, not a copy: `keepBand` is the ONE difference — the band

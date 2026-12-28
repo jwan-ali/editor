@@ -10,13 +10,12 @@
 		BUTTON_PROPS,
 		hostLabel,
 		imageBatchProgressLabel,
-		IMAGE_PROGRESS_INDETERMINATE_LABEL,
-		IMAGE_PROGRESS_LABEL,
 		IMAGE_STATUS_LABELS,
 		IMAGE_STATUS_ROW_CLASS,
-		UPLOADING_IMAGE_MESSAGE
 	} from '../constants';
 	import type { EditorLabels, ImageStatusLabelId } from '../types';
+	import { useLabels } from '../labels-context';
+	const { messages } = useLabels();
 
 	/**
 	 * The image-upload STATUS ROW: the only upload UI in the module, and a VIEW
@@ -86,7 +85,7 @@
 	// See docs/details/editor-upload.md §Status holds.
 	// An upload with nothing to report still gets the row: its bar and Cancel live there.
 	const message = $derived(
-		upload.imageStatus ?? (upload.imageUploading ? UPLOADING_IMAGE_MESSAGE : null)
+		upload.imageStatus ?? (upload.imageUploading ? messages.uploadingImage : null)
 	);
 	const rowShown = $derived(message !== null);
 	$effect(() => {
@@ -209,9 +208,9 @@
 				indeterminate={!upload.uploadProgressKnown}
 				value={upload.uploadPercent ?? 0}
 				aria-label={upload.uploadProgressKnown
-					? IMAGE_PROGRESS_LABEL
-					: IMAGE_PROGRESS_INDETERMINATE_LABEL}
-				valueText={upload.uploadProgressKnown ? batchValueText : undefined}
+					? messages.uploadProgress
+					: messages.uploadProgressUnknown}
+				formatValue={batchValueText ? () => batchValueText : undefined}
 			/>
 		{/if}
 		{#if upload.canCancelUpload}

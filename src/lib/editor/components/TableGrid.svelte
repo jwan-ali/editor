@@ -29,7 +29,6 @@
 	import { Button, Input } from '@ja/ui';
 	import { asNode, isContainingShadowHost } from '../menu-dom';
 	import {
-		ACTION_FAILED_MESSAGE,
 		BUTTON_PROPS,
 		TABLE_COLUMNS_LABEL,
 		TABLE_GRID_GROUP_LABEL,
@@ -45,6 +44,8 @@
 	import type { PanelState } from '../state/panel.svelte';
 	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
+	import { useLabels } from '../labels-context';
+	const { messages } = useLabels();
 
 	let {
 		panel,
@@ -274,7 +275,7 @@
 	/** The store answers whether the document changed; `false` is announced here
 	 * because this panel is the only surface that knows the press happened. */
 	function announceInsert(inserted: boolean) {
-		if (!inserted) panel.announce(ACTION_FAILED_MESSAGE);
+		if (!inserted) panel.announce(messages.actionFailed);
 	}
 
 	function onCellClick(e: Event) {

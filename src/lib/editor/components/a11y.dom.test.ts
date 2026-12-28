@@ -1334,7 +1334,7 @@ describe("an accessible name and the tip that describes it are one value", () =>
     // `LinkPreviewCard` names the action and describes the outcome from two
     // different props, so the text-level rule cannot see through either
     // boundary; the shared component is where the pairing is expressed.
-    'LinkPreviewCard.svelte: TipWrap tip="cardTip" / label="action.label"',
+    'LinkPreviewCard.svelte: TipWrap tip="cardTip" / label="name"',
     // `ContextBubble`'s action row, the same shape for the same reason: the
     // NAME is the action's own label and the TIP is the REASON it is
     // unavailable, and the two are different values on purpose. The reason
@@ -1346,7 +1346,7 @@ describe("an accessible name and the tip that describes it are one value", () =>
     // unsafe href announced "Open, unavailable" with no explanation, while the
     // link card a few pixels away said exactly why. The shared
     // `disabledReason` predicate is what makes the two surfaces agree.
-    'ContextBubble.svelte: TipWrap tip="tip" / label="action.label"',
+    'ContextBubble.svelte: TipWrap tip="tip" / label="name"',
     // The same split one snippet up: the palette trigger's `label` is its own
     // snippet parameter, so the key differs from `bubbleButton`'s in the
     // expression name only — one value at the default (`tip` falls back to

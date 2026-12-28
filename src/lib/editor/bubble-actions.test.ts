@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Editor } from "@tiptap/core";
-import {
-  createBubbleActionPredicates,
-  isEditorReadingAction,
-  MERGE_SPLIT_REASON,
-  UNSAFE_TARGET_REASON,
-} from "./bubble-actions";
+import { createBubbleActionPredicates, isEditorReadingAction } from "./bubble-actions";
+import { MERGE_SPLIT_REASON, UNSAFE_TARGET_REASON } from "./constants";
 import { contextMenuRegistry, type MenuAction } from "./editor-menus";
 import type { ContextMenuTarget } from "./state/context-menu.svelte";
 

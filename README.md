@@ -30,13 +30,14 @@ editor renders in the browser.
 
 `onready(editor)` and `onchange(editor)` hand you an `EditorHandle`:
 
-| Method          | What it does                                                              |
-| --------------- | ------------------------------------------------------------------------- |
-| `getValue()`    | The document as a JSON string, `''` when blank. Store this.               |
-| `getMarkdown()` | Markdown export. It does not keep everything: see Markdown limits.        |
-| `setValue(v)`   | Loads a stored string; `''` or `null` clears. No `onchange`; resets undo. |
-| `isEmpty()`     | `true` for a blank document.                                              |
-| `focus()`       | Focuses the document, readonly included. Does nothing when disabled.      |
+| Method           | What it does                                                              |
+| ---------------- | ------------------------------------------------------------------------- |
+| `getValue()`     | The document as a JSON string, `''` when blank. Store this.               |
+| `getMarkdown()`  | Markdown export. It does not keep everything: see Markdown limits.        |
+| `setValue(v)`    | Loads a stored string; `''` or `null` clears. No `onchange`; resets undo. |
+| `isEmpty()`      | `true` for a blank document.                                              |
+| `focus()`        | Focuses the document, readonly included. Does nothing when disabled.      |
+| `insertImage(f)` | Uploads a `File` and inserts it at the caret: see [Images](#images).      |
 
 An `onchange` still waiting (next frame, or `changeDebounceMs`) runs at once on unmount, before
 `setValue`, before `readonly` or `disabled` takes effect, and when the page is hidden or closed.
@@ -97,17 +98,19 @@ function isSafeToStore(json: string): boolean {
 It checks attributes: link destinations, image sources, colours, alignment, table spans and widths,
 and code languages. It does not check the document's size, or that it fits the editor's schema.
 
-To show a stored document as HTML, render it with the editor's extensions, which drop unsafe
-values. Stock tiptap extensions and your own renderer do not apply all of these checks.
+To show a stored document as HTML, use `contentToHtml`. It renders with the editor's extensions,
+which drop unsafe values; stock tiptap extensions and your own renderer do not apply all of these
+checks.
 
 ```ts
-import { generateHTML } from "@tiptap/html";
-import { createExportExtensions } from "@ja/editor/content";
+import { contentToHtml } from "@ja/editor/content";
 
-const html = generateHTML(JSON.parse(json), await createExportExtensions()); // `json` is not ''
+const html = await contentToHtml(row.content); // '' for a blank document
 ```
 
-On a server `@tiptap/html` needs `happy-dom`.
+It rejects a string the editor would refuse, with the error `checkStoredContent` returns. On a
+server, install `happy-dom` (an optional peer dependency). Its styles are not included: the
+editor's stylesheet is scoped to the editor, so style the HTML as your page's own.
 
 ## Pasting Markdown
 
@@ -126,6 +129,17 @@ with JSON `{ "url": "…" }`: an `http(s)` URL or a root-relative path.
 `uploadImage(file, signal, onProgress)` replaces that request. It resolves to `{ url }`,
 `{ error: "message" }`, or `{ aborted: true }` once `signal` has aborted.
 
+To insert a file your own code holds, from a media picker or a button of yours, call
+`insertImage` on the handle:
+
+```ts
+const inserted = await editor.insertImage(file);
+```
+
+It is the toolbar's upload: your uploader, `maxImageBytes`, the status row with Retry and
+`onuploadingchange`, and `setValue`, `readonly`, `disabled` and unmount cancel it. It resolves to
+`false` when nothing was inserted, which includes a document that cannot be edited.
+
 ## Your own menu buttons
 
 `actions` adds buttons to this editor's text, link or image menu, after the built-in ones. Pass a
@@ -140,7 +154,12 @@ new array to change them.
       id: "translate",
       label: "Translate",
       menu: "text",
-      run: ({ editor }) => translate(editor),
+      run: async ({ editor, signal }) => {
+        const { from, to } = editor.state.selection;
+        const text = await translate(editor.state.doc.textBetween(from, to), signal);
+        if (signal.aborted) return;
+        editor.chain().focus().insertContentAt({ from, to }, text).run();
+      },
     },
   ];
 </script>
@@ -161,6 +180,14 @@ new array to change them.
 `editor` as `ctx.editor`, as a slash command's does: the API hands it out nowhere else, and it
 follows Tiptap's versions. An action with a built-in's `id` takes its place. `menus` reorders or
 removes the built-ins.
+
+### After an `await`
+
+`ctx.signal` is aborted by `setValue`, `readonly`, `disabled` and unmount. Pass it to `fetch`, and
+check `signal.aborted` before you touch the editor. A readonly or disabled editor drops changes
+anyway, but after `setValue` the editor is editable again, and a command that does not check writes
+into the new document. The signal does not follow the user: the caret, and the text you read, may
+have moved or changed during the wait. Slash commands get the same signal.
 
 ## Your own slash commands
 
@@ -187,7 +214,8 @@ to change them.
 
 `description`, `keywords` and `icon` (a Svelte component) are optional; typing after the `/`
 searches the label, description and keywords. The typed text is removed before `run`, which may
-return `false`, or a promise of it, to report failure. It can insert only what the editor already
+return `false`, or a promise of it, to report failure, and gets the same
+[`ctx.signal`](#after-an-await) as an action. It can insert only what the editor already
 supports. The built-in commands cannot be hidden or replaced.
 
 ## Errors
@@ -206,10 +234,35 @@ request. A stored string the editor refuses goes to that editor's `oncontenterro
 
 ## Wording
 
-`placeholder` is the empty editor's hint. `labels` translates the toolbar, menu and status
-wording it lists, including `loading`, `loadFailed`, `retry`, `moreBelow`, `emptyDocument`,
-`tabExitHint`, `menuShortcutHint` and `tableShortcutHint`.
-Messages outside that type are English.
+`placeholder` is the empty editor's hint. `labels` translates everything else the editor shows or
+announces; what you leave out stays English. The type `EditorLabels` lists every key.
+
+```svelte
+<Editor
+  labels={{
+    toolbarActions: { bold: "Fett" },
+    menuActions: { editLink: "Bearbeiten" },
+    commands: { table: { label: "Tabelle", keywords: ["raster"] } },
+    messages: {
+      uploadFailed: "Upload fehlgeschlagen.",
+      filesSkipped: (n) => `${n} Dateien übersprungen.`,
+    },
+  }}
+/>
+```
+
+`menuActions` names the built-in bubble and table buttons, `commands` the slash menu's rows,
+`messages` the status and error sentences, and `blockTypes`, `alignments`, `colors` and `codeBlock`
+the menus' options. Code language names are not translated. Two things stay English: the
+`oncontenterror` message, and the errors of `uploadImageFile` when your own code calls it.
+
+## Focus and attributes
+
+`onfocus(editor)` and `onblur(editor)` follow the editor as a whole: moving between the text, the
+toolbar and the menus is not leaving, nor is switching windows or picking a file. A pending
+`onchange` runs before `onblur`, so it is the place to save or validate a field. `autofocus`
+focuses the start of the document once it has loaded. `data-*` attributes, such as `data-testid`,
+go on the editor's outer element.
 
 ## Keyboard
 
@@ -246,10 +299,13 @@ it (a submit, or `new FormData(form)`). With the kit's `Field`:
   refused document. An image still uploading is not in it: block the submit through
   `onuploadingchange`.
 - A form reset does not reset the document, and the `form="id"` attribute is not supported.
+- A surrounding `<fieldset disabled>` disables the editor, exactly as the `disabled` prop does.
+  `<fieldset disabled={saving}>` therefore also cancels an upload in progress.
 
 ## `readonly` and `disabled`
 
-Both can change at any time, and the document and its undo history stay.
+Both can change at any time, and the document and its undo history stay. A surrounding
+`<fieldset disabled>` counts as `disabled`.
 
 |                                 | `readonly` | `disabled`        |
 | ------------------------------- | ---------- | ----------------- |
@@ -257,7 +313,8 @@ Both can change at any time, and the document and its undo history stay.
 | Focus, find, open or copy links | yes        | no                |
 | Submitted with the form         | yes        | no                |
 
-Switching either on cancels uploads in progress.
+Switching either on cancels uploads in progress and aborts the [`signal`](#after-an-await) of running
+actions. Neither lets a command change the document; `setValue` still loads one.
 
 ## Markdown import
 
@@ -369,7 +426,7 @@ not have, and for a table too large to lay out, so handle the rejection in your 
 | ------------------------------- | ------------------------------------------------------ |
 | `@ja/editor`                    | `Editor`, its types, `editorMenus`, helpers            |
 | `@ja/editor/pure`               | Helpers that do not load tiptap                        |
-| `@ja/editor/content`            | Import/export extension sets and stored-content checks |
+| `@ja/editor/content`            | Extension sets, stored-content checks, `contentToHtml` |
 | `@ja/editor/server/markdown`    | Markdown to JSON                                       |
 | `@ja/editor/server/word/import` | `.docx` import (needs `jszip`, `mammoth`, `turndown`)  |
 | `@ja/editor/server/word/export` | `.docx` export (needs `jszip`, `docx`, Node 22+)       |
@@ -415,5 +472,6 @@ sets `transform`, `filter` or `contain` becomes their containing block and offse
 ## Develop
 
 `pnpm dev` (playground, port 5002), `pnpm check`, `pnpm test`, `pnpm package`. Image upload in the
-playground works under `pnpm dev` only.
+playground works under `pnpm dev` only. `pnpm package` ends by type-checking
+[`typecheck/consumer.ts`](./typecheck/consumer.ts) against the built package.
 See [docs/editor.md](./docs/editor.md).

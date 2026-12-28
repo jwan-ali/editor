@@ -44,10 +44,7 @@
 	import type { PaletteConfig } from '../state/shell';
 	import type { EditorLabels } from '../types';
 	import {
-		ACTION_FAILED_MESSAGE,
 		BUBBLE_ACTIONS_LABEL,
-		COPY_DONE_MESSAGE,
-		COPY_FAILED_MESSAGE,
 		IMAGE_FORM_GROUP_LABEL,
 		IMAGE_FORM_LABEL,
 		LINK_FORM_GROUP_LABEL,
@@ -69,6 +66,7 @@
 	import { makeEditorSeam } from '../panel-focus';
 	import { composedActiveElement, isDetached, observeSize } from '../menu-dom';
 	import { createCopyFlash } from '../state/copy-flash.svelte';
+	import { runSignal } from '../run-signal';
 	import { track } from '../state/track';
 	import { BUBBLE_GAP_PX, clampBubbleY, clampCenter } from '../placement';
 	import { createViewportWatch } from '../state/viewport-watch.svelte';
@@ -81,6 +79,9 @@
 	import BubbleShell from './BubbleShell.svelte';
 	import { createBubbleActionPredicates, isEditorReadingAction } from '../bubble-actions';
 	import { fireAndForget } from '../state/defer';
+	import { menuActionLabel, useLabels } from '../labels-context';
+	const { labels: hostLabels, messages } = useLabels();
+	const nameOf = (action: MenuAction) => menuActionLabel(action, hostLabels());
 
 	let {
 		bubble,
@@ -222,7 +223,7 @@
 	// real change. The old `WeakMap` keyed on the merged array could never hit —
 	// a derived re-runs only when a dependency changed.
 	const rowActionKey = $derived(
-		JSON.stringify(rowActions.map((entry) => [entry.action.id, entry.action.label]))
+		JSON.stringify(rowActions.map((entry) => [entry.action.id, nameOf(entry.action)]))
 	);
 	/**
 	 * WHICH surface, and its name — ONE decision, in the order the template renders,
@@ -480,6 +481,7 @@
 		state: actionState,
 		anchorExtra
 	} = createBubbleActionPredicates({
+		messages,
 		getEditor: activeEditor,
 		getHeaderState: () => null,
 		getTargetUrl: () => liveTargetUrl,
@@ -687,7 +689,11 @@
 		// this file, so a host-registered async action that rejected (a clipboard
 		// permission prompt is the built-in case) used to take the rejection out of
 		// the module entirely.
+		const editor = activeEditor();
+		const signal = editor ? runSignal(editor) : undefined;
 		const ok = await bubble.runMenuAction(action, actionType);
+		// Aborted: this may be a new bubble on the same target, which the run is not about.
+		if (signal?.aborted) return;
 		// BOTH outcomes are gated, and **the failure half is the one that is easy
 		// to forget.** The live region is always-mounted (see `Editor.svelte`), so an
 		// ungated write is spoken even after the bubble has moved on — and the
@@ -702,13 +708,13 @@
 			if (stillOnTarget()) {
 				// The bubble stays, so the button gets focus back, unless it has moved on.
 				if (!isDetached(pressed) && composedActiveElement() === view?.dom) pressed?.focus();
-				bubble.announce(action.copies ? COPY_FAILED_MESSAGE : ACTION_FAILED_MESSAGE);
+				bubble.announce(action.copies ? messages.copyFailed : messages.actionFailed);
 			}
 			return;
 		}
 		if (action.copies && stillOnTarget()) {
 			flashCopied(action.id, target, targetExtra);
-			bubble.announce(COPY_DONE_MESSAGE);
+			bubble.announce(messages.copied);
 		}
 	}
 	/**
@@ -804,11 +810,12 @@
 	     docs/details/editor-accessibility.md §Label in Name. `disabledReason` is
 	     the same predicate the link card uses, so this row and the card a few
 	     pixels away say the SAME thing about the same disabled control. -->
-	{@const tip = state?.reason ?? action.label}
-	<TipWrap {tip} {disabled} label={action.label} {pressed}>
+	{@const name = nameOf(action)}
+	{@const tip = state?.reason ?? name}
+	<TipWrap {tip} {disabled} label={name} {pressed}>
 		<BubbleButton
 			{action}
-			label={action.label}
+			label={name}
 			{pressed}
 			{disabled}
 			icon={copied ? Check : undefined}
@@ -844,10 +851,11 @@
 			     then the region. `copied` drives the Check icon and the label styling
 			     only. -->
 			{@const st = rowStates[entry.action.id]}
+			{@const title = nameOf(entry.action)}
 			{#if pal}
 				{@render paletteTrigger(
 					pal.ctxId,
-					entry.action.label,
+					title,
 					PALETTE_ICONS[pal.ctxId],
 					st?.disabled ?? false,
 					st?.reason ?? null

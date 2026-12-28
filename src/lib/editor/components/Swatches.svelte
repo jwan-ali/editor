@@ -11,10 +11,16 @@
 <script lang="ts">
 	import { Ban } from '@lucide/svelte';
 	import {
-		customColorLabel,
 		isSafeCssColor,
 		SWATCH_CLEAR_LABEL as CLEAR_LABEL
 	} from '../constants';
+	import { useLabels } from '../labels-context';
+	import type { ColorLabelId } from '../types';
+	const { labels, messages } = useLabels();
+	const clearLabel = $derived(labels()?.colors?.none ?? CLEAR_LABEL);
+	/** "Light red" is `labels.colors.lightRed`. */
+	const colorId = (name: string) =>
+		name.toLowerCase().replace(/ (\w)/, (_, letter: string) => letter.toUpperCase()) as ColorLabelId;
 
 	let {
 		colors,
@@ -34,7 +40,9 @@
 	/** Human-readable name for aria-label/tooltips — hex codes read terribly. */
 	function colorName(hex: string): string {
 		// A sentence containing the hex, not the bare hex: this is announced.
-		return NAMED.get(hex.toLowerCase()) ?? customColorLabel(hex);
+		const name = NAMED.get(hex.toLowerCase());
+		if (!name) return messages.customColor(hex);
+		return labels()?.colors?.[colorId(name)] ?? name;
 	}
 
 	// Stored colors can arrive in any case (pasted HTML, older documents) and
@@ -165,11 +173,11 @@
 		role="menuitemradio"
 		aria-checked={none}
 		tabindex={none ? 0 : -1}
-		aria-label={CLEAR_LABEL}
-		data-tip={CLEAR_LABEL}
+		aria-label={clearLabel}
+		data-tip={clearLabel}
 		onclick={() => pick(null)}
 	>
 		<Ban class="ed-ic" aria-hidden="true"></Ban>
-		{CLEAR_LABEL}
+		{clearLabel}
 	</button>
 </div>

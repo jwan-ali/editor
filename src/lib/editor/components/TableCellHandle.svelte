@@ -18,8 +18,6 @@
 		selectElement
 	} from '../menu-dom';
 	import {
-		ACTION_FAILED_MESSAGE,
-		BAND_ACTION_DONE_MESSAGE,
 		CELL_ACTION_LABELS,
 		CELL_ACTIONS_LABEL,
 		CELL_HANDLE_LABELS
@@ -34,6 +32,9 @@
 	import { cellActionTarget, spanningCellTarget, type CellActionTarget } from '../table-handles';
 	import BubbleButton from './BubbleButton.svelte';
 	import TableBubble from './TableBubble.svelte';
+	import { menuActionLabel, useLabels } from '../labels-context';
+	const { labels: hostLabels, messages } = useLabels();
+	const nameOf = (action: MenuAction) => menuActionLabel(action, hostLabels());
 
 	// The merge/split handle, on demand. See docs/details/editor-tables.md §Merge and split.
 	let {
@@ -210,11 +211,11 @@
 		if (!alive.guard()) return;
 		if (!ok) {
 			reportDegradation(`cell action "${action.id}" declined.`);
-			announce(ACTION_FAILED_MESSAGE);
+			announce(messages.actionFailed);
 			focusDocument();
 			return;
 		}
-		announce(BAND_ACTION_DONE_MESSAGE);
+		announce(messages.tableUpdated);
 		focusDocument();
 	}
 
@@ -265,7 +266,7 @@
 		{#each actions as a (a.id)}
 			<!-- The registry label is state-independent ("Merge or split cells");
 			     the handle knows which arm applies, so the button names it. -->
-			{@const label = actionLabel(arm, a.label)}
+			{@const label = actionLabel(arm, nameOf(a))}
 			<BubbleButton
 				action={{ ...a, label, icon: arm === 'split' ? TableCellsSplit : a.icon }}
 				{label}

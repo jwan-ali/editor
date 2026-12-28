@@ -53,7 +53,9 @@ shared between editors and a new array shows on the next keystroke.
   (see below).
 - **The query is deleted before `run`,** through the block commands' own helper.
   `runSettled` contains a throw or a rejection, and a failure is announced in the
-  panel's live region: the menu is gone by then.
+  panel's live region: the menu is gone by then. `run` gets the editor's abort
+  `signal` ([editor-context-menus.md](editor-context-menus.md#a-hosts-own-actions)),
+  and an aborted run announces nothing.
 - **The list is rebuilt only for a new array,** because rows are keyed by identity
   and the filter's cache by the list's. It is held per editor, not per array: two
   editors may share one array, and each row reports its failure to its own editor.

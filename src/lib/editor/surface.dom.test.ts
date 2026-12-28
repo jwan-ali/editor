@@ -93,7 +93,6 @@ const PUBLIC_SURFACE = [
   // Images.
   "pickImageFile",
   "uploadImageFile",
-  "uploadAndInsertImage",
   "MAX_IMAGE_BYTES",
 ];
 

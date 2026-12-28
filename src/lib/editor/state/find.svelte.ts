@@ -6,20 +6,13 @@
 
 import { tick } from "svelte";
 import type { Editor } from "@tiptap/core";
-import {
-  FIND_REPLACE_UNAVAILABLE_REASON,
-  FIND_SEED_MAX_CHARS,
-  FIND_STEP_INVALID_PATTERN_REASON,
-  FIND_STEP_NO_TERM_REASON,
-  MAX_SHAPE_TEST_LENGTH,
-  SEED_POSITIONS_PER_CHAR,
-  replaceAllMessage,
-} from "../constants";
+import { FIND_SEED_MAX_CHARS, MAX_SHAPE_TEST_LENGTH, SEED_POSITIONS_PER_CHAR } from "../constants";
 import { liveEditor, refocusIfSlotFree } from "../panel-focus";
 import { isSupportedFindRegex } from "../find-regex";
 import { createFindScroller } from "./find-scroll";
 import { createLatch, createTimeout, fireAndForget, reportDegradation } from "./defer";
 import type { MenuId, PanelState } from "./panel.svelte";
+import { DEFAULT_MESSAGES, type EditorMessages } from "../messages";
 
 // The extension's commands and storage are typed BY THE PACKAGE: its `.d.ts`
 // declares `FindAndReplaceStorage` and augments `@tiptap/core`'s `Storage` and
@@ -64,7 +57,9 @@ export function createFindState(opts: {
    * (`find-scroll.ts`), so a host passing a raw negative or NaN cannot scroll
    * up — the same clamp the panel's sticky offset uses. */
   getHeaderHeight?: () => number;
+  messages?: Readonly<EditorMessages>;
 }) {
+  const messages = opts.messages ?? DEFAULT_MESSAGES;
   const {
     getEditor,
     getContainerEl,
@@ -689,7 +684,7 @@ export function createFindState(opts: {
   /** The outcome line, or `null` — cleared by every path that makes the
    * sentence FALSE: a new term, a new result set, the close hook, teardown, and
    * any document edit after the batch. */
-  const replaceOutcome = $derived(replaceRun === null ? null : replaceAllMessage(replaceRun.count));
+  const replaceOutcome = $derived(replaceRun === null ? null : messages.replaced(replaceRun.count));
 
   function replaceCurrent() {
     if (!latch.guard()) return;
@@ -1011,9 +1006,9 @@ export function createFindState(opts: {
    * live in `constants.ts`. */
   const findStepReason = $derived(
     patternErrorShown
-      ? FIND_STEP_INVALID_PATTERN_REASON
+      ? messages.findStepInvalidPattern
       : findTerm === ""
-        ? FIND_STEP_NO_TERM_REASON
+        ? messages.findStepNoTerm
         : null,
   );
   const findStepDisabled = $derived(findStepReason !== null);
@@ -1022,7 +1017,7 @@ export function createFindState(opts: {
    * counter, while a host wired without the extension's replace command has
    * nothing on screen that would explain a dead button. Same shape as
    * `findStepReason` — gate and sentence from ONE expression. */
-  const findReplaceReason = $derived(replaceUnsupported ? FIND_REPLACE_UNAVAILABLE_REASON : null);
+  const findReplaceReason = $derived(replaceUnsupported ? messages.findReplaceUnavailable : null);
   const findReplaceDisabled = $derived(
     findReplaceReason !== null || patternErrorShown || (!findPending && findTotal === 0),
   );

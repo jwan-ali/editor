@@ -5,7 +5,7 @@ import {
   PICKER_CEILING_MS,
   pickImageFile,
   UPLOAD_FETCH_TIMEOUT_MS,
-  uploadAndInsertImage,
+  uploadAndInsertImageAt,
   uploadFailedMessage,
   uploadImageFile,
 } from "./upload";
@@ -261,7 +261,7 @@ describe("uploadImageFile", () => {
     );
   });
 
-  it("uploadAndInsertImage stays silent on abort (no onError, no insert)", async () => {
+  it("uploadAndInsertImageAt stays silent on abort (no onError, no insert)", async () => {
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     const onError = vi.fn();
     const setImage = vi.fn(() => ({ run: vi.fn() }));
@@ -272,7 +272,7 @@ describe("uploadImageFile", () => {
     const controller = new AbortController();
     controller.abort();
     await expect(
-      uploadAndInsertImage(editor, file, {
+      uploadAndInsertImageAt(editor, file, {
         upload: () => Promise.resolve({ url: "/u.png" }),
         onError,
         signal: controller.signal,
@@ -284,7 +284,7 @@ describe("uploadImageFile", () => {
 
   // A host-supplied uploadImage that throws must not escape as an unhandled
   // rejection — the throw folds into the same onError path as any failure.
-  it("uploadAndInsertImage catches a throwing host upload callback", async () => {
+  it("uploadAndInsertImageAt catches a throwing host upload callback", async () => {
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     const onError = vi.fn();
     const setImage = vi.fn();
@@ -292,7 +292,7 @@ describe("uploadImageFile", () => {
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
     } as never;
     await expect(
-      uploadAndInsertImage(editor, file, {
+      uploadAndInsertImageAt(editor, file, {
         upload: () => Promise.reject(new Error("boom")),
         onError,
       }),
@@ -301,20 +301,20 @@ describe("uploadImageFile", () => {
     expect(setImage).not.toHaveBeenCalled();
   });
 
-  it("uploadAndInsertImage inserts on success and skips insert on error result", async () => {
+  it("uploadAndInsertImageAt inserts on success and skips insert on error result", async () => {
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     const onError = vi.fn();
     const editor = {
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
     } as never;
     await expect(
-      uploadAndInsertImage(editor, file, {
+      uploadAndInsertImageAt(editor, file, {
         upload: () => Promise.resolve({ url: "/u.png" }),
         onError,
       }),
     ).resolves.toBe(true);
     await expect(
-      uploadAndInsertImage(editor, file, {
+      uploadAndInsertImageAt(editor, file, {
         upload: () => Promise.resolve({ error: "nope" }),
         onError,
       }),
@@ -322,7 +322,7 @@ describe("uploadImageFile", () => {
     expect(onError).toHaveBeenCalledWith("nope");
   });
 
-  it("uploadAndInsertImage keeps the URL a host returned beside an empty error", async () => {
+  it("uploadAndInsertImageAt keeps the URL a host returned beside an empty error", async () => {
     // A host uploader that always sets `error` hands back an empty one beside a good
     // URL. That is no error: the image is inserted and nothing is reported.
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
@@ -332,7 +332,7 @@ describe("uploadImageFile", () => {
       chain: () => ({ focus: () => ({ setImage: () => ({ run }) }) }),
     } as never;
     await expect(
-      uploadAndInsertImage(editor, file, {
+      uploadAndInsertImageAt(editor, file, {
         upload: () => Promise.resolve({ url: "/u.png", error: "" }),
         onError,
       }),
@@ -341,7 +341,7 @@ describe("uploadImageFile", () => {
     expect(onError, "and nothing was reported").not.toHaveBeenCalled();
   });
 
-  it("uploadAndInsertImage forwards the progress channel to the transport as its third argument", async () => {
+  it("uploadAndInsertImageAt forwards the progress channel to the transport as its third argument", async () => {
     // The transport READS that argument to CHOOSE its transport: `uploadImageFile`
     // runs the XHR arm (real progress) when a channel is present and the `fetch` arm
     // when it is not. So the channel is not decoration.
@@ -361,7 +361,7 @@ describe("uploadImageFile", () => {
       isDestroyed: false,
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => true }) }) }),
     } as never;
-    await uploadAndInsertImage(editor, file, {
+    await uploadAndInsertImageAt(editor, file, {
       upload: transport as never,
       onError: vi.fn(),
       onProgress,
@@ -393,7 +393,7 @@ describe("uploadImageFile", () => {
     });
     vi.useFakeTimers();
     try {
-      const pending = uploadAndInsertImage(editor, file, { upload: transport as never, onError });
+      const pending = uploadAndInsertImageAt(editor, file, { upload: transport as never, onError });
       await vi.advanceTimersByTimeAsync(UPLOAD_FETCH_TIMEOUT_MS + 10);
       await pending;
     } finally {
@@ -420,7 +420,7 @@ describe("uploadImageFile", () => {
     vi.useFakeTimers();
     try {
       let outcome: boolean | undefined;
-      void uploadAndInsertImage(editor, file, {
+      void uploadAndInsertImageAt(editor, file, {
         upload: transport as never,
         onError,
         onProgress: vi.fn(),
@@ -446,10 +446,13 @@ describe("uploadImageFile", () => {
       chain: () => ({ focus: () => ({ setImage: () => ({ run: vi.fn(() => true) }) }) }),
     } as never;
     await expect(
-      uploadAndInsertImage(editor, file, { upload: () => Promise.resolve(null as never), onError }),
+      uploadAndInsertImageAt(editor, file, {
+        upload: () => Promise.resolve(null as never),
+        onError,
+      }),
     ).resolves.toBe(false);
     await expect(
-      uploadAndInsertImage(editor, file, {
+      uploadAndInsertImageAt(editor, file, {
         upload: () => Promise.resolve({ url: "javascript:alert(1)" } as never),
         onError,
       }),
@@ -476,7 +479,7 @@ describe("uploadImageFile", () => {
     // (a) url present but not a usable string, error present: the ERROR wins,
     // and its own text is what the user is told.
     await expect(
-      uploadAndInsertImage(editor, file, {
+      uploadAndInsertImageAt(editor, file, {
         upload: () => Promise.resolve({ url: undefined, error: sizeMessage } as never),
         onError,
       }),
@@ -486,7 +489,7 @@ describe("uploadImageFile", () => {
     // (b) both usable: an error is still an error, so nothing is inserted.
     onError.mockClear();
     await expect(
-      uploadAndInsertImage(editor, file, {
+      uploadAndInsertImageAt(editor, file, {
         upload: () => Promise.resolve({ url: "/ok.png", error: sizeMessage } as never),
         onError,
       }),
@@ -508,7 +511,7 @@ describe("uploadImageFile", () => {
     const inherited = Object.create({ url: "/from-prototype.png" }) as Record<string, unknown>;
     inherited.error = "nope";
     await expect(
-      uploadAndInsertImage(editor, file, {
+      uploadAndInsertImageAt(editor, file, {
         upload: () => Promise.resolve(inherited as never),
         onError,
       }),
@@ -532,7 +535,7 @@ describe("uploadImageFile", () => {
       chain: () => ({ focus, insertContentAt }),
     } as never;
     let resolveUpload!: (result: { url: string }) => void;
-    const pending = uploadAndInsertImage(editor, file, {
+    const pending = uploadAndInsertImageAt(editor, file, {
       upload: () => new Promise((resolve) => (resolveUpload = resolve)),
       onError: vi.fn(),
     });
@@ -549,7 +552,7 @@ describe("uploadImageFile", () => {
     );
   });
 
-  it("uploadAndInsertImage skips the insert when the editor was destroyed mid-upload", async () => {
+  it("uploadAndInsertImageAt skips the insert when the editor was destroyed mid-upload", async () => {
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     const onError = vi.fn();
     const run = vi.fn();
@@ -558,7 +561,7 @@ describe("uploadImageFile", () => {
       chain: () => ({ focus: () => ({ setImage: () => ({ run }) }) }),
     } as never;
     await expect(
-      uploadAndInsertImage(editor, file, {
+      uploadAndInsertImageAt(editor, file, {
         upload: () => Promise.resolve({ url: "/u.png" }),
         onError,
       }),
@@ -953,7 +956,7 @@ describe("pickImageFile", () => {
       }),
     } as never;
     await expect(
-      uploadAndInsertImage(editor, file, {
+      uploadAndInsertImageAt(editor, file, {
         upload: () => Promise.resolve({ url: "/uploads/x.png" }),
         onError,
       }),
@@ -993,7 +996,7 @@ describe("upload failure logging", () => {
     } as never;
     const file = new File([new Uint8Array(1)], "x.png", { type: "image/png" });
     await expect(
-      uploadAndInsertImage(editor, file, {
+      uploadAndInsertImageAt(editor, file, {
         upload: () => Promise.reject(new Error("host boom")),
         onError,
       }),
@@ -1028,7 +1031,7 @@ describe("upload failure logging", () => {
     } as never;
     const file = new File([new Uint8Array(1)], "x.png", { type: "image/png" });
     await expect(
-      uploadAndInsertImage(editor, file, {
+      uploadAndInsertImageAt(editor, file, {
         upload: () => Promise.resolve({ url: "/uploads/x.png" }),
         onError,
       }),
@@ -1040,14 +1043,14 @@ describe("upload failure logging", () => {
 });
 
 describe("the upload ceiling covers the HOST transport, not only the built-in one", () => {
-  // `uploadAndInsertImage` takes an ARBITRARY host callback, and `Editor.svelte`
+  // `uploadAndInsertImageAt` takes an ARBITRARY host callback, and `Editor.svelte`
   // PREFERS a host `uploadImage` over `uploadImageFile` whenever one is passed.
   // The MIME and size checks live inside `uploadImageFile`, so a host using the
   // documented extension point silently opts out of both — and the result URL is
   // still validated, which is why the defect reads as harmless: what was
   // unbounded was the REQUEST.
   //
-  // Enough of an editor that `uploadAndInsertImage` runs to the transport: the
+  // Enough of an editor that `uploadAndInsertImageAt` runs to the transport: the
   // caret read, the transaction listener pair and the chain.
   const editor = () =>
     ({
@@ -1064,7 +1067,7 @@ describe("the upload ceiling covers the HOST transport, not only the built-in on
     const upload = vi.fn(async () => ok());
     const onError = vi.fn();
     await expect(
-      uploadAndInsertImage(editor(), file("image/png", 8 * 1024 * 1024), { upload, onError }),
+      uploadAndInsertImageAt(editor(), file("image/png", 8 * 1024 * 1024), { upload, onError }),
     ).resolves.toBe(false);
     expect(upload, "the host transport must not be called").not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledWith(expect.stringContaining("5 MB"));
@@ -1077,7 +1080,7 @@ describe("the upload ceiling covers the HOST transport, not only the built-in on
       const upload = vi.fn(async () => ok());
       const onError = vi.fn();
       await expect(
-        uploadAndInsertImage(editor(), file(type, 1024), { upload, onError }),
+        uploadAndInsertImageAt(editor(), file(type, 1024), { upload, onError }),
       ).resolves.toBe(false);
       expect(upload, type).not.toHaveBeenCalled();
       expect(onError, type).toHaveBeenCalled();
@@ -1094,7 +1097,7 @@ describe("the upload ceiling covers the HOST transport, not only the built-in on
     // is).
     const upload = vi.fn(async () => ok());
     const onError = vi.fn();
-    await uploadAndInsertImage(editor(), file("image/png", 1024), { upload, onError });
+    await uploadAndInsertImageAt(editor(), file("image/png", 1024), { upload, onError });
     expect(upload, "the host transport ran").toHaveBeenCalledTimes(1);
     // The refusal messages are the GATE's output, so asserting none of them is
     // the gate passing — without claiming the whole upload succeeded, which
@@ -1108,7 +1111,7 @@ describe("the upload ceiling covers the HOST transport, not only the built-in on
 
   it("accepts an empty MIME, which some OS/browser combos send for real images", async () => {
     const upload = vi.fn(async () => ok());
-    await uploadAndInsertImage(editor(), file("", 1024), { upload, onError: vi.fn() });
+    await uploadAndInsertImageAt(editor(), file("", 1024), { upload, onError: vi.fn() });
     expect(upload, "an empty type still defers to the server, as before").toHaveBeenCalledTimes(1);
   });
 });

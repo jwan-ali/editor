@@ -1,9 +1,5 @@
 <script lang="ts">
 	import {
-		SLASH_EMPTY_MESSAGE,
-		SLASH_MENU_LABEL,
-		UPLOADING_IMAGE_MESSAGE,
-		UPLOADING_IMAGE_ROW_LABEL
 	} from '../constants';
 	import { isImageUploadingRow } from '../slash-command.svelte';
 	import { scrollItemIntoContainer } from '../placement';
@@ -21,12 +17,14 @@
 	// floating. Two JS-side imports of the same file do deduplicate, so the
 	// token block is emitted once and stays first.
 	import '../tokens.css';
+	import { useLabels } from '../labels-context';
 
 	// The prop is named `popup`, NOT `state`: a prop called `state` makes
 	// `$state` in this component's script parse as the legacy store subscription
 	// on it (`svelte-check` rejects the file), which is what forced `listEl`
 	// below to be a non-reactive `let` with a `svelte-ignore`.
 	let { popup }: { popup: SlashCommandPopupState } = $props();
+	const { messages } = useLabels();
 
 	// Per-instance id prefix for the row descriptions. Needed because the
 	// uploading row's message lives on the row itself (see the live region's
@@ -109,12 +107,12 @@
 	 */
 	const liveMessage = $derived.by(() => {
 		// `emptyReady`, not the sentence directly: see its declaration.
-		if (popup.items.length === 0) return emptyReady ? SLASH_EMPTY_MESSAGE : '';
+		if (popup.items.length === 0) return emptyReady ? messages.slashEmpty : '';
 		// Clamped AT THE READ, and not by `onUpdate`'s clamp: that one tests
 		// `selectedIndex`, which a row's own hover writes, so a catalog that shrinks
 		// under a resting pointer can leave `announcedIndex` past the end.
 		const ai = Math.min(popup.announcedIndex ?? popup.selectedIndex, popup.items.length - 1);
-		return `${popup.items[ai]?.title ?? ''}, ${ai + 1} of ${popup.items.length}`;
+		return messages.slashPosition(popup.items[ai]?.title ?? '', ai + 1, popup.items.length);
 	});
 </script>
 
@@ -157,10 +155,10 @@
 			     That makes the region the ONLY accessible copy — see `emptyReady`.
 			     `MenuPanel`'s empty state is the mirror case — its region lives in
 			     the shell, outside the panel, so the dialog keeps its own copy. -->
-			<div class="sc-empty" aria-hidden="true">{SLASH_EMPTY_MESSAGE}</div>
+			<div class="sc-empty" aria-hidden="true">{messages.slashEmpty}</div>
 		</div>
 	{:else}
-		<div class="sc-pop" bind:this={listEl} role="menu" aria-label={SLASH_MENU_LABEL}>
+		<div class="sc-pop" bind:this={listEl} role="menu" aria-label={messages.slashMenu}>
 			<!-- Rows key by OBJECT IDENTITY, not `id`/`title`. Only one catalog
 			     entry carries an `id` (`ed.image`), and `items` is host-overridable,
 			     so a title-derived key collides the moment a host offers two
@@ -190,7 +188,7 @@
 				     are the same value, and spelling the expression twice made that a
 				     promise the two call sites have to keep. -->
 				{@const rowId = rowIds.id(String(i))}
-				{@const description = uploadingRow ? UPLOADING_IMAGE_MESSAGE : item.description}
+				{@const description = uploadingRow ? messages.uploadingImage : item.description}
 				<!-- Hover highlights visually only (selectedIndex): the live region
 				     and the scroll effect follow announcedIndex (keyboard selection)
 				     so mouse browsing never spams announcements. The uploading Image
@@ -203,7 +201,7 @@
 					class="sc-item"
 					class:is-on={i === popup.selectedIndex}
 					aria-disabled={uploadingRow || undefined}
-					aria-label={uploadingRow ? UPLOADING_IMAGE_ROW_LABEL : item.title}
+					aria-label={uploadingRow ? messages.slashUploadingRow : item.title}
 					aria-describedby={description ? rowId : undefined}
 					onmouseenter={() => {
 						if (!uploadingRow) popup.selectedIndex = i;

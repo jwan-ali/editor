@@ -348,11 +348,10 @@ export {
 // the pair new code should reach for.
 export { SafeLink } from "./safe-link";
 
-// URL gates (for a host with a custom image/link path). `uploadAndInsertImage`
-// (public) takes a host `upload` callback and its returned URL is validated —
-// but the GATES themselves are not on the PUBLIC barrel, so a host writing
-// that callback has no supported way to validate a URL of its own. They are on
-// this rewiring seam, which is where a host composing its own shell looks.
+// URL gates (for a host with a custom image/link path). The editor validates the URL
+// `uploadImage` returns, but the GATES themselves are not on the PUBLIC barrel, so a
+// host writing that callback has no supported way to validate a URL of its own. They
+// are on this rewiring seam, which is where a host composing its own shell looks.
 export {
   isSafeHref,
   safeHrefOrNull,

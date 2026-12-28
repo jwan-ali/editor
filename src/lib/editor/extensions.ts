@@ -19,6 +19,7 @@
 // node-registration change cannot drift between the editor, the import parser
 // and the exporter.
 
+import type { LabelsContext } from "./labels-context.js";
 import { DEV } from "esm-env";
 import type { Extensions, InputRule, MarkdownParseHelpers, MarkdownToken } from "@tiptap/core";
 import type { DOMOutputSpec } from "@tiptap/pm/model";
@@ -645,6 +646,8 @@ type ClientExtensionOpts = {
   getHints?: () => { placeholder?: string; emptyDocument?: string };
   /** The host's own slash commands, read on every keystroke of the query. */
   getSlashCommands?: () => EditorProps["slashCommands"];
+  /** The host's `labels` for the slash menu and the code block, drawn outside Svelte's tree. */
+  getLabelsContext?: () => LabelsContext;
   /** One of them failed. */
   onSlashCommandFailed?: () => void;
   /** Whether the palette offers Image, read with the commands. */
@@ -690,7 +693,11 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
   // chunk never rejects into the mount (the loader resolves silently and
   // retries on the next call).
   const extensions: Extensions = [
-    ...baseExtensions(shared, codeBlockMod.CodeBlockHighlight, core.mergeAttributes),
+    ...baseExtensions(
+      shared,
+      codeBlockMod.CodeBlockHighlight.configure({ getLabelsContext: opts.getLabelsContext }),
+      core.mergeAttributes,
+    ),
     // Markdown stays registered for `getMarkdown()` only — the form's
     // markdown tab is a read-only source view, see frontend-conventions.
     withSafeMarkdown(Markdown, core.Mark),
@@ -716,6 +723,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
     extensions.push(
       slashMod.SlashCommand.configure({
         getHostCommands: opts.getSlashCommands,
+        getLabelsContext: opts.getLabelsContext,
         onHostCommandFailed: opts.onSlashCommandFailed,
         canUploadImage: opts.canUploadImage,
       }),

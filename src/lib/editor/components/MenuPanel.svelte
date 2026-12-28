@@ -10,10 +10,11 @@
 		type MenuId,
 		type PanelState
 	} from '../state/panel.svelte';
-	import { ACTION_FAILED_MESSAGE, MENU_EMPTY_MESSAGE } from '../constants';
 	import { contextActionFailedMessage } from '../editor-menus';
 	import { fireAndForget, reportDegradation } from '../state/defer';
 	import PanelShell from './PanelShell.svelte';
+	import { useLabels } from '../labels-context';
+	const { messages } = useLabels();
 
 	type MenuItem = {
 		key: string;
@@ -103,7 +104,7 @@
 		const ok = await runSettled(item.key, () => withEditor(item.action, { mutating: true }));
 		if (ok) panel.closeIfOpen(epoch, menuId);
 		else {
-			panel.announceIfOpen(epoch, ACTION_FAILED_MESSAGE);
+			panel.announceIfOpen(epoch, messages.actionFailed);
 			reportDegradation(contextActionFailedMessage(item.key));
 		}
 	}
@@ -129,7 +130,7 @@
 	 * announcing `''` here would wipe messages the panel family had just queued. */
 	$effect(() => {
 		if (panel.openMenu !== menuId || items.length > 0) return;
-		return panel.announce(MENU_EMPTY_MESSAGE);
+		return panel.announce(messages.menuEmpty);
 	});
 </script>
 
@@ -164,7 +165,7 @@
 		<!-- `tabindex="-1"` so the shared focus-on-open contract can put focus IN
 		     the panel for an empty catalog; nothing is claimed about it being a
 		     control. -->
-		<div class="ed-item-label ed-item--empty" tabindex="-1">{MENU_EMPTY_MESSAGE}</div>
+		<div class="ed-item-label ed-item--empty" tabindex="-1">{messages.menuEmpty}</div>
 	{:else}
 		{#each items as item (item.key)}
 			{@const active = item.key === activeKey}
