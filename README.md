@@ -455,8 +455,10 @@ change both.
 container.** The slash menu is mounted on `body`, so a click on one of its commands counts as a
 press outside and closes the popover, and the popover is small for the editor's floating panels.
 
-**A minimized `TaskModal` unmounts its body**, the editor included, and restoring it mounts a new
-one from `initialValue`. Keep the draft yourself, or the text typed so far is lost:
+**A minimized `TaskModal` keeps the editor mounted** in `@ja/ui` releases after 0.9.0, so the
+text, undo history and a running upload survive. In 0.9.0 and earlier it unmounts its body, and
+restoring it mounts a new editor from `initialValue`. There, keep the draft yourself, or the text
+typed so far is lost:
 
 ```svelte
 <script>
@@ -472,8 +474,8 @@ one from `initialValue`. Keep the draft yourself, or the text typed so far is lo
 
 An older `@ja/ui`, from before the snippet was renamed, takes the content as a `body` snippet instead.
 
-A pending `onchange` runs as the editor unmounts, so the last keystrokes are kept. An image
-upload still in progress is cancelled.
+When the editor unmounts, a pending `onchange` runs, so the last keystrokes are kept, and an
+image upload still in progress is cancelled.
 
 From a code block or a table, a dialog closes on the second Escape: the first hands the next Tab
 to the browser (see [Keyboard](#keyboard)).

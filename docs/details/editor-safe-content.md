@@ -155,8 +155,9 @@ only a test that asserts a SAFE value passing can tell them apart.**
 That is why the value is read back out of the rendered `style` string and
 re-derived from the same set, and why the tests assert the positive half — that
 `center`/`right`/`left` survive on `td` and `th`, that a smuggled second
-declaration is dropped while the leading `text-align` is kept, and that a
-non-member produces no `style` at all. The store (`hasSafeContentAttributes`,
+declaration leaves no `style`, and that a
+non-member produces none either. Upstream's attribute also takes only an exact alignment, so
+this is the second gate. The store (`hasSafeContentAttributes`,
 which accepts `align: 'center'`) and the renderer must agree about the same
 attribute in the same document, or the store refuses a page the renderer would
 have drawn.
@@ -275,7 +276,8 @@ documented extension point and composes with it.
 ## `colspan` is a WORK bound, and no `renderHTML` can reach it
 
 `tableCell`/`tableHeader` declare `colspan`, `rowspan` and `colwidth` with no
-`validate`. **`@tiptap/extension-table`'s
+`validate`: upstream gives `colwidth` one that refuses a `null` width, which stored documents
+may hold, so `safeTableCell` removes it. **`@tiptap/extension-table`'s
 `TableView.updateColumns` runs
 `for (let j = 0; j < colspan; j++) { … createElement('col') }`, reading
 `node.attrs.colspan` DIRECTLY** — and `TableView` is installed on every render,
@@ -346,7 +348,7 @@ them to it.
 mark order, and `testing/stored-format.json`, a document using all of them that must load and
 save unchanged. A failure means stored documents could stop loading or change on save. There is
 no migration step, so removing or renaming anything needs one written first. The test covers the
-tiptap version installed here; an app can resolve a newer `^3.30.1`.
+tiptap version installed here; an app can resolve a newer `^3.35.3`.
 
 A refused string is held: `getValue()` returns it unchanged, the editor shows an empty document,
 and nothing can edit it. `editable: false` stops typing only, so the `edDocumentLock` extension

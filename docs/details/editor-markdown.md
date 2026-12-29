@@ -37,7 +37,6 @@ every string before the pass, so they never appear in the output.
   becomes a numeric reference: `&#97;**(b)**&#99;`.
 - **Formatting on blank text** is dropped. `**  **` is not bold, and `~~~~` opens
   a code fence.
-- **`!` before a link**, which makes an image.
 - **`(` after `]` in link text.** `marked` takes `\[` `\]` off a link label and reads it again,
   so `[a](javascript:…)` as link text would be a link.
 - **The `.` or `:` of a bare address** that formatting, code or a link follows without a space,
@@ -52,8 +51,10 @@ A refused link is dropped before these guards, which would otherwise take its te
 They answer what `marked` and `markdown-it` were seen to do. Neither they nor any list of escapes
 makes raw HTML from a reader safe, which is why the README says to sanitize it.
 
-- **`|` in a table cell**, in text and in link and image attributes. A bare one in an image's
-  title would split the row, and HTML after it would be live.
+Upstream escapes two more, and this pass must not repeat either, because two backslashes leave
+the character bare: a `!` before a link, which would make an image, and every `|` in a table cell,
+in text and in link and image attributes, which would split the row and leave HTML after it live.
+`markdown-text.dom.test.ts` holds both.
 
 Image alt text is outside this pass too, because it is an attribute and upstream encodes nothing
 in it. `markdownAlt` escapes `\`, `[`, `]` and backticks, and writes `&`, `<` and `>` as

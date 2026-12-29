@@ -257,6 +257,33 @@ describe("an image in a table cell", () => {
   });
 });
 
+// One column hides a split row: `marked` drops the cells past the header's count.
+describe("a pipe in a table of two columns", () => {
+  const html = "<img src=x onerror=alert(1)>";
+  const cell = (type: string, content: Node) => node(type, content);
+  const twoColumns = (content: Node) =>
+    node(
+      "table",
+      node("tableRow", cell("tableHeader", p("h")), cell("tableHeader", p("i"))),
+      node("tableRow", cell("tableCell", content), cell("tableCell", p("z"))),
+    );
+  const image = (title: string): Node => ({
+    type: "image",
+    attrs: { src: "/a.png", alt: "a", title },
+  });
+
+  it.each([
+    ["a link title", p(link("a", { href: "/a", title: `| ${html}` }))],
+    ["an image title", image(`| ${html}`)],
+    ["text", p(`| ${html}`)],
+  ])("stays in its cell: %s", (_name, content) => {
+    const rendered = editor.markdown!.instance.parse(markdownOf(twoColumns(content))) as string;
+    const body = new DOMParser().parseFromString(rendered, "text/html").body;
+    expect(body.querySelector("[onerror]")).toBeNull();
+    expect(body.querySelectorAll("td")[1]!.textContent).toBe("z");
+  });
+});
+
 describe("text another reader takes for markup", () => {
   const html = "<img src=x onerror=alert(1)>";
   const titled = (text: string): Node => link(text, { href: "https://e.com", title: html });

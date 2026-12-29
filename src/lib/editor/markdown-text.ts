@@ -196,16 +196,6 @@ function guardHeadingEnd(runs: Run[]): void {
   if (!delimiters(run).length) escape(run, at);
 }
 
-const cellPipes = (value: unknown) =>
-  typeof value === "string" ? value.replaceAll("|", `${BACKSLASH}|`) : value;
-const cellAttrs = <T extends { attrs?: Record<string, unknown> }>(item: T): T =>
-  item.attrs
-    ? {
-        ...item,
-        attrs: Object.fromEntries(Object.entries(item.attrs).map(([k, v]) => [k, cellPipes(v)])),
-      }
-    : item;
-
 /** No blank line and no bare `<br>` line: HTML after either is live. */
 function guardNewlines(inline: (Run | null)[], always: boolean): void {
   let blank = true;
@@ -313,21 +303,15 @@ function prepareTextblock(node: JSONContent, { table: inTable, item }: Within): 
   const htmlStrikes = strikesBeforeCode(inline);
   runs.forEach((run, i) => {
     if (run.code) return;
-    const next = runs[i + 1];
-    if (next && run.text.endsWith("!") && isLinked(next) && !isLinked(run))
-      escape(run, run.text.length - 1);
     // `marked` takes `\[` `\]` off a link label and reads it again, so `[a](b)` there is a link.
     if (isLinked(run))
       for (let at = run.text.indexOf("("); at >= 0; at = run.text.indexOf("(", at + 1))
         if ((at ? run.text[at - 1] : runs[i - 1]?.text.at(-1)) === "]") escape(run, at);
-    if (!inTable) return;
-    for (let at = run.text.indexOf("|"); at >= 0; at = run.text.indexOf("|", at + 1))
-      escape(run, at);
   });
   const content = source.map((child, i) => {
     const run = inline[i];
-    if (!run) return inTable ? cellAttrs(child) : child;
-    let marks = inTable ? run.marks.map(cellAttrs) : run.marks;
+    if (!run) return child;
+    let { marks } = run;
     if (htmlStrikes.has(run))
       marks = marks.map((mark) => (mark.type === "strike" ? { type: STRIKE_HTML } : mark));
     return { ...child, text: edited(run), ...(child.marks ? { marks } : {}) };
@@ -339,8 +323,6 @@ export function prepareTextForMarkdown(
   node: JSONContent,
   within: Within = { table: false, item: false },
 ): JSONContent {
-  // An image is a block, so no textblock pass reaches its attributes.
-  if (node.type === "image") return within.table ? cellAttrs(node) : node;
   if (!node.content || node.type === "codeBlock") return node;
   if (node.type === "paragraph" || node.type === "heading") return prepareTextblock(node, within);
   const inner = {

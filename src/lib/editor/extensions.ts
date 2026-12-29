@@ -264,6 +264,11 @@ function safeTableCell(
   mergeAttributes: CoreMergeAttributes,
 ): AnyExtension {
   return cell.extend({
+    // Upstream's `validate` refuses a `null` width, which stored documents may hold.
+    addAttributes(this: { parent?: (() => Record<string, object>) | null }) {
+      const parent = this.parent?.() ?? {};
+      return { ...parent, colwidth: { ...parent.colwidth, validate: undefined } };
+    },
     renderHTML(
       this: { options: { HTMLAttributes?: Record<string, unknown> } },
       {

@@ -156,7 +156,7 @@ describe("Escape with a tooltip showing, in a kit Dialog", () => {
 });
 
 describe("a draft in a kit TaskModal", () => {
-  it("survives minimizing when the app keeps it, as the README shows", async () => {
+  it("stays mounted and keeps its text through minimize and restore", async () => {
     let handle: EditorHandle | undefined;
     const host = mount(TaskModalHost, {
       target: document.body,
@@ -167,18 +167,19 @@ describe("a draft in a kit TaskModal", () => {
     await settle();
     const first = liveEditor()!;
     first.commands.insertContentAt(1, "kept ");
-    // At once: the pending `onchange` has to run as the editor unmounts.
     press("Escape");
-    await vi.waitFor(() => expect(first.isDestroyed).toBe(true), { timeout: 5000 });
-    handle = undefined;
     const icon = await vi.waitFor(() => {
       const found = document.querySelector<HTMLButtonElement>(".minimized-task-icon");
       expect(found).not.toBeNull();
       return found!;
     });
+    await settle();
+    expect(document.activeElement).toBe(icon);
     icon.click();
     flushSync();
-    await vi.waitFor(() => expect(handle).toBeDefined(), { timeout: 20_000 });
+    await settle();
+    expect(first.isDestroyed).toBe(false);
+    expect(liveEditor()).toBe(first);
     expect(handle!.getValue()).toContain("kept hello world");
   });
 });

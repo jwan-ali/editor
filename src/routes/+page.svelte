@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Card, Dialog, Drawer, PageHeader, SegmentedControl, Switch } from "@ja/ui";
-  import Editor, { type SlashCommandAction } from "$lib/index";
+  import Editor, { type SlashCommandAction } from "../lib/index";
 
   const content = JSON.stringify({
     type: "doc",

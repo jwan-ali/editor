@@ -142,6 +142,13 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Breaking
 
+- The `@tiptap/*` dependencies start at `3.35.3` (`@tiptap/extension-find-and-replace` is exactly
+  `3.35.3`), which has the fixes for GHSA-j95f-988m-3j2f and GHSA-cp6q-959q-f8rh. An app that
+  installs or overrides `@tiptap/*` itself moves every one of them to `3.35.3` or later. The
+  document schema is unchanged.
+- The optional `happy-dom` peer is `^21.0.4`, replacing `^20.8.9`: every 20.x release has the
+  server-side request forgery GHSA-c8p4-j97h-3vg8 or the code execution GHSA-834v-8h66-3h79.
+  Install `happy-dom@^21.0.4`.
 - A link to a UNC path (two leading slashes, at least one a `\`, as in `\\server\share`) is no
   longer clickable, as `file:` links already were not. `isRenderableHref` returns `false` for it,
   the rendered `href` is empty, Open and Copy URL are disabled, pasted HTML loses the link, and it

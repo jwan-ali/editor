@@ -263,11 +263,8 @@ describe("extensions factories", () => {
   });
 
   it("re-derives alignment from the allow-list, so an unsafe value fails closed", async () => {
-    // The gate that has to keep holding: the value is re-derived from
-    // `TABLE_ALIGNMENTS` and re-EMITTED, never passed through. So a smuggled
-    // SECOND declaration is discarded while a legitimate leading
-    // `text-align` survives — the style attribute ends up containing exactly
-    // the re-derived declaration and nothing else.
+    // A smuggled SECOND declaration drops the whole value: upstream's attribute takes only an
+    // exact alignment, and `safeTableCell` re-derives from `TABLE_ALIGNMENTS` behind it.
     const extensions = await createImportExtensions();
     const host = document.createElement("div");
     document.body.append(host);
@@ -306,7 +303,7 @@ describe("extensions factories", () => {
         .split(";")
         .map((d) => d.trim())
         .filter(Boolean);
-      expect(declarations).toEqual(["text-align: center"]);
+      expect(declarations).toEqual([]);
     } finally {
       editor.destroy();
       host.remove();

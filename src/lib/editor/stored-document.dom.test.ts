@@ -239,6 +239,13 @@ describe("checkStoredContent", () => {
     expect((refusal!.cause as Error).message).toMatch(/callout/);
   });
 
+  it("loads a column width of null, which upstream's validator refuses", async () => {
+    const attrs = { colspan: 2, colwidth: [120, null] };
+    const cell = { type: "tableCell", attrs, content: [para()] };
+    const table = { type: "table", content: [{ type: "tableRow", content: [cell] }] };
+    expect(await checkStoredContent(doc(table))).toBeNull();
+  });
+
   it("passes a table span the editor repairs on load", async () => {
     const cell = { type: "tableCell", attrs: { colspan: 5_000_000 }, content: [para()] };
     const table = { type: "table", content: [{ type: "tableRow", content: [cell] }] };

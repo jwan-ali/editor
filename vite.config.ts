@@ -18,6 +18,11 @@ export default defineConfig({
   // for *.dom.test.ts. A suite that needs jsdom says so in its own header.
   test: {
     testTimeout: 30_000,
+    // happy-dom rejects `finished` on every cancelled animation, read or not; browsers do not.
+    onUnhandledError: (error) =>
+      error.name === "AbortError" && error.message === "The animation was canceled."
+        ? false
+        : undefined,
     globals: true,
     server: { deps: { inline: [/@ja\/ui/, /@lucide\/svelte/] } },
     projects: [
@@ -53,14 +58,6 @@ export default defineConfig({
     sveltekit({
       compilerOptions: { runes: runesExceptNodeModules },
       adapter: adapter({ fallback: "index.html" }),
-      // While @ja/ui is linked from a sibling checkout its declarations import that
-      // checkout's Svelte, and two copies of Svelte's ambient types clash.
-      typescript: {
-        config: (config) => {
-          config.compilerOptions.paths.svelte = ["../node_modules/svelte"];
-          config.compilerOptions.paths["svelte/*"] = ["../node_modules/svelte/*"];
-        },
-      },
     }),
   ],
 });
