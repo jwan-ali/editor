@@ -8,6 +8,8 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Fixed
 
+- `getMarkdown()` no longer writes an image whose address could not be stored, such as
+  `//host/x.png`, which whatever rendered the export would fetch. Only its alt text is written.
 - A backtick in an image's alt text no longer leaves HTML live in `getMarkdown()` output. Alt text
   is now written with backticks escaped and `&`, `<` and `>` as references, and both the server
   import and the Markdown paste read those back. A backslash in alt text no longer doubles on

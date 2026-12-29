@@ -155,13 +155,14 @@ function safeImage(image: AnyExtension, mergeAttributes: CoreMergeAttributes): A
       });
     },
     renderMarkdown: (node: { attrs?: Record<string, unknown> }) => {
-      // `safeHrefOrNull` also rejects the values that normalize to empty
-      // (whitespace-only, Unicode-space-only), which would otherwise emit
-      // a broken `![](<>)` destination that re-imports with no source.
+      // The image gate first, as on import: `safeHrefOrNull` alone keeps `//host/x`,
+      // which whatever renders the export would fetch.
       // The degraded branch below writes the same ESCAPED alt: there it is body
       // text, where `](x) ![y` re-parses as markdown and a tag is live HTML to
       // whatever renders the export.
-      const src = safeHrefOrNull(node.attrs?.src);
+      const raw = node.attrs?.src;
+      const src =
+        typeof raw === "string" && isStorableImageSource(raw) ? safeHrefOrNull(raw) : null;
       const alt = markdownAlt(String(node.attrs?.alt ?? ""));
       if (!src) return alt;
       const title = String(node.attrs?.title ?? "");

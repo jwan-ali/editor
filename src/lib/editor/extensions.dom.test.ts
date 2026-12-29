@@ -580,6 +580,18 @@ describe("extensions factories", () => {
     expect(JSON.stringify(reparsed)).not.toContain("javascript:");
   });
 
+  it("exports only the alt text of an image whose source could not be stored", async () => {
+    const manager = new MarkdownManager({ extensions: await createImportExtensions() });
+    // All but the last would be a safe LINK, but an image is fetched without a click.
+    for (const src of ["//evil.example/x.png", "/\\evil.example/x.png", "mailto:a@b.co", "#x"]) {
+      const rendered = manager.serialize({
+        type: "doc",
+        content: [{ type: "image", attrs: { src, alt: "a picture" } }],
+      });
+      expect(rendered, src).toBe("a picture");
+    }
+  });
+
   it("writes no HTML for the alt text of an image without a usable source", async () => {
     const manager = new MarkdownManager({ extensions: await createImportExtensions() });
     const alt = "<img src=x onerror=alert(1)> &lt; >";
