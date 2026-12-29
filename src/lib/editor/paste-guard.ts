@@ -56,6 +56,11 @@ function attrRepairs(node: PastedNode): Record<string, unknown> | null {
   if (type.name === "codeBlock") {
     return attrs.language != null && !safeCodeLanguage(attrs.language) ? { language: null } : null;
   }
+  if (type.name === "taskItem") {
+    // Anything truthy draws as checked, `"false"` included.
+    const { checked } = attrs;
+    return typeof checked === "boolean" ? null : { checked: checked === "true" };
+  }
   const repairs = blockRepairs(node);
   return Object.keys(repairs).length > 0 ? repairs : null;
 }

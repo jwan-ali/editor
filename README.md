@@ -382,6 +382,9 @@ are written to `static/uploads` and addressed under `/uploads`; pass another dir
 as the third and fourth arguments, and the same pair to the export. `writtenFiles` lists what was
 written, so you can delete it if you do not store the document.
 
+`title` is plain text with entities decoded, so it can hold `<` and `>` from the document. Escape
+it before you put it into HTML.
+
 The second argument replaces single steps. Each one left out uses the editor's own:
 
 | Helper           | What it does                                                              |

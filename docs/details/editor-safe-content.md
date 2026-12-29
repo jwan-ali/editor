@@ -400,6 +400,8 @@ depend on that.
 The same applies to what the store gate would refuse: a paste or a keystroke must
 not produce a document the host cannot save.
 
+A task item's `checked` is made a boolean: only `true` or `"true"` stays checked.
+
 Converting pasted Markdown (`markdownSlice`) builds its content outside that hook, so it
 checks for itself: it drops a mark or image that `hasSafeContentAttributes` refuses, runs
 the schema repair and `repairPastedSlice`, and converts nothing if the result still fails.

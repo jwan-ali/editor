@@ -83,6 +83,19 @@ describe("a forged data-pm-slice", () => {
   });
 
   it.each([
+    ["<x>", false],
+    ["false", false],
+    ["true", true],
+    [1, false],
+    [true, true],
+  ])("stores a task item's checked %j as %j", async (checked, kept) => {
+    const editor = await mount();
+    editor.view.pasteHTML(forged(["taskList", null, "taskItem", { checked }, "paragraph", null]));
+    expect(editor.state.doc.firstChild?.firstChild?.attrs).toEqual({ checked: kept });
+    editor.destroy();
+  });
+
+  it.each([
     ['<h3 style="text-align: center">x</h3>', { level: 3, textAlign: "center" }],
     ['<ol start="4" type="a"><li>x</li></ol>', { start: 4, type: "a" }],
   ])("leaves ordinary markup alone: %s", async (html, kept) => {

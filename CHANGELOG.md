@@ -8,6 +8,8 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Fixed
 
+- A pasted task item's checked state is always stored as `true` or `false`. Forged clipboard data
+  could store any value, and `"false"` showed as checked.
 - `getMarkdown()` no longer writes an image whose address could not be stored, such as
   `//host/x.png`, which whatever rendered the export would fetch. Only its alt text is written.
 - A backtick in an image's alt text no longer leaves HTML live in `getMarkdown()` output. Alt text
