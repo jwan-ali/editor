@@ -26,10 +26,21 @@ import type { DOMOutputSpec } from "@tiptap/pm/model";
 import type { EditorState, Plugin } from "@tiptap/pm/state";
 import type { EditorProps } from "./types.js";
 import { isSafeCssColor } from "./constants.js";
-import { markdownAlt, markdownDestination, markdownTitle, safeHrefOrNull } from "./link-url.js";
+import {
+  markdownAlt,
+  markdownDestination,
+  markdownTitle,
+  readMarkdownAlt,
+  safeHrefOrNull,
+} from "./link-url.js";
 import { withGatedCodeLanguage } from "./code-block-language.js";
 import { withSafeMarkdown } from "./markdown-code.js";
-import { keepExtraCells, keepImageLinks, markdownReaders } from "./markdown-text.js";
+import {
+  keepExtraCells,
+  keepImageLinks,
+  markdownReaders,
+  readListIndents,
+} from "./markdown-text.js";
 import { withTableRepair } from "./table-repair.js";
 import {
   isSafeColwidth,
@@ -133,26 +144,26 @@ function safeImage(image: AnyExtension, mergeAttributes: CoreMergeAttributes): A
       // two halves of ONE extension disagreed about the same node's
       // attribute, and a `//host/x` src from an imported markdown
       // document reached the store.
+      const text = readMarkdownAlt(String(token.text ?? ""));
       if (!src || !isStorableImageSource(src)) {
-        const text = String(token.text ?? "");
         return text ? helpers.createTextNode(text) : [];
       }
       return helpers.createNode("image", {
         src,
         title: token.title || null,
-        alt: token.text || null,
+        alt: text || null,
       });
     },
     renderMarkdown: (node: { attrs?: Record<string, unknown> }) => {
       // `safeHrefOrNull` also rejects the values that normalize to empty
       // (whitespace-only, Unicode-space-only), which would otherwise emit
       // a broken `![](<>)` destination that re-imports with no source.
-      // The degraded branch below still ESCAPES, brackets and HTML: there the
-      // alt is body text, where `](x) ![y` re-parses as markdown and a tag
-      // is live HTML to whatever renders the export.
+      // The degraded branch below writes the same ESCAPED alt: there it is body
+      // text, where `](x) ![y` re-parses as markdown and a tag is live HTML to
+      // whatever renders the export.
       const src = safeHrefOrNull(node.attrs?.src);
       const alt = markdownAlt(String(node.attrs?.alt ?? ""));
-      if (!src) return alt.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      if (!src) return alt;
       const title = String(node.attrs?.title ?? "");
       const destination = markdownDestination(src);
       return title
@@ -773,7 +784,11 @@ async function createServerExtensions(): Promise<Extensions> {
     // rather than imported by `code-block-language.ts`, which is what keeps
     // that file off the eager host barrel.
     ...baseExtensions(
-      { ...shared, SafeLink: keepImageLinks(shared.SafeLink) },
+      {
+        ...shared,
+        StarterKit: readListIndents(shared.StarterKit),
+        SafeLink: keepImageLinks(shared.SafeLink),
+      },
       withGatedCodeLanguage(CodeBlock, core.mergeAttributes),
       core.mergeAttributes,
     ),

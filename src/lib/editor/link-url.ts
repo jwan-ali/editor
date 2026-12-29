@@ -443,21 +443,10 @@ export function markdownTitle(value: string): string {
 }
 
 /**
- * Escape a value for a BRACKETED markdown position — a link/image ALT and a
- * link's TEXT are the same position, so they are the same answer.
- *
- * One implementation, and the reason is the module's own rule: two byte-identical
- * bodies under two names is a second spelling of an answer, and two identical
- * escapers can drift apart silently. One implementation and two names cannot:
- * `markdownAlt` and `markdownLinkText` are aliases of this function, so each
- * call site still reads as the position it is writing to, and there is nothing
- * left to drift.
- *
- * `[` matters as much as `]`: an unescaped opening bracket starts a link label,
- * so `![a[x](<d>)](<d2>)` does not re-parse to the same alt text — and an
- * unescaped `]` closes the position outright.
+ * Escape markdown LINK TEXT: backslashes, both brackets and line ends. An unescaped `[` starts a
+ * label and an unescaped `]` closes it. Backticks, `<` and `&` are left alone.
  */
-function escapeMarkdownBracketed(value: string): string {
+export function markdownLinkText(value: string): string {
   return value
     .replace(/\\/g, "\\\\")
     .replace(/([[\]])/g, "\\$1")
@@ -465,28 +454,30 @@ function escapeMarkdownBracketed(value: string): string {
 }
 
 /**
- * Escape markdown link/image alt text — an ALIAS of the one bracketed escaper,
- * named for the ALT position so the `extensions.ts` image renderer reads as the
- * thing it writes.
- */
-export const markdownAlt = escapeMarkdownBracketed;
-
-/**
- * Escape markdown LINK TEXT — the SAME implementation as {@link markdownAlt},
- * aliased rather than copied, and deliberately: the two names survive so each
- * call site names its own position, while the single body is what makes "a
- * change to one silently changes the other" impossible rather than merely
- * discouraged in a comment.
+ * Escape image ALT text, which nothing upstream has encoded: the link text's set,
+ * plus backticks, `&`, `<` and `>`.
  *
- * It exists at all because the escaping that reaches link text is upstream's, not
- * ours, and it has a hole: `@tiptap/markdown`'s `encodeTextForMarkdown` returns
- * the text RAW inside a `code` context. A link whose text carries a code mark
- * therefore emits its `](` unescaped, and the exported `.md` re-parses into a
- * link the editor never created. Re-import is gated (`SafeLink#parseMarkdown`
- * runs `safeHrefOrNull`), so the blast radius is a third-party consumer of the
- * download — which is exactly the audience an `.md` export has.
+ * `marked` does not read `![…]` as an image when it holds a backtick with no
+ * partner, which leaves any HTML in the alt or title live. {@link readMarkdownAlt}
+ * is the other end.
  */
-export const markdownLinkText = escapeMarkdownBracketed;
+export function markdownAlt(value: string): string {
+  const encoded = value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // After the link text's escapes, which would double this backslash.
+  return markdownLinkText(encoded).replace(/`/g, "\\`");
+}
+
+/** A backslash before ASCII punctuation, or one of the references {@link markdownAlt} writes. */
+const ALT_ESCAPE_RE = /\\([!-/:-@[-`{-~])|&(amp|lt|gt);/g;
+const ALT_REFERENCES: Record<string, string> = { amp: "&", lt: "<", gt: ">" };
+
+/** An image's alt text as markdown writes it, read back: `marked` hands it over unread. */
+export function readMarkdownAlt(value: string): string {
+  return value.replace(
+    ALT_ESCAPE_RE,
+    (_match, escaped: string | undefined, name: string) => escaped ?? ALT_REFERENCES[name]!,
+  );
+}
 
 /** Open `url` in a new tab via a transient anchor (noopener+noreferrer). No-op when
  * `url` is empty or uses a non-allowlisted protocol (e.g. `javascript:` from

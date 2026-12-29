@@ -5,8 +5,10 @@
 
 import type { AnyExtension, JSONContent, MarkdownRendererHelpers } from "@tiptap/core";
 import {
+  layOutLists,
   prepareTextForMarkdown,
   restoreMarkdownEscapes,
+  STRIKE_HTML,
   stripPlaceholders,
 } from "./markdown-text.js";
 
@@ -26,6 +28,18 @@ function escapeCellPipes(text: string): string {
   return text.replace(/(\\*)\|/g, (match, slashes: string) =>
     slashes.length % 2 === 0 ? `${slashes}\\|` : match,
   );
+}
+
+/** A table row is one line, on which a fence holds nothing: each line is a span of its own. */
+function codeLines(node: JSONContent): JSONContent {
+  const source = node.content?.map((child) => child.text).join("") ?? "";
+  const content = source
+    .split(/\r\n|\r|\n/)
+    .flatMap((text, i) => [
+      ...(i ? [{ type: "hardBreak" }] : []),
+      ...(text.trim() ? [{ type: "text", text, marks: [{ type: "code" }] }] : []),
+    ]);
+  return { type: "paragraph", content };
 }
 
 /** A copy of `node` whose code cannot escape once serialized. */
@@ -53,6 +67,7 @@ export function prepareCodeForMarkdown(
       marks: node.marks!.map((mark) => (mark.type === "code" ? { type: CODE_SPAN, attrs } : mark)),
     };
   }
+  if (inTable && node.type === "codeBlock") return prepareCodeForMarkdown(codeLines(node), true);
   if (!node.content) return node;
   const table = inTable || node.type === "table";
   const codeBlock = inCodeBlock || node.type === "codeBlock";
@@ -84,6 +99,14 @@ export function withSafeMarkdown<T extends AnyExtension>(
             `${node.attrs?.open}${h.renderChildren(node)}${node.attrs?.close}`,
         }) as AnyExtension,
       );
+      manager.registerExtension(
+        mark.create({
+          name: STRIKE_HTML,
+          renderMarkdown: (node: JSONContent, h: MarkdownRendererHelpers) =>
+            `<del>${h.renderChildren(node)}</del>`,
+        }) as AnyExtension,
+      );
+      layOutLists(manager);
       const serialize = manager.serialize.bind(manager);
       manager.serialize = (content: JSONContent) => {
         // Stripped first, so the URL gate reads the address that is written out.

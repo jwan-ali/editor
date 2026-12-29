@@ -38,10 +38,47 @@ every string before the pass, so they never appear in the output.
 - **Formatting on blank text** is dropped. `**  **` is not bold, and `~~~~` opens
   a code fence.
 - **`!` before a link**, which makes an image.
-- **`|` in a table cell**, in text and in link attributes.
+- **`(` after `]` in link text.** `marked` takes `\[` `\]` off a link label and reads it again,
+  so `[a](javascript:…)` as link text would be a link.
+- **The `.` or `:` of a bare address** that formatting, code or a link follows without a space,
+  as a reference. `marked` runs an address on to the next space or `<`, so the backtick or
+  bracket is lost and the code or link title behind it is live HTML.
+- **Strikethrough that code follows directly** is written `<del>`. Where `marked` cannot pair a
+  `~~`, it takes a backtick after it as text too.
+- **The marker of an empty list item** with more under it has no space after it: `- ` alone is
+  text to `marked`, and the code under it was live HTML.
+
+A refused link is dropped before these guards, which would otherwise take its text for a link.
+They answer what `marked` and `markdown-it` were seen to do. Neither they nor any list of escapes
+makes raw HTML from a reader safe, which is why the README says to sanitize it.
+
+- **`|` in a table cell**, in text and in link and image attributes. A bare one in an image's
+  title would split the row, and HTML after it would be live.
+
+Image alt text is outside this pass too, because it is an attribute and upstream encodes nothing
+in it. `markdownAlt` escapes `\`, `[`, `]` and backticks, and writes `&`, `<` and `>` as
+references: with an unpaired backtick `marked` does not read `![…]` as an image, and HTML in the
+alt or title would be live. `marked` hands alt text over unread, so the image's `parseMarkdown`
+undoes this with `readMarkdownAlt`.
 
 Link and image destinations are escaped by `markdownDestination`, outside this pass:
 [editor-urls-and-content.md](editor-urls-and-content.md) says why a `&` can become `%26`.
+
+## Where code would stop being code
+
+A reader takes a fence for more of the text above when what should hold it is not read as a list,
+and HTML in the code is then live. `layOutLists` answers that:
+
+- **What is under a numbered item** is indented by the marker's width: three spaces under `1. `,
+  four under `10. `. Two left an inner list beside its parent.
+- **A blank line** goes before a list that cannot interrupt a paragraph (one not starting at 1,
+  or whose first item is empty), and before code, or what holds it, under a lettered or roman
+  item. No reader but this editor takes `a.` for a marker, so there the code is read as an
+  indented block, fences and all. It goes under no empty marker, where it would end the item.
+
+A table row is one line, on which a fence holds nothing. A code block in a cell is written as one
+code span per line, and it reads back that way. In a cell of several blocks, lists, quotes and
+inner tables are unwrapped first: upstream joins what each holds with nothing between.
 
 ## Line breaks written as `<br>`
 
@@ -54,6 +91,10 @@ A newline is used where it works. `<br>` is used where it does not:
   newline would end the paragraph;
 - in a table cell (upstream does this).
 
+A newline in text is written `&#10;` where a real one would leave a blank line or a `<br>` on a
+line of its own, which splits a link or opens an HTML block: after nothing but blanks or breaks,
+and anywhere in a heading, table cell or list item. A carriage return is always written `&#13;`.
+
 ## Reading it back on a server
 
 The importer has no `DOMParser`, so upstream keeps every inline HTML tag as
@@ -65,11 +106,15 @@ way. A `<br>` in code stays text.
 An empty quote (`>`) or numbered item (`1. `) parses into a node with no content.
 `normaliseForSchema` fills it, where the import used to be refused.
 
+Upstream's ordered list takes one column too few off what is under an item, which gave code
+there a space. `readListIndents` takes it off first, only where a line is indented by the full
+width of the marker, so an earlier export's two spaces read as they did.
+
 Two things are kept that the parser alone would lose, on import and on paste:
 
 - A refused image address leaves its description as text. Where that is where a block goes, it
   is wrapped in a paragraph (`wrapLoose`), or the whole document would be refused. Export does the
-  same, and writes `&`, `<` and `>` in it as references: outside `![…]` it is body text.
+  same, with the alt text escaped as it is inside `![…]`.
 - A table row with more cells than its header keeps them: `marked` drops them, so
   `keepExtraCells` widens the table with empty cells. A merged cell in a Word import is one
   way to get such a row. The merge is not restored, so cells can sit under another column.

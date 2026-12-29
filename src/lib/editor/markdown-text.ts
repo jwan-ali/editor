@@ -2,14 +2,19 @@
 // Type-only tiptap imports: `extensions.ts` is on the eager host barrel.
 
 import type { AnyExtension, Extension, Extensions, JSONContent, MarkdownToken } from "@tiptap/core";
+import { safeHrefOrNull } from "./link-url.js";
 
 // Noncharacters. A document can still hold them, so `stripPlaceholders` removes them first.
 const BACKSLASH = "\uFDD0";
 const BREAK = "\uFDD3";
+const EMPTY_ITEM = "\uFDD4";
 const REFERENCE = /\uFDD1(\d+)\uFDD2/g;
 const reference = (char: string) => `\uFDD1${char.codePointAt(0)}\uFDD2`;
 
-const PLACEHOLDERS = /[\uFDD0-\uFDD3]/g;
+const PLACEHOLDERS = /[\uFDD0-\uFDD4]/g;
+
+/** A strike written `<del>`: serializer only, never in the schema. */
+export const STRIKE_HTML = "edStrikeHtml";
 
 function stripValue(value: unknown): unknown {
   if (typeof value === "string") return value.replace(PLACEHOLDERS, "");
@@ -24,7 +29,14 @@ function stripValue(value: unknown): unknown {
 export const stripPlaceholders = (node: JSONContent) => stripValue(node) as JSONContent;
 
 export function restoreMarkdownEscapes(markdown: string): string {
-  return markdown.replaceAll(BACKSLASH, "\\").replaceAll(BREAK, "<br>").replace(REFERENCE, "&#$1;");
+  return (
+    markdown
+      // A second space: `- ` alone is text to `marked`.
+      .replaceAll(EMPTY_ITEM, " ")
+      .replaceAll(BACKSLASH, "\\")
+      .replaceAll(BREAK, "<br>")
+      .replace(REFERENCE, "&#$1;")
+  );
 }
 
 type Mark = NonNullable<JSONContent["marks"]>[number];
@@ -194,7 +206,71 @@ const cellAttrs = <T extends { attrs?: Record<string, unknown> }>(item: T): T =>
       }
     : item;
 
+/** No blank line and no bare `<br>` line: HTML after either is live. */
+function guardNewlines(inline: (Run | null)[], always: boolean): void {
+  let blank = true;
+  for (const run of inline) {
+    if (!run || run.code) {
+      blank = !run;
+      continue;
+    }
+    for (let at = 0; at < run.text.length; at += 1) {
+      const char = run.text[at]!;
+      const newline = char === "\n" || char === "\r";
+      if (newline && (always || blank || char === "\r")) {
+        encode(run, at);
+        blank = false;
+      } else if (newline) blank = true;
+      else if (char !== " " && char !== "\t" && char !== BREAK) blank = false;
+    }
+  }
+}
+
+const isLinked = (run: Run) => run.marks.some((mark) => mark.type === "link");
+
+/** Whether syntax opens after `from` in `inline[start]` before a space or `<` is written. */
+function runsIntoSyntax(inline: (Run | null)[], start: number, from: number): boolean {
+  const open = delimiters(inline[start]!);
+  for (let i = start; ; i += 1) {
+    const run = inline[i];
+    if (!run || run.text === BREAK) return false;
+    if (i > start) {
+      if (/^\s/.test(run.text)) return false;
+      if (run.code || delimiters(run).some((type) => !open.includes(type))) return true;
+    }
+    for (let at = i === start ? from : 0; at < run.text.length; at += 1)
+      if (/\s/.test(run.text[at]!) && !run.edits.has(at)) return false;
+  }
+}
+
+/** `marked` runs a bare address into the syntax after it. A referenced `.` or `:` stops it. */
+function guardBareUrls(inline: (Run | null)[]): void {
+  inline.forEach((run, i) => {
+    if (!run || run.code || isLinked(run)) return;
+    for (const match of run.text.matchAll(/(?:https?|ftp):\/\/|www\./gi))
+      if (runsIntoSyntax(inline, i, match.index))
+        encode(run, match.index + match[0].search(/[.:]/));
+  });
+}
+
+/** Runs struck up to code: `marked` can take `~~` and the backtick after it as text. */
+function strikesBeforeCode(inline: (Run | null)[]): Set<Run> {
+  const found = new Set<Run>();
+  const struck = (run: Run | null | undefined) => !!run?.marks.some((m) => m.type === "strike");
+  inline.forEach((run, i) => {
+    if (!run?.code || /^\s/.test(run.text) || /\s$/.test(inline[i - 1]?.text ?? "")) return;
+    for (let j = i - 1; struck(inline[j]); j -= 1) found.add(inline[j]!);
+  });
+  return found;
+}
+
 type Within = { table: boolean; item: boolean };
+
+const CELLS = new Set(["tableCell", "tableHeader"]);
+const WRAPPERS = /^(blockquote|table|tableRow|tableCell|tableHeader|\w+List|\w+Item)$/;
+/** In a cell of several blocks, upstream glues what each holds, code spans included. */
+const unwrapped = (node: JSONContent): JSONContent[] =>
+  WRAPPERS.test(node.type!) ? (node.content ?? []).flatMap(unwrapped) : [node];
 
 const isBlank = (node: JSONContent) => node.type === "text" && !node.text?.trim();
 
@@ -219,23 +295,31 @@ function prepareTextblock(node: JSONContent, { table: inTable, item }: Within): 
   const source = htmlBreaks(node.content!, item || node.type === "heading");
   const inline: (Run | null)[] = source.map((child) => {
     if (child.type !== "text") return null;
-    const marks = child.marks ?? [];
+    const marks = (child.marks ?? []).filter(
+      (mark) => mark.type !== "link" || safeHrefOrNull(mark.attrs?.href),
+    );
     const code = marks.some((mark) => mark.type === "code" || mark.type === "edCodeSpan");
     return { text: child.text ?? "", edits: new Map(), marks, code };
   });
   const runs = inline.filter((run) => run !== null);
   unmarkBlanks(inline);
+  guardNewlines(inline, inTable || item || node.type === "heading");
   escapePairs(runs, "+", "underline", inTable);
   escapePairs(runs, "=", "highlight", inTable);
   guardDelimiters(runs);
   if (node.type === "heading") guardHeadingEnd(runs);
   else if (!inTable) guardBlockStarts(inline);
+  guardBareUrls(inline);
+  const htmlStrikes = strikesBeforeCode(inline);
   runs.forEach((run, i) => {
     if (run.code) return;
     const next = runs[i + 1];
-    const link = (r: Run) => r.marks.some((mark) => mark.type === "link");
-    if (next && run.text.endsWith("!") && link(next) && !link(run))
+    if (next && run.text.endsWith("!") && isLinked(next) && !isLinked(run))
       escape(run, run.text.length - 1);
+    // `marked` takes `\[` `\]` off a link label and reads it again, so `[a](b)` there is a link.
+    if (isLinked(run))
+      for (let at = run.text.indexOf("("); at >= 0; at = run.text.indexOf("(", at + 1))
+        if ((at ? run.text[at - 1] : runs[i - 1]?.text.at(-1)) === "]") escape(run, at);
     if (!inTable) return;
     for (let at = run.text.indexOf("|"); at >= 0; at = run.text.indexOf("|", at + 1))
       escape(run, at);
@@ -243,7 +327,9 @@ function prepareTextblock(node: JSONContent, { table: inTable, item }: Within): 
   const content = source.map((child, i) => {
     const run = inline[i];
     if (!run) return inTable ? cellAttrs(child) : child;
-    const marks = inTable ? run.marks.map(cellAttrs) : run.marks;
+    let marks = inTable ? run.marks.map(cellAttrs) : run.marks;
+    if (htmlStrikes.has(run))
+      marks = marks.map((mark) => (mark.type === "strike" ? { type: STRIKE_HTML } : mark));
     return { ...child, text: edited(run), ...(child.marks ? { marks } : {}) };
   });
   return { ...node, content };
@@ -253,13 +339,125 @@ export function prepareTextForMarkdown(
   node: JSONContent,
   within: Within = { table: false, item: false },
 ): JSONContent {
+  // An image is a block, so no textblock pass reaches its attributes.
+  if (node.type === "image") return within.table ? cellAttrs(node) : node;
   if (!node.content || node.type === "codeBlock") return node;
   if (node.type === "paragraph" || node.type === "heading") return prepareTextblock(node, within);
   const inner = {
     table: within.table || node.type === "table",
     item: within.item || node.type === "listItem" || node.type === "taskItem",
   };
-  return { ...node, content: node.content.map((child) => prepareTextForMarkdown(child, inner)) };
+  const several = CELLS.has(node.type!) && node.content.length > 1;
+  const blocks = several ? node.content.flatMap(unwrapped) : node.content;
+  const content = blocks.map((child) => prepareTextForMarkdown(child, inner));
+  const [first, ...rest] = content;
+  if (node.type === "listItem" && rest.length && first?.type === "paragraph" && !first.content)
+    content[0] = { ...first, content: [{ type: "text", text: EMPTY_ITEM }] };
+  return { ...node, content };
+}
+
+const ITEMS = new Set(["listItem", "taskItem"]);
+const LISTS = new Set(["bulletList", "orderedList", "taskList"]);
+const NUMBER_MARKER = /^\d{1,9}\. $/;
+
+const holdsCode = (node: JSONContent): boolean =>
+  node.type === "codeBlock" || !!node.content?.some(holdsCode);
+
+/** Whether `list` is read as one right under a line of text. */
+function interrupts(list: JSONContent): boolean {
+  const first = list.content?.[0]?.content?.[0]?.content;
+  if (!first || first[0]?.text === EMPTY_ITEM) return false;
+  if (list.type !== "orderedList") return true;
+  const { start = 1, type } = list.attrs ?? {};
+  return start === 1 && (!type || type === "1");
+}
+
+type Render = (
+  node: JSONContent,
+  parent?: JSONContent,
+  index?: number,
+  level?: number,
+  meta?: Record<string, unknown>,
+) => string;
+
+/** What is under an item is indented by its marker's width, and set off by a blank line where
+ * it would otherwise be read as more of the text above: code there would be live HTML. */
+export function layOutLists(serializer: object): void {
+  const manager = serializer as { renderNodeToMarkdown: Render; indentSize: number };
+  const render = manager.renderNodeToMarkdown.bind(manager);
+  // The item, or one around it, lettered or in romans: only this editor reads those as items.
+  let own = false;
+  let lettered = false;
+  manager.renderNodeToMarkdown = (node, parent, index = 0, level, meta) => {
+    const outer = { size: manager.indentSize, own, lettered };
+    const under = index > 0 && !!parent && ITEMS.has(parent.type!);
+    // No blank line under an empty marker: it would end the item.
+    const bare = !own && parent?.content?.[index - 1]?.content?.[0]?.text === EMPTY_ITEM;
+    const blank =
+      under &&
+      !bare &&
+      node.type !== "paragraph" &&
+      (lettered ? holdsCode(node) : LISTS.has(node.type!) && !interrupts(node));
+    if (ITEMS.has(node.type!)) {
+      manager.indentSize = 2;
+      own = false;
+      if (node.type === "listItem" && parent?.type === "orderedList") {
+        const empty = { type: "listItem", content: [{ type: "paragraph" }] };
+        const marker = render(empty, parent, index, level);
+        if (NUMBER_MARKER.test(marker)) manager.indentSize = marker.length;
+        else own = lettered = true;
+      }
+    }
+    try {
+      const rendered = render(node, parent, index, level, meta);
+      return blank ? `\n${rendered}` : rendered;
+    } finally {
+      manager.indentSize = outer.size;
+      ({ own, lettered } = outer);
+    }
+  };
+}
+
+/** Upstream takes one column too few off what is under a numbered item, so code there gains
+ * a space. What is written at the marker's width loses it first. */
+function narrowOrdered(src: string): string {
+  let width = Infinity;
+  let wide: boolean | undefined;
+  const lines = src.split("\n").map((line) => {
+    const marker = /^([ \t]*)(\d+|[ivxlcdm]+|[a-z]{1,2})[.)]\s/i.exec(line);
+    if (marker) {
+      width = marker[1]!.length + marker[2]!.length + 2;
+      wide = undefined;
+      return line;
+    }
+    const indent = line.length - line.trimStart().length;
+    if (!indent || !line.trim()) return line;
+    wide ??= indent >= width;
+    return wide && indent >= width ? line.slice(1) : line;
+  });
+  return lines.join("\n");
+}
+
+type Tokenize = (src: string, tokens: unknown, lexer: unknown) => { raw: string } | undefined;
+
+/** The kit, with an ordered list that reads what is indented by its marker's width. */
+export function readListIndents<T extends { extend: (config: never) => T }>(kit: T): T {
+  return kit.extend({
+    addExtensions(this: { parent?: () => AnyExtension[] }) {
+      return this.parent!().map((extension) => {
+        if (extension.name !== "orderedList") return extension;
+        const tokenizer = extension.config.markdownTokenizer as { tokenize: Tokenize };
+        const tokenize: Tokenize = (src, tokens, lexer) => {
+          const token = tokenizer.tokenize(narrowOrdered(src), tokens, lexer);
+          if (!token) return token;
+          // The lexer moves on by `raw`, which has to be what the source holds.
+          const lines = token.raw.split("\n").length;
+          return { ...token, raw: src.split("\n").slice(0, lines).join("\n") };
+        };
+        return extension.extend({ markdownTokenizer: { ...tokenizer, tokenize } as never });
+      });
+    },
+  } as never);
 }
 
 /** Without a DOM upstream keeps inline HTML as text, so a server needs these. */

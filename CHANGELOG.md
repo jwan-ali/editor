@@ -8,6 +8,24 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Fixed
 
+- A backtick in an image's alt text no longer leaves HTML live in `getMarkdown()` output. Alt text
+  is now written with backticks escaped and `&`, `<` and `>` as references, and both the server
+  import and the Markdown paste read those back. A backslash in alt text no longer doubles on
+  re-import.
+- A `|` in the title, alt text or address of an image in a table cell no longer splits the cell in
+  `getMarkdown()` output, which could leave HTML live.
+- `getMarkdown()` no longer lets these turn text into a link, an image or live HTML in other
+  Markdown readers: link text that looks like a link, a bare address directly followed by
+  formatting, code or a link, strikethrough directly followed by code (now written `<del>`), an
+  empty list item with a list or code under it, a newline in text that left a blank line, and a
+  `!` before text that follows a refused link. Several also lost content on re-import. Render
+  the export's HTML through a sanitizer all the same (README, Markdown limits).
+- Code could be read as live HTML by other Markdown readers when it sat in an inner numbered,
+  lettered or roman list, or in a table cell. `getMarkdown()` now indents what is under a
+  numbered item by the marker's width, adds a blank line where a list or code would be read as
+  text, and writes a code block in a table cell as one code span per line.
+- `@ja/editor/server/markdown` no longer adds a space to code that is indented by the marker's
+  width under a numbered item, as Markdown from other tools is.
 - An uploaded image is its own undo step, so one undo no longer takes text typed just before or
   after it. Each image of a batch is its own step too.
 - A paste or drop with images and other files now says how many files were skipped.

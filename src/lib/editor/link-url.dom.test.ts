@@ -13,6 +13,7 @@ import {
   markdownLinkText,
   normalizeUrl,
   openInNewTab,
+  readMarkdownAlt,
   safeHrefOrNull,
   safeRenderableHrefOrNull,
 } from "./link-url";
@@ -709,16 +710,6 @@ describe("a spaced absolute url keeps its spaces", () => {
   });
 });
 
-/**
- * The two bracketed markdown positions are ONE escaper, and the alias is the
- * thing that says so.
- *
- * `markdownAlt` (image alt) and `markdownLinkText` (link text) are the same
- * function under two names — two copies of an answer are two answers, and the
- * drift lands in the half with the security consequence (the link-text copy is
- * what stops a code-marked label from re-parsing as a link). Both names are kept
- * so each call site reads as the position it writes to.
- */
 describe("markdownDestination and character references", () => {
   /** What an HTML parser reads from the `href` of a reader that copies it unescaped. */
   const asHref = (destination: string) => {
@@ -751,29 +742,33 @@ describe("markdownDestination and character references", () => {
   });
 });
 
-describe("markdownAlt and markdownLinkText are one escaper under two names", () => {
-  it("are the same function, not two copies", () => {
-    expect(markdownLinkText).toBe(markdownAlt);
-    // …and the source has no second body to drift: ONE `escapeMarkdownBracketed`
-    // definition, and no exported wrapper spelling its own chain of replaces.
-    const src = readSource(join(import.meta.dirname, "link-url.ts"));
-    expect([...src.matchAll(/function escapeMarkdownBracketed/g)]).toHaveLength(1);
+describe("markdownAlt and markdownLinkText", () => {
+  it("escape what would close or restructure a bracketed position", () => {
+    for (const escaper of [markdownAlt, markdownLinkText]) {
+      expect(escaper("a]b")).toBe("a\\]b");
+      expect(escaper("a[b")).toBe("a\\[b");
+      expect(escaper("a\\b")).toBe("a\\\\b");
+      expect(escaper("a b")).toBe("a b");
+      expect(escaper("a\nb")).toBe("a b");
+    }
   });
 
-  it("escape the bracketed positions identically", () => {
-    // The cases the escaping exists for, in both names: a `]` that would close
-    // the position, a `[` that would open a label, a backslash that would
-    // escape the escape, and a line end that several markdown readers treat as
-    // a break.
-    for (const raw of ["a]b", "a[b", "a\\]b", "](javascript:alert(1))", "a\nb", "a\r\nb", ""]) {
-      expect(markdownLinkText(raw), raw).toBe(markdownAlt(raw));
-    }
-    expect(markdownAlt("a]b")).toBe("a\\]b");
-    expect(markdownAlt("a[b")).toBe("a\\[b");
-    expect(markdownAlt("a\\b")).toBe("a\\\\b");
-    // Interior spaces survive; only the LINE-END set collapses.
-    expect(markdownAlt("a b")).toBe("a b");
-    expect(markdownAlt("a\nb")).toBe("a b");
+  it("differ where upstream has already encoded link text", () => {
+    expect(markdownAlt("`<&>")).toBe("\\`&lt;&amp;&gt;");
+    expect(markdownLinkText("\\`&lt;")).toBe("\\\\`&lt;");
+  });
+
+  it("reads an alt text back as it was", () => {
+    for (const raw of [
+      "a]b",
+      "a\\]b",
+      "`",
+      "\\`",
+      "<b> & &lt; &#65;",
+      "](javascript:alert(1))",
+      "",
+    ])
+      expect(readMarkdownAlt(markdownAlt(raw)), raw).toBe(raw);
   });
 });
 

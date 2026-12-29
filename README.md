@@ -329,6 +329,10 @@ const json = await markdownToPageContent(markdown); // like `getValue()`: '' whe
 
 ### Markdown limits
 
+**Sanitize any HTML you render from `getMarkdown()` output.** Markdown allows raw HTML and
+readers differ, so text in a document, pasted from a web page for example, can come out as live
+markup in one of them. The export escapes what is known to do that, which is no guarantee.
+
 Reading Markdown, an image whose address is not allowed becomes its description, and a table
 row with more cells than its header widens the table. A link on inline code replaces the code
 style, and a linked image gets its address as a link under it.
@@ -354,7 +358,9 @@ these exceptions:
   line break).
 - Spaces and line breaks at the edges of a paragraph, leading spaces of code that opens one,
   empty headings, and a bullet list whose only item is empty.
-- A bare URL in text becomes a link.
+- A code block in a table cell becomes inline code, one span per line.
+- A bare URL in text becomes a link. One that formatting or code follows without a space stays
+  text.
 - Bold, italic or strikethrough that touches other formatting with punctuation at the seam can
   come back as literal asterisks or tildes.
 - `\|` written in code inside a table cell loses its backslash.

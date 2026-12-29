@@ -2,12 +2,18 @@
  * Text in `getMarkdown()` output must read back as the same document, both in a
  * browser and on a server, where the importer has no `DOMParser`.
  */
+import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Editor, type JSONContent } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
 import { createClientExtensions, createImportExtensions } from "./extensions";
+import { markdownToPageContent } from "./server/to-json";
 
 vi.mock("@ja/ui", () => ({ claimEscape: () => {} }));
+
+// A plain `marked`, as an app renders the export: the editor's own has extensions.
+const viaTiptap = createRequire(createRequire(import.meta.url).resolve("@tiptap/markdown"));
+const { Marked } = viaTiptap("marked") as { Marked: new () => { parse(src: string): unknown } };
 
 let editor: Editor;
 let manager: MarkdownManager;
@@ -190,6 +196,253 @@ describe("markdown text", () => {
         p("ab ", t("i", "italic"), " ", t("s", "bold"), " x", br, t("y "), t("&#97;<br>", "code")),
       ),
     );
+  });
+});
+
+describe("image alt text", () => {
+  const html = "<img src=x onerror=alert(1)>";
+  const image = (alt: string, title: string | null = null): Node => ({
+    type: "image",
+    attrs: { src: "/a.png", alt, title },
+  });
+
+  // A backtick with no partner stops `marked` reading `![…]` as an image at all.
+  // Each row is the alt text and what another reader displays for it.
+  it.each([
+    [`\` ${html}`, `\` ${html}`],
+    ["`", "`"],
+    ["a`b`c", "a`b`c"],
+    ["\\` \\", "\\` \\"],
+    ["<b>bold</b>", "<b>bold</b>"],
+    ["x & y &lt; &#65; &amp;", "x & y &lt; &#65; &amp;"],
+    ["[c](javascript:alert(1))", "c"],
+    ["a_b *c*", "a_b c"],
+  ])("stays the alt text of one image: %s", (alt, shown) => {
+    const content = image(alt, html);
+    const rendered = editor.markdown!.instance.parse(markdownOf(content)) as string;
+    const body = new DOMParser().parseFromString(rendered, "text/html").body;
+    expect([...body.querySelectorAll("*")].map((element) => element.tagName)).toEqual(["P", "IMG"]);
+    const img = body.querySelector("img")!;
+    expect([img.getAttribute("src"), img.alt, img.title]).toEqual(["/a.png", shown, html]);
+    expectRoundTrip(content);
+  });
+});
+
+describe("an image in a table cell", () => {
+  const html = "<img src=x onerror=alert(1)>";
+  const image = (src: string, alt: string, title: string): Node => ({
+    type: "image",
+    attrs: { src, alt, title },
+  });
+
+  // A bare pipe splits the row, and the rest of the image lands in the next cell as HTML.
+  it.each([
+    ["title", image("/a.png", "a", `x | ${html}`)],
+    ["title, after a backslash", image("/a.png", "a", `x\\| ${html}`)],
+    ["alt text", image("/a.png", "x | y", html)],
+    ["address", image("/a|b.png", "a", html)],
+  ])("keeps a pipe in its %s inside the cell", async (_name, content) => {
+    const markdown = markdownOf(table(content));
+    const rendered = editor.markdown!.instance.parse(markdown) as string;
+    const body = new DOMParser().parseFromString(rendered, "text/html").body;
+    const images = [...body.querySelectorAll("img")];
+    const { src, alt, title } = content.attrs!;
+    expect(images.map((img) => [img.getAttribute("src"), img.alt, img.title])).toEqual([
+      [encodeURI(src), alt, title],
+    ]);
+    expect(images[0]!.parentElement!.tagName).toBe("TH");
+    // The import leaves default attributes out, which the schema fills.
+    const imported = JSON.parse(await markdownToPageContent(markdown));
+    expect(editor.schema.nodeFromJSON(imported).toJSON()).toEqual(canonical(table(content)));
+  });
+});
+
+describe("text another reader takes for markup", () => {
+  const html = "<img src=x onerror=alert(1)>";
+  const titled = (text: string): Node => link(text, { href: "https://e.com", title: html });
+  const code = t(html, "code");
+  const fence: Node = { type: "codeBlock", content: [{ type: "text", text: `${html}\n\na` }] };
+  const item = (...content: Node[]) => node("listItem", ...content);
+  const rows: [string, Node[]][] = [
+    ["link text that is a link", [p(link("[click](javascript:alert(1))", { href: "/a" }))]],
+    ["link text that is an image", [p(link("![y](//evil.example/p)", { href: "/a" }))]],
+    ["a bare address, then code", [p("See www.a.com", code)]],
+    ["a bare address, then a link", [p("See http://a.com", titled("x"))]],
+    ["a bold address, then code", [p(t("www.a.com", "bold"), code)]],
+    ["a bare address, then italic", [p("https://a.com/b", t("x", "italic"))]],
+    ["italic, strikethrough, code", [p(t(",", "italic"), t(">", "strike"), code)]],
+    ["a word, strikethrough, code", [p("a", t("/", "strike"), code)]],
+    ["a blank line in link text", [p(titled("a\n\nb"))]],
+    ["carriage returns in link text", [p(titled("a\r\rb"))]],
+    ["a newline after a leading break", [p(br, t("\n"), titled("x"))]],
+    ["a newline after a break", [p("a", br, t("\n"), titled("x"))]],
+    ["a newline in a heading", [{ ...heading("a\n"), content: [t("a\n\n"), titled("b")] }]],
+    ["a newline in a table cell", [table(p("a\n", titled("b")))]],
+    ["a newline in a list item", [bullet(p(titled("a\n\nb")))]],
+  ];
+
+  it.each(rows)("stays text: %s", (_name, content) => {
+    const markdown = markdownOf(...content);
+    const rendered = new Marked().parse(markdown) as string;
+    const body = new DOMParser().parseFromString(rendered, "text/html").body;
+    expect(body.querySelector('img, [href^="javascript:" i]'), rendered).toBeNull();
+    expectRoundTrip(...content);
+  });
+
+  // `marked` reads `- ` with nothing more as text, and the code under it as a paragraph.
+  it("keeps an empty item with a list under it an item", async () => {
+    const content = bullet(p(), node("bulletList", item(p(), fence)));
+    const markdown = markdownOf(content);
+    const rendered = new Marked().parse(markdown) as string;
+    const body = new DOMParser().parseFromString(rendered, "text/html").body;
+    expect(body.querySelector("img"), rendered).toBeNull();
+    expect(body.querySelectorAll("li li pre")).toHaveLength(1);
+    // The parser leaves the empty paragraphs out, which the server import fills.
+    const imported = JSON.parse(await markdownToPageContent(markdown));
+    expect(editor.schema.nodeFromJSON(imported).toJSON()).toEqual(canonical(content));
+  });
+
+  // Written as bare text, so it is no link to the guards either.
+  it("keeps code after a refused link on an address", () => {
+    const markdown = markdownOf(p(link("http://a", { href: "a:" }), code));
+    expect(markdown).toBe(`http&#58;//a\`${html}\``);
+  });
+
+  it.each(["see www.a.com and http://b.com now", "a\nb"])(
+    "is written as it was typed: %j",
+    (text) => {
+      expect(markdownOf(p(text))).toBe(text);
+    },
+  );
+
+  it("writes strikethrough with tildes when code does not follow it directly", () => {
+    expect(markdownOf(p(t("a", "strike"), " ", t("b", "code")))).toBe("~~a~~ `b`");
+  });
+});
+
+describe("code where another reader would take it for text", () => {
+  const html = "<img src=x onerror=alert(1)>";
+  const fence: Node = {
+    type: "codeBlock",
+    attrs: { language: null },
+    content: [{ type: "text", text: `${html}\n\na` }],
+  };
+  const item = (...content: Node[]) => node("listItem", ...content);
+  const list = (attrs: Record<string, unknown>, ...content: Node[]): Node => ({
+    type: "orderedList",
+    attrs,
+    content,
+  });
+  const numbered = (...content: Node[]) => list({ start: 1, type: null }, ...content);
+  const lettered = (type: string, ...content: Node[]) => list({ start: 1, type }, ...content);
+
+  function render(markdown: string) {
+    const rendered = new Marked().parse(markdown) as string;
+    const body = new DOMParser().parseFromString(rendered, "text/html").body;
+    expect(body.querySelector('img, [href^="javascript:" i]'), rendered).toBeNull();
+    return body;
+  }
+
+  /** The server import fills the empty paragraphs the parser leaves out. */
+  async function expectImport(...content: Node[]) {
+    const imported = JSON.parse(await markdownToPageContent(markdownOf(...content)));
+    expect(editor.schema.nodeFromJSON(imported).toJSON()).toEqual(canonical(...content));
+  }
+
+  it.each([
+    ["numbers in numbers", numbered(item(p("t"), numbered(item(p("u"), fence))))],
+    ["three levels", numbered(item(p("t"), numbered(item(p("u"), numbered(item(p("v"), fence))))))],
+    ["from 10", list({ start: 10, type: null }, item(p("t"), numbered(item(p("u"), fence))))],
+    [
+      "a nested list from 3",
+      numbered(item(p("t"), list({ start: 3, type: null }, item(p("u"), fence)))),
+    ],
+    [
+      "a list from 3 in a bullet",
+      bullet(p("t"), list({ start: 3, type: null }, item(p("u"), fence))),
+    ],
+    ["empty numbered items", numbered(item(p(), numbered(item(p(), fence))))],
+    ["empty items from 2", list({ start: 2, type: null }, item(p(), fence))],
+    ["an empty bullet in a bullet", bullet(p("t"), node("bulletList", item(p(), fence)))],
+    ["letters in letters", lettered("a", item(p("t"), lettered("a", item(p("u"), fence))))],
+    ["roman in roman", lettered("i", item(p("t"), lettered("i", item(p("u"), fence))))],
+    [
+      "a bullet in letters",
+      lettered("a", item(p("t"), lettered("A", item(p("u"), bullet(p("v"), fence))))),
+    ],
+    [
+      "a quote in letters",
+      lettered("a", item(p("t"), lettered("a", item(p("u"), node("blockquote", fence))))),
+    ],
+  ])("stays code: %s", async (_name, content) => {
+    render(markdownOf(content));
+    await expectImport(content);
+  });
+
+  // The reader's correction must not move a lettered marker.
+  it("reads letters back under a marker three columns wide", async () => {
+    const inner = lettered("a", item(p("b"), numbered(item(p("c")))), item(p("d")));
+    await expectImport(list({ start: 99, type: null }, item(p("t"), inner)));
+  });
+
+  it("indents an inner list by the width of the marker", () => {
+    const content = numbered(item(p("t"), numbered(item(p("u")))));
+    expect(markdownOf(content)).toBe("1. t\n   1. u");
+    const body = new DOMParser().parseFromString(
+      new Marked().parse(markdownOf(content)) as string,
+      "text/html",
+    ).body;
+    expect(body.querySelectorAll("ol ol li")).toHaveLength(1);
+  });
+
+  it.each([
+    ["at the marker's width", "1. t\n\n   ```\n   a\n     b\n   ```", "a\n  b"],
+    ["two spaces in, as an earlier export wrote it", "1. t\n  ```\n   a\n  ```", " a"],
+  ])("reads code under a numbered item written %s", async (_name, markdown, code) => {
+    const imported = JSON.parse(await markdownToPageContent(markdown));
+    const [, block] = imported.content[0].content[0].content;
+    expect(block.content[0].text).toBe(code);
+  });
+
+  // A table row is one line, on which a fence holds nothing.
+  it.each([
+    ["a code block", node("tableCell", fence), html],
+    ["a quoted one", node("tableCell", node("blockquote", fence)), html],
+    [
+      "unbalanced backticks in a nested table",
+      node(
+        "tableCell",
+        node("table", node("tableRow", node("tableCell", p("y")))),
+        node(
+          "blockquote",
+          { type: "codeBlock" },
+          { type: "codeBlock", content: [{ type: "text", text: `${html}\`\`\`\`` }] },
+        ),
+      ),
+      `${html}\`\`\`\``,
+    ],
+    [
+      "two in one quote, beside another block",
+      node(
+        "tableCell",
+        node(
+          "blockquote",
+          { type: "codeBlock", content: [{ type: "text", text: "```" }] },
+          { type: "codeBlock", content: [{ type: "text", text: `a\n${html}` }] },
+        ),
+        p("t"),
+      ),
+      html,
+    ],
+  ])("stays code in a table cell: %s", (_name, cell, code) => {
+    const content = node(
+      "table",
+      node("tableRow", node("tableHeader", p("h"))),
+      node("tableRow", cell),
+    );
+    const body = render(markdownOf(content));
+    const spans = [...body.querySelectorAll("td code")].map((span) => span.textContent);
+    expect(spans).toContain(code);
   });
 });
 
