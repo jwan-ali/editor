@@ -120,6 +120,20 @@ export function createLinkFormState(opts: {
     writeMirror(href, hasLink);
   }
 
+  /** The mark's `href` behind an anchor rendered without one, or `''`. */
+  function storedHref(el: HTMLElement): string {
+    try {
+      const editor = liveEditor(opts.getEditor());
+      const mark = editor?.state.doc
+        .nodeAt(editor.view.posAtDOM(el, 0))
+        ?.marks.find((m) => m.type.name === "link");
+      return typeof mark?.attrs.href === "string" ? mark.attrs.href : "";
+    } catch {
+      // Named cause: `posAtDOM` throws for an element outside the view. `''` is what it shows.
+      return "";
+    }
+  }
+
   /**
    * The ANCHOR side: read the element's own `href` and make it the field. The
    * element is authoritative, so the chain is element → `menuHref` (the menu's
@@ -135,7 +149,8 @@ export function createLinkFormState(opts: {
     menuHref?: string | undefined,
   ): string | undefined {
     if (!latch.guard()) return undefined;
-    const next = el?.getAttribute("href") ?? menuHref;
+    const shown = el?.getAttribute("href");
+    const next = shown === "" ? storedHref(el!) : (shown ?? menuHref);
     if (next !== undefined) linkHref = next;
     return next;
   }

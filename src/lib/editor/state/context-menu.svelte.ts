@@ -26,6 +26,7 @@ import {
   REPOSITION_EPSILON_PX,
 } from "../placement";
 import { composedElementFromEvent, isDetached } from "../menu-dom";
+import { actionHref } from "../link-url";
 import { isCellSelection, mergeOrSplitEnabled } from "../table-handles";
 import { BUBBLE_ROVE_SELECTOR, focusEdge } from "../roving";
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from "../panel-focus";
@@ -1172,7 +1173,7 @@ export function createContextMenuState(opts: {
     const ctx = {
       type: targetType,
       el: menu.el,
-      href: liveHref,
+      href: actionHref(liveHref),
       src: menu.src,
     };
     const registered = lookupContextAction(action.id);

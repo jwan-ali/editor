@@ -328,6 +328,7 @@ export type ContextMenuActionCtx = {
   editor: Editor;
   type: MenuTargetType;
   el?: HTMLElement;
+  /** `''` for a link whose URL the editor refuses to open. */
   href?: string;
   src?: string;
   /** Aborted by `setValue`, `readonly`, `disabled` and unmount. Check it after an `await`. */

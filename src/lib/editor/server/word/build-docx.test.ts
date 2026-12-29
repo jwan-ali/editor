@@ -205,6 +205,18 @@ describe("no formatting is left out", () => {
     expect(rels).toContain("https://example.com/a?x=1&amp;y=2");
     expect(rels).not.toMatch(/javascript|passwd/);
   });
+
+  it("writes no network path: UNC is dropped and `//host` gets https", async () => {
+    const link = (href: string) => para("go", mark("link", { href }));
+    const { read } = await exported(
+      link("\\\\unc.example\\share"),
+      link("//one.example/p"),
+      link("////two.example/p"),
+    );
+    const rels = await read("word/_rels/document.xml.rels");
+    const targets = [...rels.matchAll(/Target="([^"]*)" TargetMode="External"/g)].map((m) => m[1]);
+    expect(targets.sort()).toEqual(["https://one.example/p", "https://two.example/p"]);
+  });
 });
 
 describe("tables", () => {

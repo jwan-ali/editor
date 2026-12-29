@@ -579,6 +579,20 @@ describe("extensions factories", () => {
     );
     expect(JSON.stringify(reparsed)).not.toContain("javascript:");
   });
+
+  it("writes no HTML for the alt text of an image without a usable source", async () => {
+    const manager = new MarkdownManager({ extensions: await createImportExtensions() });
+    const alt = "<img src=x onerror=alert(1)> &lt; >";
+    for (const src of ["javascript:alert(1)", "data:image/png;base64,AA", ""]) {
+      const rendered = manager.serialize({
+        type: "doc",
+        content: [{ type: "image", attrs: { src, alt } }],
+      });
+      expect(rendered).not.toMatch(/[<>]/);
+      // It reads back as the text it was.
+      expect(manager.parse(rendered).content?.[0]?.content).toEqual([{ type: "text", text: alt }]);
+    }
+  });
 });
 
 describe("a renderHTML override must keep the extension HTMLAttributes merge", () => {

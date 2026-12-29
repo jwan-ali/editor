@@ -161,7 +161,7 @@ Referer — so `isFetchableImageUrl` rejects `//host/…`. The upload/insert pat
 returned URL and the JSON body.
 
 **`isSafeHref` answers for STORAGE; `isRenderableHref` answers for RENDERING and OPENING, and the
-two differ by exactly one protocol.** `file:` is in the store allowlist so a typed local path
+two differ by `file:` and UNC paths.** `file:` is in the store allowlist so a typed local path
 round-trips through markdown export → import, and it is deliberately absent from the render gate: a
 stored `file:///…` — or the Windows UNC form `file://server/share`, which makes the reader's machine
 authenticate to a remote host — must not be a live navigation, and in the desktop build it was one.
@@ -169,6 +169,16 @@ authenticate to a remote host — must not be a live navigation, and in the desk
 anchor and `openInNewTab` all read the render gate; the `safe-content.ts` audit and `SafeLink`'s
 markdown parse/render keep the store gate. `safeRenderableHrefOrNull` is the render-side two-step
 form, beside `safeHrefOrNull`.
+
+**A UNC path is refused at render for the same reason.** `\\host\share`, `\/host` and `/\host`
+pass the store gate, because `parserView` folds `\` to `/` and a browser does read them as
+`//host`. Word, and a page served from `file:`, open a network share instead. The test runs on the
+value before that folding, so `//host` stays a link. The Word export writes `//host` as
+`https://host`, having no page to take the scheme from. Relative links are written as they are.
+
+The bubble judges the stored URL, so Open, Copy URL and `needsSafeHref` actions are disabled on a
+refused link. A host's menu action gets `''` as its `ctx.href` (`actionHref`). See
+[editor-bubbles.md](editor-bubbles.md) §linkHref.
 
 **`safeHrefOrNull` is the single two-step href gate, and it is used by _every_ href-writing
 path, `applyLink` included.** Normalizing first and gating second is a second implementation of

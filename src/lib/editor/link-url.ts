@@ -331,14 +331,22 @@ export function isSafeHref(raw: string | null | undefined): boolean {
   return false;
 }
 
+/** Two leading slashes, one of them a `\`: a network share to anything but a browser. */
+const UNC_RE = /^(?:\\[\\/]|\/\\)/;
+
 /** RENDER/OPEN answer to `isSafeHref`'s STORAGE question: identical except that
- * `file:` is refused (a local path or a UNC share is a navigation the reader never
- * asked for). See `docs/details/editor-urls-and-content.md`. */
+ * `file:` and UNC paths are refused. See `docs/details/editor-urls-and-content.md`. */
 export function isRenderableHref(raw: string | null | undefined): boolean {
   if (typeof raw !== "string" || !isSafeHref(raw)) return false;
+  if (UNC_RE.test(raw.replace(URL_IGNORED_RE, ""))) return false;
   // `parserView` so the obfuscated spellings the store gate sees through cannot
   // slip past this one instead.
   return !/^file:/i.test(parserView(raw.trim()));
+}
+
+/** `ctx.href` for a menu action: `''` in place of a URL that is not opened. */
+export function actionHref(href: string | undefined): string | undefined {
+  return href === undefined || isRenderableHref(href) ? href : "";
 }
 
 /**

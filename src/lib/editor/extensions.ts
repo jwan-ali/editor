@@ -147,12 +147,12 @@ function safeImage(image: AnyExtension, mergeAttributes: CoreMergeAttributes): A
       // `safeHrefOrNull` also rejects the values that normalize to empty
       // (whitespace-only, Unicode-space-only), which would otherwise emit
       // a broken `![](<>)` destination that re-imports with no source.
-      // The degraded branch below still ESCAPES: returning the alt raw
-      // emitted `](x) ![y` verbatim, which re-parses as inline markdown on
-      // the way back in. The escape is not optional on either branch.
+      // The degraded branch below still ESCAPES, brackets and HTML: there the
+      // alt is body text, where `](x) ![y` re-parses as markdown and a tag
+      // is live HTML to whatever renders the export.
       const src = safeHrefOrNull(node.attrs?.src);
       const alt = markdownAlt(String(node.attrs?.alt ?? ""));
-      if (!src) return alt;
+      if (!src) return alt.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       const title = String(node.attrs?.title ?? "");
       const destination = markdownDestination(src);
       return title

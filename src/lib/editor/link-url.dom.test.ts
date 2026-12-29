@@ -428,6 +428,24 @@ describe("isRenderableHref", () => {
     expect(safeRenderableHrefOrNull("example.com")).toBe("https://example.com");
   });
 
+  it("refuses a UNC path, which stays storable", () => {
+    // A browser resolves these as `//host`; Word and a `file:` page open a network share.
+    for (const unc of [
+      "\\\\host\\share",
+      "\\/host/share",
+      "/\\host/share",
+      " \t\\\\host\\share",
+      "\\\u00a0\\host\\share",
+    ]) {
+      expect(isSafeHref(unc), unc).toBe(true);
+      expect(isRenderableHref(unc), unc).toBe(false);
+      expect(safeRenderableHrefOrNull(unc), unc).toBeNull();
+    }
+    for (const ok of ["//example.com/x", "\\kb", "/kb\\x", "https://example.com/a\\\\b"]) {
+      expect(isRenderableHref(ok), ok).toBe(true);
+    }
+  });
+
   it("is the gate openInNewTab consults", () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     openInNewTab("file:///etc/passwd");

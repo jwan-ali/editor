@@ -175,7 +175,8 @@ function runStyle(marks: JSONContent["marks"]): { options: IRunOptions; href: st
         options.shading = fill(color ?? DEFAULT_HIGHLIGHT);
         break;
       case "link":
-        href = safeRenderableHrefOrNull(attrs.href);
+        // Word has no page to take `//host` from, and may read it as a network share.
+        href = safeRenderableHrefOrNull(attrs.href)?.replace(/^\/{2,}/, "https://") ?? null;
         if (href) options.style = "Hyperlink";
         break;
       default:

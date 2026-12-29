@@ -17,7 +17,7 @@
 
 import type { Editor } from "@tiptap/core";
 import type { MenuAction } from "./editor-menus";
-import { isRenderableHref } from "./link-url";
+import { actionHref, isRenderableHref } from "./link-url";
 import { makeEditorSeam } from "./panel-focus";
 import { headerAxisFor, mergeOrSplitEnabled } from "./table-handles";
 import type { ContextMenuTarget } from "./state/context-menu.svelte";
@@ -124,7 +124,7 @@ export function createBubbleActionPredicates(opts: {
       const { menu, linkHref } = opts.getAnchor();
       if (!editor) return false;
       const type = menu?.type ?? "text";
-      const href = type === "link" ? linkHref || menu?.href : menu?.href;
+      const href = actionHref(type === "link" ? linkHref || menu?.href : menu?.href);
       const signal = runSignal(editor);
       return action.pressed({ editor, type, el: menu?.el, href, src: menu?.src, signal }) === true;
     } catch {

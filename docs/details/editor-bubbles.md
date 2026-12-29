@@ -362,6 +362,12 @@ passes `''` (a fresh open has no prior menu to inherit from, which is also why a
 with no `href` attribute must still clear the field rather than leave the previous
 link's URL in it).
 
+**An empty `href` attribute is not the URL.** A refused link renders `href=""`, and `''` passes the
+disable check, which left Open, Copy URL and `needsSafeHref` actions live on it. `syncHrefFromAnchor`
+reads the mark under such an anchor instead, so the card shows the stored URL as text and the gates
+judge it. Actions still get `''`: `actionHref` blanks a URL that is not opened, for `run` and
+`pressed` alike.
+
 **The two fields that SHOW the URL resolve it ONCE.** `linkHref` (which feeds the bubble's preview
 card and its Open/Copy safety gate) and `contextLinkUrl` (the bound `<input>`, i.e. what the form
 commits) describe the same thing — "the URL this link has" — so they must not use OPPOSITE

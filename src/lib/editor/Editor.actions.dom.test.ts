@@ -126,3 +126,101 @@ describe("the other options", () => {
     expect(uploadImage).not.toHaveBeenCalled();
   });
 });
+
+describe("a link whose URL is refused", () => {
+  const linked = (href: string) =>
+    JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "hello", marks: [{ type: "link", attrs: { href } }] }],
+        },
+      ],
+    });
+
+  /** Opens the link bubble, with a plain action and a `needsSafeHref` one that record `href`. */
+  async function onLink(href: string, readonly: boolean) {
+    const seen = { run: [] as unknown[], pressed: [] as unknown[] };
+    const m = await open({
+      initialValue: linked(href),
+      readonly,
+      actions: [
+        {
+          id: "plain",
+          label: "Plain",
+          menu: "link",
+          showInReadonly: true,
+          run: (ctx) => void seen.run.push(ctx.href),
+          pressed: (ctx) => (seen.pressed.push(ctx.href), false),
+        },
+        {
+          id: "guarded",
+          label: "Guarded",
+          menu: "link",
+          showInReadonly: true,
+          needsSafeHref: true,
+          run: () => true,
+        },
+      ],
+    });
+    const show = async () => {
+      if (readonly) {
+        const anchor = m.editor.view.dom.querySelector("a")!;
+        for (const type of ["mousedown", "mouseup", "click"])
+          anchor.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+      } else {
+        m.editor.commands.focus();
+        m.editor.commands.setTextSelection(3);
+        const key = { key: "ContextMenu", bubbles: true, cancelable: true };
+        m.editor.view.dom.dispatchEvent(new KeyboardEvent("keydown", key));
+      }
+      await vi.waitFor(() => expect(m.button("Plain")).not.toBeNull());
+    };
+    await show();
+    const disabled = () => ["Open", "Copy URL", "Guarded"].map((name) => m.button(name)!.disabled);
+    return { m, seen, show, disabled };
+  }
+
+  const refused = ["javascript:alert(1)", "file:///c:/x", "\\\\server\\share"];
+
+  it.each(refused.flatMap((href) => [[href, true] as const, [href, false] as const]))(
+    "disables the URL actions and hands none over: %s, readonly %s",
+    async (href, readonly) => {
+      const { m, seen, disabled } = await onLink(href, readonly);
+      expect(disabled()).toEqual([true, true, true]);
+      expect(document.querySelector(".ed-linkcard-url")!.textContent!.trim()).toBe(href);
+      expect(document.querySelector(".ed-linkcard-url a")).toBeNull();
+      m.button("Plain")!.click();
+      await vi.waitFor(() => expect(seen.run).toEqual([""]));
+      expect(new Set(seen.pressed)).toEqual(new Set([""]));
+    },
+  );
+
+  it("stays so after the Edit form closes", async () => {
+    const { m, seen, show, disabled } = await onLink("javascript:alert(1)", false);
+    m.button("Edit")!.click();
+    let input: HTMLInputElement | undefined;
+    await vi.waitFor(() => {
+      input = [...document.querySelectorAll<HTMLInputElement>(".ed-bubble input")].find(
+        (field) => field.value === "javascript:alert(1)",
+      );
+      expect(input).toBeDefined();
+    });
+    seen.pressed.length = 0;
+    input!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    flushSync();
+    await show();
+    expect(disabled()).toEqual([true, true, true]);
+    expect(seen.pressed.length).toBeGreaterThan(0);
+    expect(new Set(seen.pressed)).toEqual(new Set([""]));
+  });
+
+  it.each([true, false])("leaves an ordinary link alone, readonly %s", async (readonly) => {
+    const href = "https://example.com/";
+    const { m, seen, disabled } = await onLink(href, readonly);
+    expect(disabled()).toEqual([false, false, false]);
+    m.button("Plain")!.click();
+    await vi.waitFor(() => expect(seen.run).toEqual([href]));
+  });
+});

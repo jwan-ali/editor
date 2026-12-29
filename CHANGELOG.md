@@ -118,6 +118,11 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Breaking
 
+- A link to a UNC path (two leading slashes, at least one a `\`, as in `\\server\share`) is no
+  longer clickable, as `file:` links already were not. `isRenderableHref` returns `false` for it,
+  the rendered `href` is empty, Open and Copy URL are disabled, pasted HTML loses the link, and it
+  cannot be set on selected text. Stored documents load and save as before. There is no
+  replacement: link to an `https:` address.
 - The upload bar uses `Progress`'s `formatValue`, which `@ja/ui` 0.9.0 has. On
   0.6 to 0.8 the bar still works, but assistive tech hears the percentage during a batch and not
   "2 of 5 images". Upgrade the kit with the editor.
@@ -242,6 +247,14 @@ Changes of behaviour, compared with WebLARS:
 
 Fixed:
 
+- On a link with a refused URL, such as a `javascript:` or `file:` one, Open, Copy URL and
+  `needsSafeHref` actions looked enabled, and the link card showed no URL. They are now disabled,
+  the card shows the URL as text, and `ctx.href` is `''` in `run` and `pressed`.
+- Word export wrote a UNC path, or a `//host` address, into the `.docx` as it was, which Word on
+  Windows may open as a network share. A UNC link is now plain text, and `//host` is written as
+  `https://host`.
+- An image whose source is refused exported its alt text unescaped in `getMarkdown()` output, so
+  HTML in it went live in a page rendered from that Markdown. It is now escaped.
 - A document holding the characters U+FDD0 to U+FDD3, which a paste can bring in, could turn a
   title into live HTML, or a link address into a `javascript:` link, in a page rendered from
   `getMarkdown()` output. The output now leaves them out. Stored documents are unchanged.

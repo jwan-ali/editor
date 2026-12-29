@@ -199,13 +199,13 @@ product, and auditing before them would refuse documents saved before the arms
 existed. The writer gates each value where it writes it, with the same predicates the
 editor renders with:
 
-| Stored value                  | Gate                                                  |
-| ----------------------------- | ----------------------------------------------------- |
-| link `href`                   | `safeRenderableHrefOrNull`; a refused link is text    |
-| `textStyle`, highlight colour | `cssColorToHex`; only six hex digits come out         |
-| `textAlign`, cell `align`     | `TEXT_ALIGNMENTS`, `TABLE_ALIGNMENTS`                 |
-| `colwidth`                    | `isSafeColwidth`                                      |
-| image `src`                   | `sanitizeExportImages`, narrower than the render gate |
+| Stored value                  | Gate                                                                       |
+| ----------------------------- | -------------------------------------------------------------------------- |
+| link `href`                   | `safeRenderableHrefOrNull`; a refused link is text, `//host` gets `https:` |
+| `textStyle`, highlight colour | `cssColorToHex`; only six hex digits come out                              |
+| `textAlign`, cell `align`     | `TEXT_ALIGNMENTS`, `TABLE_ALIGNMENTS`                                      |
+| `colwidth`                    | `isSafeColwidth`                                                           |
+| image `src`                   | `sanitizeExportImages`, narrower than the render gate                      |
 
 Link `class`, `rel`, `target` and a code block's `language` are not written at all.
 

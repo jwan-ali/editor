@@ -181,6 +181,9 @@ new array to change them.
 follows Tiptap's versions. An action with a built-in's `id` takes its place. `menus` reorders or
 removes the built-ins.
 
+For a link whose URL the editor refuses to open, such as a `javascript:` or `file:` one,
+`ctx.href` is `''`.
+
 ### After an `await`
 
 `ctx.signal` is aborted by `setValue`, `readonly`, `disabled` and unmount. Pass it to `fetch`, and

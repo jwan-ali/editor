@@ -68,7 +68,8 @@ An empty quote (`>`) or numbered item (`1. `) parses into a node with no content
 Two things are kept that the parser alone would lose, on import and on paste:
 
 - A refused image address leaves its description as text. Where that is where a block goes, it
-  is wrapped in a paragraph (`wrapLoose`), or the whole document would be refused.
+  is wrapped in a paragraph (`wrapLoose`), or the whole document would be refused. Export does the
+  same, and writes `&`, `<` and `>` in it as references: outside `![…]` it is body text.
 - A table row with more cells than its header keeps them: `marked` drops them, so
   `keepExtraCells` widens the table with empty cells. A merged cell in a Word import is one
   way to get such a row. The merge is not restored, so cells can sit under another column.
