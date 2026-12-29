@@ -437,7 +437,9 @@ the type gate rejects nothing legitimate.
 the same way in one function.** The type check `typeof null === 'object'` rejects
 an absent `href`, so accepting absence is a decision rather than a side effect,
 and both ends of the pipe are the reason: `SafeLink#isAllowedUri` type-checks and
-renders tiptap's own rejected branch (`<a href="">`, inert), and
+renders tiptap's own rejected branch (`<a href="">` in the editor, where it stays
+focusable and its card reachable; no `href` in the server and export sets, where
+`href=""` would reopen the page), and
 `SafeLink#renderMarkdown` coerces to `''` and returns the bare text. An absent
 href is already handled safely by every consumer, so the audit has nothing to
 add.

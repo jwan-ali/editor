@@ -48,6 +48,18 @@ describe("contentToHtml", () => {
     expect(body.textContent).toContain("<script>x</script>");
   });
 
+  it("writes a refused link without an href", async () => {
+    const linked = (href: string) => text("x", [{ type: "link", attrs: { href } }]);
+    const body = await render(
+      docOf(paragraph(linked("javascript:alert(1)"), linked("file:///tmp/a"), linked("/ok"))),
+    );
+    const hrefs = [...body.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    // The two refused links are alike once rendered, so they may share one `<a>`.
+    expect(hrefs.at(-1)).toBe("/ok");
+    expect(hrefs.slice(0, -1).every((href) => href === null)).toBe(true);
+    expect(hrefs.length).toBeGreaterThan(1);
+  });
+
   it("gives an empty string for a blank document", async () => {
     await expect(contentToHtml("")).resolves.toBe("");
     await expect(contentToHtml(null)).resolves.toBe("");

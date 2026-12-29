@@ -174,6 +174,17 @@ function safeImage(image: AnyExtension, mergeAttributes: CoreMergeAttributes): A
   });
 }
 
+/** Static HTML only: the editor needs `href=""` to keep a refused link focusable. */
+function inertRefusedLinks(link: AnyExtension): AnyExtension {
+  return link.extend({
+    renderHTML(this: { parent?: ((props: object) => DOMOutputSpec) | null }, props: object) {
+      const spec = this.parent!(props) as [string, Record<string, unknown>, 0];
+      const [tag, { href, ...attrs }, hole] = spec;
+      return href ? spec : [tag, attrs, hole];
+    },
+  });
+}
+
 /** The parts of a ProseMirror node {@link gateColumns} touches. */
 type TableNode = {
   attrs: Record<string, unknown>;
@@ -788,7 +799,7 @@ async function createServerExtensions(): Promise<Extensions> {
       {
         ...shared,
         StarterKit: readListIndents(shared.StarterKit),
-        SafeLink: keepImageLinks(shared.SafeLink),
+        SafeLink: inertRefusedLinks(keepImageLinks(shared.SafeLink)),
       },
       withGatedCodeLanguage(CodeBlock, core.mergeAttributes),
       core.mergeAttributes,
