@@ -23,7 +23,7 @@ A tiptap rich-text editor for Svelte 5, built on the `@ja/ui` kit.
 />
 ```
 
-Peer dependencies: `svelte` ^5, `@lucide/svelte` ^1, `@ja/ui` 0.6 to 0.8. The
+Peer dependencies: `svelte` ^5, `@lucide/svelte` ^1, `@ja/ui` 0.6 to 0.9. The
 editor renders in the browser.
 
 ## Saving and loading

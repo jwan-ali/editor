@@ -118,7 +118,7 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Breaking
 
-- The upload bar uses `Progress`'s `formatValue`, which the `@ja/ui` release after 0.8.0 has. On
+- The upload bar uses `Progress`'s `formatValue`, which `@ja/ui` 0.9.0 has. On
   0.6 to 0.8 the bar still works, but assistive tech hears the percentage during a batch and not
   "2 of 5 images". Upgrade the kit with the editor.
 - The toolbar is one Tab stop. Tab no longer goes from button to button: use the arrow keys,
