@@ -269,7 +269,7 @@ last fourteen cost a defect each in the passes that produced this revision).
   belongs in a doc. The ceiling never rises on its own, and a change that removes prose is
   expected to LOWER the constant. The densest files are the type
   and gate modules (`types.ts` 81%, `find-regex.ts` 79%, `pure.ts` 77%,
-  `state/form-ids.svelte.ts` 75%, `safe-content.ts` 75%)
+  `safe-content.ts` 75%)
   rather than the stores; the test's failure message lists the five so a reader sees them without
   measuring by hand.
 
@@ -299,8 +299,7 @@ last fourteen cost a defect each in the passes that produced this revision).
 `Editor.svelte` keeps two reactive contracts on top of the mount contract: `uploadUrl` /
 `uploadImage` are reactive (every surface, the slash palette included, uploads through the
 component's `doUpload`, so a changed prop takes effect without remounting), and
-`EditorProps` drift is caught at `svelte-check` time by the structural annotation
-`: EditorProps = $props()` on the destructure.
+`Editor.svelte` reads its props from one `const props: EditorProps = $props()`.
 
 Every store the shell owns — `panel`, `toolbar`, `find`, `bubble`, `caretTick`, `tooltip`,
 `tableGrid`, and the band's live-message channel — has a `destroy()`, and the shell calls all of them from one fan-out so Editor

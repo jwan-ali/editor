@@ -190,21 +190,14 @@ describe("FindPanel option group", () => {
 });
 
 describe("FindPanel field labelling", () => {
-  // Hand-writing both inputs here — `{...PLAIN_TEXT_INPUT_ATTRS}` + `class="ed-in"`
-  // with NO `<label for>` — names both fields by `aria-label` alone, which is
-  // `TextField`'s PRE-MOUNT fallback (`createFormIds` allocates in `onMount`, so
-  // the id does not exist before mount). The positive half therefore matters more
-  // than the absence: "no aria-label" would also be satisfied by deleting the
-  // field, so assert the LABEL elements exist and point at the inputs.
+  // A field named by `aria-label` alone would have no visible-to-AT `<label>`,
+  // so assert the LABEL elements exist and point at the inputs.
 
-  it("gives both inputs a real <label for> pair, not only the pre-mount fallback", async () => {
+  it("gives both inputs a real <label for> pair", async () => {
     const instance = await mountPanel(true);
     try {
       const inputs = [...document.body.querySelectorAll("input")];
-      // Selected by PLACEHOLDER rather than by `aria-label`: after mount the
-      // name comes from the `<label>`, and `TextField` deliberately drops the
-      // fallback once the id exists — so a field identified by its fallback
-      // attribute is a field that has no label.
+      // Selected by placeholder: the accessible name comes from the `<label>`.
       const findInput = inputs.find((el) => el.getAttribute("placeholder") === "Find…");
       expect(findInput, "the find field renders").toBeTruthy();
       expect(findInput!.getAttribute("id"), "the field has an id after mount").toBeTruthy();
@@ -359,7 +352,7 @@ describe("FindPanel Enter reaches the Replace button", () => {
  *
  * Every other popup in the module wires the `aria-expanded` ↔ `aria-controls`
  * pair centrally through `PanelShell`/`setAriaControls`; this one is not a
- * panel slot, so the id comes from the panel's own `createFormIds` and the
+ * panel slot, so the id comes from the panel's own `$props.id()` and the
  * pairing is written here. See docs/details/editor-accessibility.md.
  */
 describe("FindPanel replace fold is a disclosure", () => {

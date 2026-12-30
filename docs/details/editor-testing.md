@@ -11,9 +11,7 @@ seventh is `stored-document`.
 
 Every pure helper has a sibling test, including the dispatch surface
 (`actions.dom.test.ts`), the DOM→caret helpers (`menu-dom.dom.test.ts`) and the shell wiring
-(`state/shell.dom.test.ts`). Every state module does too, except `state/form-ids.svelte.ts` — its
-contract is covered from `components/a11y.dom.test.ts`, which has to call it from inside a component
-anyway. State factories take injected getters (`() => editor`) so tests build mocks without tiptap.
+(`state/shell.dom.test.ts`). Every state module does too. State factories take injected getters (`() => editor`) so tests build mocks without tiptap.
 
 The panel/find/ctx tests wire real state factories together through their hook APIs, mirroring
 `createEditorShellState`'s wiring — **when adding a hook, extend the wired test, not just the unit.**
@@ -40,10 +38,6 @@ imports, which is why the grammar-failure path needed `resetGrammarMemo` on `int
 assertable at all — without a reset the first successful registration makes every later assertion
 short-circuit. Note `lowlight`'s registration is one-way, so "registers nothing" is only assertable
 before anything has succeeded in that file.
-
-**A test that calls a component-scoped helper from inside a component body.** `createFormIds` calls
-`onMount`, so `components/a11y.dom.test.ts` has to call it from inside a component — which is how every
-form surface uses it.
 
 **A deterministic rAF harness whose `toFake` EXCLUDES `requestAnimationFrame`.** `state/find.dom.test.ts`
 and `state/hover.dom.test.ts` stub the globals directly and flush the queue synchronously, because a

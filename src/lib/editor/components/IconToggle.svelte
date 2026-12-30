@@ -33,7 +33,7 @@
 		expanded = undefined,
 		/**
 		 * `aria-controls`: the id of the region this disclosure owns, allocated by the
-		 * CALLER (`createFormIds`, so two editors on one page cannot collide).
+		 * CALLER (from `$props.id()`, so two editors on one page cannot collide).
 		 * `aria-expanded` without it promises a region the reader cannot reach.
 		 */
 		ariaControls = undefined,

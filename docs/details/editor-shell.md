@@ -246,7 +246,7 @@ deciding rather than documenting. Its accessor once had a public setter that `Fi
 directly, so the store held the value while the view wrote it; the same docstring also claimed a
 reset that could not happen, because the flag outlives every mount of the panel. It is now
 get-only, with a latch-guarded `toggleReplaceRow()` as the only write — and because the panel is
-remounted by `PanelSwitch`'s `{#if resolved}` on every open and close, it stays in the store: a
+remounted by `PanelSwitch` on every open and close, it stays in the store: a
 component-local fold would collapse each time the bar came back.
 
 `replaceRun` (the last replace-all's count + document, as one record) is the mirror image, and the claim about it was the one the store's own
@@ -776,11 +776,10 @@ through to a plain button instead of rendering no trigger at all.
 
 ## Panel dispatch and shared chrome
 
-`components/PanelSwitch.svelte` is the single-slot `MenuId` → panel map, replacing six
-`{#if panel.openMenu === '…'}` arms in `Editor.svelte`. The map is `satisfies`-checked over
-`Exclude<MenuId, PaletteId | 'link'>`, so a missing entry is a COMPILE error rather than
-a panel that never opens. The `link` panel stays an explicit branch because it wraps its
-content in `PanelShell` itself — it renders the shared form the bubble also renders.
+`components/PanelSwitch.svelte` is the single-slot panel dispatcher: one snippet per panel, in an
+object that is `satisfies`-checked against `MenuId`, so a missing entry is a COMPILE error rather
+than a panel that never opens. Ids that share a component (block type and align, the four palettes)
+share a snippet, so the panel stays mounted when the slot moves between them.
 
 `components/BubbleShell.svelte` is the floating-bubble ELEMENT shared by
 `ContextBubble` and `TableHandles`: the `ed-bubble` class and its `is-below` flip,
@@ -828,10 +827,8 @@ how a button with no pressed state says so. **`busy` defaults to `undefined`, no
 `false`,** because `TipWrap` renders `aria-busy` verbatim and a `false` default put
 `aria-busy="false"` on every proxy in the module.
 
-`components/TextField.svelte` is one labelled text field: the sr-only `<label for>`,
-the PRE-MOUNT `aria-label` fallback (`createFormIds` allocates in `onMount`, so the
-attribute is omitted during SSR and the field would otherwise ship with no accessible
-name), and the `PLAIN_TEXT_INPUT_ATTRS` / `PROSE_INPUT_ATTRS` spread beside
+`components/TextField.svelte` is one labelled text field: the sr-only `<label for>`
+and the `PLAIN_TEXT_INPUT_ATTRS` / `PROSE_INPUT_ATTRS` spread beside
 `class="ed-in"`. `FormShell` deliberately does NOT own this: it covers the error row
 and the action row, and its docstring's claim that "the labels and the field ids
 belong to the form that knows what its fields are MEANT to be" is right about the

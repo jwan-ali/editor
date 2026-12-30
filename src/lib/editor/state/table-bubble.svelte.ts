@@ -19,7 +19,6 @@ import { refocusIfSlotFree } from "../panel-focus";
 import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatchPair, focusEdge, handleEscape } from "../roving";
 import { clampCenter, rectMidX, TABLE_BUBBLE_OFFSET_PX } from "../placement";
 import { tableBubbleFlipsBelow } from "../table-handles";
-import { createFormIds } from "./form-ids.svelte";
 import { createRafCoalescer } from "./raf-coalesce";
 import { track } from "./track";
 import { createViewportWatch } from "./viewport-watch.svelte";
@@ -27,7 +26,8 @@ import { createViewportWatch } from "./viewport-watch.svelte";
 export type TableBubble = ReturnType<typeof createTableBubble>;
 
 export function createTableBubble(opts: {
-  idPrefix: string;
+  /** The bubble's DOM id, from the component's `$props.id()`. */
+  id: string;
   getEditor: () => Editor | null;
   /**
    * A value the bubble's measured size depends on, read inside the measure effect
@@ -37,7 +37,6 @@ export function createTableBubble(opts: {
    */
   contentKey?: () => unknown;
 }) {
-  const ids = createFormIds(opts.idPrefix);
   const viewport = createViewportWatch();
 
   // `$state.raw`: replaced wholesale, never mutated field-wise.
@@ -117,11 +116,11 @@ export function createTableBubble(opts: {
     // earlier one on an id no longer in the DOM.
     releaseTrigger();
     triggerEl = next;
-    releaseTrigger = setAriaControls(next, ids.uid);
+    releaseTrigger = setAriaControls(next, opts.id);
   }
 
   return {
-    ids,
+    id: opts.id,
     get placement() {
       return placement;
     },

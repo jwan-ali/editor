@@ -390,7 +390,7 @@ describe("wireEditorInstance", () => {
     await trackedWireEditorInstance(deps);
     const trigger = document.createElement("button");
     deps.panel.triggerAction(trigger, "find");
-    // getFindTrigger is the Ctrl+F anchor the openFindBar path reads back.
+    // getTrigger("find") is the Ctrl+F anchor the openFindBar path reads back.
     const e = new KeyboardEvent("keydown", {
       key: "f",
       ctrlKey: true,
@@ -1620,7 +1620,7 @@ describe("wireEditorInstance", () => {
   it("Ctrl+F anchors the find bar at the wrapper when no trigger is registered", async () => {
     const deps = makeDeps();
     await trackedWireEditorInstance(deps);
-    // No Toolbar mounts in this harness, so getFindTrigger() is null and
+    // No Toolbar mounts in this harness, so getTrigger("find") is null and
     // the wrapper must anchor the panel instead of an unanchored render.
     const open = vi.spyOn(deps.panel, "openMenuForced");
     deps.containerEl.dispatchEvent(

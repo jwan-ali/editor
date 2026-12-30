@@ -120,7 +120,6 @@ const REWIRING_SEAMS = [
   "createUploadState",
   "createHoverTracker",
   "createToolbarState",
-  "createFormIds",
   "createRafCoalescer",
   "createTimeout",
   // The two factories with no other route to a host: `createViewportWatch` is

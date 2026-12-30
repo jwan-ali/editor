@@ -8,14 +8,14 @@
 	 * snippets (fields, action row) that each RECEIVE the shared Escape handler.
 	 *
 	 * The submit handler, the labels and the action row's contents stay with each
-	 * form; `errId` comes from the caller's `createFormIds`, so `aria-describedby`
+	 * form; `errId` comes from the caller's `$props.id()`, so `aria-describedby`
 	 * and the paragraph's `id` cannot come from two calls.
 	 *
 	 * The error paragraph mounts WITH its message — the always-mounted rule is
 	 * about text on someone ELSE's schedule. See docs/details/editor-accessibility.md.
 	 */
 	let {
-		/** The id of the error paragraph, from the CALLER's `createFormIds` — the
+		/** The id of the error paragraph, from the CALLER's `$props.id()` — the
 		 * same call that produced the field ids its `aria-describedby` names. */
 		errId,
 		/** The id of the SECOND error paragraph, for an error that belongs to no
@@ -54,7 +54,7 @@
 		actions
 	}: {
 		errId: string | undefined;
-		/** The id of the action-error paragraph, from the caller's `createFormIds`. */
+		/** The id of the action-error paragraph, from the caller's `$props.id()`. */
 		actionErrId?: string | undefined;
 		class?: string;
 		onclose: () => void;

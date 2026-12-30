@@ -240,7 +240,7 @@ describe("LinkForm", () => {
   });
 
   it("gives co-mounted forms disjoint DOM ids, so labels cannot cross-wire", async () => {
-    // The invariant `createFormIds` exists for, asserted where it matters
+    // The invariant `$props.id()` covers, asserted where it matters
     // rather than on the helper in isolation: two editors on one page must not
     // emit the same input id, because duplicate ids break every `<label for>` /
     // `aria-describedby` pairing in the second one.

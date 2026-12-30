@@ -8,7 +8,6 @@ import {
   stripMediaBlocks as sharedStripMediaBlocks,
 } from "../testing/fence-blank";
 import { createRawSnippet, mount, unmount } from "svelte";
-import { createFormIds } from "../state/form-ids.svelte";
 import { PLAIN_TEXT_INPUT_ATTRS, PROSE_INPUT_ATTRS } from "../constants";
 import type { Component } from "svelte";
 import Swatches from "./Swatches.svelte";
@@ -23,14 +22,6 @@ import { readSource } from "../testing/read-source";
  * implementation.** The module expresses every on/off state as a `class:is-on`,
  * and NO stylesheet rule keys off the ARIA attribute — so a control that sets
  * one without the class announces its state to assistive tech and shows nothing.
- *
- * **2. `createFormIds` is a supported rewire seam with an untested contract.**
- * `internals.ts` exports it precisely because it is the module's
- * hydration-safe id allocator, and its whole safety argument is two lines of
- * behaviour: `uid === null` before mount so the attribute is OMITTED on the
- * server instead of rendering `id="undefined"`, and a unique, monotonic
- * counter per instance so two co-mounted editors cannot collide. A host that
- * hand-rolled a replacement gets neither guarantee, and nothing failed.
  */
 
 /**
@@ -1716,64 +1707,6 @@ describe("the ARIA-NESTING reader", () => {
   });
 });
 
-describe("createFormIds", () => {
-  // `createFormIds` calls `onMount`, so it has to be called DURING a
-  // component's initialisation — the probe creates it and hands it back, which
-  // is exactly how every form surface in the module uses it.
-  const captured: ReturnType<typeof createFormIds>[] = [];
-  const PanelIdProbe: Component = () => {
-    captured.push(createFormIds("ed-link"));
-    return {};
-  };
-
-  function mountProbe() {
-    mount(PanelIdProbe, { target: document.createElement("div") });
-    return captured[captured.length - 1];
-  }
-
-  it("allocates nothing before mount, so SSR omits the attribute", () => {
-    // Not `id="undefined"`: a server-rendered attribute that becomes a
-    // different value on the client is a hydration mismatch, and a
-    // duplicated id is a broken `aria-controls` / `for` pairing. The
-    // contract is about the state BETWEEN `createFormIds` and the `onMount`
-    // flush, so it is asserted synchronously inside the component body —
-    // that is the exact window the server render sees.
-    let observed: { uid: string | null; id: (s: string) => string | undefined } | null = null;
-    const Probe: Component = () => {
-      observed = createFormIds("ed-link") as unknown as typeof observed;
-      const ids = observed;
-      // Read inside initialisation, before onMount runs.
-      expect(ids?.uid).toBeNull();
-      expect(ids?.id("panel")).toBeUndefined();
-      return {};
-    };
-    mount(Probe, { target: document.createElement("div") });
-    expect(observed).not.toBeNull();
-  });
-
-  it("allocates a unique id per suffix once mounted", async () => {
-    const ids = mountProbe()!;
-    await Promise.resolve();
-    expect(ids.uid).toMatch(/^ed-link-\d+$/);
-    const a = ids.id("panel");
-    const b = ids.id("trigger");
-    expect(a).toBe(`${ids.uid}-panel`);
-    expect(b).toBe(`${ids.uid}-trigger`);
-    expect(a).not.toBe(b);
-  });
-
-  it("gives two co-mounted instances disjoint ids", async () => {
-    // The failure a hand-rolled replacement produces: two editors on one
-    // page, both allocating from a shared or zero-based counter, and the
-    // second one's tooltip / panel pointing at the first one's element.
-    const one = mountProbe()!;
-    const two = mountProbe()!;
-    await Promise.resolve();
-    expect(one.uid).not.toBe(two.uid);
-    expect(one.id("panel")).not.toBe(two.id("panel"));
-  });
-});
-
 describe("no form field re-spells the no-autocorrect block", () => {
   // `PLAIN_TEXT_INPUT_ATTRS` / `PROSE_INPUT_ATTRS` (constants.ts) are ONE
   // exported value each, and the drift they replaced was invisible in the way
@@ -1930,11 +1863,11 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
     // filtered a catalog to nothing would get a trigger promising
     // `aria-haspopup="menu"` over a `role="dialog"` — the same
     // silently-labelled popup the empty state was fixed for. Both sides now
-    // read `ARIA_HASPOPUP` / `menuPanelRole`.
+    // read `menuPanelRole`.
     //
     // The rule is about the COMPUTATION, not the markup: a literal cannot
     // disagree with itself, and a computed value is a second source of truth
-    // for a fact the panel derives from its own data. `ARIA_HASPOPUP(…)`
+    // for a fact the panel derives from its own data. `menuPanelRole(…)`
     // is the one permitted computed form.
     //
     // This version reads the ATTRIBUTE, not the line: the first one split the
@@ -1958,7 +1891,7 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
       // It is also the shape BOTH floating surfaces and the whole toolbar
       // route through, which is why the exemption below is what the module
       // would have failed to.
-      if (/^(haspopup|ARIA_HASPOPUP\(.+\))$/.test(expr)) {
+      if (/^(haspopup|menuPanelRole\(.+\))$/.test(expr)) {
         seen.add(site.file);
         continue;
       }
@@ -1967,10 +1900,10 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
     expect(offenders).toEqual([]);
     // Non-vacuity: the extractor has to actually be seeing the parameter
     // form, or a narrowing of the `aria-haspopup` match would pass silently.
-    // (The two `ARIA_HASPOPUP` call sites are pinned by count and by
+    // (The two `menuPanelRole` call sites are pinned by count and by
     // argument in the last test — `seen` here is a set of FILES, so it
     // cannot see them apart.)
-    expect(seen.size, "no aria-haspopup is derived from ARIA_HASPOPUP").toBeGreaterThan(0);
+    expect(seen.size, "no aria-haspopup is derived from menuPanelRole").toBeGreaterThan(0);
   });
 
   it("every literal aria-haspopup is on the register, and the register is current", () => {
@@ -2037,15 +1970,15 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
         offenders.push(`MenuPanel.svelte:${line}  role={${role.value}}`);
     }
     // Comments stripped, or the prose that explains this rule quotes
-    // `ARIA_HASPOPUP(<its own item count>)` and the fence reads its own
+    // `menuPanelRole(<its own item count>)` and the fence reads its own
     // documentation as a third call site.
     const toolbar = stripComments(
       readSource(resolve(process.cwd(), "src/lib/editor/components/Toolbar.svelte")),
     );
     // Every `toolDropdown` call site that promises a popup kind must pass it
-    // from `ARIA_HASPOPUP(<its own item count>)`, and a count of zero or
+    // from `menuPanelRole(<its own item count>)`, and a count of zero or
     // an empty argument is the failure the two share.
-    const counts = [...toolbar.matchAll(/ARIA_HASPOPUP\(([^)]*)\)/g)].map((m) => m[1]!.trim());
+    const counts = [...toolbar.matchAll(/menuPanelRole\(([^)]*)\)/g)].map((m) => m[1]!.trim());
     expect(counts.sort(), "each MenuPanel trigger passes its own item count").toEqual([
       "toolbar.alignItems.length",
       "toolbar.blockTypeItems.length",

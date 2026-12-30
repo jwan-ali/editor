@@ -169,7 +169,7 @@ each time the bar came back.
 and reopen: the flag belongs to the store, which is never recreated (not on close, not
 on displacement, not on the load-failure retry path, where `wireEditorInstance` is
 re-run against the same `find` object), and `destroy()` does not reset it either —
-`FindPanel` is mounted and destroyed by `PanelSwitch.svelte`'s `{#if resolved}` on EVERY
+`FindPanel` is mounted and destroyed by `PanelSwitch.svelte` on EVERY
 open and close, but the flag lives above that.
 
 ## A committed term is a new result set

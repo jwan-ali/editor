@@ -45,46 +45,26 @@
 	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import { useLabels } from '../labels-context';
-	const { messages } = useLabels();
+	const { labels: hostLabels, messages } = useLabels();
 
 	let {
 		panel,
-		grid,
-		label = TABLE_PANEL_LABEL,
-		groupLabel = TABLE_GRID_GROUP_LABEL,
-		formLabel = TABLE_SIZE_FORM_LABEL,
-		cellLabel,
-		rowsLabel = TABLE_ROWS_LABEL,
-		columnsLabel = TABLE_COLUMNS_LABEL,
-		sizeHint = TABLE_SIZE_HINT,
-		insertLabel = tableInsertLabel,
-		previewLabel = tablePreviewLabel
+		grid
 	}: {
 		panel: PanelState;
 		grid: TableGridState;
-		/** The dialog's accessible name (`EditorProps.labels.table`). */
-		label?: string;
-		/** A cell's accessible name (`EditorProps.labels.tableCell`). Defaults to the
-		 * English `Insert R by C table` sentence built at module scope. */
-		cellLabel?: (rows: number, cols: number) => string;
-		/** The pointer strip's sentence (`labels.tablePreview`) — the visible twin of
-		 * `cellLabel`, so a host translating one has to reach both. */
-		previewLabel?: (rows: number, cols: number) => string;
-		/** The typed form's labels (`labels.tableRows`/`tableColumns`/`tableInsert`):
-		 * each names a control in this same panel, so `tableCell`'s host-reach
-		 * argument covers them too. */
-		rowsLabel?: string;
-		columnsLabel?: string;
-		insertLabel?: (rows: number, cols: number) => string;
-		/** The strip's text while nothing is hovered (`labels.tableSizeHint`). */
-		sizeHint?: string;
-		/** The grid's `role="group"` name (`EditorProps.labels.tableSize`). The
-		 * dialog and the group a reader steps into are two names, so a host
-		 * translating the panel names both. */
-		groupLabel?: string;
-		/** The typed form's name (`EditorProps.labels.tableSizeForm`). */
-		formLabel?: string;
 	} = $props();
+
+	const label = $derived(hostLabels()?.table ?? TABLE_PANEL_LABEL);
+	/** The grid and the typed form are named apart from the dialog around them. */
+	const groupLabel = $derived(hostLabels()?.tableSize ?? TABLE_GRID_GROUP_LABEL);
+	const formLabel = $derived(hostLabels()?.tableSizeForm ?? TABLE_SIZE_FORM_LABEL);
+	const rowsLabel = $derived(hostLabels()?.tableRows ?? TABLE_ROWS_LABEL);
+	const columnsLabel = $derived(hostLabels()?.tableColumns ?? TABLE_COLUMNS_LABEL);
+	const sizeHint = $derived(hostLabels()?.tableSizeHint ?? TABLE_SIZE_HINT);
+	const cellLabel = $derived(hostLabels()?.tableCell);
+	const insertLabel = $derived(hostLabels()?.tableInsert ?? tableInsertLabel);
+	const previewLabel = $derived(hostLabels()?.tablePreview ?? tablePreviewLabel);
 
 	// TWO cursors, and neither is the live-region announcement: the cell's own
 	// `aria-label` carries that — see the module block. `roving` is focus-only,

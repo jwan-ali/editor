@@ -2,52 +2,40 @@
 	import { Button } from '@ja/ui';
 	import type { WithEditor } from '../actions';
 	import { Check } from '@lucide/svelte';
-	import { createFormIds } from '../state/form-ids.svelte';
 	import {
 		BUTTON_PROPS,
 		hostLabel,
 		IMAGE_FORM_LABELS,
 		PROSE_INPUT_ATTRS
 	} from '../constants';
-	import type { EditorLabels, ImageFormLabelId } from '../types';
+	import type { ImageFormLabelId } from '../types';
 	import { clampImageAlt, MAX_ALT_LENGTH } from '../upload';
 	import FormShell from './FormShell.svelte';
 	import TextField from './TextField.svelte';
 	import { useLabels } from '../labels-context';
-	const { messages } = useLabels();
+	const { labels: hostLabels, messages } = useLabels();
 
 	let {
 		alt = $bindable(''),
 		input = $bindable<HTMLInputElement | null>(null),
 		withEditor,
-		labels,
 		onclose
 	}: {
 		alt: string;
 		input: HTMLInputElement | null;
 		withEditor: WithEditor;
-		/** The field label, placeholder, empty-alt hint and verbs
-		 * (`EditorProps.labels.imageFormControls`). */
-		labels?: EditorLabels;
 		onclose: () => void;
 	} = $props();
 
 	/** One control's name, or its module default — the keyed override every other
 	 * surface in the module offers (`LinkForm`'s is the sibling). */
 	const controlName = (id: ImageFormLabelId): string =>
-		hostLabel(labels?.imageFormControls, IMAGE_FORM_LABELS, id);
+		hostLabel(hostLabels()?.imageFormControls, IMAGE_FORM_LABELS, id);
 
 	let error = $state<string | null>(null);
-	// Same id strategy as LinkForm, from the shared helper — and the reason the
-	// ERROR id is passed INTO `FormShell` rather than minted there: the input's
-	// `aria-describedby` and the paragraph's `id` have to come from one allocation,
-	// or a fifth field added to one form would describe an element that does not
-	// exist. The `<label>` + pre-mount `aria-label` fallback below is LinkForm's
-	// approach too, and is `TextField`'s shared shape rather than two habits that
-	// happen to match.
-	const formIds = createFormIds('ed-image-alt');
-	const inputId = $derived(formIds.id('input'));
-	const errorId = $derived(formIds.id('err'));
+	const uid = $props.id();
+	const inputId = `ed-image-alt-${uid}-input`;
+	const errorId = `ed-image-alt-${uid}-err`;
 	/**
 	 * Whether saving an EMPTY alt is worth a second look.
 	 *
@@ -63,7 +51,7 @@
 	 * would be a worse answer than a line of text the author can read and ignore.
 	 */
 	const altIsEmpty = $derived(alt.trim().length === 0);
-	const hintId = $derived(formIds.id('hint'));
+	const hintId = `ed-image-alt-${uid}-hint`;
 	// ONE `aria-describedby` for both, space-joined. Written as a derived rather
 	// than two attributes because an element can carry the attribute only once —
 	// a second `aria-describedby` would silently replace the first, so whichever

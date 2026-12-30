@@ -13,9 +13,6 @@
 	 * built, and they were each re-spelled:
 	 *
 	 *  - a visually-hidden `<label for>`, plus
-	 *  - a PRE-MOUNT `aria-label` fallback, because `createFormIds` allocates in
-	 *    `onMount` and therefore returns `undefined` during SSR — so the attribute
-	 *    is omitted and the field would ship with no accessible name at all; and
 	 *  - the `{...PLAIN_TEXT_INPUT_ATTRS} / {...PROSE_INPUT_ATTRS}` spread beside
 	 *    `class="ed-in"`, which is the module's rule for a text field (see
 	 *    `constants.ts`), applied or forgotten per site — spread FIRST, so an
@@ -27,13 +24,9 @@
 	 * reasoning was actually about.
 	 */
 	let {
-		/** The field's id, from the CALLER's `createFormIds` — the same call that
-		 * produced the `errId` its `aria-describedby` names, so an id and a
-		 * description cannot come from two different allocators. */
+		/** The field's id, from the caller's `$props.id()`. */
 		id,
-		/** The visible-to-AT label. Also the placeholder's default and the
-		 * pre-mount `aria-label` fallback, which is why the fallback cannot drift
-		 * from the label: there is nothing to keep in step. */
+		/** The visible-to-AT label, and the placeholder's default. */
 		label,
 		/** The field's text. ONE-WAY: the caller owns the value and `oninput` is the
 		 * ONLY channel that reports an edit.
@@ -55,7 +48,7 @@
 		class: className = 'ed-in',
 		/** Renders `aria-invalid` — the form owns WHEN it is invalid. */
 		invalid = false,
-		/** `aria-describedby`, from the same `createFormIds` as `id`. */
+		/** `aria-describedby`, derived from the same uid as `id`. */
 		describedBy = undefined,
 		/** Forwarded to the `<input>`'s `maxlength`.
 		 *
@@ -70,7 +63,7 @@
 		oninput = undefined,
 		onkeydown = undefined
 	}: {
-		id?: string;
+		id: string;
 		label: string;
 		value?: string;
 		input?: HTMLInputElement | null;
@@ -84,21 +77,14 @@
 		oninput?: (value: string) => void;
 		onkeydown?: (e: KeyboardEvent) => void;
 	} = $props();
-
-	// The pre-mount fallback. `undefined` during SSR, so the attribute names the
-	// field in the frame where the `<label>` has no `for` to point at.
-	const preMountLabel = $derived(id ? undefined : label);
 </script>
 
-{#if id}
-	<label class="ed-sr-only" for={id}>{label}</label>
-{/if}
+<label class="ed-sr-only" for={id}>{label}</label>
 <Input
 	bind:inputElement={() => input ?? undefined, (el) => (input = el ?? null)}
 	{...attrs}
 	{id}
 	{value}
-	aria-label={preMountLabel}
 	type="text"
 	{inputmode}
 	placeholder={placeholder ?? label}

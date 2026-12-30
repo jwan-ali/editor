@@ -51,12 +51,8 @@ import { handleMenuKeys } from "./roving.js";
 import { createRafCoalescer } from "./state/raf-coalesce.js";
 import { fireAndForget } from "./state/defer.js";
 import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR } from "./constants.js";
-// The menu's id comes from the module that owns the id sequence, so the
-// hydration-safety rule behind it is stated once (see `form-ids.svelte.ts`).
-// A local module counter assigned here is the same init-time shape that rule
-// exists to end — safe only because a tiptap extension hook builds this element
-// imperatively, so it never exists during SSR.
-import { nextFormUid } from "./state/form-ids.svelte.js";
+// The menu is built imperatively, so it has no `$props.id()` to take an id from.
+import { nextFormUid } from "./state/form-ids.js";
 import {
   attachBelowOrFlipAbove,
   clampLeft,

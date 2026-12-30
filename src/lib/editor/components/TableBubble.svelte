@@ -32,7 +32,7 @@
 	<BubbleShell
 		bind:element={bubble.el}
 		extraClass="tbl-bubble"
-		id={bubble.ids.uid ?? undefined}
+		id={bubble.id}
 		tabindex={-1}
 		{label}
 		below={placement.below}

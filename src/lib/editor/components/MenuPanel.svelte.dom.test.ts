@@ -4,12 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mount, unmount, tick } from "svelte";
 import { Bold } from "@lucide/svelte";
 import MenuPanel from "./MenuPanel.svelte";
-import {
-  ARIA_HASPOPUP,
-  createPanelState,
-  menuPanelRole,
-  type PanelState,
-} from "../state/panel.svelte";
+import { createPanelState, menuPanelRole, type PanelState } from "../state/panel.svelte";
 import type { WithEditor } from "../actions";
 
 // `.svelte.test.ts` (not `.test.ts`) so this file can use `$state` — the slot
@@ -243,25 +238,9 @@ describe("MenuPanel.svelte", () => {
     await unmount(m.instance);
   });
 
-  it("the role and the trigger's aria-haspopup come from ONE function", () => {
-    // The fence for a pair that could be two functions in two files: the point
-    // is that a populated and an empty list each answer the same on both
-    // sides, and that a future third case cannot be added to one side only.
-    // They are the same reference rather than two functions that agreed by
-    // hand, so this loop is non-vacuous about the ALIASING and would fail on
-    // a re-split.
+  it("answers menu for a populated list and dialog for an empty one", () => {
     expect(menuPanelRole(ITEMS.length)).toBe("menu");
-    expect(ARIA_HASPOPUP(ITEMS.length)).toBe("menu");
     expect(menuPanelRole(0)).toBe("dialog");
-    expect(ARIA_HASPOPUP(0)).toBe("dialog");
-    // ONE function, two names: the trigger site and the container site must
-    // not be able to answer differently for the same input. They are the same
-    // reference now rather than two functions that agreed by hand — so this
-    // loop is non-vacuous about the ALIASING, and would fail on a re-split.
-    expect(ARIA_HASPOPUP).toBe(menuPanelRole);
-    for (const n of [0, 1, ITEMS.length, 99]) {
-      expect(ARIA_HASPOPUP(n)).toBe(menuPanelRole(n));
-    }
   });
 
   it("the panel renders the role its own trigger promises", async () => {
@@ -270,10 +249,10 @@ describe("MenuPanel.svelte", () => {
     // would advertise have to agree in both states.
     const m = mountMenu();
     await tick();
-    expect(m.root.getAttribute("role")).toBe(ARIA_HASPOPUP(ITEMS.length));
+    expect(m.root.getAttribute("role")).toBe(menuPanelRole(ITEMS.length));
     m.props.items = [];
     await tick();
-    expect(m.root.getAttribute("role")).toBe(ARIA_HASPOPUP(0));
+    expect(m.root.getAttribute("role")).toBe(menuPanelRole(0));
     await unmount(m.instance);
   });
 });

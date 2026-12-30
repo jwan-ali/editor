@@ -20,13 +20,7 @@
 //
 // See docs/details/editor-public-surface.md.
 
-// State (for a host that wants to rewire). `createFormIds` is the module's
-// hydration-safe id allocator (null until `onMount`, so the attribute is
-// omitted on the server rather than rendered as `id="undefined"`), and every
-// form surface in the module allocates its DOM ids through it — so a host
-// rewiring ANY of them needs it, and a hand-rolled replacement is exactly the
-// kind of thing that silently breaks a second co-mounted editor.
-export { createFormIds } from "./state/form-ids.svelte";
+// State (for a host that wants to rewire).
 // The whole-graph factory, for a host replacing `Editor.svelte` with its own
 // shell. Its return type rides along so the seam is nameable without
 // instantiating it — the same `XState = ReturnType<typeof createXState>`

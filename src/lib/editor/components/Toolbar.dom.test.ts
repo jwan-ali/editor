@@ -11,6 +11,9 @@ import { resolve } from "node:path";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import Toolbar from "./Toolbar.svelte";
+import { labelsContextMap } from "../labels-context";
+import { DEFAULT_MESSAGES } from "../messages";
+import type { EditorLabels } from "../types";
 import { TOOLBAR_ACTION_LABELS } from "../constants";
 import { createPanelState } from "../state/panel.svelte";
 import { createToolbarState, markPlatformKnown, resetPlatformMemo } from "../state/toolbar.svelte";
@@ -31,8 +34,9 @@ function makeDeps(): Deps {
   };
 }
 
-function mountToolbar(deps: Deps) {
-  const instance = mount(Toolbar, { target: document.body, props: deps as never });
+function mountToolbar(deps: Deps, labels?: EditorLabels) {
+  const context = labelsContextMap(labels && { labels: () => labels, messages: DEFAULT_MESSAGES });
+  const instance = mount(Toolbar, { target: document.body, props: deps as never, context });
   flushSync();
   return instance;
 }
@@ -303,23 +307,23 @@ describe("Toolbar shortcut pairing", () => {
 describe("the bar’s name and the Image button’s name", () => {
   // Two names that must not be constants or status sentences:
   //
-  //  - the TOOLBAR's name is `HostProps.labels.toolbar`, because two editors on
+  //  - the TOOLBAR's name is `EditorProps.labels.toolbar`, because two editors on
   //    one page are otherwise two identically-named toolbars (and a localised
   //    host has no way to reach a literal);
   //  - the IMAGE button's name stays "Image" while it uploads. It used to
   //    become "Uploading image…", which made a transient state the control's
   //    identity in the one place the module says state goes in the tip.
   //
-  // Both are asserted on the mounted bar: the first is a prop reaching an
+  // Both are asserted on the mounted bar: the first is a host label reaching an
   // attribute, and the second is a pair of attributes that a re-spelling of
   // the label expression would break while the markup stayed plausible.
-  it("takes its accessible name from the label prop, defaulting to the shipped string", () => {
+  it("takes its accessible name from labels.toolbar, defaulting to the shipped string", () => {
     const fallback = mountToolbar(makeDeps());
     expect(document.querySelector(".ed-tb")!.getAttribute("aria-label")).toBe("Editor toolbar");
     unmount(fallback);
     document.body.replaceChildren();
 
-    const named = mountToolbar({ ...makeDeps(), label: "Knowledge base toolbar" });
+    const named = mountToolbar(makeDeps(), { toolbar: "Knowledge base toolbar" });
     expect(document.querySelector(".ed-tb")!.getAttribute("aria-label")).toBe(
       "Knowledge base toolbar",
     );

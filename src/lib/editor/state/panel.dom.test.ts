@@ -62,7 +62,7 @@ describe("panel state", () => {
     document.body.appendChild(el);
     try {
       p.triggerAction(el, "find");
-      expect(p.getFindTrigger()).toBe(el);
+      expect(p.getTrigger("find")).toBe(el);
     } finally {
       el.remove();
     }
@@ -77,14 +77,14 @@ describe("panel state", () => {
     el.remove();
   });
 
-  it("getFindTrigger drops a detached anchor instead of positioning off a dead rect", () => {
+  it("getTrigger drops a detached anchor instead of positioning off a dead rect", () => {
     const p = makePanel();
     const el = document.createElement("button");
     document.body.appendChild(el);
     p.triggerAction(el, "find");
-    expect(p.getFindTrigger()).toBe(el);
+    expect(p.getTrigger("find")).toBe(el);
     el.remove();
-    expect(p.getFindTrigger()).toBe(null);
+    expect(p.getTrigger("find")).toBe(null);
   });
 
   it("panelKeys: Escape closes and refocuses trigger", () => {

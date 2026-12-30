@@ -4,7 +4,6 @@
 	import { CircleAlert, CircleCheck, Info } from '@lucide/svelte';
 	import { asNode, composedActiveElement, isContainingShadowHost } from '../menu-dom';
 	import { fireAndForget } from '../state/defer';
-	import { createFormIds } from '../state/form-ids.svelte';
 	import type { UploadState } from '../state/upload.svelte';
 	import {
 		BUTTON_PROPS,
@@ -13,9 +12,9 @@
 		IMAGE_STATUS_LABELS,
 		IMAGE_STATUS_ROW_CLASS,
 	} from '../constants';
-	import type { EditorLabels, ImageStatusLabelId } from '../types';
+	import type { ImageStatusLabelId } from '../types';
 	import { useLabels } from '../labels-context';
-	const { messages } = useLabels();
+	const { labels: hostLabels, messages } = useLabels();
 
 	/**
 	 * The image-upload STATUS ROW: the only upload UI in the module, and a VIEW
@@ -36,15 +35,12 @@
 		upload,
 		onRetry,
 		onCancel,
-		onDismiss,
-		labels
+		onDismiss
 	}: {
 		upload: UploadState;
 		onRetry: () => void;
 		onCancel: () => void;
 		onDismiss: () => void;
-		/** The row's CONTROL names (`EditorProps.labels.imageStatusActions`). */
-		labels?: EditorLabels;
 	} = $props();
 
 	const kind = $derived(upload.imageStatusKind);
@@ -62,15 +58,13 @@
 	/** One control's name, or its module default — the keyed override every other
 	 * surface in the module offers, through the shared `hostLabel` lookup. */
 	const statusName = (id: ImageStatusLabelId): string =>
-		hostLabel(labels?.imageStatusActions, IMAGE_STATUS_LABELS, id);
+		hostLabel(hostLabels()?.imageStatusActions, IMAGE_STATUS_LABELS, id);
 
-	// Per-instance ids: two editors can each mount a status row, so the message
-	// id cannot be a literal — and the buttons here reference it by IDREF.
-	const rowIds = createFormIds('ed-imgstatus');
-	const messageId = $derived(rowIds.id('msg'));
+	const uid = $props.id();
+	const messageId = `ed-imgstatus-${uid}-msg`;
 	// Dismiss's explanation, exposed as a DESCRIPTION rather than living in
 	// `data-tip` alone: the "why" a row can vanish is not sighted-only.
-	const dismissTipId = $derived(rowIds.id('dismiss-tip'));
+	const dismissTipId = `ed-imgstatus-${uid}-dismiss-tip`;
 	const dismissTip = $derived(
 		statusName(isSuccess ? 'dismissSuccessTip' : isError ? 'dismissErrorTip' : 'dismissNoticeTip')
 	);

@@ -76,17 +76,6 @@ export function menuPanelRole(itemCount: number): "dialog" | "menu" {
 }
 
 /**
- * The `aria-haspopup` a trigger must promise for a panel of this size — the SAME
- * answer as {@link menuPanelRole}, under the name the trigger site reads it by.
- *
- * `ARIA_HASPOPUP` is the ARIA ATTRIBUTE TOKEN itself, so the site that writes
- * `aria-haspopup={…}` reads it by that name and the relationship is stated once,
- * here, rather than restated per call site. It is on the `internals` seam, so a
- * host could call either name — hence one implementation behind both.
- */
-export const ARIA_HASPOPUP = menuPanelRole;
-
-/**
  * Whether `id` is a palette subordinate to the selection bubble.
  *
  * Read from the DECLARED tuple in `constants.ts`, not from the spelling of the id. A prefix
@@ -375,7 +364,7 @@ export function createPanelState(opts: {
     // Latched like `panelAction`: an action applied after `destroy()` would
     // otherwise re-populate the map `destroy()` just cleared, and the store
     // would hand back a node it believes it owns — `getTrigger` and
-    // `getFindTrigger` would anchor a panel to an element nothing can reach.
+    // `getTrigger` would anchor a panel to an element nothing can reach.
     if (!latch.guard()) return;
     let currentId = id;
     triggerEls.set(currentId, el);
@@ -403,10 +392,6 @@ export function createPanelState(opts: {
       return null;
     }
     return el;
-  }
-
-  function getFindTrigger(): HTMLElement | null {
-    return getTrigger("find");
   }
 
   // use:panel — position a freshly-rendered panel under its trigger. The
@@ -624,7 +609,6 @@ export function createPanelState(opts: {
     get openEpoch() {
       return openEpoch;
     },
-    getFindTrigger,
     getTrigger,
     toggleMenu,
     openMenuForced,

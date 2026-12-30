@@ -20,7 +20,6 @@
 		TABLE_BAND_KEYSHORTCUTS,
 		TABLE_CONTROLS_LABEL
 	} from '../constants';
-	import type { EditorLabels } from '../types';
 	import { createBandDrag } from '../state/band-drag.svelte';
 	import { createTableBubble } from '../state/table-bubble.svelte';
 	import { track } from '../state/track';
@@ -57,7 +56,6 @@
 		editor = null,
 		runAction,
 		menus = editorMenus,
-		labels,
 		getContainerEl,
 		announce
 	}: {
@@ -78,9 +76,6 @@
 		runAction: (id: string) => void | boolean | Promise<boolean>;
 		/** Menu config — the bubble lists the band's actions from menus.table.edit. */
 		menus?: EditorMenusConfig;
-		/** Accessible-name overrides (`EditorProps.labels`): the band's `role="group"`
-		 * name and its action bubble's label. */
-		labels?: EditorLabels;
 		/** The editor's scroll container. When supplied, pointer moves outside it
 		 * skip the caret/geometry work entirely (the handles only matter over the
 		 * document); omitted — as in tests — no gating happens. */
@@ -228,8 +223,9 @@
 	// The bubble's placement and focus lifecycle, shared with `TableCellHandle`
 	// (`state/table-bubble.svelte.ts`). `contentKey` is what re-measures it when a
 	// host swaps `menus` and the button SET changes.
+	const uid = $props.id();
 	const bubble = createTableBubble({
-		idPrefix: 'ed-tblbubble',
+		id: `ed-tblbubble-${uid}`,
 		getEditor: activeEditor,
 		contentKey: () => bubbleButtons
 	});
@@ -257,14 +253,8 @@
 			handlesStale = true;
 		}
 	});
-	/** The band group's instruction node, from the bubble's id allocator.
-	 *
-	 * `$derived`, NOT a one-shot read: `createFormIds().id()` reads a `$state` uid
-	 * that is `null` until `onMount`, so a plain `const` captured `undefined` at
-	 * init and kept it forever — the group's `aria-describedby` then named
-	 * nothing and the hint span rendered without an id, which is exactly the
-	 * keyboard-reorder instruction this group exists to carry. */
-	const bandHintId = $derived(bubble.ids.id('hint'));
+	/** The band group's instruction node. */
+	const bandHintId = `${bubble.id}-hint`;
 
 	/** Unconditional teardown: valid only with the bubble CLOSED (it lives inside
 	 * `{#if handles.length > 0}`), so callers pair it with `closeBubble()`. */
@@ -400,7 +390,7 @@
 	 * other user-facing text, so a localising host can find them. */
 	function handleName(kind: HandleSide, index: number): string {
 		const fallback = kind === 'row' ? rowHandleLabel(index) : columnHandleLabel(index);
-		const label = kind === 'row' ? labels?.rowHandle : labels?.columnHandle;
+		const label = kind === 'row' ? hostLabels()?.rowHandle : hostLabels()?.columnHandle;
 		// The host callback is the latch's ANCHOR, so this surface's broken label
 		// cannot silence a second editor's report of the same label (see
 		// `callHostValue`).
@@ -1166,7 +1156,7 @@
 	<div
 		bind:this={overlayEl}
 		role="group"
-		aria-label={labels?.tableControls ?? TABLE_CONTROLS_LABEL}
+		aria-label={hostLabels()?.tableControls ?? TABLE_CONTROLS_LABEL}
 		aria-describedby={bandHintId}
 	>
 		<!-- The reorder shortcut is announced here, once: it is the only way to
@@ -1208,8 +1198,8 @@
 				   description is a LABEL field because a translated name followed by an
 				   English role is the same partial translation as the reverse. */
 				aria-roledescription={handle.side === 'row'
-					? (labels?.rowHandleRole ?? ROW_HANDLE_ROLE)
-					: (labels?.columnHandleRole ?? COLUMN_HANDLE_ROLE)}
+					? (hostLabels()?.rowHandleRole ?? ROW_HANDLE_ROLE)
+					: (hostLabels()?.columnHandleRole ?? COLUMN_HANDLE_ROLE)}
 				aria-expanded={isOpen}
 				aria-keyshortcuts={handle.side === 'row'
 					? TABLE_BAND_KEYSHORTCUTS.row
@@ -1238,7 +1228,7 @@
 	{#if openHandle && bubbleButtons}
 		<TableBubble
 			{bubble}
-			label={labels?.tableActions ?? TABLE_ACTIONS_LABEL}
+			label={hostLabels()?.tableActions ?? TABLE_ACTIONS_LABEL}
 			onclose={closeBubble}
 			{focusDocument}
 		>

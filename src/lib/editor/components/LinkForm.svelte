@@ -5,19 +5,18 @@
 	import { applyLink, openInNewTab, safeRenderableHrefOrNull } from '../link-url';
 	import { focusedChain, lastResortMount, mountFromElement } from '../menu-dom';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
-	import { createFormIds } from '../state/form-ids.svelte';
 	import {
 		BUTTON_PROPS,
 		hostLabel,
 		LINK_FORM_LABELS,
 		PLAIN_TEXT_INPUT_ATTRS
 	} from '../constants';
-	import type { EditorLabels, LinkFormLabelId } from '../types';
+	import type { LinkFormLabelId } from '../types';
 	import TextField from './TextField.svelte';
 	import TipWrap from './TipWrap.svelte';
 	import FormShell from './FormShell.svelte';
 	import { useLabels } from '../labels-context';
-	const { messages } = useLabels();
+	const { labels: hostLabels, messages } = useLabels();
 
 	/**
 	 * The shared link form, rendered by the toolbar's `link` panel (`PanelSwitch`)
@@ -29,7 +28,6 @@
 		href,
 		withEditor,
 		variant,
-		labels,
 		onclose
 	}: {
 		/** Owns the drafts, the two bound inputs and "does the target already carry a
@@ -54,9 +52,6 @@
 		 * of the branches — `ImageForm` shows the same control in the same bubble.
 		 */
 		variant: 'panel' | 'bubble';
-		/** The field labels, placeholders and verbs
-		 * (`EditorProps.labels.linkFormControls`). */
-		labels?: EditorLabels;
 		/**
 		 * REQUIRED, and there is no `panel.closeMenu()` fallback: a bubble collapses
 		 * its edit form, a panel closes the slot, and each caller already holds its
@@ -79,13 +74,11 @@
 	// error at a time. A field per verb was two homes for one message.
 	// See docs/details/editor-bubbles.md §"The link form has one action-error channel".
 	let actionError = $state<string | null>(null);
-	// Unique ids for the label/error wiring (multiple forms can mount at once).
-	// Hydration-safety rationale lives with the helper.
-	const formIds = createFormIds('ed-link');
-	const urlId = $derived(formIds.id('url'));
-	const textId = $derived(formIds.id('text'));
-	const errId = $derived(formIds.id('err'));
-	const actionErrId = $derived(formIds.id('actionerr'));
+	const uid = $props.id();
+	const urlId = `ed-link-${uid}-url`;
+	const textId = `ed-link-${uid}-text`;
+	const errId = `ed-link-${uid}-err`;
+	const actionErrId = `ed-link-${uid}-actionerr`;
 	// Two answers, not two spellings of one: `typed` asks whether ANYTHING was
 	// typed (empty and blocked get different copy and opposite behaviour, so it
 	// must not normalize), `openHref` is `safeRenderableHrefOrNull`, the module's
@@ -104,7 +97,7 @@
 	 * surface in the module offers (`FindPanel`'s `controlName` is the sibling).
 	 * Read during render, so a host swap lands without remounting the form. */
 	const controlName = (id: LinkFormLabelId): string =>
-		hostLabel(labels?.linkFormControls, LINK_FORM_LABELS, id);
+		hostLabel(hostLabels()?.linkFormControls, LINK_FORM_LABELS, id);
 
 	/** Retire the ACTION errors: the form reports one outcome at a time, and the
 	 * next thing the user does supersedes the last. Both fields clear these (a

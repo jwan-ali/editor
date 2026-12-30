@@ -281,12 +281,6 @@ function reportContentError(message: string, onError?: (message: string) => void
   });
 }
 
-function currentChangeHandler(
-  deps: EditorInstanceDeps,
-): ((handle: EditorHandle) => void) | undefined {
-  return deps.getOnChange?.();
-}
-
 /**
  * The host's quiet period, clamped to something a timer can honour.
  *
@@ -298,12 +292,6 @@ function updateDebounceMs(deps: EditorInstanceDeps): number {
   const raw = deps.getChangeDebounceMs?.() ?? 0;
   if (!Number.isFinite(raw) || raw <= 0) return 0;
   return Math.min(Math.floor(raw), UPDATE_DEBOUNCE_MAX_MS);
-}
-
-function currentContentErrorHandler(
-  deps: EditorInstanceDeps,
-): ((message: string) => void) | undefined {
-  return deps.getOnContentError?.();
 }
 
 /**
@@ -595,7 +583,7 @@ function buildEditorOptions(
       // the handler between the transaction and the delivery, and the
       // contract is that presence is not snapshotted at mount.
       const deliver = () => {
-        const fn = currentChangeHandler(deps);
+        const fn = deps.getOnChange?.();
         // A delivery still queued when a refusal emptied the document.
         if (!fn || stored.held !== null) return;
         callHostCallback("onchange handler", () => fn(handle));
@@ -1071,7 +1059,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
         reportDegradation("stored content could not be loaded.", fault);
         if (!DEV) console.error("Editor: stored content could not be loaded.", fault);
       }
-      reportContentError(message, currentContentErrorHandler(deps));
+      reportContentError(message, deps.getOnContentError?.());
     },
     onLockChange: (locked) => {
       applySurface();
@@ -1295,7 +1283,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     // The toolbar trigger anchors edit mode; wrapEl covers readonly (no
     // trigger) and the degenerate null — an unanchored panel would render
     // at the viewport default instead of near the editor.
-    find.open(deps.getReadonly() ? wrapEl : (panel.getFindTrigger() ?? wrapEl));
+    find.open(deps.getReadonly() ? wrapEl : (panel.getTrigger("find") ?? wrapEl));
   }
 
   // The listeners depend on the mode, so `sync` replaces them as a set.

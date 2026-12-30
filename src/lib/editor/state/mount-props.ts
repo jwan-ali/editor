@@ -26,14 +26,6 @@ type MountOnlyGuard = {
   check: () => void;
 };
 
-/** Type-level only: `names` must name every prop of `Props`. An annotation on the
- * destructure proves one direction of the props sync; passing the same names here
- * makes the other direction a call-site error. The empty body is deliberate — a real
- * argument expression is what makes the compiler check it. */
-export function assertPropsCovered<Props>(names: Record<keyof Props, unknown>): void {
-  void names;
-}
-
 /** The guard over a set of mount-read props. `props` is a record so the KEY is the
  * prop's name and the VALUE is the whole story about it; the value type is per prop. */
 export function createMountOnlyGuard<T extends Record<string, unknown>>(props: {

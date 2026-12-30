@@ -257,19 +257,14 @@ export function createFindState(opts: {
    * user had typed the missing paren. A `$derived` because the panel reads it
    * five times per render and it compiles the pattern.
    */
-  /** The bar’s pattern verdict, derived once: the hint’s state and the
-   * “too long” sentence answer two questions from one compile. */
-  const patternVerdict = $derived.by(() => ({
-    tooLong: isPatternTooLong(findTerm, findRegex),
-    shown:
-      refusalDescribes(regexToggleRefusal, findTerm, findCaseSensitive) ||
+  const patternErrorShown = $derived(
+    refusalDescribes(regexToggleRefusal, findTerm, findCaseSensitive) ||
       isInvalidRegex(findTerm, findRegex) ||
       verdictDescribes(patternErrorInput, findTerm, findRegex),
-  }));
-  const patternErrorShown = $derived(patternVerdict.shown);
+  );
   /** Whether the shown refusal is the size ceiling, so the panel can say "too
    * long" rather than "invalid". */
-  const findPatternTooLong = $derived(patternVerdict.tooLong);
+  const findPatternTooLong = $derived(isPatternTooLong(findTerm, findRegex));
 
   /** Whether a pattern-error record describes this `(term, useRegex)` pair — the
    * ONE answer to "is this verdict current?", read by both the retirement in

@@ -145,6 +145,10 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Breaking
 
+- `@ja/editor/internals` no longer exports `createFormIds`. In a component, use Svelte's
+  `$props.id()`.
+- The panel store (`createPanelState`, and the `panel` of `createEditorShellState`, both from
+  `internals`) no longer has `getFindTrigger()`. Use `getTrigger('find')`.
 - The `@tiptap/*` dependencies start at `3.35.3` (`@tiptap/extension-find-and-replace` is exactly
   `3.35.3`), which has the fixes for GHSA-j95f-988m-3j2f and GHSA-cp6q-959q-f8rh. An app that
   installs or overrides `@tiptap/*` itself moves every one of them to `3.35.3` or later. The

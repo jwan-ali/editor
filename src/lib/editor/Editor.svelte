@@ -27,10 +27,7 @@
 	} from './state/defer';
 	import { track } from './state/track';
 	import { createEditorShellState } from './state/shell';
-	import {
-		assertPropsCovered,
-		createMountOnlyGuard
-	} from './state/mount-props';
+	import { createMountOnlyGuard } from './state/mount-props';
 	import { chromeHeightPx, resolveContentCap } from './placement';
 	import { observeSize } from './menu-dom';
 	import { createUploadState } from './state/upload.svelte';
@@ -68,92 +65,18 @@
 	import './editor.css';
 	import type { EditorProps } from './types';
 
-	// The `: EditorProps` annotation below is HALF a structural sync with types.ts:
-	// it checks that every name destructured here exists on the type, not that
-	// every prop on the type is destructured here. `EditorProps` is all-optional, so
-	// the reverse direction needs the explicit check under the destructure.
-	// There is deliberately no `<script module>` re-exporting the two types:
-	// every consumer reads them from the barrel. See
-	// docs/details/editor-public-surface.md.
-	let {
-		initialValue = '',
-		readonly = false,
-		disabled = false,
-		id,
-		name,
-		required = false,
-		'aria-describedby': ariaDescribedby,
-		'aria-invalid': ariaInvalid,
-		class: className,
-		'aria-label': ariaLabel,
-		'aria-labelledby': ariaLabelledby,
-		onready,
-		onchange,
-		changeDebounceMs = 0,
-		onfindopenchange,
-		oncontenterror,
-		onuploadingchange,
-		uploadImage,
-		uploadUrl,
-		labels,
-		menus = editorMenus,
-		actions: hostActions,
-		slashCommands,
-		placeholder,
-		maxImageBytes,
-		headerHeight,
-		contentMaxHeight,
-		onfocus,
-		onblur,
-		autofocus = false,
-		...rest
-	}: EditorProps = $props();
+	// Read as `props.x`, so each read is live and no prop is listed twice. The two
+	// aliases are the ones read all over. There is deliberately no `<script module>`
+	// re-exporting the types: see docs/details/editor-public-surface.md.
+	const props: EditorProps = $props();
+	const readonly = $derived(props.readonly ?? false);
+	const labels = $derived(props.labels);
 
-	// The other half of the `EditorProps` sync: every prop the type declares must be
-	// named here. `untrack` because this is a list of NAMES — reading a prop in
-	// the component body would otherwise be the `state_referenced_locally` shape.
-	// `assertPropsCovered` is the check: a prop added to the type and not named in
-	// this object is a compile error at this call.
-	assertPropsCovered<EditorProps>(
-		untrack(() => ({
-			initialValue,
-			readonly,
-			disabled,
-			id,
-			name,
-			required,
-			'aria-describedby': ariaDescribedby,
-			'aria-invalid': ariaInvalid,
-			class: className,
-			'aria-label': ariaLabel,
-			'aria-labelledby': ariaLabelledby,
-			onready,
-			onchange,
-			changeDebounceMs,
-			onfindopenchange,
-			oncontenterror,
-			onuploadingchange,
-			uploadImage,
-			uploadUrl,
-			labels,
-			menus,
-			actions: hostActions,
-			slashCommands,
-			placeholder,
-			maxImageBytes,
-			headerHeight,
-			contentMaxHeight,
-			onfocus,
-			onblur,
-			autofocus
-		}))
-	);
-
-	const mountInitialValue = untrack(() => initialValue ?? '');
-	let autofocusPending = untrack(() => autofocus);
+	const mountInitialValue = untrack(() => props.initialValue ?? '');
+	let autofocusPending = untrack(() => props.autofocus ?? false);
 
 	const dataAttributes = $derived(
-		Object.fromEntries(Object.entries(rest).filter(([key]) => key.startsWith('data-')))
+		Object.fromEntries(Object.entries(props).filter(([key]) => key.startsWith('data-')))
 	);
 
 	// Typed optional so the mount wiring's null path (`!containerEl`) is honest
@@ -189,18 +112,18 @@
 	// `uploadUrl` is read at CALL time, so a live swap is honored by uploads
 	// started after it.
 	const doUpload = $derived(
-		uploadImage ??
+		props.uploadImage ??
 			((file: File, signal?: AbortSignal, onProgress?: (p: UploadProgress) => void) =>
 				uploadImageFileWith(
 					file,
-					uploadUrl ?? '',
-					{ signal, onProgress, maxBytes: maxImageBytes },
+					props.uploadUrl ?? '',
+					{ signal, onProgress, maxBytes: props.maxImageBytes },
 					messages
 				))
 	);
 
 	// With neither prop there is nowhere to send a file, so Image is not offered.
-	const canUploadImage = $derived(Boolean(uploadImage || uploadUrl));
+	const canUploadImage = $derived(Boolean(props.uploadImage || props.uploadUrl));
 
 	// The mount's failure as ONE value: `null` is "no failure", and the object
 	// carries the message the Retry row shows. Two fields (`mountFailed` beside a
@@ -242,7 +165,7 @@
 	// A surrounding `<fieldset disabled>` counts as the `disabled` prop: see the watcher.
 	let probeEl = $state<HTMLInputElement | undefined>();
 	let fieldsetDisabled = $state(false);
-	const isDisabled = $derived(disabled || fieldsetDisabled);
+	const isDisabled = $derived((props.disabled ?? false) || fieldsetDisabled);
 	$effect(() => {
 		const el = probeEl;
 		if (el) return watchFieldsetDisabled(el, (value) => (fieldsetDisabled = value));
@@ -265,7 +188,7 @@
 				onEnter: () =>
 					untrack(() => {
 						const current = instance;
-						if (current) callHostCallback('onfocus handler', () => onfocus?.(current.handle));
+						if (current) callHostCallback('onfocus handler', () => props.onfocus?.(current.handle));
 						return current !== null;
 					}),
 				onLeave: () =>
@@ -273,14 +196,15 @@
 						const current = instance;
 						if (!current) return;
 						current.flush();
-						callHostCallback('onblur handler', () => onblur?.(current.handle));
+						callHostCallback('onblur handler', () => props.onblur?.(current.handle));
 					})
 			})
 		);
 	});
 	// Disabled opens nothing: hover, press, context key and table handles all gate on this.
 	const activeMenus = $derived.by(() => {
-		const own = hostActions?.length ? withHostActions(menus, hostActions) : menus;
+		const menus = props.menus ?? editorMenus;
+		const own = props.actions?.length ? withHostActions(menus, props.actions) : menus;
 		return isDisabled ? { ...own, enabled: false } : own;
 	});
 	let toolbarEl: HTMLDivElement | null = $state(null);
@@ -308,7 +232,7 @@
 	//
 	// Declared before the shell for the CSS var; an eager read of the prop in the
 	// shell options would be the `state_referenced_locally` shape.
-	const chromeHeight = $derived(chromeHeightPx(headerHeight));
+	const chromeHeight = $derived(chromeHeightPx(props.headerHeight));
 
 	// One shell holds panel + toolbar + find + bubble + caretTick + tooltip +
 	// tableGrid, the palette map and the shared editor actions. Only the DOM
@@ -325,10 +249,10 @@
 		// The RAW prop: `chromeHeightPx` runs once, in the panel's `headerH`.
 		// `?? 0` only satisfies the getter's number type — an invalid value still
 		// reaches the clamp, which is what refuses it.
-		getHeaderHeight: () => headerHeight ?? 0,
+		getHeaderHeight: () => props.headerHeight ?? 0,
 		getContainerEl,
 		getWrapEl,
-		onFindOpen: (open) => onfindopenchange?.(open),
+		onFindOpen: (open) => props.onfindopenchange?.(open),
 		getLabels: () => labels,
 		messages
 	});
@@ -351,7 +275,7 @@
 		// AFTER an upload started does not retarget the in-flight one, because the
 		// progress closure is bound per attempt inside the state.
 		doUpload: (file, signal, onProgress) => doUpload(file, signal, onProgress),
-		getMaxBytes: () => maxImageBytes,
+		getMaxBytes: () => props.maxImageBytes,
 		getWrapEl,
 		messages
 	});
@@ -385,7 +309,7 @@
 	// ABOVE ITS READERS: both effects below guard on it (`null` disables the
 	// scroll observers), and a derived read before its declaration is a TDZ error
 	// the moment an effect flushes synchronously during init.
-	const contentCapResolution = $derived(resolveContentCap(contentMaxHeight));
+	const contentCapResolution = $derived(resolveContentCap(props.contentMaxHeight));
 	const contentCap = $derived(contentCapResolution.cap);
 
 	// The `.ed-scrollmore` hint. Created AFTER `contentCap` (above), the one value its
@@ -440,7 +364,7 @@
 	const reportUploading = (uploading: boolean) => {
 		if (uploading === reportedUploading) return;
 		reportedUploading = uploading;
-		callHostCallback('onuploadingchange handler', () => onuploadingchange?.(uploading));
+		callHostCallback('onuploadingchange handler', () => props.onuploadingchange?.(uploading));
 	};
 	$effect(() => {
 		const uploading = uploadState.imageUploading;
@@ -496,7 +420,7 @@
 	const mountOnlyGuard = createMountOnlyGuard({
 		initialValue: {
 			snapshot: mountInitialValue,
-			live: () => initialValue ?? '',
+			live: () => props.initialValue ?? '',
 			message:
 				'`initialValue` is read once at mount. Changing it after mount has no effect — drive updates via `EditorHandle.setValue` instead.'
 		}
@@ -507,15 +431,15 @@
 	$effect(() => {
 		track(readonly);
 		track(isDisabled);
-		track(id);
-		track(required);
-		track(ariaDescribedby);
+		track(props.id);
+		track(props.required);
+		track(props['aria-describedby']);
 		track(messages.editorLabel);
 		track(labels?.codeBlock);
-		track(ariaInvalid);
-		track(ariaLabel);
-		track(ariaLabelledby);
-		track(placeholder);
+		track(props['aria-invalid']);
+		track(props['aria-label']);
+		track(props['aria-labelledby']);
+		track(props.placeholder);
 		track(labels?.emptyDocument);
 		const current = instance;
 		untrack(() => current?.sync());
@@ -526,17 +450,17 @@
 	// Listening on the root, not the form, follows an editor that is moved.
 	$effect(() => {
 		const el = wrapEl;
-		if (!el || !name) return;
+		if (!el || !props.name) return;
 		const listeners = new AbortController();
 		el.getRootNode().addEventListener(
 			'formdata',
 			(event) => {
 				// The probe is read here because the watcher hears of a fieldset a microtask late.
-				const off = disabled || probeEl?.matches(':disabled');
-				if (off || !name || event.target !== el.closest('form')) return;
+				const off = props.disabled || probeEl?.matches(':disabled');
+				if (off || !props.name || event.target !== el.closest('form')) return;
 				// Before the editor exists there is only what the host passed in, unchanged.
 				(event as FormDataEvent).formData.append(
-					name,
+					props.name,
 					instance ? instance.handle.getValue() : mountInitialValue
 				);
 			},
@@ -572,7 +496,7 @@
 		warnedContentCap = true;
 		// The seam, not a bare console call — see `checkUpdateCost`.
 		reportDegradation(
-			`contentMaxHeight ("${contentMaxHeight}") is not a usable size cap — the editor keeps its default scroll clamp.`
+			`contentMaxHeight ("${props.contentMaxHeight}") is not a usable size cap — the editor keeps its default scroll clamp.`
 		);
 	});
 
@@ -601,23 +525,26 @@
 				initialValue: mountInitialValue,
 				getReadonly: () => readonly,
 				getDisabled: () => isDisabled,
-				getHints: () => ({ placeholder, emptyDocument: labels?.emptyDocument }),
+				getHints: () => ({
+					placeholder: props.placeholder,
+					emptyDocument: labels?.emptyDocument
+				}),
 				messages,
 				getLabelsContext: () => labelsContext,
 				getSurface: () => ({
-					id,
-					ariaLabel,
-					ariaLabelledby,
-					ariaDescribedby,
-					ariaInvalid,
-					required,
+					id: props.id,
+					ariaLabel: props['aria-label'],
+					ariaLabelledby: props['aria-labelledby'],
+					ariaDescribedby: props['aria-describedby'],
+					ariaInvalid: props['aria-invalid'],
+					required: props.required ?? false,
 					tabExitHintId,
 					shortcutsHintId
 				}),
 				// Deferred: a removed editor blurs while Svelte is updating, where a write throws.
 				onTabStuck: (stuck) => queueMicrotask(() => (tabStuck = stuck)),
 				getMenus: () => activeMenus,
-				getSlashCommands: () => slashCommands,
+				getSlashCommands: () => props.slashCommands,
 				canUploadImage: () => canUploadImage,
 				containerEl,
 				wrapEl,
@@ -649,18 +576,16 @@
 				markdownOffer,
 				pickImage: (beforeUpload) => uploadState.pickImage(beforeUpload),
 				isAlive: () => epoch === mountEpoch,
-				getOnChange: () => (onchange ? (handle) => onchange?.(handle) : undefined),
+				getOnChange: () => props.onchange,
 				onLeaveEdit: abandonUploads,
 				// LIVE, like every other optional prop the instance reads per event:
 				// a host that raises the debounce while the editor is mounted gets it
 				// on the next transaction, and the default 0 keeps the existing
 				// per-frame behaviour byte-for-byte.
-				getChangeDebounceMs: () => changeDebounceMs,
-				onReady: (handle) => {
-					onready?.(handle);
-				},
+				getChangeDebounceMs: () => props.changeDebounceMs ?? 0,
+				onReady: (handle) => props.onready?.(handle),
 				showImageStatus: (message) => showImageStatus(message),
-				getOnContentError: () => oncontenterror,
+				getOnContentError: () => props.oncontenterror,
 				onLockChange: (locked) => (contentLocked = locked)
 			})
 				.then((inst) => {
@@ -724,7 +649,7 @@
 <div
 	{...dataAttributes}
 	bind:this={wrapEl}
-	class="tiptap-wrap {readonly ? 'tiptap-view' : 'tiptap-edit'} {className ?? ''}"
+	class="tiptap-wrap {readonly ? 'tiptap-view' : 'tiptap-edit'} {props.class ?? ''}"
 	class:is-disabled={isDisabled}
 	tabindex="-1"
 	style:--ed-header-h={chromeHeight + 'px'}
@@ -748,14 +673,11 @@
 			imageUploading={uploadState.imageUploading}
 			{ready}
 			disabled={isDisabled}
-			label={labels?.toolbar}
-			{labels}
 			bind:element={toolbarEl}
 		/>
 
 		<ImageStatusRow
 			upload={uploadState}
-			{labels}
 			onRetry={retryImageUpload}
 			onCancel={cancelImageUpload}
 			onDismiss={dismissImageStatus}
@@ -775,7 +697,6 @@
 			{withEditor}
 			editor={instance?.editor ?? null}
 			menus={activeMenus}
-			{labels}
 			{palettes}
 		/>
 	{/if}
@@ -793,7 +714,6 @@
 		{bubble}
 		{palettes}
 		{withEditor}
-		{labels}
 		readonly={viewOnly}
 	/>
 
@@ -851,7 +771,6 @@
 			editor={instance?.editor ?? null}
 			runAction={runContextAction}
 			menus={activeMenus}
-			{labels}
 			{getContainerEl}
 			announce={shell.announceBand}
 		/>
@@ -861,7 +780,6 @@
 			editor={instance?.editor ?? null}
 			runAction={runContextAction}
 			menus={activeMenus}
-			{labels}
 			{getContainerEl}
 			announce={shell.announceBand}
 		/>

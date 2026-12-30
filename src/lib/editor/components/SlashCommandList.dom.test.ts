@@ -335,10 +335,7 @@ describe("a command description is announced once, as the description", () => {
       onSelect: vi.fn(),
     } as unknown as SlashCommandPopupState;
     const instance = mount(SlashCommandList, { target: document.body, props: { popup: state } });
-    // The rows' description ids come from `createFormIds`, which allocates in
-    // `onMount` rather than at init so the server HTML and the first client
-    // render agree (see `state/form-ids.svelte.ts`). One flush later they are
-    // there, which is when every test below must look.
+    // Effects flush one tick after mount.
     await tick();
     return { instance, items: [...document.querySelectorAll<HTMLElement>(".sc-item")] };
   }

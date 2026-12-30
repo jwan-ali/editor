@@ -9,7 +9,6 @@
 // docs/details/editor-tables.md §The gesture's transport.
 
 import type { Editor } from "@tiptap/core";
-import {} from "../constants";
 import { DRAG_THRESHOLD_PX } from "../placement";
 import {
   bandCount,

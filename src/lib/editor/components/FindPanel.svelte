@@ -16,7 +16,6 @@
 	import type { FindState } from '../state/find.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import { isComposing } from '../roving';
-	import { createFormIds } from '../state/form-ids.svelte';
 	import TextField from './TextField.svelte';
 	import {
 		BUTTON_PROPS,
@@ -25,50 +24,35 @@
 		hostLabel,
 		PLAIN_TEXT_INPUT_ATTRS
 	} from '../constants';
-	import type { EditorLabels, FindControlLabelId } from '../types';
+	import type { FindControlLabelId } from '../types';
 	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import IconToggle from './IconToggle.svelte';
 	import { useLabels } from '../labels-context';
-	const { messages } = useLabels();
+	const { labels: hostLabels, messages } = useLabels();
 
 	let {
 		panel,
 		find,
 		readonly,
-		closeFindBar,
-		label = FIND_PANEL_LABEL,
-		labels
+		closeFindBar
 	}: {
 		panel: PanelState;
 		find: FindState;
 		readonly: boolean;
 		closeFindBar: () => void;
-		/** The dialog's accessible name (`EditorProps.labels.find`). */
-		label?: string;
-		/** The bar's CONTROL names and placeholders
-		 * (`EditorProps.labels.findControls`). */
-		labels?: EditorLabels;
 	} = $props();
-	// Component scope, never inside a `$derived`: `createFormIds` allocates
-	// `$state` and registers an `onMount`, so a derived calling it re-registered
-	// the hook on every evaluation and returned ids that were never wired. One
-	// allocator per panel, so a field's `id`, its label and the `errorId` its
-	// `aria-describedby` names cannot come from two generators. See
-	// `state/form-ids.svelte.ts`.
-	const formIds = createFormIds('ed-find');
-	// Two field ids: `TextField` renders the `<label for>` that pairs with each.
-	const inputId = $derived(formIds.id('input'));
-	const replaceInputId = $derived(formIds.id('replace-input'));
-	const errorId = $derived(formIds.id('error'));
-	// The fold's target, from the same allocator: the chevron's `aria-controls`
-	// cannot point at an id another generator owns.
-	const replaceRowId = $derived(formIds.id('replace-row'));
+	const uid = $props.id();
+	const label = $derived(hostLabels()?.find ?? FIND_PANEL_LABEL);
+	const inputId = `ed-find-${uid}-input`;
+	const replaceInputId = `ed-find-${uid}-replace-input`;
+	const errorId = `ed-find-${uid}-error`;
+	const replaceRowId = `ed-find-${uid}-replace-row`;
 
 	/** One control's name — the host override for the key, else the module
 	 * default; read during render like every other optional prop. */
 	const controlName = (id: FindControlLabelId): string =>
-		hostLabel(labels?.findControls, FIND_CONTROL_LABELS, id);
+		hostLabel(hostLabels()?.findControls, FIND_CONTROL_LABELS, id);
 
 	/** The counter's text: the numbers come from the store, the miss WORD from the
 	 * control table (the store holds no labels). `idle`, `pending` and `error`
@@ -219,7 +203,7 @@
 		     debounced commit lands. -->
 		<LiveRegion message={spokenCount} />
 	</div>
-	<!-- Per-instance id from `createFormIds`; the alert names it, the count region stays empty. -->
+	<!-- Per-instance id from `$props.id()`; the alert names it, the count region stays empty. -->
 	{#if find.findPatternUnusable}
 		<!-- Two sentences: an over-long pattern is never compiled, so "invalid"
 		     would be a false claim. -->

@@ -42,7 +42,6 @@
 	} from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import type { PaletteConfig } from '../state/shell';
-	import type { EditorLabels } from '../types';
 	import {
 		BUBBLE_ACTIONS_LABEL,
 		IMAGE_FORM_GROUP_LABEL,
@@ -90,7 +89,6 @@
 		withEditor,
 		editor = null,
 		menus = editorMenus,
-		labels,
 		palettes
 	}: {
 		/** The selection/link/image bubble store. */
@@ -105,9 +103,6 @@
 		 */
 		editor?: Editor | null;
 		menus?: EditorMenusConfig;
-		/** Accessible-name overrides (`EditorProps.labels`) for this surface's four
-		 * names: the action row, the link preview and the two forms. */
-		labels?: EditorLabels;
 		/** The palette table from the shell — the same one the toolbar's triggers
 		 * open, so the bubble's `ctx*` slots and its icons cannot describe a
 		 * different set of palettes from the toolbar's. */
@@ -240,12 +235,12 @@
 	// override here, the shipped English in `constants.ts` beside the module's
 	// other user-facing text. Locals rather than `??` chains inside the ladder,
 	// so each branch keeps the one-line shape the fence reads.
-	const imageLabel = $derived(labels?.imageForm ?? IMAGE_FORM_LABEL);
-	const imageGroup = $derived(labels?.imageFormGroup ?? IMAGE_FORM_GROUP_LABEL);
-	const linkLabel = $derived(labels?.linkForm ?? LINK_FORM_LABEL);
-	const linkGroup = $derived(labels?.linkFormGroup ?? LINK_FORM_GROUP_LABEL);
-	const previewLabel = $derived(labels?.linkPreview ?? LINK_PREVIEW_LABEL);
-	const actionsLabel = $derived(labels?.bubbleActions ?? BUBBLE_ACTIONS_LABEL);
+	const imageLabel = $derived(hostLabels()?.imageForm ?? IMAGE_FORM_LABEL);
+	const imageGroup = $derived(hostLabels()?.imageFormGroup ?? IMAGE_FORM_GROUP_LABEL);
+	const linkLabel = $derived(hostLabels()?.linkForm ?? LINK_FORM_LABEL);
+	const linkGroup = $derived(hostLabels()?.linkFormGroup ?? LINK_FORM_GROUP_LABEL);
+	const previewLabel = $derived(hostLabels()?.linkPreview ?? LINK_PREVIEW_LABEL);
+	const actionsLabel = $derived(hostLabels()?.bubbleActions ?? BUBBLE_ACTIONS_LABEL);
 	const surface = $derived.by(
 		(): {
 			kind: SurfaceKind;
@@ -741,7 +736,6 @@
 		bind:alt={bubble.contextImageAlt}
 		bind:input={bubble.contextImageAltInput}
 		{withEditor}
-		{labels}
 		onclose={closeImageForm}
 	/>
 {/snippet}
@@ -754,7 +748,6 @@
 		{withEditor}
 		href={liveHref}
 		variant="bubble"
-		{labels}
 		onclose={closeEditForm}
 	/>
 {/snippet}

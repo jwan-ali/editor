@@ -1,10 +1,7 @@
 <script lang="ts">
-	import {
-	} from '../constants';
 	import { isImageUploadingRow } from '../slash-command.svelte';
 	import { scrollItemIntoContainer } from '../placement';
 	import { createTimeout } from '../state/defer';
-	import { createFormIds } from '../state/form-ids.svelte';
 	import LiveRegion from './LiveRegion.svelte';
 	import type { SlashCommandPopupState } from '../slash-command.svelte';
 	// tokens.css only: all styling here is scoped; the editor's shared
@@ -26,20 +23,7 @@
 	let { popup }: { popup: SlashCommandPopupState } = $props();
 	const { messages } = useLabels();
 
-	// Per-instance id prefix for the row descriptions. Needed because the
-	// uploading row's message lives on the row itself (see the live region's
-	// comment) and is only announced if it is programmatically associated — a
-	// visually-present `<span>` inside a button is not part of that button's
-	// accessible description. Two editors on one page can both mount this popup,
-	// so the ids cannot be bare indices.
-	//
-	// `createFormIds`, like every other component in the module: being mounted
-	// with `mount()` instead of from a template does not remove this component's
-	// lifecycle — `onMount` still runs — and the helper is what makes the ids
-	// SSR/first-render safe (null until mount) rather than allocating at init.
-	// `nextFormUid` stays for the surfaces that are NOT components
-	// (`code-block-highlight.ts`).
-	const rowIds = createFormIds('sc-desc');
+	const uid = $props.id();
 
 	// The popup is a fixed-height list (max-height + overflow-y-auto); without
 	// this, arrow keys can move the active item out of view on short viewports.
@@ -187,7 +171,7 @@
 				<!-- ONE id per row, read by the attribute and the span both: the two
 				     are the same value, and spelling the expression twice made that a
 				     promise the two call sites have to keep. -->
-				{@const rowId = rowIds.id(String(i))}
+				{@const rowId = `sc-desc-${uid}-${i}`}
 				{@const description = uploadingRow ? messages.uploadingImage : item.description}
 				<!-- Hover highlights visually only (selectedIndex): the live region
 				     and the scroll effect follow announcedIndex (keyboard selection)

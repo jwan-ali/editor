@@ -22,7 +22,6 @@
 		CELL_ACTIONS_LABEL,
 		CELL_HANDLE_LABELS
 	} from '../constants';
-	import type { EditorLabels } from '../types';
 	import { createTableBubble } from '../state/table-bubble.svelte';
 	import { track } from '../state/track';
 	import { makeEditorSeam } from '../panel-focus';
@@ -41,21 +40,20 @@
 		editor = null,
 		runAction,
 		menus = editorMenus,
-		labels,
 		getContainerEl,
 		announce
 	}: {
 		editor?: Editor | null;
 		runAction: (id: string) => void | boolean | Promise<boolean>;
 		menus?: EditorMenusConfig;
-		labels?: EditorLabels;
 		getContainerEl?: () => HTMLElement | null | undefined;
 		announce: (message: string) => void;
 	} = $props();
 
 	const { activeEditor, focusDocument } = makeEditorSeam(() => editor);
 
-	const bubble = createTableBubble({ idPrefix: 'ed-cellbubble', getEditor: activeEditor });
+	const uid = $props.id();
+	const bubble = createTableBubble({ id: `ed-cellbubble-${uid}`, getEditor: activeEditor });
 	onDestroy(bubble.destroy);
 	const alive = createLatch();
 	onDestroy(() => alive.close());
@@ -220,10 +218,10 @@
 	}
 
 	const handleLabel = $derived(
-		target ? (labels?.cellHandle?.[target.arm] ?? CELL_HANDLE_LABELS[target.arm]) : ''
+		target ? (hostLabels()?.cellHandle?.[target.arm] ?? CELL_HANDLE_LABELS[target.arm]) : ''
 	);
 	const actionLabel = (arm: 'merge' | 'split', fallback: string) =>
-		labels?.cellAction?.[arm] ?? CELL_ACTION_LABELS[arm] ?? fallback;
+		hostLabels()?.cellAction?.[arm] ?? CELL_ACTION_LABELS[arm] ?? fallback;
 </script>
 
 <svelte:document
@@ -259,7 +257,7 @@
 	{@const arm = target.arm}
 	<TableBubble
 		{bubble}
-		label={labels?.cellActions ?? CELL_ACTIONS_LABEL}
+		label={hostLabels()?.cellActions ?? CELL_ACTIONS_LABEL}
 		onclose={bubble.close}
 		{focusDocument}
 	>

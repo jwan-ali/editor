@@ -26,9 +26,9 @@
 		RemoveFormatting,
 		Undo2
 	} from '@lucide/svelte';
-	import { ARIA_HASPOPUP, type MenuId, type PanelState } from '../state/panel.svelte';
+	import { menuPanelRole, type MenuId, type PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
-	import type { EditorLabels, ToolbarActionLabelId } from '../types';
+	import type { ToolbarActionLabelId } from '../types';
 	import { SHORTCUTS, ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
 	import {
 		ROVE_BUTTON_SELECTOR,
@@ -52,7 +52,7 @@
 	import { composedElementFromEvent, focusedChain } from '../menu-dom';
 	import { toolbarTabStop } from '../toolbar-tab-stop';
 	import { useLabels } from '../labels-context';
-	const { messages } = useLabels();
+	const { labels: hostLabels, messages } = useLabels();
 
 	// The bar's axis, named once so `toolbarKeys` and the container's
 	// `aria-orientation` below are visibly the same decision rather than two that
@@ -67,8 +67,6 @@
 		imageUploading,
 		ready,
 		disabled = false,
-		label = EDITOR_TOOLBAR_LABEL,
-		labels,
 		element = $bindable<HTMLDivElement | null>(null)
 	}: {
 		panel: PanelState;
@@ -83,19 +81,6 @@
 		ready: boolean;
 		/** The editor's `disabled`: the bar stays in view, inert. */
 		disabled?: boolean;
-		/** The toolbar's accessible name (`EditorProps.labels.toolbar`). A prop
-		 * rather than a constant because two editors on one page are otherwise
-		 * two identically-named toolbars, and because a localised host cannot
-		 * reach a literal here. */
-		label?: string;
-		/**
-		 * The two SURFACE names this bar folds into a trigger's name
-		 * (`blockType`, `align`) — plus, through `act()` below,
-		 * `labels.toolbarActions`, which is the bar's CONTROL names. A trigger that
-		 * owns a panel carries that panel's name, so the host override reaches both,
-		 * and a panel is never named differently from the control that opens it.
-		 */
-		labels?: EditorLabels;
 		element?: HTMLDivElement | null;
 	} = $props();
 
@@ -172,8 +157,9 @@
 	// panel it owns (including the composed `"<name>: <value>"` label) read one
 	// source. Before this the bar hard-coded them and a host renaming
 	// `labels.blockType` renamed the dialog while its trigger stayed English.
-	const blockTypeLabel = $derived(labels?.blockType ?? BLOCK_TYPE_LABEL);
-	const alignLabel = $derived(labels?.align ?? ALIGN_LABEL);
+	const label = $derived(hostLabels()?.toolbar ?? EDITOR_TOOLBAR_LABEL);
+	const blockTypeLabel = $derived(hostLabels()?.blockType ?? BLOCK_TYPE_LABEL);
+	const alignLabel = $derived(hostLabels()?.align ?? ALIGN_LABEL);
 
 	// The bar's CONTROL names, from the host's `labels.toolbarActions` — the half
 	// of the seam the two SURFACE keys above never covered, which is why a host
@@ -181,7 +167,7 @@
 	// it. Read during render, so a post-mount `labels` swap reaches the buttons
 	// like every other optional prop.
 	const act = (id: ToolbarActionLabelId): string =>
-		hostLabel(labels?.toolbarActions, TOOLBAR_ACTION_LABELS, id);
+		hostLabel(hostLabels()?.toolbarActions, TOOLBAR_ACTION_LABELS, id);
 
 	// Shortcut text, formatted ONCE per platform state rather than per render.
 	// The toolbar re-renders on every caret tick, and a per-render `kbShortcut`
@@ -461,7 +447,7 @@
 	     (TableGrid root) all render role="dialog" — the table's inner grid is
 	     a group, but the popup root carrying the label is the dialog. Those two
 	     pass the default, and the two `MenuPanel` triggers below pass
-	     `ARIA_HASPOPUP(<its own item count>)`, so the promise and the panel
+	     `menuPanelRole(<its own item count>)`, so the promise and the panel
 	     cannot disagree. -->
 	<PanelTrigger
 		{panel}
@@ -543,7 +529,7 @@
 		children: blockTypeChildren,
 		extraClass: 'ed-trig--label',
 		accessibleLabel: `${blockTypeLabel}: ${toolbar.currentBlock.label}`,
-		haspopup: ARIA_HASPOPUP(toolbar.blockTypeItems.length)
+		haspopup: menuPanelRole(toolbar.blockTypeItems.length)
 	})}
 	{@render toolButton({
 		Icon: Bold,
@@ -621,7 +607,7 @@
 		children: alignChildren,
 		extraClass: 'ed-trig--label',
 		accessibleLabel: `${alignLabel}: ${toolbar.currentAlign.label}`,
-		haspopup: ARIA_HASPOPUP(toolbar.alignItems.length)
+		haspopup: menuPanelRole(toolbar.alignItems.length)
 	})}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton({

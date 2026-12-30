@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
 	import { panelIsDialog, type PanelState } from '../state/panel.svelte';
-	import { createFormIds } from '../state/form-ids.svelte';
 	import { asNode, isContainingShadowHost, setAriaControls } from '../menu-dom';
 	import { focusPanelOnOpen } from '../panel-focus';
 	import { track } from '../state/track';
@@ -71,7 +70,8 @@
 	// this panel. Hydration-safe: null until mount, so the attribute is simply
 	// omitted on the server and the first client render. Two editors on one page
 	// cannot collide.
-	const ids = createFormIds('ed-panel');
+	const uid = $props.id();
+	const id = `ed-panel-${uid}`;
 
 	// `aria-expanded` on the trigger says it owns a popup; `aria-controls` is
 	// what NAMES it, and it has to be written from here — this is the only place
@@ -79,13 +79,11 @@
 	// trigger families (toolbar dropdowns, the bubble's ctx palettes, the table
 	// grid's) get the pair from one implementation.
 	//
-	// An effect, not a read at mount: `createFormIds` allocates in `onMount`, so
-	// the id does not exist yet when the element first renders — reading it in
-	// `panelAction` silently wired nothing. The RETURNED release is this run's
+	// The RETURNED release is this run's
 	// cleanup, so a slot swap cannot leave the previous trigger with a stale
 	// token or strip the one its replacement just wrote.
 	$effect(() => {
-		const release = setAriaControls(panel.openTriggerEl, ids.uid);
+		const release = setAriaControls(panel.openTriggerEl, id);
 		return release;
 	});
 
@@ -173,7 +171,7 @@
 	class="ed-panel ui-raised-fields {extraClass}"
 	{role}
 	aria-label={label}
-	id={ids.uid ?? undefined}
+	{id}
 	tabindex="-1"
 	use:panel.panelAction
 	onkeydown={onkeydown ?? panelKeys}

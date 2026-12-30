@@ -163,8 +163,7 @@ control added to the row later is covered without being added to the test.
 `FormShell.svelte` is the skeleton both of the module's inline forms share: a `novalidate` form
 with a `preventDefault` submit, a per-control `escapeToClose`, a `role="alert"` error paragraph
 wired to an id the invalid control points `aria-describedby` at, a `.ed-form-row` holding the
-action row, and an `ed-sr-only` label per field paired with an `aria-label` that is the pre-mount
-fallback for when the id does not exist yet.
+action row, and an `ed-sr-only` label per field.
 
 **Three things stay with the form that owns them, and the submit handler is the one that
 genuinely differs.** `LinkForm` may fail to apply and must keep the form open with an inline
@@ -172,7 +171,7 @@ error; `ImageForm` writes one attribute and closes. Collapsing that into a prop 
 discriminated-union return, which is a worse shape than the duplication it removes. The labels and
 the field ids belong to the form that knows what its fields are MEANT to be, and the error id is
 passed in for the same reason: `aria-describedby` on a field and the `id` on the paragraph cannot
-come from two `createFormIds` calls.
+come from two different uids.
 
 **The error paragraph is the schedule exception, and it is a consequence of a press.** It mounts
 WITH its message, which is safe here for a reason worth keeping: the announcement and the action
@@ -1007,7 +1006,7 @@ translated dialog label over English fields.
 
 The two editors are not hypothetical: `KbPageForm` mounts the editable editor and a readonly
 preview, and the degradation-sink registry, the readonly `lastReadonlyEditor` arbitration and
-`createFormIds`' per-instance ids all exist for the same reason — module state that is per-EDITOR
+the per-instance DOM ids all exist for the same reason — module state that is per-EDITOR
 must never be per-PAGE.
 
 ### Why a trigger's name may carry its STATE
@@ -1067,12 +1066,7 @@ instead, which is why only Dismiss has a hidden description.
 
 ## Per-instance ids
 
-`state/form-ids.svelte.ts` allocates every `id`/`aria-describedby` target the module
-needs. It must run in `onMount`, never at init: a counter read during render drifts
-across SSR requests on a long-lived server, so the server HTML and the client's first
-render would disagree. The contract is that SSR and the first client render both see
-`null` (the id is omitted and the control keeps a plain `aria-label`), after which each
-mounted instance takes a unique prefix — so co-mounted editors cannot share an id and
-there is no duplicate-id frame. `nextFormUid` is the explicit variant for a surface that
-is not a component (`code-block-highlight.ts`'s language menu), where the caller owns
-uniqueness and the id is passed in rather than allocated.
+Every component takes its `id`/`aria-describedby` targets from `$props.id()` plus a surface
+prefix (`ed-link-${uid}-url`), so the server HTML and hydration agree and co-mounted editors
+cannot share an id. `nextFormUid` (`state/form-ids.ts`) covers the one surface that is not a
+component: `code-block-highlight.ts`'s language menu, which never exists during SSR.

@@ -1656,11 +1656,8 @@ describe("TableHandles.svelte", () => {
   });
 
   it("describes the handle band with the keyboard-reorder instruction", async () => {
-    // The group carries the instruction as a DESCRIPTION, and the id is
-    // allocated post-mount by `createFormIds` — so this is the assertion that
-    // fails when that allocation is read once at init instead of derived: both
-    // attributes then render `undefined` and a fence comparing them to each
-    // other would pass on the tautology.
+    // The group carries the instruction as a DESCRIPTION. Both ids are asserted
+    // to exist, so two `undefined` attributes cannot match each other.
     const m = await mountHandles();
     pointerMove(60, 30);
     await Promise.resolve();

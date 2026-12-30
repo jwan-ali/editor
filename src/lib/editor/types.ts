@@ -299,12 +299,7 @@ export type EditorLabels = {
   messages?: Partial<EditorMessages>;
 };
 
-/** Props of `Editor.svelte`. Kept structurally in sync with its `$props()` destructure.
- *
- * Every field is optional BY CONSTRUCTION: the reverse-direction check
- * (`Editor.svelte#assertPropsCovered`) only bites for names the type DECLARES, so
- * all-optional is what makes the check possible. A required host prop is therefore
- * not expressible here without replacing that mechanism. */
+/** Props of `Editor.svelte`. */
 export type EditorProps = {
   /** Any `data-*` attribute, such as `data-testid`, goes on the editor's outer element. */
   [key: `data-${string}`]: unknown;

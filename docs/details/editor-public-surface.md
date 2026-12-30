@@ -79,8 +79,8 @@ input attribute sets, resolvers and the extension factories are not on it. The f
 `@ja/editor/content`. `./pure` still carries the two timings an app's own button reads.
 
 **The two-step link gate, `safeHrefOrNull`, is NOT on the barrel.** It is on `internals`, along with the
-image-shape pair (`isSafeImageSource`/`isStorableImageSource`) and `createFormIds`, since a host
-rewiring a custom image path or any form surface needs all of them. `SafeLink` is on `internals`
+image-shape pair (`isSafeImageSource`/`isStorableImageSource`), since a host rewiring a custom
+image path needs both. `SafeLink` is on `internals`
 too, because it is a tiptap `Mark` and its `Link` import would pull `@tiptap/core` into the eager
 chunk every host pays for; a host composing its own extension set is rewiring, which is what this
 seam is for.
@@ -170,14 +170,9 @@ duplicated definition is a shared definition not yet written.
 ## `EditorProps` and `EditorHandle`
 
 `EditorProps` lives in `types.ts` so hosts can import the types without touching the component file,
-and `index.ts` re-exports it. `Editor.svelte`'s destructure carries the structural annotation
-`: EditorProps = $props()`, so adding a prop without destructuring it surfaces as a
-prop-type mismatch at its next use. The other direction — a prop on the type that the destructure
-does not NAME — is one call to `assertPropsCovered<EditorProps>(…)` (`state/mount-props.ts`) over
-the same names: its parameter is `Record<keyof Props, unknown>`, so a missing key is a compile
-error that names it. The names object is built inside `untrack`, which is what keeps a list of
-props that nothing derives from from tripping svelte-check's "captures initial value" warning on
-every one of them.
+and `index.ts` re-exports it. `Editor.svelte` takes them as one object,
+`const props: EditorProps = $props()`, and reads `props.x`, so no prop is listed a second time and
+each read is live. Defaults sit at the read (`props.readonly ?? false`).
 
 Names follow the platform: callbacks are lowercase (`onchange`), ARIA and `class` props are spelled
 as the attributes, so the kit's `FieldAria` object spreads straight onto the editor.
@@ -210,7 +205,7 @@ field labels and placeholders plus its Cancel / Open / Open-current / Remove / A
 `linkForm`/`linkFormGroup`, `imageForm`/`imageFormGroup`), all optional and defaulting to the shipped English. `blockType` and `align` name BOTH surfaces — the panel and the toolbar trigger that owns it, including the trigger's composed `<name>: <value>` label — so a host renaming a menu renames the control that opens it. (`tableSize` names the size GRID inside the `table` dialog and `tableSizeForm` the typed form
 beside it — separate names for separate surfaces, since the dialog, the grid a reader steps into
 and the form are three control groups.) It exists because two editors on one page otherwise ship two identically named
-toolbars — the same per-editor-not-per-page argument as `createFormIds`' instance ids — and because
+toolbars — the same per-editor-not-per-page argument as per-instance DOM ids — and because
 a host localising the chrome had no reachable string. Read live, like the other optional props. It
 covers every string the editor shows or announces; see [Wording](#wording). The typed table-size
 form's `tableRows`, `tableColumns`, `tableInsert` and `tableSizeHint` are fields here beside
@@ -232,7 +227,8 @@ every key of `EditorLabels`, opens the editor's surfaces and fails on any Englis
   added to it. It is read at each use, so a new `labels` object shows.
 - **A new surface is added to the walk** in that test. The walk only proves what it opens.
 - **A component reads the wording with `useLabels()`** (`labels-context.ts`). A `mount()`ed one gets
-  `labelsContextMap` as its context, and one mounted alone reads the English defaults.
+  `labelsContextMap` as its context, and one mounted alone reads the English defaults. No component
+  takes `labels` or a single name as a prop.
 
 A code block's node view draws its own text, so `sync` redraws it when `labels.codeBlock` changes.
 A built-in button is renamed only while the registry still holds the built-in under that id, so a
@@ -425,11 +421,8 @@ renderer guessing from id prefixes. `editorMenus` is deep-frozen.
 - `state/shell.ts#PaletteConfig` — exported because `PanelSwitch` types the record it is
   handed, and a structural copy of that shape would be a second definition of the palette config,
   which is the thing the `palettes` map exists to stop.
-- `state/form-ids.svelte.ts#nextFormUid` — the id sequence for a surface with no `onMount` to hang
-  `createFormIds` on. It takes the id from the module that owns the sequence, so the SSR-safety rule
-  is a property of the ALLOCATION rather than of the call site; the two hand-rolled counters it
-  replaced were safe only because their surfaces are mounted imperatively, which is a fact about the
-  caller.
+- `state/form-ids.ts#nextFormUid` — the id sequence for a surface with no component to call
+  `$props.id()` from.
 
 ## `actions.runContextAction`
 
