@@ -190,10 +190,7 @@
 	error={linkError}
 	{actionError}
 >
-	<!-- `onEscape` is `FormShell`'s, handed to both rows: do NOT re-derive a local
-	     `escapeToClose`. Escape in a field must not also reach the panel's keydown
-	     and close the panel behind the form, and that has one implementation. -->
-	{#snippet children(onEscape)}
+	{#snippet children()}
 		<TextField
 			id={textId}
 			label={controls.textLabel}
@@ -206,7 +203,6 @@
 				// NOT the URL error: this field cannot make a blocked URL valid.
 				clearActionError();
 			}}
-			onkeydown={onEscape}
 		/>
 		<TextField
 			id={urlId}
@@ -222,17 +218,16 @@
 				link.contextLinkUrl = value;
 				clearUrlError(value);
 			}}
-			onkeydown={onEscape}
 		/>
 	{/snippet}
 
-	{#snippet actions(onEscape)}
+	{#snippet actions()}
 		<!-- BOTH variants, and it used to be panel-only. Escape and a press outside
 		     stay the quick paths; this is the DISCOVERABLE one, and the bubble is a
 		     floating surface where a keyboard user has neither. `ImageForm` renders
 		     a Cancel beside its Save in this same bubble, so suppressing this one
 		     made one dismissive action two different controls. -->
-		<Button {...BUTTON_PROPS.secondary} type="button" onclick={onclose} onkeydown={onEscape}>
+		<Button {...BUTTON_PROPS.secondary} type="button" onclick={onclose}>
 			{controls.cancel}
 		</Button>
 		{#if variant === 'bubble'}
@@ -244,26 +239,7 @@
 				tip={canOpen ? openLinkLabel : controls.openUnavailableTip}
 				disabled={!canOpen}
 				label={openLinkLabel}
-				onkeydown={onEscape}
 			>
-				<!-- `onkeydown={onEscape}` is LOAD-BEARING, for the reason
-				     `FormShell`'s `actions` docstring gives: Escape on a control
-				     inside a bubble reaches the bubble's own keydown, whose
-				     `isTypingTarget` guard does not cover a button — so without a
-				     handler here, dismissing the form also closed the WHOLE
-				     selection bubble and `focusDocument()` reclaimed the caret.
-				     Reachable exactly when the URL is valid — i.e. the user tested
-				     the link and pressed Escape to back out, which is the path the
-				     control exists to serve.
-
-				     It is bound on the WRAPPER, not on this button, because this
-				     button is DISABLED while the URL is invalid — and a disabled
-				     button dispatches no keydown at all. The wrapper is the
-				     focusable proxy in that state (see `TipWrap`), so it is the
-				     element that actually holds the tab stop and receives the
-				     key. Binding it here alone meant Escape reached the bubble
-				     and closed the WHOLE bubble in exactly the state where the
-				     user could not press Escape on a working control. -->
 				<Button
 					type="button"
 					{...BUTTON_PROPS.icon}
@@ -295,17 +271,12 @@
 				class="{BUTTON_PROPS.icon.class} ed-danger"
 				aria-label={removeLabel}
 				data-tip={removeLabel}
-				onkeydown={onEscape}
 				onclick={removeLink}
 			>
 				<Unlink class="ed-ic" aria-hidden="true"></Unlink>
 			</Button>
 		{/if}
-		<!-- `onkeydown` here is LOAD-BEARING, and it is why `FormShell` passes
-		     the handler into this snippet: Escape on the submit button would
-		     otherwise reach the bubble behind this form and close the bubble too
-		     (`ContextBubble.dom.test.ts` pins it). -->
-		<Button {...BUTTON_PROPS.primary} type="submit" onkeydown={onEscape}
+		<Button {...BUTTON_PROPS.primary} type="submit"
 			>{controls.apply}</Button>
 	{/snippet}
 </FormShell>

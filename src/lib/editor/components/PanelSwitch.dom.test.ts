@@ -25,6 +25,8 @@ function makeShell() {
     getMenus: () => ({ enabled: true }) as never,
     getHeaderHeight: () => 0,
     getContainerEl: () => null,
+    getWrapEl: () => null,
+    getLabels: () => undefined,
   });
 }
 

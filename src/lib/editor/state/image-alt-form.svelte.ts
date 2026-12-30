@@ -4,7 +4,7 @@
 // and this owns a form, a draft, and the field it focuses.
 //
 // It is a CHILD of the bubble store: the bubble drives its lifecycle (the funnel
-// closes it whenever the bubble dies, `runEditImageHook` opens it), and the form
+// closes it whenever the bubble dies, the `editImage` hook opens it), and the form
 // reads nothing back from the bubble. The asymmetry with the link form is
 // deliberate — the link form needs its host target (`getContextTarget`) to decide
 // whether it edits an anchor or a range; this one acts on the image the selection

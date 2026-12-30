@@ -39,7 +39,6 @@
 		 * different controls, and a handler on the button would not fire in the
 		 * disabled state — the one where the proxy is still a tab stop.
 		 */
-		onkeydown,
 		children
 	}: {
 		/** Optional: a caller with a DESCRIPTION and no separate tip text passes
@@ -59,7 +58,6 @@
 		ariaKeyShortcuts?: string | undefined;
 		ariaControls?: string | undefined;
 		busy?: boolean;
-		onkeydown?: (e: KeyboardEvent) => void;
 		children: Snippet;
 	} = $props();
 
@@ -107,7 +105,6 @@
 	aria-keyshortcuts={disabled ? ariaKeyShortcuts : undefined}
 	aria-controls={disabled ? ariaControls : undefined}
 	aria-busy={disabled ? busy : undefined}
-	{onkeydown}
 >
 	<!-- The static description node: OUTSIDE `ed-tbc-inner`, which is
 	     `aria-hidden` in the disabled state and would hide the text the proxy

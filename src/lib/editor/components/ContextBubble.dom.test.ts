@@ -1,5 +1,8 @@
 /**
  */
+import { Highlighter, Palette } from "@lucide/svelte";
+import { createCaretTick } from "../state/caret-tick.svelte";
+import { editorMenus } from "../editor-menus";
 import { resolve } from "node:path";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { mount, unmount, tick } from "svelte";
@@ -15,7 +18,7 @@ import {
 } from "../editor-menus";
 import { a11yNestingIsExercised, a11yNestingOffenders } from "../testing/a11y-nesting";
 import { blankSourceComments } from "../testing/fence-blank";
-import { HIGHLIGHT_COLORS, PALETTE_LABELS, TEXT_COLORS, type PaletteId } from "../constants";
+import { HIGHLIGHT_COLORS, TEXT_COLORS, type PaletteId } from "../constants";
 import type { PaletteConfig } from "../state/shell";
 import { readSource } from "../testing/read-source";
 
@@ -50,32 +53,36 @@ function makeEditor(
 /**
  * The palette table the shell normally hands this surface. Built here rather than
  * imported from `state/shell.ts`, whose factory builds the whole store
- * graph; this surface only reads `ctxId`, `label` and `colors`.
+ * graph; this surface only reads `ctxId` and `icon`.
  */
 const TEST_PALETTES: Record<PaletteId, PaletteConfig> = {
   color: {
-    label: PALETTE_LABELS.color,
+    action: "textColor",
+    icon: Palette,
     colors: TEXT_COLORS,
     ctxId: "ctxColor",
     current: () => null,
     pick: () => {},
   },
   highlight: {
-    label: PALETTE_LABELS.highlight,
+    action: "highlight",
+    icon: Highlighter,
     colors: HIGHLIGHT_COLORS,
     ctxId: "ctxHighlight",
     current: () => null,
     pick: () => {},
   },
   ctxColor: {
-    label: PALETTE_LABELS.color,
+    action: "textColor",
+    icon: Palette,
     colors: TEXT_COLORS,
     ctxId: "ctxColor",
     current: () => null,
     pick: () => {},
   },
   ctxHighlight: {
-    label: PALETTE_LABELS.highlight,
+    action: "highlight",
+    icon: Highlighter,
     colors: HIGHLIGHT_COLORS,
     ctxId: "ctxHighlight",
     current: () => null,
@@ -124,6 +131,9 @@ async function mountBubble(opts: {
     getContainerEl: () => document.body,
     getReadonly: () => opts.readonly,
     getOpenMenu: () => panel.openMenu,
+    getMenus: () => editorMenus,
+    caretTick: createCaretTick(),
+    closeOrphanPalettes: () => {},
   });
   const anchor = document.createElement("div");
   anchor.getBoundingClientRect = () =>
@@ -427,12 +437,8 @@ describe("ContextBubble table section", () => {
 
   // EVERY button inside the form's action row, not just the submit one.
   //
-  // `FormShell`'s `actions` docstring calls `onkeydown={onEscape}` load-bearing:
-  // Escape on a control inside a bubble reaches the bubble's own keydown, whose
-  // `isTypingTarget` guard does not cover a button — so a button without the
-  // handler turns "dismiss the form" into "dismiss the bubble AND reclaim the
-  // caret". See docs/details/editor-accessibility.md §Every control in a form's
-  // action row binds the Escape handler it was handed.
+  // Escape that got past the form would reach the bubble's own keydown and close it too, moving the
+  // caret. `FormShell` listens once for the whole form.
   //
   // Enumerating the row rather than naming buttons is the point — a new control
   // added to the row inherits the property without being added here.
@@ -471,16 +477,8 @@ describe("ContextBubble table section", () => {
     // fence above cannot reach: it filters `.filter((b) => !b.disabled)`, so it
     // only ever drives a real button.
     //
-    // With an empty URL the "Open link" button is `disabled`, so the button
-    // dispatches NO keydown at all — the focusable element is `TipWrap`'s
-    // proxy span (`span.ed-tbc[tabindex="0"][role="button"]`), and the
-    // handler bound to the disabled button never ran. Escape therefore
-    // reached the bubble's own keydown and closed the WHOLE selection
-    // bubble — the exact outcome `LinkForm`'s `onkeydown={onEscape}` comment
-    // calls load-bearing.
-    //
-    // THE MUTATION: binding the handler to the inner button instead of the
-    // `TipWrap` wrapper fails this.
+    // With an empty URL the "Open link" button is `disabled` and dispatches no keydown: the
+    // focusable element is `TipWrap`'s proxy span.
     const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
     try {
       // An EMPTY url, so the open-link control is unavailable.
@@ -585,6 +583,9 @@ describe("ContextBubble link card: per-action disabled state", () => {
       getContainerEl: () => document.body,
       getReadonly: () => false,
       getOpenMenu: () => panel.openMenu,
+      getMenus: () => editorMenus,
+      caretTick: createCaretTick(),
+      closeOrphanPalettes: () => {},
     });
     const anchor = document.createElement("a");
     anchor.setAttribute("href", href);
@@ -631,6 +632,9 @@ describe("ContextBubble link card: per-action disabled state", () => {
       getContainerEl: () => document.body,
       getReadonly: () => false,
       getOpenMenu: () => panel.openMenu,
+      getMenus: () => editorMenus,
+      caretTick: createCaretTick(),
+      closeOrphanPalettes: () => {},
     });
     const img = document.createElement("img");
     img.setAttribute("src", src);
@@ -755,6 +759,9 @@ describe("ContextBubble link card: per-action disabled state", () => {
       getContainerEl: () => document.body,
       getReadonly: () => false,
       getOpenMenu: () => panel.openMenu,
+      getMenus: () => editorMenus,
+      caretTick: createCaretTick(),
+      closeOrphanPalettes: () => {},
     });
     const anchor = document.createElement("div");
     anchor.getBoundingClientRect = () =>

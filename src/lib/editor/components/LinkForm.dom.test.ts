@@ -1,5 +1,7 @@
 /**
  */
+import { createCaretTick } from "../state/caret-tick.svelte";
+import { editorMenus } from "../editor-menus";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { mount, unmount, tick } from "svelte";
 import type { ComponentProps } from "svelte";
@@ -263,6 +265,9 @@ describe("LinkForm", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
       getOpenMenu: () => null,
+      getMenus: () => editorMenus,
+      caretTick: createCaretTick(),
+      closeOrphanPalettes: () => {},
     });
     unsubscribes.push(() => bubble.destroy());
     bubble.link.adoptLinkMirror(url, hasLink);

@@ -33,8 +33,8 @@ export type EditorInstanceDeps = {
   getSurface: () => EditorSurface;
   messages: Readonly<EditorMessages>;
   /** The `labels` and messages for the parts drawn outside Svelte's tree. */
-  getLabelsContext?: () => LabelsContext;
-  getHints?: () => { placeholder?: string; emptyDocument?: string };
+  getLabelsContext: () => LabelsContext;
+  getHints: () => { placeholder?: string; emptyDocument?: string };
   /** The mode. `sync` applies a change to the live editor. */
   getReadonly: () => boolean;
   getDisabled: () => boolean;
@@ -42,9 +42,9 @@ export type EditorInstanceDeps = {
    * click fallback honors a swapped config without remounting. */
   getMenus: () => EditorMenusConfig;
   /** Live read of the host's own slash commands. */
-  getSlashCommands?: () => EditorProps["slashCommands"];
+  getSlashCommands: () => EditorProps["slashCommands"];
   /** Live read: whether an uploader is configured. */
-  canUploadImage?: () => boolean;
+  canUploadImage: () => boolean;
   containerEl: HTMLDivElement | undefined;
   /** Readonly anchors the find bar at the wrapper (it has no toolbar trigger). */
   wrapEl: HTMLDivElement | undefined;
@@ -58,31 +58,31 @@ export type EditorInstanceDeps = {
   /** `skipped` counts the files that came with them and are not images. */
   onImageFiles: (files: File[], at?: number, skipped?: number) => void;
   /** `setValue` is about to replace the document. */
-  onDocumentReplace?: () => void;
+  onDocumentReplace: () => void;
   /** Offers to convert a plain-text paste that looks like Markdown. */
-  markdownOffer?: MarkdownOfferState;
+  markdownOffer: MarkdownOfferState;
   /** `EditorHandle.insertImage`, once the document is known to be editable. */
-  insertImage?: (file: File, editor: Editor) => Promise<boolean>;
+  insertImage: (file: File, editor: Editor) => Promise<boolean>;
   /** The slash palette's Image row: see `slash-handlers.ts`. */
-  pickImage?: (beforeUpload: () => boolean) => Promise<void>;
+  pickImage: (beforeUpload: () => boolean) => Promise<void>;
   /** Focus the row handle of the caret's table cell; `false` when there is none. */
-  focusTableHandle?: () => boolean;
+  focusTableHandle: () => boolean;
   /** False once the component has unmounted; aborts the async-load race. */
   isAlive: () => boolean;
   /** `sync` is leaving edit mode. */
-  onLeaveEdit?: () => void;
+  onLeaveEdit: () => void;
   /** Live read of the host's change handler (same getter idiom as the
    * shell/hover states): presence is evaluated per transaction, so adding
    * a handler from `undefined` post-mount takes effect without remounting,
    * while an absent handler is never called. */
-  getOnChange?: () => ((handle: EditorHandle) => void) | undefined;
+  getOnChange: () => ((handle: EditorHandle) => void) | undefined;
   /** Live read of the host's quiet period (see `EditorProps.changeDebounceMs`).
-   * Absent means 0 — the per-frame coalescing that predates the option. */
-  getChangeDebounceMs?: () => number;
-  getOnContentError?: () => ((message: string) => void) | undefined;
+   * 0 is per-frame coalescing. */
+  getChangeDebounceMs: () => number;
+  getOnContentError: () => ((message: string) => void) | undefined;
   /** A refused document locked the editor, or a later `setValue` unlocked it. */
-  onLockChange?: (locked: boolean) => void;
-  onReady?: (handle: EditorHandle) => void;
+  onLockChange: (locked: boolean) => void;
+  onReady: (handle: EditorHandle) => void;
   showImageStatus: (message: string) => void;
 };
 

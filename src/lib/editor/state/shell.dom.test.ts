@@ -12,6 +12,8 @@ function makeShell(overrides: Record<string, unknown> = {}) {
     getMenus: () => ({ enabled: true }) as never,
     getHeaderHeight: () => 0,
     getContainerEl: () => null,
+    getWrapEl: () => null,
+    getLabels: () => undefined,
     ...overrides,
   });
 }

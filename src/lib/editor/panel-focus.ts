@@ -189,14 +189,9 @@ export function deferDocumentRefocus(opts: {
  * A keydown handler that closes a form on Escape and stops the key from
  * reaching the enclosing surface.
  *
- * Shared by the two form components, whose bodies are byte-identical apart from
- * the parameter's name. `stopPropagation` is the load-bearing half: the find
+ * `stopPropagation` is the load-bearing half: the find
  * bar and the link form both sit inside a panel whose own keydown would
  * otherwise also close the panel.
- *
- * Bound per control rather than once on the surrounding `<form>`: keydown
- * bubbles, so the behaviour is identical, but Svelte's a11y rule rejects a
- * keydown listener on a non-interactive element.
  *
  * `close` is a thunk, not the callback: call sites pass `() => prop()` so a
  * parent that swaps the callback between render and press is honoured.
@@ -204,8 +199,7 @@ export function deferDocumentRefocus(opts: {
 export function escapeToClose(close: () => void): (e: KeyboardEvent) => void {
   return (e) => {
     if (e.key !== "Escape") return;
-    // Escape is the IME's cancel-candidate key, and every control this is
-    // bound to is a real `<input>`. Closing the form mid-composition throws
+    // Escape is the IME's cancel-candidate key, and the form has text fields. Closing the form mid-composition throws
     // away the word being typed — see `isComposing`.
     if (isComposing(e)) return;
     e.preventDefault();

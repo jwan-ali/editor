@@ -7,6 +7,7 @@
 		gridCellSelector
 	} from '../state/table-grid.svelte';
 	import { asNode, isContainingShadowHost } from '../menu-dom';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { BUTTON_PROPS } from '../constants';
 	import type { TableGridState } from '../state/table-grid.svelte';
 	import type { PanelState } from '../state/panel.svelte';
@@ -57,11 +58,8 @@
 		return TABLE_GRID_CELLS.map((r) => TABLE_GRID_CELLS.map((c) => cellName(r + 1, c + 1)));
 	});
 
-	/** The hover-capability query, read LIVE: on a coarse pointer `announceHover`
-	 * writes nothing, and `matches` follows a hybrid device gaining or losing a
-	 * fine pointer. A PLAIN `let`, not `$state`: nothing renders from it, and the
-	 * effect below has no reactive input. */
-	let hoverMedia: MediaQueryList | null = null;
+	/** Read live, because a hybrid device can gain or lose its fine pointer. */
+	const finePointer = new MediaQuery('(hover: hover) and (pointer: fine)', true);
 
 	/**
 	 * The cell the region has ANNOUNCED — a memo of what has been spoken, not a
@@ -73,7 +71,7 @@
 	 * a stored string kept the previous language while every `aria-label` above had
 	 * already moved. */
 	const hoverMessage = $derived(
-		spokenHover ? cellLabels[spokenHover.rows - 1]![spokenHover.cols - 1]! : ''
+		spokenHover && finePointer.current ? cellLabels[spokenHover.rows - 1]![spokenHover.cols - 1]! : ''
 	);
 	/** The strip's text. */
 	const previewText = $derived(
@@ -81,39 +79,11 @@
 			? names.tablePreview(grid.tableHover.rows, grid.tableHover.cols)
 			: names.tableSizeHint
 	);
-	// A hybrid device can gain or lose its fine pointer MID-HOVER, and nothing else
-	// clears the region until the pointer moves again — so the clear rides `change`.
 	const clearHoverMessage = () => {
 		if (spokenHover) spokenHover = null;
 	};
-	/** The hover subscription: released with the query it attached to, and tolerant
-	 * of a `matchMedia` stub that offers neither listener shape. */
-	$effect(() => {
-		if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-		const mq = window.matchMedia('(hover: hover) and (pointer: fine)');
-		hoverMedia = mq;
-		if (typeof mq.addEventListener === 'function') {
-			const listeners = new AbortController();
-			mq.addEventListener('change', clearHoverMessage, { signal: listeners.signal });
-			return () => {
-				listeners.abort();
-				hoverMedia = null;
-			};
-		}
-		if (typeof mq.addListener === 'function') {
-			mq.addListener(clearHoverMessage);
-			return () => {
-				mq.removeListener(clearHoverMessage);
-				hoverMedia = null;
-			};
-		}
-		return () => {
-			hoverMedia = null;
-		};
-	});
-
 	function announceHover(rows: number, cols: number) {
-		if (hoverMedia && !hoverMedia.matches) return;
+		if (!finePointer.current) return;
 		// The COMPARE is load-bearing, as in `grid.setHover`: an equal write invalidates.
 		if (spokenHover?.rows === rows && spokenHover.cols === cols) return;
 		spokenHover = { rows, cols };

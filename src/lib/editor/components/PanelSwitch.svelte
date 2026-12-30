@@ -8,7 +8,6 @@
 	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import type { PaletteConfig, PaletteId } from '../state/shell';
 	import type { WithEditor } from '../actions';
-	import type { ToolbarActionLabelId } from '../types';
 	import { isPaletteMenu } from '../state/panel.svelte';
 	import MenuPanel from './MenuPanel.svelte';
 	import PalettePanel from './PalettePanel.svelte';
@@ -65,33 +64,11 @@
 	});
 	const menuId = $derived(panel.openMenu === 'align' ? 'align' : 'blockType');
 
-	/** The palette SLOT, or null — the raw form of {@link palette}, so the label
-	 * lookups below can name the slot without narrowing a second time. */
-	const paletteId = $derived(isPaletteMenu(panel.openMenu) ? panel.openMenu : null);
-
-	/** The palette config the slot names, or null. Narrowed once here, so the
-	 * template reads a value instead of asserting on the record. */
-	const palette = $derived(paletteId ? palettes[paletteId] : null);
-
-	/** Which TOOLBAR control opens each palette slot.
-	 *
-	 * A palette's panel and the trigger that opened it are one control with one
-	 * name (`names.toolbarActions`), so the panel reads
-	 * the SAME field here — a translated trigger beside an English dialog is the
-	 * divergence the name seam exists to remove. The `ctx*` slots map onto the
-	 * same two controls: the bubble's colour row opens the toolbar's palette.
-	 *
-	 * Typed against `ToolbarActionLabelId`, so a renamed action is a compile
-	 * error rather than an empty name. */
-	const PALETTE_ACTION: Record<PaletteId, ToolbarActionLabelId> = {
-		color: 'textColor',
-		ctxColor: 'textColor',
-		highlight: 'highlight',
-		ctxHighlight: 'highlight'
-	};
+	/** The palette the slot names, or null. */
+	const palette = $derived(isPaletteMenu(panel.openMenu) ? palettes[panel.openMenu] : null);
 
 	/** The palette's DIALOG name: that of the control that opened it. */
-	const paletteLabel = $derived(paletteId ? names.toolbarActions[PALETTE_ACTION[paletteId]] : '');
+	const paletteLabel = $derived(palette ? names.toolbarActions[palette.action] : '');
 
 	/** The swatch menu's name, WHOLE: a translated name must not get an English tail. */
 	const paletteGroupName = $derived(paletteLabel && names.paletteGroup(paletteLabel));
@@ -118,7 +95,7 @@
 {/snippet}
 
 {#snippet findPanel()}
-	<FindPanel {panel} {find} {readonly} closeFindBar={find.close} />
+	<FindPanel {panel} {find} {readonly} />
 {/snippet}
 
 {#snippet tablePanel()}

@@ -1,6 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
+import { createCaretTick } from "./state/caret-tick.svelte";
+import { editorMenus } from "./editor-menus";
 import { existsSync, readdirSync } from "node:fs";
 import { blankSourceComments, moduleSources as walkModule } from "./testing/fence-blank";
 import { join, resolve } from "node:path";
@@ -23,6 +25,9 @@ function makeDeps() {
     getContainerEl: () => container,
     getReadonly: () => false,
     getOpenMenu: () => panel.openMenu,
+    getMenus: () => editorMenus,
+    caretTick: createCaretTick(),
+    closeOrphanPalettes: () => {},
   });
   const tooltip = createTooltipState();
   return { panel, bubble, tooltip, container };
@@ -310,19 +315,19 @@ describe("no hand-mirrored listener pairs outside the abort-signal shape", () =>
     }
   });
 
-  it("still has the fifteen controllers, so the fence is not passing by absence", () => {
+  it("still has the fourteen controllers, so the fence is not passing by absence", () => {
     // A fence that reads "no removeEventListener" passes just as happily on a
     // module that never registered anything, so the positive count is asserted
     // here — and comments are blanked first, because a comment NAMES
     // `new AbortController()` without the code having one.
     //
-    // FIFTEEN runtime controllers: TWELVE are listener bundles (the `doc-listeners`
+    // FOURTEEN runtime controllers: ELEVEN are listener bundles (the `doc-listeners`
     // bundle, `state/viewport-watch.svelte.ts`, `Editor.svelte`'s scroll-more
     // listener, `mount-editor`'s mode bundle, `Editor.svelte`'s `formdata` listener,
     // the code-language menu's, the upload's file-picker, the upload ATTEMPT's own — which is what lets the
     // timeout ceiling cancel the request rather than only the answer —
-    // `TableHandles`' layout-shift re-anchor pair, and `TableGrid`'s
-    // hover-capability `change`, the toolbar's `focusin`, and `state/focus-within.ts`), and THREE are not listeners at all (the fetch
+    // `TableHandles`' layout-shift re-anchor pair,
+    // the toolbar's `focusin`, and `state/focus-within.ts`), and THREE are not listeners at all (the fetch
     // request in `upload.ts`, the per-editor upload lease in `upload-lock.ts` and the signal a
     // host's `run` gets, in `run-signal.ts`).
     //
@@ -333,6 +338,6 @@ describe("no hand-mirrored listener pairs outside the abort-signal shape", () =>
       if (rel === "doc-listeners.dom.test.ts") continue;
       controllers += (blankSourceComments(source).match(/new AbortController\(\)/g) ?? []).length;
     }
-    expect(controllers).toBe(15);
+    expect(controllers).toBe(14);
   });
 });

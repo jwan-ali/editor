@@ -113,6 +113,7 @@ const REWIRING_SEAMS = [
   "isPaletteMenu",
   "isCtxPaletteMenu",
   "createFindState",
+  "createCaretTick",
   "createContextMenuState",
   "createTooltipState",
   "createTableGridState",
@@ -2158,21 +2159,10 @@ describe("FormShell hands both rows the same Escape handler", () => {
     blankSourceComments(source).replace(/<!--[\s\S]*?-->/g, (b) => b.replace(/[^\n]/g, " "));
 
   /**
-   * `escapeToClose` is the handler every form's controls bind, and its
-   * `stopPropagation` half is the whole point: Escape inside a field must not
-   * ALSO reach `PanelShell`'s panel keydown and close the panel behind the form.
-   *
-   * The shell builds it for its own action row, and both field-owning forms
-   * bind it for their inputs — so a form that dropped the `stopPropagation`
-   * would close its dialog AND the panel with one keypress, with nothing
-   * failing.
-   *
-   * The instrument is the SHAPE — `escapeToClose` has one caller — because the
-   * behavioural half is already covered by each form's own Escape test, and a
-   * fourth caller rebuilding it is a regression no behavioural test would see:
-   * the form it was added to would still work.
+   * `FormShell` listens once for the whole form. A form that built its own handler would still work,
+   * so no behavioural test would see the second copy.
    */
-  it("has exactly one construction site, and hands it to both snippets", () => {
+  it("has exactly one construction site", () => {
     const files = walkModule([".ts", ".svelte"], { includeServer: false });
     const callers: string[] = [];
     for (const { rel, source } of files) {
@@ -2184,33 +2174,6 @@ describe("FormShell hands both rows the same Escape handler", () => {
     expect(callers, "only the shell builds an Escape handler").toEqual([
       "components/FormShell.svelte",
     ]);
-
-    const shell = walkModule([".svelte"], { includeServer: false }).find(
-      (f) => f.rel === "components/FormShell.svelte",
-    );
-    const shellCode = code(shell!.source);
-    // Both rows receive it, from ONE handler binding — not a re-derived
-    // second one, which is what the identity shim this removed existed for.
-    expect(shellCode).toMatch(/\{@render\s+children\(closeOnEscape\)\}/);
-    expect(shellCode).toMatch(/\{@render\s+actions\(closeOnEscape\)\}/);
-    // And the type makes ignoring the parameter visible, so a form cannot
-    // silently take a `Snippet` with no handler to bind.
-    expect(shellCode).toMatch(/children:\s*Snippet<\[onEscape: \(e: KeyboardEvent\) => void\]>/);
-    expect(shellCode).toMatch(/actions:\s*Snippet<\[onEscape: \(e: KeyboardEvent\) => void\]>/);
-  });
-
-  it("every FormShell caller binds the field row's handler", () => {
-    // The other direction: the shell offers the handler, so a caller that
-    // passes implicit children is taking the `children` snippet WITHOUT one.
-    // That compiles and works — the extra argument is ignored — which is
-    // exactly why it has to be checked.
-    for (const { rel, source } of walkModule([".svelte"], { includeServer: false })) {
-      const src = code(source);
-      if (!/<FormShell\b/.test(src)) continue;
-      expect(src, `${rel} binds the field row's Escape handler`).toMatch(
-        /\{#snippet\s+children\(onEscape\)/,
-      );
-    }
   });
 });
 

@@ -18,10 +18,12 @@
 // `doUpload` closure) and destroyed there — not here — so swapping `uploadUrl`
 // never recreates shell state.
 
+import type { Component } from "svelte";
+import { Highlighter, Palette } from "@lucide/svelte";
 import type { Editor } from "@tiptap/core";
 import type { EditorMenusConfig } from "../editor-menus";
 import { createEditorActions, runSettled } from "../actions";
-import { TEXT_COLORS, HIGHLIGHT_COLORS, PALETTE_LABELS } from "../constants";
+import { TEXT_COLORS, HIGHLIGHT_COLORS } from "../constants";
 import { createPanelState, isCtxPaletteMenu, type PaletteId } from "./panel.svelte";
 // Re-exported for `PanelSwitch.svelte`, which types the `palettes` record it is
 // handed. The id is declared in `panel.svelte.ts` (which owns the `MenuId`
@@ -36,7 +38,7 @@ import { createTableGridState } from "./table-grid.svelte";
 import { createLiveMessage } from "./live-message.svelte";
 import { fireAndForget } from "./defer";
 import type { EditorMessages } from "../messages";
-import type { EditorLabels } from "../types";
+import type { EditorLabels, ToolbarActionLabelId } from "../types";
 
 /** Config for one swatch palette panel (toolbar slot and bubble slot share it).
  *
@@ -45,17 +47,13 @@ import type { EditorLabels } from "../types";
  * second definition of the palette config, which is exactly what the `palettes`
  * map exists to stop. */
 export type PaletteConfig = {
-  label: string;
+  /** The toolbar control that opens it: the panel is called what that button is. */
+  action: ToolbarActionLabelId;
+  icon: Component;
   colors: readonly string[];
   current: () => string | null;
   pick: (hex: string | null) => void;
-  /** The `MenuId` this palette opens under when a BUBBLE row asks for it.
-   *
-   * Data, not a second table: `ContextBubble` used to carry its own
-   * `Record<PaletteId, {id, icon}>` mapping the four ids onto two `ctx*`
-   * panels, which meant a fifth palette had to be added in two places with
-   * nothing checking they agreed. The icon stays in the component — it is a
-   * rendering fact — but the SLOT is part of the palette's own identity. */
+  /** The `MenuId` this palette opens under when a BUBBLE row asks for it.. */
   ctxId: PaletteId;
 };
 
@@ -67,8 +65,8 @@ type EditorShellOpts = {
   /** App chrome height for the readonly find-bar clamp. */
   getHeaderHeight: () => number;
   getContainerEl: () => HTMLElement | null | undefined;
-  getWrapEl?: () => HTMLElement | null | undefined;
-  getLabels?: () => EditorLabels | undefined;
+  getWrapEl: () => HTMLElement | null | undefined;
+  getLabels: () => EditorLabels | undefined;
   messages: Readonly<EditorMessages>;
   /** Host mirror: fires on find-bar transitions while readonly. */
   onFindOpen?: (open: boolean) => void;
@@ -186,19 +184,14 @@ export function createEditorShellState(opts: EditorShellOpts) {
   // four render blocks into one map lookup. `current` is a getter: the
   // template must read `toolbar.tb.*` on every evaluation or the active
   // swatch stops tracking the caret's color.
-  /** The two palettes differ only in name, swatches, reported color and command. */
+  /** The two palettes differ only in name, icon, swatches, reported color and command. */
   const makePalette = (
-    label: string,
-    colors: readonly string[],
-    ctxId: PaletteId,
-    current: () => string | null,
     key: "color" | "highlight",
+    look: Pick<PaletteConfig, "action" | "icon" | "colors" | "ctxId">,
     run: (hex: string | null) => boolean | Promise<boolean>,
   ): PaletteConfig => ({
-    label,
-    colors,
-    ctxId,
-    current,
+    ...look,
+    current: () => toolbar.tb[key],
     pick: (hex) => {
       // Close first (the pick's own feedback), then the other half: a pick that
       // DECLINES — readonly, a torn-down editor — used to close and say nothing.
@@ -220,19 +213,13 @@ export function createEditorShellState(opts: EditorShellOpts) {
   });
 
   const TEXT_PALETTE = makePalette(
-    PALETTE_LABELS.color,
-    TEXT_COLORS,
-    "ctxColor",
-    () => toolbar.tb.color,
     "color",
+    { action: "textColor", icon: Palette, colors: TEXT_COLORS, ctxId: "ctxColor" },
     (hex) => actions.applyTextColor(hex),
   );
   const HIGHLIGHT_PALETTE = makePalette(
-    PALETTE_LABELS.highlight,
-    HIGHLIGHT_COLORS,
-    "ctxHighlight",
-    () => toolbar.tb.highlight,
     "highlight",
+    { action: "highlight", icon: Highlighter, colors: HIGHLIGHT_COLORS, ctxId: "ctxHighlight" },
     (hex) => actions.applyHighlight(hex),
   );
   const palettes: Record<PaletteId, PaletteConfig> = {

@@ -3,6 +3,7 @@
  * opens at a bare caret, so the refresh that drops a text bubble with no selection must not
  * drop this one.
  */
+import { createCaretTick } from "./caret-tick.svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -41,6 +42,8 @@ function setup(menus = editorMenus) {
     getContainerEl: () => host,
     getReadonly: () => false,
     getOpenMenu: () => null,
+    caretTick: createCaretTick(),
+    closeOrphanPalettes: () => {},
     getMenus: () => menus,
   });
   const cells: number[] = [];

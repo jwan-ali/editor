@@ -10,7 +10,7 @@ import { markdownToPageContent } from "./server/to-json";
 import { checkStoredContent } from "./content";
 import { schemaFault } from "./load-check";
 import type { EditorHandle } from "./types";
-import { DEFAULT_MESSAGES } from "./messages";
+import { idleMountDeps } from "./testing/idle-mount-deps";
 
 // A real editor through the real mount: what a host saves after it loads.
 
@@ -36,11 +36,9 @@ async function mount(initialValue = "", readonly = false) {
   const onLockChange = vi.fn<(locked: boolean) => void>();
   let fns!: EditorHandle;
   const instance = await wireEditorInstance({
+    ...idleMountDeps(),
     initialValue,
-    getSurface: () => ({}),
-    messages: DEFAULT_MESSAGES,
     getReadonly: () => readonly,
-    getDisabled: () => false,
     getMenus: () => ({ enabled: false }) as never,
     containerEl,
     wrapEl: containerEl,
@@ -49,7 +47,6 @@ async function mount(initialValue = "", readonly = false) {
     toolbar: quiet(),
     find: quiet(),
     onImageFiles: noop,
-    isAlive: () => true,
     getOnChange: () => () => onUpdate(fns.getMarkdown()),
     getOnContentError: () => onContentError,
     onLockChange,

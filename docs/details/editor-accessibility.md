@@ -142,26 +142,18 @@ each other. Keep the per-channel split — merging would trade a rare ordering a
 lost announcement — and add a new announcement to an existing region only when it has no
 channel of its own.
 
-## Every control in a form's action row binds the Escape handler it was handed
+## A form listens for Escape once
 
-`FormShell` passes `onEscape` into BOTH snippets rather than each button binding it again, and
-`FormShell.svelte`'s `actions` docstring calls the attribute **load-bearing**: Escape on a control
-inside a bubble reaches the bubble's own keydown, whose `isTypingTarget` guard does not cover a
-button — so a button without the handler turns "dismiss the form" into "dismiss the whole selection
-bubble AND reclaim the caret".
-
-`LinkForm`'s **"Open link"** icon button did not have it. Cancel, Remove link and Apply all did,
-and the a11y fence was green: the test that covers this (`ContextBubble.dom.test.ts`'s "Escape on a form
-button closes only the form") drives the **submit** button, which is the one the docstring names as
-the one that mattered when it was written. It was reachable exactly when the URL is valid — i.e.
-the user tested the link and pressed Escape to back out, which is the path the control exists to
-serve. The fence now drives the LAST enabled control in the row rather than a named one, so a
-control added to the row later is covered without being added to the test.
+`FormShell` attaches one keydown listener to its `<form>`. Escape that got past it would reach the
+bubble's own keydown, whose `isTypingTarget` guard does not cover a button, and turn "dismiss the
+form" into "dismiss the whole selection bubble AND reclaim the caret". No control binds the key
+itself, so one added to a form later is covered, and so is `TipWrap`'s proxy for a disabled button.
+`ContextBubble.dom.test.ts` presses Escape on the last enabled control and on that proxy.
 
 ## `FormShell`'s skeleton, and what it deliberately leaves to each form
 
 `FormShell.svelte` is the skeleton both of the module's inline forms share: a `novalidate` form
-with a `preventDefault` submit, a per-control `escapeToClose`, a `role="alert"` error paragraph
+with a `preventDefault` submit, one `escapeToClose` listener, a `role="alert"` error paragraph
 wired to an id the invalid control points `aria-describedby` at, a `.ed-form-row` holding the
 action row, and an `ed-sr-only` label per field.
 
@@ -745,12 +737,7 @@ the proxy span as a focusable control with the button `disabled` and `aria-hidde
 handler bound to the button therefore fires in one state and not the other — and the state
 where it does not fire is the one where the control is still a TAB STOP.
 
-That was not hypothetical. The bubble's link form binds Escape to its "Open link" button, so
-the key closes the FORM rather than the whole selection bubble — and the file's own comment
-called that handler load-bearing. With an empty URL the button is disabled, so the proxy
-took the tab stop, the handler never ran, and Escape reached the bubble's keydown and closed
-the WHOLE bubble: the exact outcome the handler was there to prevent. `TipWrap` therefore
-takes an `onkeydown` prop, bound to the wrapper, and `LinkForm` passes it.
+The bubble's link form listens for Escape on the form around both, for this reason.
 
 Six sites flip it on a value the user can change under the cursor — find's `replaceDisabled`
 (Replace-all on the last match empties the result set under the focused button), the link

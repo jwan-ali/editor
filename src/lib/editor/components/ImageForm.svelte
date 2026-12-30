@@ -88,13 +88,7 @@
      actually depends on; writing them `.ed-form--link.ed-form--compact`
      forces this form to wear the link modifier for no reason. -->
 <FormShell errId={errorId} class="ed-form--compact" {onclose} onsubmit={apply} {error}>
-	<!-- `onEscape` is `FormShell`'s, handed to the field row — the same handler
-	     its buttons get. Rebuilding it inline here from the
-	     `escapeToClose` import makes the shell own the rule for one row and this
-	     file own it for the other. Escape inside the field must not also reach
-	     `PanelShell`'s panel keydown, and that guarantee has one
-	     implementation. -->
-	{#snippet children(onEscape)}
+	{#snippet children()}
 		<TextField
 			id={inputId}
 			label={controls.altLabel}
@@ -109,7 +103,6 @@
 				alt = value;
 				error = null;
 			}}
-			onkeydown={onEscape}
 		/>
 		<!-- `aria-describedby` joins the error id, so the hint and the failure are
 		     read as one description rather than the hint replacing it.
@@ -123,14 +116,13 @@
 			<p id={hintId} class="ed-form-hint">{controls.emptyAltHint}</p>
 		{/if}
 	{/snippet}
-	{#snippet actions(onEscape)}
+	{#snippet actions()}
 		<!-- A TEXT Cancel, the same control `LinkForm` renders inside this same bubble:
-		     one dismissive action in two forms must not be two different controls.
-		     `onkeydown` is the load-bearing half either way; see `FormShell`. -->
-		<Button {...BUTTON_PROPS.secondary} type="button" onclick={onclose} onkeydown={onEscape}>
+		     one dismissive action in two forms must not be two different controls. -->
+		<Button {...BUTTON_PROPS.secondary} type="button" onclick={onclose}>
 			{controls.cancel}
 		</Button>
-		<Button {...BUTTON_PROPS.primary} type="submit" onkeydown={onEscape}>
+		<Button {...BUTTON_PROPS.primary} type="submit">
 			<Check class="ed-ic" aria-hidden="true"></Check>
 			{controls.save}
 		</Button>

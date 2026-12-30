@@ -66,6 +66,7 @@ export {
 // Both names: the store AND the bubble descriptor. `createHoverTracker` below
 // takes a `getMenu: () => ContextMenuTarget | null`, so re-exporting only the
 // store left this seam unusable without a deep import of the state module.
+export { createCaretTick } from "./state/caret-tick.svelte";
 export {
   createContextMenuState,
   sameContextTarget,

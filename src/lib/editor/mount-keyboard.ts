@@ -230,7 +230,7 @@ export function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) =
       e.key === "ContextMenu" || (e.key === "F10" && (e.shiftKey || e.location === 3));
     if (contextKey) {
       // The offer is what is new at the caret, so this key goes to it first.
-      if (ctx.deps.markdownOffer?.focus()) {
+      if (ctx.deps.markdownOffer.focus()) {
         e.preventDefault();
         return;
       }
@@ -333,7 +333,7 @@ export function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) =
         return;
       }
       // Nothing to merge or split: go to the handle that opens the row actions.
-      if (ctx.deps.focusTableHandle?.()) {
+      if (ctx.deps.focusTableHandle()) {
         e.preventDefault();
         return;
       }

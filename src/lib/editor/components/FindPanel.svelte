@@ -29,13 +29,11 @@
 	let {
 		panel,
 		find,
-		readonly,
-		closeFindBar
+		readonly
 	}: {
 		panel: PanelState;
 		find: FindState;
 		readonly: boolean;
-		closeFindBar: () => void;
 	} = $props();
 	const uid = $props.id();
 	const inputId = `ed-find-${uid}-input`;
@@ -83,7 +81,7 @@
 			e.preventDefault();
 			e.stopPropagation();
 			claimEscape(e);
-			closeFindBar();
+			find.close();
 		}
 	}
 </script>
@@ -262,16 +260,9 @@
 					label={replaceLabel}
 					expanded={find.findReplaceOpen}
 					ariaControls={replaceRowId}
+					icon={find.findReplaceOpen ? ChevronUp : ChevronDown}
 					onclick={() => find.toggleReplaceRow()}
-				>
-					{#snippet iconContent()}
-						{#if find.findReplaceOpen}
-							<ChevronUp class="ed-ic" aria-hidden="true"></ChevronUp>
-						{:else}
-							<ChevronDown class="ed-ic" aria-hidden="true"></ChevronDown>
-						{/if}
-					{/snippet}
-				</IconToggle>
+				/>
 			</span>
 		{/if}
 		<span class="ed-grow" aria-hidden="true"></span>
@@ -290,7 +281,7 @@
 			ariaKeyShortcuts="Escape"
 			icon={X}
 			iconClass="ed-ic"
-			onclick={closeFindBar}
+			onclick={() => find.close()}
 		/>
 	</div>
 	{#if !readonly}

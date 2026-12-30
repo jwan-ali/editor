@@ -1,21 +1,3 @@
-<script module lang="ts">
-	// Aliased: `module` and instance scripts share one binding scope, so a bare
-	// `Component`/`PaletteId` here is a duplicate identifier beside the instance
-	// script's own imports.
-	import type { Component as SvelteComponent } from 'svelte';
-	import { Highlighter as HighlighterIcon, Palette as PaletteIcon } from '@lucide/svelte';
-	import type { PaletteId as PaletteKey } from '../constants';
-
-	/** The glyph for a `MenuAction.palette`, by panel id. TOTAL over `PaletteId`, so a
-	 * fifth palette fails to compile here instead of rendering a plain button. */
-	const PALETTE_ICONS: Record<PaletteKey, SvelteComponent> = {
-		color: PaletteIcon,
-		highlight: HighlighterIcon,
-		ctxColor: PaletteIcon,
-		ctxHighlight: HighlighterIcon
-	};
-</script>
-
 <script lang="ts">
 	import type { Editor } from '@tiptap/core';
 	import type { WithEditor } from '../actions';
@@ -704,7 +686,7 @@
 				{@render paletteTrigger(
 					pal.ctxId,
 					title,
-					PALETTE_ICONS[pal.ctxId],
+					pal.icon,
 					st?.disabled ?? false,
 					st?.reason ?? null
 				)}

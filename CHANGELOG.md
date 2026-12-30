@@ -155,6 +155,15 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 - `internals`: `messages` is required by `createUploadState`, `createFindState`,
   `createEditorShellState`, `createBubbleActionPredicates` and `wireEditorInstance`. Pass
   `DEFAULT_MESSAGES`, now exported there, or your own.
+- `internals`: `createContextMenuState` requires `getMenus`, `caretTick` and `closeOrphanPalettes`,
+  and `createEditorShellState` requires `getWrapEl` and `getLabels`. Pass `() => editorMenus`,
+  `createCaretTick()` (exported there), `() => {}`, `() => null` and `() => undefined` for the old defaults. The
+  caller ends the counter it passes with `destroy()`.
+- `internals`: every member of `wireEditorInstance`'s argument is required. Pass a function that does
+  nothing, or returns `undefined`, for one you left out.
+- The table size grid's hover announcement needs `MediaQueryList.addEventListener` (Safari 14).
+- `internals`: a `PaletteConfig` has `action` (the toolbar control that opens it) and `icon` in
+  place of `label`.
 - The panel store's actions are attachments: use `{@attach panel.panelAttachment}` for
   `use:panel.panelAction` and `{@attach panel.triggerAttachment(id)}` for
   `use:panel.triggerAction={id}`. `adoptPanelEl` is gone: the attachment re-runs on a slot change.

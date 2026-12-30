@@ -196,18 +196,6 @@
 	}
 
 	/**
-	 * The glyph slot of a toolbar control: a single `Component` OR `iconContent`,
-	 * never neither and never both.
-	 *
-	 * Two independent optional properties made a call site with neither compile
-	 * and render a blank button, and one with both silently prefer the snippet.
-	 * The union is what the Image control already meant: it passes `iconContent`
-	 * (the spinner swap) and nothing else.
-	 */
-	type ToolIconSlot =
-		{ Icon: Component; iconContent?: never } | { iconContent: Snippet; Icon?: never };
-
-	/**
 	 * `toolButton`'s arguments as ONE named object rather than nine positional
 	 * parameters — see the snippet's header for the call site that motivated it.
 	 *
@@ -215,7 +203,10 @@
 	 * snippet below is destructuring only. A defaulted field is one the plain
 	 * commands used to spell as `active: false` at nine sites to prove it.
 	 */
-	type ToolButtonArgs = ToolIconSlot & {
+	type ToolButtonArgs = {
+		Icon: Component;
+		/** Replaces the glyph's own class. */
+		iconClass?: string;
 		label: string;
 		/** Only a `toggle` or a trigger can BE active. */
 		active?: boolean;
@@ -366,7 +357,7 @@
 	 * state. Omitted (not passed as `undefined`) everywhere else, so the tip
 	 * still defaults to the label in `IconToggle`. */
 	tip,
-	iconContent
+	iconClass
 }: ToolButtonArgs)}
 	<!-- `IconToggle`, not a hand-written `TipWrap` + button: the part a
 	     hand-written block re-spells is the MIRROR — `is-on` beside
@@ -386,8 +377,8 @@
 		{disabled}
 		{reason}
 		{busy}
-		{iconContent}
 		icon={Icon}
+		{iconClass}
 		ariaKeyShortcuts={shortcutAria(shortcut) ?? undefined}
 		onclick={action}
 	/>
@@ -416,7 +407,8 @@
 	// Defaulted for the same reason as `toolButton`'s pair: the triggers that
 	// never show an active state were all spelling `active: false`.
 	active = false,
-	children,
+	Icon,
+	detail,
 	extraClass = '',
 	shortcut,
 	accessibleLabel,
@@ -425,9 +417,11 @@
 	name: MenuId;
 	label: string;
 	active?: boolean;
-	children: Snippet;
-	/** Extra class beside `ed-trig` — `ed-trig--label` for the two triggers whose
-	 * children already carry visible text. */
+	Icon: Component;
+	/** What follows the glyph. */
+	detail?: Snippet;
+	/** Extra class beside `ed-trig` — `ed-trig--label` for the two triggers that show
+	 * their current value. */
 	extraClass?: string;
 	shortcut?: ShortcutId;
 	accessibleLabel?: string;
@@ -469,7 +463,7 @@
 		keyshortcuts={shortcutAria(shortcut) ?? undefined}
 		dataKbd={shortcutLabel(shortcut)}
 	>
-		{@render children()}
+		<Icon class="ed-ic" aria-hidden="true" />{@render detail?.()}
 	</PanelTrigger>
 {/snippet}
 
@@ -500,20 +494,8 @@
 	onfocusin={toolbarScrollFocusedIntoView}
 	{@attach toolbarTabStop}
 >
-	{#snippet blockTypeChildren()}<toolbar.currentBlock.icon class="ed-ic" aria-hidden="true"
-		></toolbar.currentBlock.icon>{toolbar.currentBlock.label}<ChevronDown
-			class="ed-ic ed-ic--sm"
-			aria-hidden="true"
-		></ChevronDown>{/snippet}
-	{#snippet textColorChildren()}<Palette class="ed-ic" aria-hidden="true"></Palette>{/snippet}
-	{#snippet highlightChildren()}<Highlighter class="ed-ic" aria-hidden="true"
-		></Highlighter>{/snippet}
-	{#snippet linkChildren()}<Link class="ed-ic" aria-hidden="true"></Link>{/snippet}
-	{#snippet alignChildren()}<toolbar.currentAlign.icon class="ed-ic" aria-hidden="true"
-		></toolbar.currentAlign.icon><ChevronDown class="ed-ic ed-ic--sm" aria-hidden="true"
-		></ChevronDown>{/snippet}
-	{#snippet findChildren()}<Search class="ed-ic" aria-hidden="true"></Search>{/snippet}
-	{#snippet tableChildren()}<Table2 class="ed-ic" aria-hidden="true"></Table2>{/snippet}
+	{#snippet chevron()}<ChevronDown class="ed-ic ed-ic--sm" aria-hidden="true" />{/snippet}
+	{#snippet blockTypeDetail()}{toolbar.currentBlock.label}{@render chevron()}{/snippet}
 	{@render toolButton({
 		Icon: Undo2,
 		label: names.toolbarActions.undo,
@@ -535,7 +517,8 @@
 		name: 'blockType',
 		label: names.blockType,
 		active: toolbar.tb.blockType !== 'paragraph',
-		children: blockTypeChildren,
+		Icon: toolbar.currentBlock.icon,
+		detail: blockTypeDetail,
 		extraClass: 'ed-trig--label',
 		accessibleLabel: `${names.blockType}: ${toolbar.currentBlock.label}`,
 		haspopup: menuPanelRole(toolbar.blockTypeItems.length)
@@ -545,19 +528,19 @@
 		name: 'color',
 		label: names.toolbarActions.textColor,
 		active: toolbar.tb.color !== null,
-		children: textColorChildren
+		Icon: Palette
 	})}
 	{@render toolDropdown({
 		name: 'highlight',
 		label: names.toolbarActions.highlight,
 		active: toolbar.tb.highlight !== null,
-		children: highlightChildren
+		Icon: Highlighter
 	})}
 	{@render toolDropdown({
 		name: 'link',
 		label: names.toolbarActions.link,
 		active: toolbar.tb.link,
-		children: linkChildren,
+		Icon: Link,
 		shortcut: 'LINK'
 	})}
 	<span aria-hidden="true" class="ed-sep"></span>
@@ -567,7 +550,8 @@
 		name: 'align',
 		label: names.align,
 		active: toolbar.tb.align !== 'left',
-		children: alignChildren,
+		Icon: toolbar.currentAlign.icon,
+		detail: chevron,
 		extraClass: 'ed-trig--label',
 		accessibleLabel: `${names.align}: ${toolbar.currentAlign.label}`,
 		haspopup: menuPanelRole(toolbar.alignItems.length)
@@ -577,7 +561,7 @@
 	{@render toolDropdown({
 		name: 'table',
 		label: names.toolbarActions.insertTable,
-		children: tableChildren
+		Icon: Table2
 	})}
 	{@render toolButton({
 		Icon: Minus,
@@ -585,28 +569,16 @@
 		action: horizontalRuleAction,
 		shortcut: 'DIVIDER'
 	})}
-	<!-- Shared wrapper (see TipWrap) so the uploading state stays
-	     keyboard-reachable with its tip while the inner button is disabled. The
-	     button itself is the shared `toolButton`, like every other control here:
-	     the only things that make this one different are the glyph
-	     (`iconContent`) and the busy TIP. The NAME stays "Image" — `imageTip`
-	     above states why — so the tip and the name are two parameters here
-	     rather than one string reused for both. -->
-	{#snippet imageIcon()}
-		{#if imageUploading}
-			<LoaderCircle class="ed-ic ed-spin" aria-hidden="true" />
-		{:else}
-			<ImageIcon class="ed-ic" aria-hidden="true" />
-		{/if}
-	{/snippet}
+	<!-- The NAME stays "Image" while it uploads: the glyph, the tip and `aria-busy` carry the state. -->
 	{#if canUploadImage}
 		{@render toolButton({
+			Icon: imageUploading ? LoaderCircle : ImageIcon,
+			iconClass: imageUploading ? 'ed-ic ed-spin' : undefined,
 			label: names.toolbarActions.image,
 			tip: imageTip,
 			disabled: imageUploading,
 			action: pickImage,
-			busy: imageUploading,
-			iconContent: imageIcon
+			busy: imageUploading
 		})}
 	{/if}
 	{@render toolButton({
@@ -625,7 +597,7 @@
 	{@render toolDropdown({
 		name: 'find',
 		label: names.toolbarActions.find,
-		children: findChildren,
+		Icon: Search,
 		shortcut: 'FIND'
 	})}
 </div>

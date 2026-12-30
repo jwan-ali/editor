@@ -69,7 +69,7 @@ function reportContentError(message: string, onError?: (message: string) => void
  * already existed rather than a longer silence nobody asked for.
  */
 function updateDebounceMs(deps: EditorInstanceDeps): number {
-  const raw = deps.getChangeDebounceMs?.() ?? 0;
+  const raw = deps.getChangeDebounceMs();
   if (!Number.isFinite(raw) || raw <= 0) return 0;
   return Math.min(Math.floor(raw), UPDATE_DEBOUNCE_MAX_MS);
 }
@@ -140,7 +140,7 @@ function buildEditorOptions(
       // the handler between the transaction and the delivery, and the
       // contract is that presence is not snapshotted at mount.
       const deliver = () => {
-        const fn = deps.getOnChange?.();
+        const fn = deps.getOnChange();
         // A delivery still queued when a refusal emptied the document.
         if (!fn || stored.held !== null) return;
         callHostCallback("onchange handler", () => fn(handle));
@@ -220,7 +220,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
         reportDegradation("stored content could not be loaded.", fault);
         if (!DEV) console.error("Editor: stored content could not be loaded.", fault);
       }
-      reportContentError(message, deps.getOnContentError?.());
+      reportContentError(message, deps.getOnContentError());
     },
     onLockChange: (locked) => {
       applySurface();
@@ -229,7 +229,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
         panel.closeMenu();
         bubble.close();
       }
-      deps.onLockChange?.(locked);
+      deps.onLockChange(locked);
     },
   });
   /** Writes only: reads stay open, so a host can still save from its `onDestroy`. */
@@ -251,7 +251,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
       try {
         // Uploads end first: a host that holds its save during one hears `false` while the
         // outgoing document can still be read. `untrack`: a caller's effect must not subscribe.
-        untrack(() => deps.onDocumentReplace?.());
+        untrack(() => deps.onDocumentReplace());
         if (!alive()) return;
         // Then report the outgoing edit.
         untrack(updates.flush);
@@ -261,7 +261,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
         if (!alive()) return;
         // All of it: loading runs host callbacks and reads props.
         untrack(() => {
-          deps.markdownOffer?.dismiss();
+          deps.markdownOffer.dismiss();
           // These act on the old document, and would write its content into the new one.
           panel.closeIfMenu("link");
           bubble.dropDocument();
@@ -311,7 +311,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   }
   if (stored.held !== null) {
     applySurface();
-    deps.onLockChange?.(true);
+    deps.onLockChange(true);
   }
   const editorOwnerId = `ed-editor-${++editorOwnerUid}`;
   const viewDom = editor.view.dom as HTMLElement | undefined;
@@ -349,7 +349,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   }
 
   if (deps.pickImage) setSlashImageHandler(editor, deps.pickImage);
-  const detachMarkdownOffer = deps.markdownOffer?.attach(editor, history.closeHistory);
+  const detachMarkdownOffer = deps.markdownOffer.attach(editor, history.closeHistory);
 
   // One shared rAF for bubble + toolbar refreshes: selectionUpdate always
   // arrives on a transaction in tiptap, so separate deferreds would schedule
@@ -535,7 +535,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   };
   bindListeners();
 
-  const codeBlockNames = () => deps.getLabelsContext?.().labels()?.codeBlock;
+  const codeBlockNames = () => deps.getLabelsContext().labels()?.codeBlock;
   let drawnNames = untrack(codeBlockNames);
   const sync = () => {
     if (!alive()) return;
@@ -551,7 +551,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
       // Uploads end before the pending change is delivered, as in `setValue`. Both belong to
       // the mode being left, and either handler may unmount us.
       if (mode === "edit") {
-        untrack(() => deps.onLeaveEdit?.());
+        untrack(() => deps.onLeaveEdit());
         untrack(() => abortRuns(editor));
       }
       if (!alive()) return;
@@ -559,7 +559,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
       if (!alive()) return;
       panel.closeMenu();
       bubble.close();
-      deps.markdownOffer?.dismiss();
+      deps.markdownOffer.dismiss();
       mode = next;
     }
     applySurface();
@@ -604,7 +604,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   // editor that had mounted fine — the host's own handler was the only broken
   // part, and the reported cause pointed at the wrong one. See
   // `types.ts#onready` and docs/details/editor-shell.md §The one logging policy.
-  callHostCallback("onready handler", () => deps.onReady?.(handle));
+  callHostCallback("onready handler", () => deps.onReady(handle));
 
   return { editor, handle, sync, flush: updates.flush, teardown };
 }

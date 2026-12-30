@@ -174,7 +174,7 @@ describe("a component passed in an `icon` prop reaches the DOM", () => {
     });
     const instance = mount(FindPanel, {
       target: document.body,
-      props: { panel, find, readonly: false, closeFindBar: vi.fn() },
+      props: { panel, find, readonly: false },
     });
     flushSync();
 

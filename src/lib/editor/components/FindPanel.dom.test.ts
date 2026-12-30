@@ -21,7 +21,7 @@ async function mountPanelWithStore(readonly: boolean) {
   });
   const instance = mount(FindPanel, {
     target: document.body,
-    props: { panel, find, readonly, closeFindBar: vi.fn() },
+    props: { panel, find, readonly },
   });
   await tick();
   return { instance, find, panel };
@@ -124,7 +124,7 @@ describe("FindPanel count announcement", () => {
     };
     const instance = mount(FindPanel, {
       target: document.body,
-      props: { panel, find: find as never, readonly: false, closeFindBar: vi.fn() },
+      props: { panel, find: find as never, readonly: false },
     });
     try {
       await tick();
@@ -324,10 +324,10 @@ describe("FindPanel Enter reaches the Replace button", () => {
       getReadonly: () => false,
       getPanel: () => panel,
     });
-    const closeFindBar = vi.fn();
+    const closeFindBar = vi.spyOn(find, "close");
     const instance = mount(FindPanel, {
       target: document.body,
-      props: { panel, find, readonly: false, closeFindBar },
+      props: { panel, find, readonly: false },
     });
     await tick();
     try {
@@ -502,7 +502,7 @@ describe("FindPanel replace-all undo", () => {
 
     const instance = mount(FindPanel, {
       target: document.body,
-      props: { panel, find, readonly: false, closeFindBar: vi.fn() },
+      props: { panel, find, readonly: false },
     });
     await tick();
     try {

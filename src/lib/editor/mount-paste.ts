@@ -133,7 +133,7 @@ export function createClipboardHandlers(deps: EditorInstanceDeps) {
       if (viewing()) return false;
       reportRefusedImages(event.clipboardData, deps);
       const taken = takeImagePayload(event.clipboardData, deps);
-      if (!taken) deps.markdownOffer?.paste(event.clipboardData);
+      if (!taken) deps.markdownOffer.paste(event.clipboardData);
       return taken;
     },
     handleDrop: (view: unknown, event: DragEvent, _slice: unknown, moved: boolean) => {

@@ -72,6 +72,7 @@ afterEach(() => {
 import { createPanelState } from "./state/panel.svelte";
 import { createFindState } from "./state/find.svelte";
 import { DEFAULT_MESSAGES } from "./messages";
+import { idleMountDeps } from "./testing/idle-mount-deps";
 
 function makeDeps(overrides: Record<string, unknown> = {}) {
   const { readonly = false, ...rest } = overrides;
@@ -110,11 +111,8 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     getPanel: () => panel,
   });
   return {
-    initialValue: "",
-    getSurface: () => ({}),
-    messages: DEFAULT_MESSAGES,
+    ...idleMountDeps(),
     getReadonly: () => readonly as boolean,
-    getDisabled: () => false,
     getMenus: () => ({ enabled: true }) as never,
     containerEl,
     wrapEl: containerEl,
@@ -123,8 +121,6 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     toolbar: toolbar as never,
     find,
     onImageFiles: vi.fn(),
-    isAlive: () => true,
-    getOnChange: () => undefined,
     onReady: vi.fn(),
     showImageStatus: vi.fn(),
     onTabStuck: vi.fn(),

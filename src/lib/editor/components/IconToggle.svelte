@@ -54,7 +54,7 @@
 		 * The PROP name stays `icon`, so no caller changes.
 		 */
 		icon: Icon = undefined,
-		/** A glyph swap or a text child, rendered INSTEAD of `icon`. */
+		/** A text child, rendered INSTEAD of `icon`. */
 		iconContent = undefined,
 		/** The `kbd` chip's sibling on the button itself — `aria-keyshortcuts`. */
 		ariaKeyShortcuts = undefined,

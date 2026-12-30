@@ -1,5 +1,6 @@
 /**
  */
+import { createCaretTick } from "./caret-tick.svelte";
 import { existsSync, readdirSync } from "node:fs";
 import { blankSourceComments } from "../testing/fence-blank";
 import { join, resolve } from "node:path";
@@ -39,6 +40,9 @@ function makeState(overrides: Record<string, unknown> = {}) {
     getContainerEl: () => document.createElement("div"),
     getReadonly: () => false,
     getOpenMenu: () => null,
+    getMenus: () => editorMenus,
+    caretTick: createCaretTick(),
+    closeOrphanPalettes: () => {},
     ...overrides,
   });
 }

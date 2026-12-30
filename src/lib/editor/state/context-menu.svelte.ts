@@ -7,7 +7,6 @@ import type { Editor } from "@tiptap/core";
 import type { MenuAction, EditorMenusConfig, MenuTargetType } from "../editor-menus";
 import {
   actionAllowedInReadonly,
-  editorMenus,
   lookupContextAction,
   resolveCodeBlockSelectionActions,
   resolveMenuActionsMemo,
@@ -34,7 +33,7 @@ import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from "../panel-focus"
 import { createHoverTracker } from "./hover";
 import { createImageAltFormState } from "./image-alt-form.svelte";
 import { createLinkFormState } from "./link-form.svelte";
-import { createCaretTick, type CaretTickStore } from "./caret-tick.svelte";
+import type { CaretTickStore } from "./caret-tick.svelte";
 import { createLatch, fireAndForget, reportDegradation } from "./defer";
 import { createLiveMessage } from "./live-message.svelte";
 import { FIND_SEED_MAX_CHARS, SEED_POSITIONS_PER_CHAR } from "../constants";
@@ -169,30 +168,16 @@ export function createContextMenuState(opts: {
   getContainerEl: () => HTMLElement | null | undefined;
   getReadonly: () => boolean;
   getOpenMenu: () => string | null;
-  getMenus?: () => EditorMenusConfig;
-  /**
-   * The per-transaction counter, OWNED BY THE SHELL — see `caret-tick.svelte.ts`.
-   *
-   * It used to be created here, and that coupling was the defect: the counter is
-   * an EDITOR-WIDE "the document or caret moved" signal (the layout hint in
-   * `Editor.svelte` reads it too), while this store is one of its consumers. The
-   * shell owns the editor-wide graph, so it owns the counter and its teardown;
-   * the accessors below are a forwarding seam for the surfaces mounted through
-   * this store. See docs/details/editor-bubbles.md §The caret tick.
-   *
-   * Optional because this store is also on the `internals` seam, where a host can
-   * drive it with no shell at all — and a bubble mounted that way still needs the
-   * edge. Omitted, the store creates its own and releases it in `destroy()`;
-   * supplied, the counter outlives this store, which is the point.
-   */
-  caretTick?: CaretTickStore;
+  getMenus: () => EditorMenusConfig;
+  /** The editor-wide counter, which the shell owns and ends: see `caret-tick.svelte.ts`. */
+  caretTick: CaretTickStore;
   /**
    * Closes the selection bubble's palette panels (ctxColor/ctxHighlight).
    * Fired whenever the menu closes: palettes are subordinate to the text
    * bubble and die with it, wherever it dies — selection change, outside
    * press, blur, Escape, scroll-away.
    */
-  closeOrphanPalettes?: () => void;
+  closeOrphanPalettes: () => void;
 }) {
   // `$state.raw`: the target is only ever REPLACED wholesale by the `setMenu`
   // funnel, never mutated field-wise — a deep proxy would be a fresh one per
@@ -223,13 +208,7 @@ export function createContextMenuState(opts: {
   // fails). The close funnel reads it to decide whether a close that did not
   // come from a keydown has to hand the caret back.
   let bubbleFocused = false;
-  // The counter comes IN from the shell in the shipped wiring — see the opt for
-  // why it is the shell's rather than this store's. Both accessors below forward
-  // it, so a surface wired through this store keeps one handle for the bubble and
-  // its palettes. The fallback owns only what it created: `destroy()` must not end
-  // a signal whose other consumers are still mounted.
-  const ownsCaretTick = opts.caretTick === undefined;
-  const caretTick = opts.caretTick ?? createCaretTick();
+  const { caretTick } = opts;
 
   /**
    * The shared LINK FORM, in its own store — see `state/link-form.svelte.ts`.
@@ -269,7 +248,7 @@ export function createContextMenuState(opts: {
   /**
    * The IMAGE bubble's alt-text form, in its own store — the sibling of `link`
    * above, and the same division of labour: the bubble drives the form's
-   * lifecycle (the funnel closes it whenever the bubble dies, `runEditImageHook`
+   * lifecycle (the funnel closes it whenever the bubble dies, the `editImage` hook
    * opens it), and the form's state has one home.
    *
    * No `getContextTarget`: unlike the link form it has no draft-target question,
@@ -293,7 +272,7 @@ export function createContextMenuState(opts: {
   // this state owns the bubble itself. The funnels below are passed in so
   // every write still goes through setMenu.
   const hover = createHoverTracker({
-    getMenus: () => opts.getMenus?.() ?? editorMenus,
+    getMenus: opts.getMenus,
     getContainerEl: opts.getContainerEl,
     isFormOpen: () => link.contextLinkOpen || imageAlt.open,
     getMenu: () => contextMenu,
@@ -302,10 +281,6 @@ export function createContextMenuState(opts: {
     closeMenu: () => setMenu(null),
     refresh: () => refreshContextMenu(),
   });
-
-  function onWindowPointerMove(e: PointerEvent, openPanelEl: HTMLDivElement | null) {
-    hover.onWindowPointerMove(e, openPanelEl);
-  }
 
   //
   // Every write to `contextMenu` goes through this funnel. `null` closes the
@@ -381,7 +356,7 @@ export function createContextMenuState(opts: {
     if (funnel.replacesTarget) {
       hover.clearTimers();
       keepOpenForKeyboardFocus = false;
-      opts.closeOrphanPalettes?.();
+      opts.closeOrphanPalettes();
     }
     contextMenu = menu;
     if (!menu) {
@@ -392,7 +367,7 @@ export function createContextMenuState(opts: {
       // writers for one field is how a third mirror field added later gets
       // wired into the verb and missed at this site.
       activeContextEl = null;
-      opts.closeOrphanPalettes?.();
+      opts.closeOrphanPalettes();
       // A close that walks away from live focus drops the caret on
       // `<body>` with the bubble gone. The Escape path reclaims for itself
       // (`handleBubbleKeys`); this is the half it never sees — a wheel
@@ -606,7 +581,7 @@ export function createContextMenuState(opts: {
     // Same teardown latch as `openContextMenu`; the boolean is the contract
     // callers dispatch on, so a destroyed store reports "did not open".
     if (!latch.guard()) return false;
-    const menus = opts.getMenus?.() ?? editorMenus;
+    const menus = opts.getMenus();
     // `sectionActionIds`, not `menus.table.edit.length`: the resolver is what
     // survives the one host config the resolver exists for —
     // `{ enabled: true, table: { event: 'handle' } }` — which has no `edit`
@@ -666,7 +641,7 @@ export function createContextMenuState(opts: {
    */
   function refreshContextMenu() {
     if (!latch.guard()) return;
-    const menus = opts.getMenus?.() ?? editorMenus;
+    const menus = opts.getMenus();
     const editor = liveEditor(opts.getEditor());
     if (!editor) return;
     if (!menus.enabled) {
@@ -966,16 +941,6 @@ export function createContextMenuState(opts: {
     refreshContextMenu();
   }
 
-  /** `hook: 'editImage'` — open the image bubble's alt-text form.
-   *
-   * A thin adapter now that the form's state has its own store: the hook owns
-   * the dispatch decision, and `openForm` owns the selection move, the draft
-   * seed and the focus continuation.
-   */
-  function runEditImageHook(editor: Editor, menu: ContextMenuTarget): boolean {
-    return imageAlt.openForm(editor, menu);
-  }
-
   /**
    * `hook: 'bubbleLink' | 'editLink'` — open the shared link form, for the
    * selection (`bubbleLink`) or for the anchor (`editLink`).
@@ -1099,7 +1064,7 @@ export function createContextMenuState(opts: {
     const editor = liveEditor(opts.getEditor());
     if (!menu || !editor) return false;
     const targetType = actionType ?? menu.type;
-    if (action.hook === "editImage") return runEditImageHook(editor, menu);
+    if (action.hook === "editImage") return imageAlt.openForm(editor, menu);
     if (action.hook === "bubbleLink" || action.hook === "editLink")
       return runLinkHook(editor, menu, action.hook);
     // The action's `copies`, not a local `=== 'copy' || === 'copyText'`: this
@@ -1312,10 +1277,6 @@ export function createContextMenuState(opts: {
       // tracker is an `internals` seam, so the public entry point should
       // be the exercised one).
       hover.destroy();
-      // Only the counter this store created: the shell's is released by the
-      // shell, after this call, so a second consumer — `Editor.svelte`'s layout
-      // hint — keeps a live edge for as long as the editor does.
-      if (ownsCaretTick) caretTick.destroy();
       // LAST, through the funnel: `setMenu(null)` is what clears
       // `contextMenu`, `activeContextEl` (a retained DOM node), the
       // context-form FLAGS and `keepOpenForKeyboardFocus`. A hand-written
@@ -1349,7 +1310,7 @@ export function createContextMenuState(opts: {
       latch.close();
     },
     repositionContextMenu,
-    onWindowPointerMove,
+    onWindowPointerMove: hover.onWindowPointerMove,
     onDocPointerDown,
     onDocPointerUp,
     runMenuAction,

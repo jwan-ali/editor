@@ -226,7 +226,7 @@ describe("a control that merely disables keeps focus", () => {
     document.body.appendChild(target);
     const inst = mount(FindPanel, {
       target,
-      props: { panel, find, readonly: false, closeFindBar: find.close } as never,
+      props: { panel, find, readonly: false } as never,
     });
     await tick();
 

@@ -897,15 +897,12 @@ a cell nothing pointed at. `clearHover()` is the store's own verb for that polar
 (`TableHandles.setPreview` states it: a `null` cursor means "nothing is hovered", and the honest
 response is to CLEAR rather than keep the last rect).
 
-The region is gated on `(hover: hover) and (pointer: fine)`, read once per mount. Touch
+The region is gated on `(hover: hover) and (pointer: fine)`, read live
+(`MediaQuery` from `svelte/reactivity`). Touch
 exploration synthesizes `mouseenter` while a screen reader walks the grid, so an ungated region
 would repeat every cell's own name under the reader's finger; on a coarse pointer the cell label
-is the whole announcement, which is the same assumption the arrow path already makes. A host
-without `matchMedia` keeps the ungated behaviour rather than silently losing the announcement. The
-query's own `change` event CLEARS the sentence, because a hybrid device can gain or lose its fine
-pointer while the pointer rests on a cell — the region was otherwise cleared only by focus or by
-leaving the grid, so it kept a sentence for a cell nothing was describing until the pointer moved
-again. See [editor-accessibility.md](editor-accessibility.md).
+is the whole announcement, which is the same assumption the arrow path already makes.
+A hybrid device can lose its fine pointer while it rests on a cell, and the sentence goes with it. See [editor-accessibility.md](editor-accessibility.md).
 
 This paragraph used to assert the opposite about the same panel six lines apart — "the grid
 deliberately has NO live region" and "the panel carries an always-mounted region" — which

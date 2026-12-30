@@ -1,11 +1,12 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { on } from 'svelte/events';
 	import { escapeToClose } from '../panel-focus';
 
 	/**
 	 * The form skeleton both of the module's inline forms share: a `novalidate`
 	 * form, a `role="alert"` error paragraph mounted with its message, and two
-	 * snippets (fields, action row) that each RECEIVE the shared Escape handler.
+	 * snippets (fields, action row). Escape on any control closes the form.
 	 *
 	 * The submit handler, the labels and the action row's contents stay with each
 	 * form; `errId` comes from the caller's `$props.id()`, so `aria-describedby`
@@ -38,19 +39,7 @@
 		actionError = null,
 		/** The form's fields. */
 		children,
-		/**
-		 * The form's action row — cancel, extra controls, submit.
-		 *
-		 * It RECEIVES the shared Escape handler rather than each button binding it
-		 * again, and that is the whole reason it is a parameter: the submit button
-		 * has to carry it. Escape on a control inside a bubble reaches the bubble's
-		 * own keydown, whose `isTypingTarget` guard does not cover a button — so
-		 * without a handler on the SUBMIT button, closing the form also closed the
-		 * bubble, and a user who dismissed a dialog lost the selection bubble with
-		 * it. Putting `onkeydown={closeOnEscape}` on every button is exactly the
-		 * kind of load-bearing line a copied skeleton loses — the submit button is
-		 * the one that matters.
-		 */
+		/** The form's action row — cancel, extra controls, submit. */
 		actions
 	}: {
 		errId: string | undefined;
@@ -68,40 +57,21 @@
 		 * announced through it told the user the URL was what needed fixing.
 		 */
 		actionError?: string | null;
-		/**
-		 * The FIELD row, handed the same Escape handler the action row gets.
-		 *
-		 * It is handed rather than left to each form because both field-owning
-		 * forms were rebuilding it from the `escapeToClose` import, so the shell
-		 * owned the rule for its buttons and each form owned it for its own inputs.
-		 * The `stopPropagation` half is the part that matters: Escape inside a field
-		 * must not ALSO reach `PanelShell`'s panel keydown and close the whole
-		 * panel behind the form, and a handler built at the call site is a place
-		 * that can quietly lose it.
-		 *
-		 * `Snippet<[onEscape]>` rather than plain `Snippet`, so the parameter is
-		 * required by the type — a form that ignored it still works, but cannot
-		 * do so without the signature saying there is something to bind.
-		 */
-		children: Snippet<[onEscape: (e: KeyboardEvent) => void]>;
-		actions: Snippet<[onEscape: (e: KeyboardEvent) => void]>;
+		children: Snippet;
+		actions: Snippet;
 	} = $props();
 
-	// Per-control rather than one handler on the `<form>`: Svelte's a11y rule
-	// rejects a keydown listener on a non-interactive element, and keydown
-	// bubbles anyway — so the observable behaviour is identical either way. The
-	// thunk form reads `onclose` at press time, so a parent that swaps the
-	// callback is honoured.
-	//
-	// ONE handler for both rows, so no identity shim is needed:
-	// `{@render children(closeOnEscape)}` and `{@render actions(closeOnEscape)}`
-	// hand the same function to both.
-	const closeOnEscape = escapeToClose(() => onclose());
+	/** On the form, so that no control can miss it: Escape that got past would also close the bubble
+	 * or the panel around the form. An attachment, because Svelte's a11y rule takes no `onkeydown`
+	 * on a `<form>`. */
+	const closeOnEscape = (form: HTMLFormElement) =>
+		on(form, 'keydown', escapeToClose(() => onclose()));
 </script>
 
 <form
 	novalidate
 	class="ed-form {className}"
+	{@attach closeOnEscape}
 	onsubmit={(e) => {
 		e.preventDefault();
 		// …and the event must not LEAVE this element. The form lives inside the
@@ -116,7 +86,7 @@
 		onsubmit();
 	}}
 >
-	{@render children(closeOnEscape)}
+	{@render children()}
 	{#if error}
 		<p id={errId} class="ed-form-err" role="alert">{error}</p>
 	{/if}
@@ -129,6 +99,6 @@
 		<p id={actionErrId} class="ed-form-err" role="alert">{actionError}</p>
 	{/if}
 	<div class="ed-form-row">
-		{@render actions(closeOnEscape)}
+		{@render actions()}
 	</div>
 </form>

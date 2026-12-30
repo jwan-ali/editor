@@ -1,7 +1,7 @@
 // The transaction counter the floating surfaces depend on.
 //
-// `ContextBubble`'s `tableActions`/`rowStates` read the EDITOR, which is not
-// Svelte state, so nothing recomputes when the caret moves. They need to be
+// `ContextBubble`'s `rowStates` reads the EDITOR, which is not
+// Svelte state, so nothing recomputes when the caret moves. It needs to be
 // INVALIDATED, not handed a value — a `$state` number read inside a `$derived`
 // is that, and it is bumped from the same rAF-coalesced per-transaction refresh
 // (`mount-editor.ts`'s `scheduleUiRefresh`) the toolbar re-reads the document in.
