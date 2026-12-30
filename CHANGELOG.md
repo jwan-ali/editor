@@ -145,6 +145,13 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Breaking
 
+- The upload store's `clearImageStatus()` (`createUploadState` in `internals`) is now
+  `dismissImageStatus()`: during an upload it hides the row and keeps the batch.
+- The bubble store (`createContextMenuState` in `internals`) hands out its two forms' stores
+  instead of forwarding their fields. `contextLinkOpen`, `contextLinkUrl`, `contextLinkText`,
+  `contextLinkInput`, `contextLinkTextInput`, `contextLinkHasLink`, `linkHref`,
+  `adoptLinkMirror` and `markHref` are now on `bubble.link`. `contextImageAltOpen`,
+  `contextImageAlt` and `contextImageAltInput` are `bubble.imageAlt.open`, `.alt` and `.input`.
 - `@ja/editor/internals` no longer exports `createFormIds`. In a component, use Svelte's
   `$props.id()`.
 - The panel store (`createPanelState`, and the `panel` of `createEditorShellState`, both from

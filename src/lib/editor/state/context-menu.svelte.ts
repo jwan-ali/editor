@@ -289,9 +289,8 @@ export function createContextMenuState(opts: {
    * draft target it commits to.
    *
    * The form's OWN state — the drafts, the two bound elements, the mirror and
-   * the epoch — is not here, and nothing in this file writes it. The accessors
-   * further down delegate, so the components bind one surface and the state
-   * has one home.
+   * the epoch — is not here, and nothing in this file writes it. Components
+   * reach it as `bubble.link`, so the state has one home.
    */
   const link = createLinkFormState({
     getEditor: () => opts.getEditor(),
@@ -1285,110 +1284,15 @@ export function createContextMenuState(opts: {
     get selectionBlocked() {
       return selectionBlock;
     },
-    /**
-     * The link form's surface, DELEGATED.
-     *
-     * The form's state lives in its own store (`state/link-form.svelte.ts`),
-     * and these accessors are how the components reach it without knowing
-     * that. The delegation is deliberate rather than a prop drilling: the
-     * components bind FOUR of these fields, and a bubble store that owned
-     * them as its own would be the second home for one form's state.
-     */
-    get contextLinkOpen() {
-      return link.contextLinkOpen;
-    },
-    set contextLinkOpen(v: boolean) {
-      link.contextLinkOpen = v;
-    },
-    get contextLinkUrl() {
-      return link.contextLinkUrl;
-    },
-    set contextLinkUrl(v: string) {
-      link.contextLinkUrl = v;
-    },
-    get contextLinkInput() {
-      return link.contextLinkInput;
-    },
-    set contextLinkInput(v: HTMLInputElement | null) {
-      link.contextLinkInput = v;
-    },
-    get contextLinkText() {
-      return link.contextLinkText;
-    },
-    set contextLinkText(v: string) {
-      link.contextLinkText = v;
-    },
-    get contextLinkTextInput() {
-      return link.contextLinkTextInput;
-    },
-    set contextLinkTextInput(v: HTMLInputElement | null) {
-      link.contextLinkTextInput = v;
-    },
-    /**
-     * The image-alt form's surface, DELEGATED — the link form's accessors
-     * above are the same seam for the same reason: the components bind one
-     * object and the state (with its teardown guards) has one home.
-     */
-    get contextImageAltOpen() {
-      return imageAlt.open;
-    },
-    set contextImageAltOpen(v: boolean) {
-      imageAlt.open = v;
-    },
-    get contextImageAlt() {
-      return imageAlt.alt;
-    },
-    set contextImageAlt(v: string) {
-      imageAlt.alt = v;
-    },
-    get contextImageAltInput() {
-      return imageAlt.input;
-    },
-    set contextImageAltInput(v: HTMLInputElement | null) {
-      imageAlt.input = v;
-    },
-    get linkHref() {
-      return link.linkHref;
-    },
-    /**
-     * The ONE external write to the link mirror, and it is a verb rather
-     * than a setter for the reason the two writers above disagree.
-     *
-     * A bare property assignment would make the module's own "two sources,
-     * two named writers" claim three, with the third living outside the
-     * file that documents them and free to take the OPPOSITE policy:
-     * `syncHrefFromAnchor` deliberately does not clear when the anchor
-     * cannot be read, while this site WANTS `markHref`'s `''` to land when
-     * the editor tore down.
-     *
-     * The pair moves together wherever it is REPLACED wholesale, and does
-     * NOT move together where one field is deliberately left alone:
-     * `openLinkForm` clears the flag first and only overwrites `linkHref`
-     * once the mark and seed have been resolved, and the link-form close
-     * hook clears the flag WITHOUT touching `linkHref` — the preview card
-     * reads `linkHref` to decide whether the existing link is safe to open.
-     * The invariant is therefore the weaker and more useful one: the verb
-     * exists so that replacing BOTH is one call, and a site that replaces
-     * only one is saying something deliberate.
-     *
-     * Deliberately not a `$derived` — see the file-local `adoptLinkMirror`.
-     * This is a thin delegate: the returned object is built inside the
-     * factory, so `closeSubordinateForms` cannot reach a method literal and
-     * both have to go through the same local function for "one verb for
-     * both" to be true rather than claimed.
-     */
-    adoptLinkMirror: (href: string, hasLink: boolean) => {
-      link.adoptLinkMirror(href, hasLink);
-    },
-    markHref: link.markHref,
-    get contextLinkHasLink() {
-      return link.contextLinkHasLink;
-    },
+    /** The two forms' own stores: `state/link-form.svelte.ts` and
+     * `state/image-alt-form.svelte.ts`. This store drives their lifecycle. */
+    link,
+    imageAlt,
     get contextMenuEl() {
       return contextMenuEl;
     },
     set contextMenuEl(v: HTMLDivElement | null) {
-      // Guarded for the reason `contextLinkInput` below states. This is the
+      // Guarded for the reason the link form's input setters are. This is the
       // one that mattered most: the anchor node every close path releases,
       // and a value accepted during teardown is a detached node the store
       // still believes it owns.

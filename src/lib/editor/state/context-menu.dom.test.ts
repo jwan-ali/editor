@@ -164,8 +164,8 @@ describe("context-menu state", () => {
     const el = document.createElement("a");
     el.setAttribute("href", "https://example.com");
     s.openContextMenu("link", el);
-    s.contextLinkOpen = true;
-    s.contextImageAltOpen = true;
+    s.link.contextLinkOpen = true;
+    s.imageAlt.open = true;
     // Bind the nodes the template's `bind:this` would normally own. Without
     // this the `contextMenuEl` assertion below was VACUOUS: nothing had ever
     // set the field, so it was trivially null after destroy. A rewiring host
@@ -178,9 +178,9 @@ describe("context-menu state", () => {
     // One list, written down in both places, is what a new field would have
     // to be added to twice.
     s.contextMenuEl = document.createElement("div");
-    s.contextLinkInput = document.createElement("input");
-    s.contextLinkTextInput = document.createElement("input");
-    s.contextImageAltInput = document.createElement("input");
+    s.link.contextLinkInput = document.createElement("input");
+    s.link.contextLinkTextInput = document.createElement("input");
+    s.imageAlt.input = document.createElement("input");
     // …and the three user-entered drafts, bound and NON-default for the same
     // reason the four nodes above were: `closeSubordinateForms` clears the form
     // FLAGS and the link mirror and deliberately leaves what the user TYPED
@@ -192,21 +192,21 @@ describe("context-menu state", () => {
     //
     // Asserting only the empty strings would be vacuous, so each is written
     // first.
-    s.contextLinkUrl = "https://draft.example";
-    s.contextLinkText = "Draft label";
-    s.contextImageAlt = "Draft alt text";
+    s.link.contextLinkUrl = "https://draft.example";
+    s.link.contextLinkText = "Draft label";
+    s.imageAlt.alt = "Draft alt text";
     s.destroy();
     expect(s.contextMenu).toBeNull();
     expect(s.contextMenuEl).toBeNull();
-    expect(s.contextLinkInput).toBeNull();
-    expect(s.contextLinkTextInput).toBeNull();
-    expect(s.contextImageAltInput).toBeNull();
-    expect(s.contextLinkOpen).toBe(false);
-    expect(s.contextImageAltOpen).toBe(false);
-    expect(s.contextLinkHasLink).toBe(false);
-    expect(s.contextLinkUrl, "a typed URL does not outlive the form").toBe("");
-    expect(s.contextLinkText, "nor does a typed label").toBe("");
-    expect(s.contextImageAlt, "nor does a typed alt text").toBe("");
+    expect(s.link.contextLinkInput).toBeNull();
+    expect(s.link.contextLinkTextInput).toBeNull();
+    expect(s.imageAlt.input).toBeNull();
+    expect(s.link.contextLinkOpen).toBe(false);
+    expect(s.imageAlt.open).toBe(false);
+    expect(s.link.contextLinkHasLink).toBe(false);
+    expect(s.link.contextLinkUrl, "a typed URL does not outlive the form").toBe("");
+    expect(s.link.contextLinkText, "nor does a typed label").toBe("");
+    expect(s.imageAlt.alt, "nor does a typed alt text").toBe("");
     // A late geometry refresh must be inert, not a live write.
     expect(() => s.repositionContextMenu()).not.toThrow();
     expect(s.contextMenu).toBeNull();
@@ -219,13 +219,15 @@ describe("context-menu state", () => {
     // empty form after an Escape. Only a TEARDOWN releases them, because only a
     // teardown ends the component that owns them.
     const s = makeState();
-    s.contextLinkUrl = "https://draft.example";
-    s.contextLinkText = "Draft label";
-    s.contextImageAlt = "Draft alt text";
+    s.link.contextLinkUrl = "https://draft.example";
+    s.link.contextLinkText = "Draft label";
+    s.imageAlt.alt = "Draft alt text";
     s.close();
-    expect(s.contextLinkUrl, "a close keeps what the user typed").toBe("https://draft.example");
-    expect(s.contextLinkText).toBe("Draft label");
-    expect(s.contextImageAlt).toBe("Draft alt text");
+    expect(s.link.contextLinkUrl, "a close keeps what the user typed").toBe(
+      "https://draft.example",
+    );
+    expect(s.link.contextLinkText).toBe("Draft label");
+    expect(s.imageAlt.alt).toBe("Draft alt text");
     s.destroy();
   });
 
@@ -282,9 +284,9 @@ describe("context-menu state", () => {
 
     // The form flags are written directly, not through the funnel.
     s.openLinkForm("https://example.com");
-    expect(s.contextLinkOpen).toBe(false);
-    expect(s.contextLinkHasLink).toBe(false);
-    expect(s.contextLinkUrl).toBe("");
+    expect(s.link.contextLinkOpen).toBe(false);
+    expect(s.link.contextLinkHasLink).toBe(false);
+    expect(s.link.contextLinkUrl).toBe("");
   });
 
   it("hands focus back to the document when a close strands it", async () => {
@@ -373,10 +375,10 @@ describe("context-menu state", () => {
 
   it("setters round-trip", () => {
     const s = makeState();
-    s.contextLinkUrl = "https://a";
-    expect(s.contextLinkUrl).toBe("https://a");
-    s.contextLinkOpen = true;
-    expect(s.contextLinkOpen).toBe(true);
+    s.link.contextLinkUrl = "https://a";
+    expect(s.link.contextLinkUrl).toBe("https://a");
+    s.link.contextLinkOpen = true;
+    expect(s.link.contextLinkOpen).toBe(true);
   });
 
   describe("refreshContextMenu identity churn", () => {
@@ -865,10 +867,10 @@ describe("context-menu state", () => {
   it("closing the menu fires closeOrphanPalettes and resets the link form", () => {
     const closeOrphanPalettes = vi.fn();
     const s = makeState({ closeOrphanPalettes });
-    s.contextLinkOpen = true;
+    s.link.contextLinkOpen = true;
     s.close();
     expect(closeOrphanPalettes).toHaveBeenCalledOnce();
-    expect(s.contextLinkOpen).toBe(false);
+    expect(s.link.contextLinkOpen).toBe(false);
   });
 
   it("replacing a target closes subordinate palettes", () => {
@@ -894,9 +896,9 @@ describe("context-menu state", () => {
   // (clearing the stale contextLinkOpen) must survive the idempotence guard.
   it("a null write still resets the link form when only the form is open", () => {
     const s = makeState();
-    s.contextLinkOpen = true;
+    s.link.contextLinkOpen = true;
     s.close(); // contextMenu was already null; the form flag must clear
-    expect(s.contextLinkOpen).toBe(false);
+    expect(s.link.contextLinkOpen).toBe(false);
   });
 
   it("opens the image alt form on the anchored image", async () => {
@@ -916,8 +918,8 @@ describe("context-menu state", () => {
     expect(s.runMenuAction({ id: "editImage", label: "Edit alt text", hook: "editImage" })).toBe(
       true,
     );
-    expect(s.contextImageAltOpen).toBe(true);
-    expect(s.contextImageAlt).toBe("Network diagram");
+    expect(s.imageAlt.open).toBe(true);
+    expect(s.imageAlt.alt).toBe("Network diagram");
   });
 
   // `focus()` lands a frame later, so a command that takes it here would pull
@@ -995,10 +997,10 @@ describe("context-menu state", () => {
     // spelling did not.
     for (const type of ["link", "image"] as const) {
       const s = makeState();
-      s.contextLinkOpen = true;
+      s.link.contextLinkOpen = true;
       const el = type === "link" ? document.createElement("a") : document.createElement("img");
       s.openContextMenu(type, el);
-      expect(s.contextLinkOpen, `${type} bubble behind a live form`).toBe(false);
+      expect(s.link.contextLinkOpen, `${type} bubble behind a live form`).toBe(false);
     }
   });
 
@@ -1010,7 +1012,7 @@ describe("context-menu state", () => {
     s.openContextMenu("link", document.createElement("a"));
     expect(s.contextMenu?.type).toBe("link");
     // Still open, and no form was fabricated by the reset path.
-    expect(s.contextLinkOpen).toBe(false);
+    expect(s.link.contextLinkOpen).toBe(false);
   });
 
   it("an image bubble with NO prior bubble still clears the toolbar link form", () => {
@@ -1022,11 +1024,11 @@ describe("context-menu state", () => {
     // `refreshContextMenu`, so the image bubble would refuse to die on
     // blur and would silence selection menus behind it.
     const s = makeState();
-    s.contextLinkOpen = true;
+    s.link.contextLinkOpen = true;
     const img = document.createElement("img");
     s.openContextMenu("image", img);
-    expect(s.contextLinkOpen).toBe(false);
-    expect(s.contextImageAltOpen).toBe(false);
+    expect(s.link.contextLinkOpen).toBe(false);
+    expect(s.imageAlt.open).toBe(false);
     // The image bubble itself is live.
     expect(s.contextMenu?.type).toBe("image");
   });
@@ -1048,9 +1050,9 @@ describe("context-menu state", () => {
     // all — `Alt+Shift+T` / `Shift+F10` reach a `text` target whose `showForm`
     // is also true.
     const s = makeState();
-    s.contextLinkOpen = true;
+    s.link.contextLinkOpen = true;
     s.openContextMenu("link", document.createElement("a"));
-    expect(s.contextLinkOpen, "no second form binds to the same fields").toBe(false);
+    expect(s.link.contextLinkOpen, "no second form binds to the same fields").toBe(false);
     // The bubble itself is live, so the reset did not take the menu with it.
     expect(s.contextMenu?.type).toBe("link");
   });
@@ -1058,17 +1060,17 @@ describe("context-menu state", () => {
   it("openLinkForm refuses in readonly mode", async () => {
     const s = makeState({ getReadonly: () => true });
     await s.openLinkForm("https://x");
-    expect(s.contextLinkOpen).toBe(false);
-    expect(s.contextLinkUrl).toBe("");
+    expect(s.link.contextLinkOpen).toBe(false);
+    expect(s.link.contextLinkUrl).toBe("");
   });
 
   it("openLinkForm replace mode seeds fresh; accumulate keeps the draft", async () => {
     const s = makeState();
     await s.openLinkForm("https://seed", "replace");
-    expect(s.contextLinkUrl).toBe("https://seed");
-    s.contextLinkUrl = "https://draft";
+    expect(s.link.contextLinkUrl).toBe("https://seed");
+    s.link.contextLinkUrl = "https://draft";
     await s.openLinkForm("https://seed", "accumulate");
-    expect(s.contextLinkUrl).toBe("https://draft");
+    expect(s.link.contextLinkUrl).toBe("https://draft");
   });
 
   it("openLinkForm seeds display text from the selection; accumulate keeps the draft", async () => {
@@ -1079,10 +1081,10 @@ describe("context-menu state", () => {
     } as never;
     const s = makeState({ getEditor: () => editor });
     await s.openLinkForm("", "replace");
-    expect(s.contextLinkText).toBe("Docs");
-    s.contextLinkText = "Draft label";
+    expect(s.link.contextLinkText).toBe("Docs");
+    s.link.contextLinkText = "Draft label";
     await s.openLinkForm("", "accumulate");
-    expect(s.contextLinkText).toBe("Draft label");
+    expect(s.link.contextLinkText).toBe("Draft label");
   });
 
   // Apply writes a changed label back, so a truncated seed would cut the link
@@ -1113,7 +1115,7 @@ describe("context-menu state", () => {
       ).toBe(true);
       // The reseed runs after `openLinkForm`'s `tick()`.
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(s.contextLinkText).toBe(seeded ? label : "");
+      expect(s.link.contextLinkText).toBe(seeded ? label : "");
     } finally {
       s.destroy();
       el.remove();
@@ -1140,7 +1142,7 @@ describe("context-menu state", () => {
       s.runMenuAction({ id: "editLink", label: "Edit link", hook: "editLink" });
       await new Promise((resolve) => setTimeout(resolve, 0));
       const caret = editor.state.selection.from;
-      expect(applyLink(editor, "https://new.example", s.contextLinkText)).toBe("applied");
+      expect(applyLink(editor, "https://new.example", s.link.contextLinkText)).toBe("applied");
       expect(editor.getText()).toBe(text);
       expect(editor.getHTML()).not.toContain("old.example");
       expect(editor.getHTML()).toContain("<strong>bold</strong>");
@@ -1165,8 +1167,8 @@ describe("context-menu state", () => {
       state: { selection: { from: 2, to: 2, empty: true }, doc: { textBetween: () => "" } },
     } as never;
     const s = makeState({ getEditor: () => emptyEditor });
-    s.contextLinkInput = urlInput;
-    s.contextLinkTextInput = textInput;
+    s.link.contextLinkInput = urlInput;
+    s.link.contextLinkTextInput = textInput;
     await s.openLinkForm("", "replace");
     expect(textFocus).toHaveBeenCalled();
     // Non-empty selection → URL field (the paste target).
@@ -1178,8 +1180,8 @@ describe("context-menu state", () => {
       state: { selection: { from: 0, to: 4, empty: false }, doc: { textBetween: () => "Docs" } },
     } as never;
     const s2 = makeState({ getEditor: () => rangeEditor });
-    s2.contextLinkInput = urlInput;
-    s2.contextLinkTextInput = textInput;
+    s2.link.contextLinkInput = urlInput;
+    s2.link.contextLinkTextInput = textInput;
     await s2.openLinkForm("", "replace");
     expect(urlFocus).toHaveBeenCalled();
     expect(textFocus).not.toHaveBeenCalled();
@@ -1195,7 +1197,7 @@ describe("context-menu state", () => {
     const first = s.openLinkForm("https://a", "replace");
     const second = s.openLinkForm("https://b", "replace");
     await Promise.all([first, second]);
-    expect(s.contextLinkUrl).toBe("https://b");
+    expect(s.link.contextLinkUrl).toBe("https://b");
   });
 
   it("openLinkForm resolves false when it declines or is superseded", async () => {
@@ -1247,8 +1249,8 @@ describe("context-menu state", () => {
       state: { selection: { from: 0, to: 0, empty: true }, doc: { textBetween: () => "" } },
     } as never;
     const s = makeState({ getEditor: () => editor });
-    s.contextLinkInput = input;
-    s.contextLinkTextInput = textInput;
+    s.link.contextLinkInput = input;
+    s.link.contextLinkTextInput = textInput;
     const opening = s.openLinkForm("", "replace");
     s.destroy();
     await opening;
@@ -1276,14 +1278,14 @@ describe("context-menu state", () => {
       },
     };
     const s = makeState({ getEditor: () => editor });
-    s.contextLinkInput = input;
+    s.link.contextLinkInput = input;
     // Canonical wiring: the panel receives the ctx state's panelHooks.
     panel.setPanelHooks(s.panelHooks);
     hooks.onOpen!("link" as MenuId);
     await vi.waitFor(() => expect(focus).toHaveBeenCalled());
-    expect(s.contextLinkOpen).toBe(true);
+    expect(s.link.contextLinkOpen).toBe(true);
     // accumulate: no draft, falls back to the selection's own href.
-    expect(s.contextLinkUrl).toBe("https://current");
+    expect(s.link.contextLinkUrl).toBe("https://current");
     hooks.onClose!("link");
     // Refocus is deferred a microtask so an outside press can keep focus.
     await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
@@ -1325,16 +1327,16 @@ describe("context-menu state", () => {
     document.body.appendChild(para);
     s.openContextMenu("text", para);
     expect(s.contextMenu).not.toBeNull();
-    expect(s.contextLinkOpen).toBe(false);
+    expect(s.link.contextLinkOpen).toBe(false);
 
     hooks.onOpen!("link" as MenuId);
-    await vi.waitFor(() => expect(s.contextLinkOpen).toBe(true));
+    await vi.waitFor(() => expect(s.link.contextLinkOpen).toBe(true));
 
     // The bubble is GONE, so exactly one of the two gates is true. Asserting
     // the invariant rather than "the panel opened" is the point: the panel
     // opening is not what was broken.
     expect(s.contextMenu).toBeNull();
-    expect(s.contextLinkOpen).toBe(true);
+    expect(s.link.contextLinkOpen).toBe(true);
     para.remove();
   });
 
@@ -1345,9 +1347,9 @@ describe("context-menu state", () => {
     const s = makeState({ getEditor: () => editor });
     const image = document.createElement("img");
     s.openContextMenu("image", image);
-    s.contextImageAltOpen = true;
+    s.imageAlt.open = true;
     s.refreshContextMenu();
-    expect(s.contextImageAltOpen).toBe(true);
+    expect(s.imageAlt.open).toBe(true);
   });
 
   it("keeps the image alt form open through a reposition (scroll/resize)", () => {
@@ -1373,13 +1375,13 @@ describe("context-menu state", () => {
     container.appendChild(img);
     const s = makeState({ getContainerEl: () => container });
     s.openContextMenu("image", img);
-    expect(s.contextImageAltOpen).toBe(false);
-    s.contextImageAltOpen = true;
+    expect(s.imageAlt.open).toBe(false);
+    s.imageAlt.open = true;
     s.repositionContextMenu();
     expect(s.contextMenu).not.toBeNull();
-    expect(s.contextImageAltOpen).toBe(true);
+    expect(s.imageAlt.open).toBe(true);
     s.repositionContextMenu();
-    expect(s.contextImageAltOpen).toBe(true);
+    expect(s.imageAlt.open).toBe(true);
   });
 
   it("clears linkHref for an image target so the Open gate reads the image src", () => {
@@ -1391,12 +1393,12 @@ describe("context-menu state", () => {
     a.getAttribute = (name: string) => (name === "href" ? "https://old.example" : null);
     document.body.appendChild(a);
     s.openContextMenu("link", a);
-    expect(s.linkHref).toBe("https://old.example");
+    expect(s.link.linkHref).toBe("https://old.example");
     const img = document.createElement("img");
     img.getAttribute = (name: string) => (name === "src" ? "/uploads/a.png" : null);
     document.body.appendChild(img);
     s.openContextMenu("image", img);
-    expect(s.linkHref).toBe("");
+    expect(s.link.linkHref).toBe("");
   });
 
   it("clears linkHref for a TEXT target opened through openContextMenu", () => {
@@ -1413,12 +1415,12 @@ describe("context-menu state", () => {
     a.getAttribute = (name: string) => (name === "href" ? "https://old.example" : null);
     document.body.appendChild(a);
     s.openContextMenu("link", a);
-    expect(s.linkHref).toBe("https://old.example");
+    expect(s.link.linkHref).toBe("https://old.example");
 
     const text = document.createElement("span");
     document.body.appendChild(text);
     s.openContextMenu("text", text);
-    expect(s.linkHref, "a text bubble carries no link URL").toBe("");
+    expect(s.link.linkHref, "a text bubble carries no link URL").toBe("");
     document.body.replaceChildren();
   });
 
@@ -1439,7 +1441,7 @@ describe("context-menu state", () => {
     a.getAttribute = (name: string) => (name === "href" ? "https://old.example" : null);
     document.body.appendChild(a);
     s.openContextMenu("link", a);
-    expect(s.linkHref).toBe("https://old.example");
+    expect(s.link.linkHref).toBe("https://old.example");
 
     // A text target with a live selection and a caret.
     const editor = {
@@ -1449,10 +1451,10 @@ describe("context-menu state", () => {
     } as never;
     const live = makeState({ getEditor: () => editor });
     live.openContextMenu("link", a);
-    expect(live.linkHref).toBe("https://old.example");
+    expect(live.link.linkHref).toBe("https://old.example");
     live.refreshContextMenu();
     expect(live.contextMenu?.type, "the text bubble opened").toBe("text");
-    expect(live.linkHref, "and it carries no leftover link URL").toBe("");
+    expect(live.link.linkHref, "and it carries no leftover link URL").toBe("");
     document.body.replaceChildren();
   });
 
@@ -1482,11 +1484,11 @@ describe("context-menu state", () => {
     const s = makeState({ getEditor: () => editor });
     // A stale anchor attribute — what a sanitising renderer leaves behind.
     await s.openLinkForm("https://stale-attr.example", "replace");
-    expect(s.linkHref, "the mirror reads the mark").toBe("https://mark.example/doc");
+    expect(s.link.linkHref, "the mirror reads the mark").toBe("https://mark.example/doc");
     expect(
-      s.contextLinkUrl,
+      s.link.contextLinkUrl,
       "and the committed field reads the SAME string, not the stale attribute",
-    ).toBe(s.linkHref);
+    ).toBe(s.link.linkHref);
   });
 
   it("falls back to the seed when the document carries no link mark", async () => {
@@ -1499,8 +1501,8 @@ describe("context-menu state", () => {
     } as never;
     const s = makeState({ getEditor: () => editor });
     await s.openLinkForm("https://seed.example", "replace");
-    expect(s.linkHref).toBe("https://seed.example");
-    expect(s.contextLinkUrl).toBe("https://seed.example");
+    expect(s.link.linkHref).toBe("https://seed.example");
+    expect(s.link.contextLinkUrl).toBe("https://seed.example");
   });
 
   it("tracks an existing link on a text selection", async () => {
@@ -1511,7 +1513,7 @@ describe("context-menu state", () => {
     } as never;
     const s = makeState({ getEditor: () => editor });
     await s.openLinkForm("", "replace");
-    expect(s.contextLinkHasLink).toBe(true);
+    expect(s.link.contextLinkHasLink).toBe(true);
   });
 
   it("does not reuse a link draft for a different anchor", async () => {
@@ -1527,10 +1529,10 @@ describe("context-menu state", () => {
     second.href = "https://b.example";
     s.openContextMenu("link", first);
     await s.openLinkForm(first.href, "replace");
-    s.contextLinkUrl = "draft-a";
+    s.link.contextLinkUrl = "draft-a";
     s.openContextMenu("link", second);
     await s.openLinkForm(second.href, "accumulate");
-    expect(s.contextLinkUrl).toBe(second.href);
+    expect(s.link.contextLinkUrl).toBe(second.href);
   });
 
   it("keeps a failed context action open and contains synchronous throws", () => {
@@ -1617,12 +1619,12 @@ describe("the link mark has one reader", () => {
     const withMark = {
       getAttributes: (name: string) => (name === "link" ? { href: "https://example.test/a" } : {}),
     } as never;
-    expect(makeState({ getEditor: () => withMark }).markHref(withMark)).toBe(
+    expect(makeState({ getEditor: () => withMark }).link.markHref(withMark)).toBe(
       "https://example.test/a",
     );
     const bare = { getAttributes: () => ({}) } as never;
-    expect(makeState().markHref(bare)).toBe("");
-    expect(makeState().markHref(null)).toBe("");
+    expect(makeState().link.markHref(bare)).toBe("");
+    expect(makeState().link.markHref(null)).toBe("");
     const throwing = {
       getAttributes: () => {
         throw new Error("destroyed");
@@ -1630,7 +1632,7 @@ describe("the link mark has one reader", () => {
     } as never;
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      expect(makeState().markHref(throwing)).toBe("");
+      expect(makeState().link.markHref(throwing)).toBe("");
     } finally {
       warn.mockRestore();
     }

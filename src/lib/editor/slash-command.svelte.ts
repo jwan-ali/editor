@@ -42,7 +42,7 @@ import SlashCommandList from "./components/SlashCommandList.svelte";
 import { runSettled } from "./actions.js";
 import { runSignal } from "./run-signal.js";
 import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_HINT } from "./constants.js";
-import { warnOnce } from "./editor-menus.js";
+import { hostEntries } from "./host-entries.js";
 import { asElement, syncPortalTheme } from "./menu-dom.js";
 import { liveEditor } from "./panel-focus.js";
 import { isRovingNavKey, wrapIndex } from "./roving.js";
@@ -337,50 +337,27 @@ function hostCommandRows(
   list: readonly SlashCommandAction[],
   onFailed: (() => void) | undefined,
 ): SlashCommandItem[] {
-  const rows = new Map<string, SlashCommandItem>();
-  for (const action of list) {
-    const usable =
-      typeof action?.id === "string" &&
-      action.id !== "" &&
-      typeof action.label === "string" &&
-      action.label.trim() !== "" &&
-      typeof action.run === "function";
-    if (!usable) {
-      warnOnce(
-        `invalid-slash-command:${action?.id}`,
-        `Editor: slash command "${action?.id}" needs an id, a label and a run — dropped.`,
-      );
-      continue;
-    }
-    if (rows.has(action.id)) {
-      warnOnce(
-        `duplicate-slash-command:${action.id}`,
-        `Editor: slash command "${action.id}" is repeated.`,
-      );
-      continue;
-    }
-    rows.set(action.id, {
-      title: action.label,
-      description: typeof action.description === "string" ? action.description : "",
-      keywords: Array.isArray(action.keywords)
-        ? action.keywords.filter((word) => typeof word === "string")
-        : undefined,
-      icon: action.icon,
-      command: ({ editor, range }) => {
-        runBlockCommand(editor, range, () => {
-          const signal = runSignal(editor);
-          const outcome = runSettled(action.id, () => action.run({ editor, signal }), signal);
-          fireAndForget(
-            Promise.resolve(outcome).then((ok) => {
-              // An aborted run has nothing to tell the user: its document is gone or locked.
-              if (!ok && !signal.aborted) onFailed?.();
-            }),
-          );
-        });
-      },
-    });
-  }
-  return [...rows.values()];
+  const usable = hostEntries(list, { noun: "slash command", needs: "an id, a label and a run" });
+  return [...usable.values()].map((action) => ({
+    title: action.label,
+    description: typeof action.description === "string" ? action.description : "",
+    keywords: Array.isArray(action.keywords)
+      ? action.keywords.filter((word) => typeof word === "string")
+      : undefined,
+    icon: action.icon,
+    command: ({ editor, range }) => {
+      runBlockCommand(editor, range, () => {
+        const signal = runSignal(editor);
+        const outcome = runSettled(action.id, () => action.run({ editor, signal }), signal);
+        fireAndForget(
+          Promise.resolve(outcome).then((ok) => {
+            // An aborted run has nothing to tell the user: its document is gone or locked.
+            if (!ok && !signal.aborted) onFailed?.();
+          }),
+        );
+      });
+    },
+  }));
 }
 
 /** Matched against title, description and keywords; exported for tests.

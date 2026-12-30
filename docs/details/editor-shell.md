@@ -195,8 +195,8 @@ down. It is reachable with no pointer at all (`openTableMenu` via `Alt+Shift+T` 
 justification for the neighbouring re-assertion arm is exactly those grounds.
 
 The predicate now asks whether a subordinate form is **LIVE** —
-`(contextLinkOpen || contextImageAltOpen)` — which covers every target type and retires
-the special case. The `image` arm had only been correct by accident: `contextImageAltOpen`
+`(contextLinkOpen || imageAlt.open)` — which covers every target type and retires
+the special case. The `image` arm had only been correct by accident: `imageAlt.open`
 cannot be true without a prior menu, which is an argument the comment never made and a
 reader could not have supplied. Two existing tests asserted the old behaviour as intent
 ("a link bubble opening behind the toolbar form is a legitimate continuation, not a
@@ -223,9 +223,9 @@ the toolbar trigger and the preview card's Edit. Opens are generation-guarded
 (`linkFormEpoch`, the same pattern as find's `openEpoch`), so a rapid A → B re-open
 never lets A's tick focus or reseed B.
 
-**The shared link form takes the bubble state, not one binding per field.**
+**The shared link form takes the link form's store, not one binding per field.**
 `components/LinkForm.svelte` reads and writes the drafts, the two inputs and
-`contextLinkHasLink` on the `bubble` it is given, so its two callers (`PanelSwitch` and
+`contextLinkHasLink` on the `link` store it is given (`bubble.link`), so its two callers (`PanelSwitch` and
 `ContextBubble`) pass only what differs: `href`'s expression, `variant` and `onclose`. A new
 field is added in the store and the form, and neither caller can leave it unbound.
 
@@ -237,7 +237,8 @@ read-only; every write goes through `toggleMenu` / `openMenuForced` / `closeMenu
 cannot be bypassed. The same discipline applies to `bubble.contextMenu` —
 read-only outside the module, every write through the `setMenu` funnel.
 
-Two-way bindable flags keep their setters because Svelte `bind:` needs them:
+The two forms are their own stores, `bubble.link` and `bubble.imageAlt`. Two-way bindable flags
+keep their setters because Svelte `bind:` needs them:
 `contextLinkUrl`, `contextLinkInput`, `contextLinkText`, `contextLinkTextInput`,
 `findInput`, `tableHover`, `tableGridEl`.
 
@@ -270,7 +271,7 @@ non-number, when every actual reader uses the GETTER and the setter's only value
 
 The write-protection claim is about `contextMenu`, and the list above is narrower
 than "no invariant sits behind them" makes it sound. `contextLinkOpen` and
-`contextImageAltOpen` are also settable from outside, and they are exactly the flags
+`imageAlt.open` are also settable from outside, and they are exactly the flags
 the subordination rule above is about: a stale one gates `refreshContextMenu` and arms
 the hover tracker's `isFormOpen`. `contextLinkHasLink` and `linkHref` are driven from
 `ContextBubble` for the same reason, but through the exported verb `adoptLinkMirror`
@@ -405,7 +406,7 @@ either way and this is pure insurance — but `createContextMenuState` and
 `createFindState` are `internals` seams, so a rewiring host that drives a store with
 no component never runs that teardown and every handler on the store stays reachable.
 The fields are `contextMenuEl`, `contextLinkInput`, `contextLinkTextInput`,
-`contextImageAltInput`, `tableGridEl`, `findInput`. The list must be written from the
+`imageAlt.input`, `tableGridEl`, `findInput`. The list must be written from the
 `bind:` sites rather than from the components: `contextLinkTextInput` is bound in two
 places (`ContextBubble.svelte` and `Editor.svelte`) and a component-derived list
 missed it. The teardown test binds each field before asserting it is null, because an
@@ -436,7 +437,7 @@ latch guard for the one reported field a caller could still write; the browser-w
 `markPlatformKnown` deliberately stays unguarded, because one destroyed toolbar must not
 veto what other editors on the page need.
 
-**The same asymmetry is why `contextLinkUrl`, `contextLinkText` and `contextImageAlt`
+**The same asymmetry is why `contextLinkUrl`, `contextLinkText` and `imageAlt.alt`
 are in `createContextMenuState`'s teardown.** Those are user-typed DRAFTS, and a close
 must not clear them — the palette's accumulate mode depends on a draft surviving a
 re-open. A teardown ends the component that owns them, so there is nothing left to
@@ -528,8 +529,8 @@ teardown writes makes the omission visible without reading the destroy order.
 
 **And the second instance was HALF a class, in the largest store.** `context-menu.svelte.ts`
 had exactly that shape: the four `bind:this` setters carried `if (!latch.guard()) return`,
-and `contextLinkOpen`, `contextLinkUrl`, `contextLinkText`, `contextImageAltOpen`,
-`contextImageAlt`, `bubbleFocused`, `blockSelectionMenu`, `clearSelectionBlock` and
+and `contextLinkOpen`, `contextLinkUrl`, `contextLinkText`, `imageAlt.open`,
+`imageAlt.alt`, `bubbleFocused`, `blockSelectionMenu`, `clearSelectionBlock` and
 `adoptLinkMirror` did not. The omission was invisible _precisely because_ its siblings
 refused — which is the whole argument, and it cuts both ways: a uniform invariant is what
 makes the odd one out readable.
@@ -681,7 +682,7 @@ field-wise. The complete list, because the rule is only useful if it is exhausti
 - `tip` (`state/tooltip.svelte.ts`), `failedFiles` and `progress`
   (`state/upload.svelte.ts`), `live` (`state/copy-flash.svelte.ts`)
 - `tableHover` (`state/table-grid.svelte.ts`)
-- in `TableHandles.svelte`: `handles`, `openHandle`, `openRect`, `preview`,
+- in `state/table-band.svelte.ts`: `handles`, `openHandle`, `openRect`, `preview`,
   `handlesTableEl`, `openTableEl`
 - in `TableGrid.svelte`: `roving` (the live-region message beside it is a plain
   `$state` string — it is a primitive, so `raw` has nothing to gain)

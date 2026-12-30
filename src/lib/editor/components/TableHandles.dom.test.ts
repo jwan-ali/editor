@@ -1817,7 +1817,9 @@ describe("TableHandles.svelte", () => {
       expect(controller).toMatch(/track\(opts\.contentKey\?\.\(\)\);/);
       expect(controller).toMatch(/observeSize\(node, \(\) => \{/);
       expect(controller).toMatch(/if \(rect\) measure\(node, rect\)/);
-      expect(readCode("TableHandles.svelte")).toMatch(/contentKey:\s*\(\)\s*=>\s*bubbleButtons/);
+      expect(readCode("..", "state", "table-band.svelte.ts")).toMatch(
+        /contentKey:\s*\(\)\s*=>\s*bubbleButtons/,
+      );
     });
 
     it("places the bubble BELOW the handle when there is no room above", async () => {
@@ -1861,7 +1863,9 @@ describe("the focus latch cannot outlive the buttons it describes", () => {
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "")
       .replace(/<!--[\s\S]*?-->/g, "");
-  const componentCode = strip(readSource(resolve(import.meta.dirname, "TableHandles.svelte")));
+  const componentCode = strip(
+    readSource(resolve(import.meta.dirname, "..", "state", "table-band.svelte.ts")),
+  );
   // The reorder gesture lives in its own store and ends a move through callbacks
   // the component hands it, so the teardown discipline spans BOTH files: the
   // walked text is their concatenation. The function names are unique across the

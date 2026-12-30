@@ -361,7 +361,8 @@ describe("the toolbar label record", () => {
   // bar is the record's only consumer, so the two sets have to be the same.
   it("has exactly one entry per control the bar renders, and no orphan keys", () => {
     const source = readSource(resolve(process.cwd(), "src/lib/editor/components/Toolbar.svelte"));
-    const rendered = [...source.matchAll(/\bact\('([A-Za-z]+)'\)/g)].map((match) => match[1]);
+    // Named in an `act('…')` call, or in a `toggle('…')` row the bar renders.
+    const rendered = [...source.matchAll(/\b(?:act|toggle)\('([A-Za-z]+)'/g)].map((m) => m[1]);
     expect(new Set(rendered).size, "no control calls act() twice").toBe(rendered.length);
     expect([...rendered].sort(), "and every id is named by the record").toEqual(
       Object.keys(TOOLBAR_ACTION_LABELS).sort(),

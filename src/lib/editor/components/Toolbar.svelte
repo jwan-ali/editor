@@ -116,31 +116,51 @@
 		return () => withEditor((editor) => command(focusedChain(editor)).run(), { mutating: true });
 	}
 
-	/**
-	 * The toolbar's ACTIONS, built ONCE per instance rather than per render.
-	 *
-	 * They are hoisted for ONE reason: `cmd` welds three policies into one
-	 * expression (see docs/details/editor-accessibility.md), and thirteen inline
-	 * copies in the template are thirteen places to spell the triple differently.
-	 * `cmd` closes over `withEditor` and `focusedChain`, both stable for the
-	 * instance's life, so building them here costs nothing.
-	 *
-	 * A template handler would not cost an allocation per keystroke (Svelte
-	 * attaches one listener and calls the current function at dispatch), so
-	 * tabulating the call sites is refused: the per-render cost is the `{@render}`
-	 * argument object, and one readable line per control is worth more.
-	 */
+	/** One row per plain toggle: the bar renders each group from its list. */
+	type Toggle = {
+		id: ToolbarActionLabelId;
+		Icon: Component;
+		shortcut: keyof typeof SHORTCUTS;
+		/** The snapshot field that says it is on. */
+		flag:
+			| 'bold'
+			| 'italic'
+			| 'strike'
+			| 'code'
+			| 'quote'
+			| 'codeBlock'
+			| 'bulletList'
+			| 'orderedList'
+			| 'taskList';
+		action: () => void;
+	};
+
+	const toggle = (
+		id: Toggle['id'],
+		Icon: Component,
+		shortcut: Toggle['shortcut'],
+		flag: Toggle['flag'],
+		command: Parameters<typeof cmd>[0]
+	): Toggle => ({ id, Icon, shortcut, flag, action: cmd(command) });
+
+	const MARKS = [
+		toggle('bold', Bold, 'BOLD', 'bold', (c) => c.toggleBold()),
+		toggle('italic', Italic, 'ITALIC', 'italic', (c) => c.toggleItalic()),
+		toggle('strike', Strikethrough, 'STRIKE', 'strike', (c) => c.toggleStrike()),
+		toggle('inlineCode', Code, 'CODE', 'code', (c) => c.toggleCode())
+	];
+	const BLOCKS = [
+		toggle('blockquote', Quote, 'QUOTE', 'quote', (c) => c.toggleBlockquote()),
+		toggle('codeBlock', SquareCode, 'CODE_BLOCK', 'codeBlock', (c) => c.toggleCodeBlock())
+	];
+	const LISTS = [
+		toggle('bulletList', List, 'BULLET', 'bulletList', (c) => c.toggleBulletList()),
+		toggle('orderedList', ListOrdered, 'ORDERED', 'orderedList', (c) => c.toggleOrderedList()),
+		toggle('taskList', ListChecks, 'TASK', 'taskList', (c) => c.toggleTaskList())
+	];
+
 	const undoAction = cmd((c) => c.undo());
 	const redoAction = cmd((c) => c.redo());
-	const boldAction = cmd((c) => c.toggleBold());
-	const italicAction = cmd((c) => c.toggleItalic());
-	const strikeAction = cmd((c) => c.toggleStrike());
-	const codeAction = cmd((c) => c.toggleCode());
-	const quoteAction = cmd((c) => c.toggleBlockquote());
-	const codeBlockAction = cmd((c) => c.toggleCodeBlock());
-	const bulletListAction = cmd((c) => c.toggleBulletList());
-	const orderedListAction = cmd((c) => c.toggleOrderedList());
-	const taskListAction = cmd((c) => c.toggleTaskList());
 	const horizontalRuleAction = cmd((c) => c.setHorizontalRule());
 	const deleteAction = cmd((c) => c.deleteSelection());
 	const clearMarksAction = cmd((c) => c.unsetAllMarks().clearNodes());
@@ -397,6 +417,19 @@
 	/>
 {/snippet}
 
+{#snippet toggles(list: Toggle[])}
+	{#each list as item (item.id)}
+		{@render toolButton({
+			Icon: item.Icon,
+			label: act(item.id),
+			active: toolbar.tb[item.flag],
+			action: item.action,
+			shortcut: item.shortcut,
+			toggle: true
+		})}
+	{/each}
+{/snippet}
+
 <!-- Same reason as `toolButton`: an object, so the three ADJACENT optionals
      (`extraClass`, `shortcut`, `accessibleLabel`) are named at the call site
      rather than reached by position: positionally, reaching `shortcut` means spelling
@@ -531,38 +564,7 @@
 		accessibleLabel: `${blockTypeLabel}: ${toolbar.currentBlock.label}`,
 		haspopup: menuPanelRole(toolbar.blockTypeItems.length)
 	})}
-	{@render toolButton({
-		Icon: Bold,
-		label: act('bold'),
-		active: toolbar.tb.bold,
-		action: boldAction,
-		shortcut: 'BOLD',
-		toggle: true
-	})}
-	{@render toolButton({
-		Icon: Italic,
-		label: act('italic'),
-		active: toolbar.tb.italic,
-		action: italicAction,
-		shortcut: 'ITALIC',
-		toggle: true
-	})}
-	{@render toolButton({
-		Icon: Strikethrough,
-		label: act('strike'),
-		active: toolbar.tb.strike,
-		action: strikeAction,
-		shortcut: 'STRIKE',
-		toggle: true
-	})}
-	{@render toolButton({
-		Icon: Code,
-		label: act('inlineCode'),
-		active: toolbar.tb.code,
-		action: codeAction,
-		shortcut: 'CODE',
-		toggle: true
-	})}
+	{@render toggles(MARKS)}
 	{@render toolDropdown({
 		name: 'color',
 		label: act('textColor'),
@@ -583,22 +585,7 @@
 		shortcut: 'LINK'
 	})}
 	<span aria-hidden="true" class="ed-sep"></span>
-	{@render toolButton({
-		Icon: Quote,
-		label: act('blockquote'),
-		active: toolbar.tb.quote,
-		action: quoteAction,
-		shortcut: 'QUOTE',
-		toggle: true
-	})}
-	{@render toolButton({
-		Icon: SquareCode,
-		label: act('codeBlock'),
-		active: toolbar.tb.codeBlock,
-		action: codeBlockAction,
-		shortcut: 'CODE_BLOCK',
-		toggle: true
-	})}
+	{@render toggles(BLOCKS)}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolDropdown({
 		name: 'align',
@@ -610,30 +597,7 @@
 		haspopup: menuPanelRole(toolbar.alignItems.length)
 	})}
 	<span aria-hidden="true" class="ed-sep"></span>
-	{@render toolButton({
-		Icon: List,
-		label: act('bulletList'),
-		active: toolbar.tb.bulletList,
-		action: bulletListAction,
-		shortcut: 'BULLET',
-		toggle: true
-	})}
-	{@render toolButton({
-		Icon: ListOrdered,
-		label: act('orderedList'),
-		active: toolbar.tb.orderedList,
-		action: orderedListAction,
-		shortcut: 'ORDERED',
-		toggle: true
-	})}
-	{@render toolButton({
-		Icon: ListChecks,
-		label: act('taskList'),
-		active: toolbar.tb.taskList,
-		action: taskListAction,
-		shortcut: 'TASK',
-		toggle: true
-	})}
+	{@render toggles(LISTS)}
 	{@render toolDropdown({
 		name: 'table',
 		label: act('insertTable'),

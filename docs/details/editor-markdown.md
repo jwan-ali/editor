@@ -179,7 +179,7 @@ the group's name still say it, and a failure message is always shown. It floats:
 when typing withdraws the offer. Scrolling must not withdraw it: a swipe and a press on a
 scrollbar are let through (a tap is read from its `click`), and so is the focus that a scrollbar
 drag gives to the wrapper around the editor. The keys are in
-[editor-keyboard.md](editor-keyboard.md#mount-editorts-keydown).
+[editor-keyboard.md](editor-keyboard.md#mount-keyboardts-keydown).
 
 ## Testing
 

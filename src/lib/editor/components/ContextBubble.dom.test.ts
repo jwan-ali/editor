@@ -183,7 +183,7 @@ describe("the focus latch across a keyed surface swap", () => {
     // user clicked. See `releaseFocusLatch`.
     const { instance, bubble, chain } = await mountBubble({ inTable: false, readonly: false });
     bubble.bubbleFocused = true;
-    bubble.contextLinkOpen = true;
+    bubble.link.contextLinkOpen = true;
     await tick();
     chain.focus!.mockClear();
     bubble.close();
@@ -453,7 +453,7 @@ describe("ContextBubble table section", () => {
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
       );
       await tick();
-      expect(bubble.contextLinkOpen, `${label}: the form closed`).toBe(false);
+      expect(bubble.link.contextLinkOpen, `${label}: the form closed`).toBe(false);
       expect(bubble.contextMenu, `${label}: the bubble survived`).not.toBeNull();
     } finally {
       await unmount(instance);
@@ -495,7 +495,7 @@ describe("ContextBubble table section", () => {
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
       );
       await tick();
-      expect(bubble.contextLinkOpen, "the form closed").toBe(false);
+      expect(bubble.link.contextLinkOpen, "the form closed").toBe(false);
       expect(bubble.contextMenu, "the bubble survived").not.toBeNull();
     } finally {
       await unmount(instance);
@@ -1065,7 +1065,7 @@ describe("the bubble palette row goes through the disabled predicate too", () =>
       // own href gate also refuses. `adoptLinkMirror`, the store's one writer
       // for the mirror field, rather than an assignment the public shape does
       // not offer.
-      bubble.adoptLinkMirror("javascript:alert(1)", true);
+      bubble.link.adoptLinkMirror("javascript:alert(1)", true);
       await tick();
 
       expect(rowFor("Open link").disabled, "the refused palette row is disabled").toBe(true);
@@ -1085,7 +1085,7 @@ describe("the bubble palette row goes through the disabled predicate too", () =>
     const { menus, release } = paletteActionOnAnHrefGatedId();
     try {
       const { instance, bubble } = await mountBubble({ inTable: false, readonly: false, menus });
-      bubble.adoptLinkMirror("https://example.com/page", true);
+      bubble.link.adoptLinkMirror("https://example.com/page", true);
       await tick();
       expect(rowFor("Open link").disabled, "a safe target opens its palette").toBe(false);
       await unmount(instance);

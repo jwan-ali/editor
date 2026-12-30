@@ -560,7 +560,7 @@ unreachable for the one case they exist for — 99 nested blockquotes would expo
 as a valid, 200-OK, completely empty `.docx`.
 
 **The cap is not the cheap way to make an attacker-controlled payload expensive —
-BREADTH is.** `mount-editor.ts` reads `textContent` once; there is no `text/html`
+BREADTH is.** `mount-paste.ts` reads `textContent` once; there is no `text/html`
 walk behind `hasTextPayload`. An iterative, depth-capped descent that re-reads
 `textContent` at every node cannot change its own answer: `textContent` is
 transitive, so any text anywhere returns `true` on the first read, and a payload

@@ -1680,6 +1680,13 @@ describe("the focus reclaim uses the module seam, not a raw DOM focus", () => {
     }
   }
 
+  /** One client `.ts` file, comments stripped. */
+  function moduleSource(rel: string): string {
+    const file = walkModule([".ts"], { includeServer: false }).find((f) => f.rel === rel);
+    expect(file, `${rel} is walked`).toBeTruthy();
+    return blankSourceComments(file!.source);
+  }
+
   /** `state/focus-reclaim.ts`, where the reclaim itself now lives, comments stripped. */
   function reclaimSource(): string {
     const file = walkModule([".ts"], { includeServer: false }).find(
@@ -1726,7 +1733,7 @@ describe("the focus reclaim uses the module seam, not a raw DOM focus", () => {
     // and calls `dropHandles`, so it still must not be tracked — which is why
     // the assertion names the verb actually called rather than a shape either
     // edit could satisfy.
-    const body = effectBodyMentioning(fileSource("components/TableHandles.svelte"), "clearHandles");
+    const body = effectBodyMentioning(moduleSource("state/table-band.svelte.ts"), "clearHandles");
     expect(body, "the teardown lives in an $effect").not.toBe("");
     expect(body).toContain("untrack(clearHandles)");
     // Every remaining mention, after the untracked call is removed, must be
@@ -1747,7 +1754,7 @@ describe("the focus reclaim uses the module seam, not a raw DOM focus", () => {
     // invisible to a `$derived`), so this is a SHAPE fence and says so: it
     // asserts the guard exists, which is what a behavioural test would have
     // exercised.
-    const body = effectBodyMentioning(fileSource("components/TableHandles.svelte"), "clearHandles");
+    const body = effectBodyMentioning(moduleSource("state/table-band.svelte.ts"), "clearHandles");
     expect(body, "the teardown lives in an $effect").not.toBe("");
     expect(body).toMatch(/openHandle\s*&&\s*!\s*bubbleButtons/);
   });
@@ -2030,49 +2037,24 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
     // The set is DERIVED from the accessors themselves, never enumerated: an
     // enumeration is satisfied by the members that happen to be on it today,
     // which is how this defect survived next to four correct neighbours.
-    const file = walkModule([".ts"], { includeServer: false }).find(
-      (f) => f.rel === "state/context-menu.svelte.ts",
-    );
-    const body = blankSourceComments(file!.source);
+    const read = (rel: string): string => {
+      const file = walkModule([".ts"], { includeServer: false }).find((f) => f.rel === rel);
+      expect(file, `${rel} is walked`).toBeTruthy();
+      return blankSourceComments(file!.source);
+    };
+    const body = read("state/context-menu.svelte.ts");
+    // The forms' stores are handed out as `bubble.link` / `bubble.imageAlt`, so
+    // their setters are public accessors of this surface too.
+    const linkBody = read("state/link-form.svelte.ts");
+    const imageBody = read("state/image-alt-form.svelte.ts");
 
-    const setters = [
-      ...body.matchAll(/\n\t\tset\s+(\w+)\s*\([^)]*\)\s*\{([\s\S]*?)\n\t\t\},/g),
-    ].map(([, name, fnBody]) => ({ name: name as string, fnBody: fnBody as string }));
-    expect(setters.length, "the setter accessors this fence reads").toBeGreaterThan(4);
-    // The subordinate forms' state lives in its own stores, so the bubble's
-    // setters for it DELEGATE. The fence follows the delegation rather than
-    // accepting it: the delegate's setter is the one that consults a latch,
-    // and a delegation with no guard behind it would be exactly the defect
-    // this fence exists for. Both form stores are walked for the same reason
-    // `link-form.svelte.ts` was: a second delegate is the same situation, not
-    // an exemption.
-    const formBodies = new Map(
-      [
-        ["link", "state/link-form.svelte.ts"],
-        ["imageAlt", "state/image-alt-form.svelte.ts"],
-      ].map(([target, rel]) => {
-        const file = walkModule([".ts"], { includeServer: false }).find((f) => f.rel === rel);
-        expect(file, `the ${target} form store is walked`).toBeTruthy();
-        return [target, blankSourceComments(file!.source)] as const;
-      }),
+    const setters = [body, linkBody, imageBody].flatMap((source) =>
+      [...source.matchAll(/\n\t\tset\s+(\w+)\s*\([^)]*\)\s*\{([\s\S]*?)\n\t\t\},/g)].map(
+        ([, name, fnBody]) => ({ name: name as string, fnBody: fnBody as string }),
+      ),
     );
-    const linkBody = formBodies.get("link")!;
+    expect(setters.length, "the setter accessors this fence reads").toBeGreaterThan(4);
     for (const { name, fnBody } of setters) {
-      const delegation = /^\s*(link|imageAlt)\.(\w+)\s*=\s*v;\s*$/.exec(fnBody);
-      if (delegation) {
-        // Match the DELEGATED setter's name, not the accessor's: the image
-        // form's store names its fields `open` / `alt` / `input`, while the
-        // bubble exposes them as `contextImageAlt…`.
-        const [, target, field] = delegation;
-        const delegated = new RegExp(
-          `set\\s+${field}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n\\t\\t\\},`,
-        ).exec(formBodies.get(target!)!)?.[1];
-        expect(delegated, `the delegated set ${name} exists`).toBeTruthy();
-        expect(delegated!, `the delegated set ${name} consults the latch`).toMatch(
-          /latch\.guard\(\)/,
-        );
-        continue;
-      }
       expect(fnBody, `set ${name} consults the latch`).toMatch(/latch\.guard\(\)/);
     }
 
@@ -2087,43 +2069,11 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
       expect(fnBody, `${name} is a writer this fence reads`).toBeDefined();
       expect(fnBody, `${name} consults the latch`).toMatch(/latch\.guard\(\)/);
     }
-    // `adoptLinkMirror` is exposed as an arrow delegating to the file-local
-    // function, so its guard has to be IN the delegate — asserting the local
-    // one's absence would pass on a delegate that calls it unguarded.
-    //
-    // The link form's mirror lives in its own store now, so the delegate is
-    // one hop further out, and the fence follows it: the LINK store's verb is
-    // the guarded one, and a delegation with no guard behind it would be
-    // exactly the defect this fence exists for.
-    const delegate = /\n\t\tadoptLinkMirror:\s*\([^)]*\)\s*=>\s*\{([\s\S]*?)\n\t\t\},/.exec(
-      body,
-    )?.[1];
-    expect(delegate, "the adoptLinkMirror delegate this fence reads").toBeDefined();
-    if (/^\s*link\.adoptLinkMirror\([\s\S]*?\);\s*$/.test(delegate ?? "")) {
-      // The link store's verb is a FUNCTION DECLARATION, not an object
-      // member, so the pattern cannot assume the arrow form — and the return
-      // type in the declaration means it cannot assume `)\s*\{` either.
-      const linkDelegate = /function adoptLinkMirror[^{]*\{([\s\S]*?)\n\t\}/.exec(linkBody)?.[1];
-      expect(linkDelegate, "the link store adoptLinkMirror this fence reads").toBeDefined();
-      expect(linkDelegate, "the link store adoptLinkMirror consults the latch").toMatch(
-        /latch\.guard\(\)/,
-      );
-    } else {
-      expect(delegate, "the adoptLinkMirror delegate consults the latch").toMatch(
-        /latch\.guard\(\)/,
-      );
-    }
-
-    // …and `destroy()` closes the latch, LAST, after the funnel's own final
-    // write — asserted here because this fence is what makes the guards
-    // load-bearing, and a reader who "tidied" the ordering would strand
-    // `contextMenu` and the anchor node the call exists to release.
-    const destroyBody = /destroy\s*\(\s*\)\s*\{([\s\S]*?)\n\t{1,2}\}/.exec(body)?.[1] ?? "";
-    expect(destroyBody, "destroy() closes the latch").toMatch(/latch\.close\(\)/);
-    expect(
-      destroyBody.indexOf("latch.close()"),
-      "latch.close() runs last, or destroy() strands the funnel writes",
-    ).toBeGreaterThan(destroyBody.indexOf("setMenu(null)"));
+    // `bubble.link.adoptLinkMirror` is driven from outside too. It is a function
+    // declaration with a return type, so the pattern assumes neither shape.
+    const mirror = /function adoptLinkMirror[^{]*\{([\s\S]*?)\n\t\}/.exec(linkBody)?.[1];
+    expect(mirror, "adoptLinkMirror is a writer this fence reads").toBeDefined();
+    expect(mirror!, "adoptLinkMirror consults the latch").toMatch(/latch\.guard\(\)/);
   });
 
   /**

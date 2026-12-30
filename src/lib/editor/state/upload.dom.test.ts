@@ -379,7 +379,7 @@ describe("upload state", () => {
     expect(state.imageStatus).toBe("too big");
     expect(state.canRetryUpload).toBe(true);
     // …until the user dismisses it.
-    state.clearImageStatus();
+    state.dismissImageStatus();
     expect(state.imageStatus).toBe(null);
     expect(state.canRetryUpload).toBe(false);
   });
@@ -521,7 +521,7 @@ describe("upload state", () => {
       expect(state.imageStatus, "the second upload was refused").not.toBe(null);
 
       if (route === "fade") await vi.advanceTimersByTimeAsync(IMAGE_STATUS_MS);
-      else state.clearImageStatus();
+      else state.dismissImageStatus();
 
       expect(state.imageStatus).toBe(null);
       expect(state.uploadBatch).toEqual({ done: 0, total: 2 });
@@ -530,10 +530,10 @@ describe("upload state", () => {
     },
   );
 
-  it("clearImageStatus dismisses the error and disarms Retry", async () => {
+  it("dismissImageStatus dismisses the error and disarms Retry", async () => {
     const { state } = makeState();
     state.showImageStatus("boom");
-    state.clearImageStatus();
+    state.dismissImageStatus();
     expect(state.imageStatus).toBe(null);
     expect(state.canRetryUpload).toBe(false);
     await vi.advanceTimersByTimeAsync(IMAGE_STATUS_MS);
@@ -945,10 +945,7 @@ describe("uploadAndInsert guards its whole post-await block", () => {
     const guard = b.indexOf(HOIST);
     expect(guard, "the guard exists").toBeGreaterThan(-1);
     // …and it sits above BOTH writes, which is the whole claim.
-    expect(
-      b.indexOf("failedFiles = uploadRefusalFor(file, opts.getMaxBytes?.(), messages)"),
-      "the retry write",
-    ).toBeGreaterThan(guard);
+    expect(b.indexOf("failedFiles = retryable([file])"), "the retry write").toBeGreaterThan(guard);
     expect(b.indexOf("failedFiles = [];"), "the success clear").toBeGreaterThan(guard);
     expect(b.indexOf("showResult(messages.imageInserted"), "the success status").toBeGreaterThan(
       guard,
@@ -957,7 +954,7 @@ describe("uploadAndInsert guards its whole post-await block", () => {
     // be the pre-await guard that already existed and the post-await writes
     // would again be uncovered.
     expect(guard, "the guard is the post-await one").toBeGreaterThan(
-      b.indexOf("await uploadAndInsertImageAt"),
+      b.indexOf("await insertFile("),
     );
   });
 });

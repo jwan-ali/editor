@@ -24,7 +24,7 @@ containment scoping on the press paths, and read raw `event.target` rather than
 `composedElementFromEvent` — which is why the tiptap `handleDOMEvents` click path was
 entirely inert inside a shadow root.
 
-`mount-editor.ts`'s `pressBubbleTarget(event, deps, opts)` composes it with the config
+`mount-pointer.ts`'s `pressBubbleTarget(event, deps, opts)` composes it with the config
 gate, and takes `scoped` explicitly because the two tiptap `editorProps` handlers are
 already scoped by tiptap (so the check is redundant there) while the ContextMenu key
 binds to `document` in readonly and is not. `resolveBubbleTarget` is also the whole of

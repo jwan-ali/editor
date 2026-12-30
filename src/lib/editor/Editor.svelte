@@ -404,7 +404,7 @@
 	};
 	const retryImageUpload = statusAction(() => uploadState.retryUpload());
 	const cancelImageUpload = statusAction(() => uploadState.cancelUpload());
-	const dismissImageStatus = statusAction(() => uploadState.clearImageStatus());
+	const dismissImageStatus = statusAction(() => uploadState.dismissImageStatus());
 
 	function retryEditorLoad() {
 		retryMount();

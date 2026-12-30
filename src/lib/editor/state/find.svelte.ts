@@ -6,7 +6,8 @@
 
 import { tick } from "svelte";
 import type { Editor } from "@tiptap/core";
-import { FIND_SEED_MAX_CHARS, MAX_SHAPE_TEST_LENGTH, SEED_POSITIONS_PER_CHAR } from "../constants";
+import { FIND_SEED_MAX_CHARS, MAX_SHAPE_TEST_LENGTH } from "../constants";
+import { boundedSelectionText } from "../selection-text";
 import { liveEditor, refocusIfSlotFree } from "../panel-focus";
 import { isSupportedFindRegex } from "../find-regex";
 import { createFindScroller } from "./find-scroll";
@@ -866,15 +867,7 @@ export function createFindState(opts: {
     // Svelte event handler — with no status row and no log to show for it.
     const editor = liveEditor(getEditor());
     if (!editor) return;
-    const { from, to, empty } = editor.state.selection;
-    if (empty) return;
-    // Bound the WORK before doing it, not just the result: `Ctrl+A` then
-    // `Ctrl/Cmd+F` in a large document used to build and discard two
-    // multi-megabyte strings to reject them on length. The pre-bound is a RANGE,
-    // so it needs `SEED_POSITIONS_PER_CHAR` (a character can span several
-    // positions); four is generous enough that no real seed is rejected.
-    if (to - from > FIND_SEED_MAX_CHARS * SEED_POSITIONS_PER_CHAR) return;
-    const text = editor.state.doc.textBetween(from, to, " ").trim();
+    const text = boundedSelectionText(editor).trim();
     if (text && text.length <= FIND_SEED_MAX_CHARS) findTerm = text;
   }
 

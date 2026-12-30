@@ -181,15 +181,15 @@
 		     inside `LinkForm`: the panel's close is a fact about THIS caller, not a
 		     fallback the form should know about, and stating it here is what lets
 		     `LinkForm` drop the `panel` prop entirely. -->
-		<!-- `href={bubble.linkHref}`, read HERE rather than defaulted inside
+		<!-- `href={bubble.link.linkHref}`, read HERE rather than defaulted inside
 		     `LinkForm`: a prop default is evaluated once at init, so the form
 		     would carry the link the document had when the panel opened rather than
 		     the one it has now. `ContextBubble` passes its `liveHref` derived for the
 		     same reason — see `LinkForm`'s prop. -->
 		<LinkForm
-			{bubble}
+			link={bubble.link}
 			{withEditor}
-			href={bubble.linkHref}
+			href={bubble.link.linkHref}
 			variant="panel"
 			onclose={() => panel.closeMenu()}
 		/>

@@ -26,7 +26,7 @@ describe("LinkForm", () => {
     mountTracked(LinkForm, {
       target: document.body,
       props: {
-        bubble: makeBubble("/kb/page"),
+        link: makeBubble("/kb/page").link,
         href: "",
         withEditor,
         variant: "panel",
@@ -48,7 +48,7 @@ describe("LinkForm", () => {
     mountTracked(LinkForm, {
       target: document.body,
       props: {
-        bubble: makeBubble("/kb/page"),
+        link: makeBubble("/kb/page").link,
         href: "",
         withEditor: () => false,
         variant: "panel",
@@ -221,7 +221,7 @@ describe("LinkForm", () => {
     mountTracked(LinkForm, {
       target: document.body,
       props: {
-        bubble: makeBubble("/kb/page"),
+        link: makeBubble("/kb/page").link,
         href: "",
         withEditor: () => true,
         variant: "panel",
@@ -265,9 +265,9 @@ describe("LinkForm", () => {
       getOpenMenu: () => null,
     });
     unsubscribes.push(() => bubble.destroy());
-    bubble.adoptLinkMirror(url, hasLink);
-    bubble.contextLinkUrl = url;
-    bubble.contextLinkText = "Page";
+    bubble.link.adoptLinkMirror(url, hasLink);
+    bubble.link.contextLinkUrl = url;
+    bubble.link.contextLinkText = "Page";
     return bubble;
   }
 
@@ -294,7 +294,7 @@ describe("LinkForm", () => {
     mountTracked(LinkForm, {
       target: document.body,
       props: {
-        bubble: makeBubble(linkUrl, extra.hasLink),
+        link: makeBubble(linkUrl, extra.hasLink).link,
         href: "",
         withEditor: withEditorSpy,
         variant: "panel",

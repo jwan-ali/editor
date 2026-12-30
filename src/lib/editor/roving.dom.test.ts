@@ -87,7 +87,7 @@ describe("the editable-selector lists are the only spelling of them", () => {
   const STRUCTURAL = new Map<string, string>([
     [
       'ul[data-type="taskList"] input[type="checkbox"]',
-      "mount-editor.ts disables task-list checkboxes in readonly so they are not tab stops; it is looking for a specific element, not testing a press",
+      "mount-task-boxes.ts disables task-list checkboxes in readonly so they are not tab stops; it is looking for a specific element, not testing a press",
     ],
   ]);
 

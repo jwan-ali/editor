@@ -7,6 +7,7 @@ import { reportDegradation } from "./state/defer.js";
 import { copyText } from "./clipboard.js";
 import { PALETTE_LABELS, type PaletteId } from "./constants.js";
 import { deleteImageAtElement, editorMount, focusedChain, selectElement } from "./menu-dom.js";
+import { hostEntries } from "./host-entries.js";
 import {
   ArrowDown,
   ArrowLeft,
@@ -634,40 +635,19 @@ export function resolveMenuActionsMemo(
   isReadonly: boolean,
   menus: EditorMenusConfig = editorMenus,
 ): readonly MenuAction[] {
-  let byTarget = memoByMenus.get(menus);
-  // A NEW identity, which is either a legitimate swap (a feature flag, a
-  // different surface) or the inline-literal mistake `EditorProps.menus`
-  // documents. Only the second keeps happening, and it is what the warning
-  // below looks for.
-  const newIdentity = !byTarget;
-  if (!byTarget) {
-    byTarget = new Map();
-    memoByMenus.set(menus, byTarget);
-  }
   const key = `${type}:${isReadonly}`;
-  // The key covers the list's CONTENTS, not just the container's identity: a
-  // host config whose object is stable while that array is mutated in place
-  // would otherwise get a permanently stale array back. Compared element-wise
-  // against a stored COPY, because an in-place mutation keeps the identity.
-  const sourceIds = configuredIdList(
-    menus[type] as MenuSectionConfig | undefined,
-    isReadonly ? "readonly" : "edit",
+  return actionMemo(
+    menus,
+    key,
+    configuredIdList(
+      menus[type] as MenuSectionConfig | undefined,
+      isReadonly ? "readonly" : "edit",
+    ),
+    () => resolveMenuActions(type, isReadonly, menus),
+    // A NEW `menus` object is a legitimate swap or an inline literal in a host's
+    // template; only the second keeps happening.
+    (actions, newMenus) => noteMenusIdentity(key, actions, newMenus),
   );
-  const hit = byTarget.get(key);
-  if (hit && sameIdList(hit.sourceIds, sourceIds)) return hit.actions;
-  // FROZEN before it enters the cache. The memo hands the SAME array to every
-  // caller for a given `(menus, type, isReadonly)`, and a consumer that sorted
-  // or pushed into it would corrupt the cache for every other surface on the
-  // page, with no error and no way to trace it back here. `Object.freeze` is
-  // the cheap containment: a mutating consumer throws in strict mode rather
-  // than silently rewriting another surface's menu.
-  const actions = Object.freeze(resolveMenuActions(type, isReadonly, menus));
-  byTarget.set(key, {
-    sourceIds: sourceIds ? [...sourceIds] : null,
-    actions,
-  });
-  noteMenusIdentity(key, actions, newIdentity);
-  return actions;
 }
 
 /** What the identity-churn warning compares against — NOT a cache. */
@@ -726,12 +706,40 @@ function sameIdList(a: readonly string[] | null, b: readonly string[] | null): b
 }
 
 type MemoEntry = {
-  /** A COPY of the configured list this entry was resolved from — the host
-   * keeps mutating the original, so the entry cannot hold a reference to it. */
+  /** A COPY of the configured ids: a host may mutate its list in place. */
   sourceIds: readonly string[] | null;
   actions: readonly MenuAction[];
 };
-const memoByMenus = new WeakMap<EditorMenusConfig, Map<string, MemoEntry>>();
+
+/**
+ * A cache per `(menus, key)` that holds until the configured id list changes.
+ * `menus` is compared by identity, the list element by element. The array is
+ * FROZEN because every caller shares it.
+ */
+function createActionMemo() {
+  const byMenus = new WeakMap<EditorMenusConfig, Map<string, MemoEntry>>();
+  return (
+    menus: EditorMenusConfig,
+    key: string,
+    sourceIds: readonly string[] | null,
+    build: () => MenuAction[],
+    onBuilt?: (actions: readonly MenuAction[], newMenus: boolean) => void,
+  ): readonly MenuAction[] => {
+    let byKey = byMenus.get(menus);
+    const newMenus = !byKey;
+    if (!byKey) byMenus.set(menus, (byKey = new Map()));
+    const hit = byKey.get(key);
+    if (hit && sameIdList(hit.sourceIds, sourceIds)) return hit.actions;
+    const actions = Object.freeze(build());
+    byKey.set(key, { sourceIds: sourceIds ? [...sourceIds] : null, actions });
+    onBuilt?.(actions, newMenus);
+    return actions;
+  };
+}
+
+const actionMemo = createActionMemo();
+const selectionTableMemo = createActionMemo();
+const codeBlockSelectionMemo = createActionMemo();
 
 /** A config with one editor's own actions on it. They travel on the object every surface and
  * open gate already resolves from, and the memos are keyed on its identity. */
@@ -750,28 +758,14 @@ function hostActionsFor(
   menus: EditorMenusConfig,
   type: MenuTargetType,
 ): Map<string, ContextMenuAction> {
-  const found = new Map<string, ContextMenuAction>();
   const list = (menus as MenusWithActions).hostActions;
-  if (!Array.isArray(list)) return found;
-  for (const action of list) {
-    const usable =
-      typeof action?.id === "string" &&
-      action.id !== "" &&
-      typeof action.label === "string" &&
-      action.label.trim() !== "" &&
-      typeof action.run === "function" &&
-      (action.menu === "text" || action.menu === "link" || action.menu === "image");
-    if (!usable) {
-      warnOnce(
-        `invalid-action:${action?.id}`,
-        `Editor: action "${action?.id}" needs an id, a label, a run and a menu — dropped.`,
-      );
-    } else if (action.menu === type) {
-      if (!found.has(action.id)) found.set(action.id, action);
-      else warnOnce(`duplicate-action:${action.id}`, `Editor: action "${action.id}" is repeated.`);
-    }
-  }
-  return found;
+  return hostEntries(Array.isArray(list) ? list : [], {
+    noun: "action",
+    needs: "an id, a label, a run and a menu",
+    accepts: (action) =>
+      action.menu === "text" || action.menu === "link" || action.menu === "image",
+    wanted: (action) => action.menu === type,
+  });
 }
 
 /**
@@ -862,27 +856,18 @@ export function uniqueActionIds(ids: readonly string[]): readonly string[] {
  * bubble used to hand-roll the same `{ menus, version }` cache, so a fix could
  * reach one path and miss the other). Frozen: the value is shared.
  */
-const selectionTableMemo = new WeakMap<EditorMenusConfig, MemoEntry>();
-
 export function resolveSelectionTableActions(
   menus: EditorMenusConfig = editorMenus,
 ): readonly MenuAction[] {
-  // The SAME contents fingerprint `resolveMenuActionsMemo` reads, for the same
-  // reason: `menus` is the outer key and it is compared by IDENTITY, so a host
-  // that edits `menus.table.edit` IN PLACE keeps that key. `sourceIds` is stored
-  // as a COPY because the host keeps mutating the original.
-  const sourceIds = configuredIdList(menus.table as MenuSectionConfig | undefined, "edit");
-  const hit = selectionTableMemo.get(menus);
-  if (hit && sameIdList(hit.sourceIds, sourceIds)) return hit.actions;
-  // FROZEN: the value is shared by every consumer of the bubble, so a mutating
-  // one would poison the cache silently.
-  const actions = Object.freeze(
-    resolveMenuActionsMemo("table", false, menus).filter((action) =>
-      SELECTION_TABLE_ACTION_IDS.includes(action.id),
-    ),
+  return selectionTableMemo(
+    menus,
+    "table",
+    configuredIdList(menus.table as MenuSectionConfig | undefined, "edit"),
+    () =>
+      resolveMenuActionsMemo("table", false, menus).filter((action) =>
+        SELECTION_TABLE_ACTION_IDS.includes(action.id),
+      ),
   );
-  selectionTableMemo.set(menus, { sourceIds: sourceIds ? [...sourceIds] : null, actions });
-  return actions;
 }
 
 /**
@@ -894,33 +879,19 @@ export function resolveSelectionTableActions(
  * cannot hold. Only the actions that copy are meaningful over that selection, and
  * this is the one rule both the render (`ContextBubble.actions`) and the open
  * gate (`bubbleActionRowVisible`) read.
- *
- * Keyed like `resolveSelectionTableActions`. The inner map is keyed by mode
- * because one config can back an edit and a readonly editor on the same page.
- * Frozen, because the array is shared by every caller for that pair.
  */
-const codeBlockSelectionMemo = new WeakMap<EditorMenusConfig, Map<boolean, MemoEntry>>();
-
 export function resolveCodeBlockSelectionActions(
   menus: EditorMenusConfig = editorMenus,
   isReadonly = false,
 ): readonly MenuAction[] {
-  const sourceIds = configuredIdList(
-    menus.text as MenuSectionConfig | undefined,
-    isReadonly ? "readonly" : "edit",
+  const mode = isReadonly ? "readonly" : "edit";
+  return codeBlockSelectionMemo(
+    menus,
+    mode,
+    configuredIdList(menus.text as MenuSectionConfig | undefined, mode),
+    () =>
+      resolveMenuActionsMemo("text", isReadonly, menus).filter((action) => action.copies === true),
   );
-  let byMode = codeBlockSelectionMemo.get(menus);
-  if (!byMode) {
-    byMode = new Map();
-    codeBlockSelectionMemo.set(menus, byMode);
-  }
-  const hit = byMode.get(isReadonly);
-  if (hit && sameIdList(hit.sourceIds, sourceIds)) return hit.actions;
-  const actions = Object.freeze(
-    resolveMenuActionsMemo("text", isReadonly, menus).filter((action) => action.copies === true),
-  );
-  byMode.set(isReadonly, { sourceIds: sourceIds ? [...sourceIds] : null, actions });
-  return actions;
 }
 
 export function resolveMenuActions(

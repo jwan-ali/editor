@@ -12,7 +12,8 @@ reorder gesture is its own store, `state/band-drag.svelte.ts` (see
 | File                                               | What it owns                                                                                                                   |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `src/lib/editor/table-handles.ts`                  | Logical-column geometry, the band walk, the handle set's identity test, the band commands, `TABLE_BAND`                        |
-| `src/lib/editor/components/TableHandles.svelte`    | Pointer choreography: the handle set, the preview band, the band's target and its bubble's buttons                             |
+| `src/lib/editor/state/table-band.svelte.ts`        | Pointer choreography: the handle set, the preview band, the band's target and its bubble's buttons                             |
+| `src/lib/editor/components/TableHandles.svelte`    | The handle buttons, the preview and the bubble's rows                                                                          |
 | `src/lib/editor/components/TableCellHandle.svelte` | The merge/split handle: its target, its one-button bubble, hover + selection sources (see §Merge and split)                    |
 | `src/lib/editor/state/band-drag.svelte.ts`         | The reorder gesture: arm, threshold, drop band, commit, the click that follows, the keyboard move                              |
 | `src/lib/editor/state/table-bubble.svelte.ts`      | The bubble both surfaces open: rect, measured size and flip, `aria-controls`, focus latch, document Escape, close-time refocus |
@@ -57,7 +58,7 @@ The gesture is `createBandDrag` (`state/band-drag.svelte.ts`). It owns the gestu
 `release`, `cancel`, `abort`, `end`, `moveByKeyboard` — and touches the surface only through callbacks:
 it closes the band bubble, paints the preview, announces, and ends a move through the handle
 set's own exits (`dropHandles`, `resumeBand`, `focusDocument`, `markStale`), which stay in
-`TableHandles.svelte` with the focus latch they have to respect. Those exits are passed in as
+`state/table-band.svelte.ts` with the focus latch they have to respect. Those exits are passed in as
 the real functions, not wrapped, because the teardown fence counts their call sites across
 both files; `announce` is passed as a closure because it is a host prop. The module's tests
 (`state/band-drag.dom.test.ts`) drive it without a component.
@@ -768,7 +769,7 @@ The band's ACTION RESOLUTION — the registry walk, the band filter and the unkn
 ledger — as pure functions of `(menus, handle)`. About 90 lines out of the module's
 largest component, none of it testable before without a table, a pointer and a DOM.
 
-**The `$derived` deliberately stays in `TableHandles.svelte`.** A derivation that read
+**The `$derived` deliberately stays in `state/table-band.svelte.ts`.** A derivation that read
 `openHandle` through a getter INTO that module went stale, so the bubble rendered with its
 `deleteTable` button and none of its row actions, with no log and a symptom
 indistinguishable from an unknown action id. The rule is that a `$derived` reading state it
@@ -994,7 +995,7 @@ records why that is a decision rather than an omission.
 
 ## Decomposition candidates
 
-- `TableHandles.svelte` no longer has an obvious next extraction: the bubble's
+- `state/table-band.svelte.ts` no longer has an obvious next extraction: the bubble's
   placement and focus lifecycle left for `state/table-bubble.svelte.ts` (shared with
   `TableCellHandle`) and the reorder gesture for `state/band-drag.svelte.ts`. What
   remains — the handle set, its focus latch, the pointer and caret paths that write
@@ -1131,7 +1132,7 @@ bubble freezes its handle). The texts are host-reachable (`labels.cellActions`, 
 `Mod+Shift+M` dispatches the same `mergeOrSplit` from `mount-editor.ts`'s keydown, so the action
 is reachable without any selection anywhere. It is not an `extensions.ts` keymap row because
 that module cannot statically reach this one, and it is not advertised in `SHORTCUTS` (no
-toolbar button carries it) — see [editor-keyboard.md](editor-keyboard.md#mount-editors-ts-keydown).
+toolbar button carries it) — see [editor-keyboard.md](editor-keyboard.md#mount-keyboardts-keydown).
 
 ## Band dispatch has three states
 

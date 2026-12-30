@@ -24,7 +24,7 @@
 	 * the form takes the store rather than one binding per field.
 	 */
 	let {
-		bubble,
+		link,
 		href,
 		withEditor,
 		variant,
@@ -32,7 +32,7 @@
 	}: {
 		/** Owns the drafts, the two bound inputs and "does the target already carry a
 		 * link" (which shows Remove). */
-		bubble: ContextMenuState;
+		link: ContextMenuState['link'];
 		/**
 		 * The current href, shown as a clickable "test before applying" link. Only
 		 * the `panel` variant renders it.
@@ -86,8 +86,8 @@
 	// STORE gate (`applyLink` → `safeHrefOrNull`), so a `file:` destination can
 	// still be saved while the open action refuses it. See
 	// docs/details/editor-urls-and-content.md.
-	const typed = $derived(bubble.contextLinkUrl.trim() !== '');
-	const openHref = $derived(safeRenderableHrefOrNull(bubble.contextLinkUrl));
+	const typed = $derived(link.contextLinkUrl.trim() !== '');
+	const openHref = $derived(safeRenderableHrefOrNull(link.contextLinkUrl));
 	const canOpen = $derived(openHref !== null);
 	// The SAME two-step gate, for the "test the current link" anchor: the open
 	// action and the field cannot show two spellings of one link.
@@ -131,8 +131,8 @@
 			actionError = messages.linkRemoveFailed;
 			return;
 		}
-		bubble.contextLinkUrl = '';
-		bubble.contextLinkText = '';
+		link.contextLinkUrl = '';
+		link.contextLinkText = '';
 		onclose();
 	}
 
@@ -145,7 +145,7 @@
 		if (typed && !canOpen) return messages.linkSchemeBlocked;
 		// Empty URL clears an existing link; with no link to clear it is a
 		// missing input, not a remove — keep the form open.
-		if (!typed && !bubble.contextLinkHasLink) return messages.linkUrlRequired;
+		if (!typed && !link.contextLinkHasLink) return messages.linkUrlRequired;
 		return null;
 	}
 
@@ -156,12 +156,12 @@
 		const invalid = fieldError();
 		if (invalid) {
 			linkError = invalid;
-			bubble.contextLinkInput?.focus();
+			link.contextLinkInput?.focus();
 			return;
 		}
 		linkError = null;
 		const result = withEditor(
-			(editor) => applyLink(editor, bubble.contextLinkUrl, bubble.contextLinkText),
+			(editor) => applyLink(editor, link.contextLinkUrl, link.contextLinkText),
 			{ mutating: true }
 		);
 		if (result === false || result === 'failed') {
@@ -170,8 +170,8 @@
 			actionError = messages.linkApplyFailed;
 			return;
 		}
-		bubble.contextLinkUrl = '';
-		bubble.contextLinkText = '';
+		link.contextLinkUrl = '';
+		link.contextLinkText = '';
 		onclose();
 	}
 
@@ -181,7 +181,7 @@
 	// would walk the document and land outside a shadow root, so `openInNewTab`
 	// takes its own safe path instead.
 	function formMount(): HTMLElement | DocumentFragment | null {
-		const el: Element | null = bubble.contextLinkInput ?? bubble.contextLinkTextInput;
+		const el: Element | null = link.contextLinkInput ?? link.contextLinkTextInput;
 		if (!el) return null;
 		return lastResortMount(mountFromElement(el));
 	}
@@ -207,12 +207,12 @@
 		<TextField
 			id={textId}
 			label={controlName('textLabel')}
-			bind:input={bubble.contextLinkTextInput}
-			value={bubble.contextLinkText}
+			bind:input={link.contextLinkTextInput}
+			value={link.contextLinkText}
 			placeholder={controlName('textPlaceholder')}
 			attrs={PLAIN_TEXT_INPUT_ATTRS}
 			oninput={(value) => {
-				bubble.contextLinkText = value;
+				link.contextLinkText = value;
 				// NOT the URL error: this field cannot make a blocked URL valid.
 				clearActionError();
 			}}
@@ -221,15 +221,15 @@
 		<TextField
 			id={urlId}
 			label={controlName('urlLabel')}
-			bind:input={bubble.contextLinkInput}
-			value={bubble.contextLinkUrl}
+			bind:input={link.contextLinkInput}
+			value={link.contextLinkUrl}
 			inputmode="url"
 			placeholder={controlName('urlPlaceholder')}
 			invalid={!!linkError}
 			describedBy={linkError ? errId : undefined}
 			attrs={PLAIN_TEXT_INPUT_ATTRS}
 			oninput={(value) => {
-				bubble.contextLinkUrl = value;
+				link.contextLinkUrl = value;
 				clearUrlError(value);
 			}}
 			onkeydown={onEscape}
@@ -297,7 +297,7 @@
 				<ExternalLink class="ed-ic" aria-hidden="true"></ExternalLink>
 			</a>
 		{/if}
-		{#if bubble.contextLinkHasLink}
+		{#if link.contextLinkHasLink}
 			{@const removeLabel = controlName('remove')}
 			<Button
 				type="button"

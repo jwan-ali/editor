@@ -255,7 +255,7 @@
 			// by matching `if (…) {? return { kind: … }`, and a guard whose inner
 			// pair closed first dropped its branch from the list the fence compared.
 			const linkLike = type === 'text' || type === 'link';
-			if (type === 'image' && bubble.contextImageAltOpen) {
+			if (type === 'image' && bubble.imageAlt.open) {
 				return {
 					kind: 'image',
 					label: imageLabel,
@@ -263,7 +263,7 @@
 					visible: true
 				};
 			}
-			if (linkLike && bubble.contextLinkOpen) {
+			if (linkLike && bubble.link.contextLinkOpen) {
 				return { kind: 'link', label: linkLabel, groupLabel: linkGroup, visible: true };
 			}
 			if (type === 'link') {
@@ -438,7 +438,7 @@
 		// The MARK side of `linkHref`, through the store's own reader: it guards the
 		// read and returns `''` on a torn-down editor.
 		const ed = activeEditor();
-		const href = bubble.markHref(ed);
+		const href = bubble.link.markHref(ed);
 		// `isActive` is a SEPARATE probe that can throw on its own on a destroyed
 		// editor, so it keeps its own guard rather than joining the reader.
 		let active: boolean;
@@ -450,18 +450,18 @@
 		// `adoptLinkMirror`, not two property assignments: it moves both fields at once
 		// (they always move together) and it WANTS `markHref`'s `''` to land, which is
 		// the opposite policy to `syncHrefFromAnchor`'s.
-		bubble.adoptLinkMirror(href, Boolean(href || active));
+		bubble.link.adoptLinkMirror(href, Boolean(href || active));
 		// A FORM-owned close, not a funnel reset: it keeps `linkHref` for the
 		// preview card this close returns to, which the store's
 		// `closeSubordinateForms` would clear with the flag.
-		bubble.contextLinkOpen = false;
+		bubble.link.contextLinkOpen = false;
 		focusDocument();
 	}
 
 	function closeImageForm() {
 		// Same as `closeEditForm`: this closes the form surface, not the bubble's
 		// whole subordinate set.
-		bubble.contextImageAltOpen = false;
+		bubble.imageAlt.open = false;
 		focusDocument();
 	}
 
@@ -480,7 +480,7 @@
 		getEditor: activeEditor,
 		getHeaderState: () => null,
 		getTargetUrl: () => liveTargetUrl,
-		getAnchor: () => ({ linkHref: bubble.linkHref, menu: bubble.contextMenu })
+		getAnchor: () => ({ linkHref: bubble.link.linkHref, menu: bubble.contextMenu })
 	});
 
 	/** The card's rows are not in `rowStates`, so they subscribe to the caret themselves. */
@@ -733,8 +733,8 @@
 
 {#snippet imageFormInner()}
 	<ImageForm
-		bind:alt={bubble.contextImageAlt}
-		bind:input={bubble.contextImageAltInput}
+		bind:alt={bubble.imageAlt.alt}
+		bind:input={bubble.imageAlt.input}
 		{withEditor}
 		onclose={closeImageForm}
 	/>
@@ -742,9 +742,9 @@
 
 {#snippet editFormInner()}
 	<!-- The same `LinkForm` the toolbar's link panel renders. `liveHref` rather
-	     than `bubble.linkHref` is the one thing that differs here. -->
+	     than `bubble.link.linkHref` is the one thing that differs here. -->
 	<LinkForm
-		{bubble}
+		link={bubble.link}
 		{withEditor}
 		href={liveHref}
 		variant="bubble"

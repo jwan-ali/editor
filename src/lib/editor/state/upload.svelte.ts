@@ -657,6 +657,29 @@ export function createUploadState(opts: {
     }
   }
 
+  /** The files a Retry can do something for: not the ones refused outright. */
+  const retryable = (files: File[]): File[] =>
+    files.filter((file) => !uploadRefusalFor(file, opts.getMaxBytes?.(), messages));
+
+  /** One file through the uploader and into the document at `anchor`. */
+  function insertFile(
+    editor: Editor,
+    file: File,
+    channel: {
+      onError: (message: string) => void;
+      signal: AbortSignal;
+      onProgress: (p: UploadProgress) => void;
+    },
+    anchor: ReturnType<typeof createInsertAnchor> | undefined,
+  ) {
+    return uploadAndInsertImageAt(
+      editor,
+      file,
+      { ...channel, upload: opts.doUpload, maxBytes: opts.getMaxBytes?.(), messages },
+      anchor,
+    );
+  }
+
   /** Paste/drop/toolbar shared insert path (spinner + status routing).
    * Single-flight like the slash palette: a second upload while one is in
    * flight reports instead of racing the caret with it. */
@@ -714,17 +737,10 @@ export function createUploadState(opts: {
     };
     const anchor = at === undefined ? undefined : createInsertAnchor(editor, at);
     try {
-      const ok = await uploadAndInsertImageAt(
+      const ok = await insertFile(
         editor,
         file,
-        {
-          upload: opts.doUpload,
-          onError: report,
-          signal,
-          onProgress: progressChannel(signal),
-          maxBytes: opts.getMaxBytes?.(),
-          messages,
-        },
+        { onError: report, signal, onProgress: progressChannel(signal) },
         anchor,
       );
       if (ok) onInserted?.();
@@ -743,7 +759,7 @@ export function createUploadState(opts: {
       if (!latch.guard()) return "abandoned";
       if (!ok && reported && !signal.aborted && liveEditor(editor)) {
         // No Retry for a file the client gate will refuse every time.
-        failedFiles = uploadRefusalFor(file, opts.getMaxBytes?.(), messages) ? [] : [file];
+        failedFiles = retryable([file]);
         // Retryable row: the fade never runs while a failed set is
         // pending, and the budget it would have spent starts over.
         markStatusRetryable();
@@ -822,6 +838,14 @@ export function createUploadState(opts: {
     const collectError = (message: string) => {
       firstError ??= message;
     };
+    const keepForRetry = (left: File[], error: string) => {
+      failedFiles = retryable(left);
+      showResult(
+        inserted > 0 ? messages.partialImagesInserted(inserted, files.length, error) : error,
+        skipped,
+      );
+      markStatusRetryable();
+    };
     const anchor = createInsertAnchor(editor, at);
     try {
       // One channel for the whole BATCH, bound to the batch's signal, so the bar
@@ -841,17 +865,10 @@ export function createUploadState(opts: {
         // bytes are still on the field until its first event arrives, and
         // the row would draw them as this file's.
         progress = null;
-        const ok = await uploadAndInsertImageAt(
+        const ok = await insertFile(
           editor,
           file,
-          {
-            upload: opts.doUpload,
-            onError: collectError,
-            signal,
-            onProgress: report,
-            maxBytes: opts.getMaxBytes?.(),
-            messages,
-          },
+          { onError: collectError, signal, onProgress: report },
           anchor,
         );
         // The file is DONE either way — a failure consumed the same time a
@@ -882,14 +899,7 @@ export function createUploadState(opts: {
       // work the user deliberately abandoned is a second question.
       if (signal.aborted) return "done";
       if (failed.length > 0) {
-        const error = firstError ?? messages.imageInsertFailed;
-        failedFiles = failed.filter((f) => !uploadRefusalFor(f, opts.getMaxBytes?.(), messages));
-        showResult(
-          inserted > 0 ? messages.partialImagesInserted(inserted, files.length, error) : error,
-          skipped,
-        );
-        // Retryable, like the single-file path above.
-        markStatusRetryable();
+        keepForRetry(failed, firstError ?? messages.imageInsertFailed);
       } else if (inserted > 0) {
         // No separate `inserted === files.length` branch:
         // `imagesInsertedMessage` interpolates the count, so both
@@ -911,15 +921,7 @@ export function createUploadState(opts: {
       // because the user's question after a mid-batch throw is the same one.
       reportDegradation("The upload batch failed.", error);
       if (latch.guard() && !signal.aborted) {
-        const left = [...failed, ...files.slice(inFlight)];
-        failedFiles = left.filter((f) => !uploadRefusalFor(f, opts.getMaxBytes?.(), messages));
-        showResult(
-          inserted > 0
-            ? messages.partialImagesInserted(inserted, files.length, messages.imageInsertFailed)
-            : messages.imageInsertFailed,
-          skipped,
-        );
-        markStatusRetryable();
+        keepForRetry([...failed, ...files.slice(inFlight)], messages.imageInsertFailed);
       }
     } finally {
       anchor.release();
@@ -1055,7 +1057,7 @@ export function createUploadState(opts: {
     uploadAndInsertFiles,
     insertImage,
     showImageStatus,
-    clearImageStatus: retireStatusRow,
+    dismissImageStatus: retireStatusRow,
     pauseStatusExpiry,
     resumeStatusExpiry,
     releaseStatusPauses,

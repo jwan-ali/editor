@@ -25,7 +25,7 @@ import { tick } from "svelte";
 import type { Editor } from "@tiptap/core";
 import { isSameLiveEditor, liveEditor } from "../panel-focus";
 import { createLatch, fireAndForget, reportDegradation } from "./defer";
-import { FIND_SEED_MAX_CHARS, SEED_POSITIONS_PER_CHAR } from "../constants";
+import { boundedSelectionText } from "../selection-text";
 
 /** The minimum the form needs to know about the bubble it belongs to.
  *
@@ -301,20 +301,7 @@ export function createLinkFormState(opts: {
     contextLinkUrl = keepDraft ? contextLinkUrl || resolvedUrl : resolvedUrl;
     let selText = "";
     try {
-      const sel = editor?.state.selection;
-      // The pre-bound, and the same shape `find.svelte.ts#seedFromSelection`
-      // uses: the cap has to bound the WORK `textBetween` does, not only the
-      // string it returns, so the range is rejected before the read rather
-      // than truncated after it. `Ctrl+A` then `Cmd+K` on a large document is
-      // the shape — the read walks the whole doc, and the result is assigned
-      // into a `$state` that a bound `<input>` holds. Four is generous enough
-      // that no selection of `FIND_SEED_MAX_CHARS` is ever rejected, because
-      // ProseMirror positions are not characters — which is what
-      // `SEED_POSITIONS_PER_CHAR` is for, and it is imported rather than
-      // re-derived here.
-      const tooWide = sel && sel.to - sel.from > FIND_SEED_MAX_CHARS * SEED_POSITIONS_PER_CHAR;
-      if (sel && !sel.empty && !tooWide && typeof editor.state.doc?.textBetween === "function")
-        selText = editor.state.doc.textBetween(sel.from, sel.to, " ") ?? "";
+      if (editor) selText = boundedSelectionText(editor);
     } catch {
       // Range read failed (detached doc): keep the empty seed, so the form
       // opens blank rather than with a stale selection's text.

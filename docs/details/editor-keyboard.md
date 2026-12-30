@@ -238,7 +238,7 @@ only matters where Tab was taken.
 ## An IME owns Escape and Tab while it is composing
 
 `isComposing` (`roving.ts`) is checked by `handleEscape`, by `handleDismissKeys`' Tab arm,
-by `escapeToClose` (`panel-focus.ts`), by `editorKeydown` (`mount-editor.ts`) and by
+by `escapeToClose` (`panel-focus.ts`), by `editorKeydown` (`mount-keyboard.ts`) and by
 `findInputKeys` (`FindPanel.svelte`). Five sites, one predicate — because the module's own
 rule is that a seam its callers duplicate is not a seam, and this one has four consumers
 plus the mount path.
@@ -409,13 +409,13 @@ the file, not on the definition. The prefix is now one module-private `isArrowKe
 The modifier exemption itself swallowed Shift+Arrow / Shift+Home / Shift+End until the palette's
 local `isNavKey(e) && (ctrlKey || metaKey || altKey)` was replaced with the shared
 predicate. A bare `ctrlKey || metaKey` scan is deliberately NOT the fence —
-`mount-editor.ts`'s three modifier-COMBO branches and the palette's own `modified` binding
+`mount-keyboard.ts`'s three modifier-COMBO branches and the palette's own `modified` binding
 for Tab/Enter all read the same way and answer a different question, so the offence is the
 PAIR.
 
 ### The keydown handler is a MODULE-LEVEL function, not a closure's interior
 
-`mount-editor.ts`'s `editorKeydown` was 145 lines of five bindings, two scoping regimes
+`mount-keyboard.ts`'s `editorKeydown` was 145 lines of five bindings, two scoping regimes
 (document vs wrapper) and the readonly arbitration — and it was a CLOSURE inside
 `wireEditorInstance`, so its dependencies were whatever that function happened to have in
 scope. It is now `createEditorKeydown(ctx)`, with the dependency set NAMED in an
@@ -525,7 +525,7 @@ rather than to ask "is this a typing target?" (`mount-editor.ts` disabling task-
 checkboxes in readonly). An exact entry cannot blanket-allow a hand-written list, because it
 stops matching the moment the list is edited.
 
-## `mount-editor.ts` keydown
+## `mount-keyboard.ts` keydown
 
 | Binding               | Target                                        | Notes                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -541,7 +541,7 @@ The floating tooltip has its own Escape arm outside this bundle: `doc-listeners.
 the key, so an open panel still closes on the same press. It claims the press from a kit dialog
 around the editor ([above](#a-surface-that-closes-on-escape-claims-the-press)).
 
-Five of the six rows run the typing guard first (`inTextField` in `mount-editor.ts`) —
+Five of the six rows run the typing guard first (`inTextField` in `mount-keyboard.ts`) —
 every modifier combo plus the ContextMenu key. The `Escape` arm deliberately does not: it
 skips a prevented press and scopes to the readonly container instead. Shift/Alt-modified
 variants are left to the browser/host. Server extension sets stay keymap-free.
@@ -634,7 +634,7 @@ changed in the way the button is labelled. Three properties of that choice are t
   `-` is `keyCode: 189` (not char code 45), and a row's own capital letter is the SHIFTED key.
   A synthetic `key` no keyboard produces tests something a user cannot do.
 
-The two rows `mount-editor.ts` dispatches from its own keydown listener (`Mod-k`, `Mod-f`)
+The two rows `mount-keyboard.ts` dispatches from its own keydown listener (`Mod-k`, `Mod-f`)
 are in no extension keymap and cannot be pressed here, so they are covered behaviourally in
 `mount-editor.dom.test.ts` — and the fence **checks that by name**, deriving each chord from
 the row rather than typing it.
@@ -646,7 +646,7 @@ only the rows that existed when it was written.
 `Toolbar.dom.test.ts` mounts the toolbar for the one thing it owns that nothing else can: the
 shortcut table. It asserts every control's visible `kbd` chip and its `aria-keyshortcuts` are
 derived from the same `SHORTCUTS` row, pins the whole keymap, and adds a second case pinning
-the _other_ direction — a toolbar binding `mount-editor.ts` registers that no row advertises.
+the _other_ direction — a toolbar binding `mount-keyboard.ts` registers that no row advertises.
 Add the row when you add the keymap branch, not after. A binding no button performs has no row:
 `Alt+Shift+T` (the menu or row handle of a table the caret is in) and `Mod+Shift+M` (merge or split).
 
