@@ -496,7 +496,7 @@ renders `listbox`) is fenced by reading both values out of the source, because t
 typed the same is exactly how that pair rots.
 
 `components/PanelTrigger.svelte` implements the four-part contract once:
-`use:panel.triggerAction` + `aria-expanded` + `panel.toggleMenu` + `aria-haspopup`. Its
+`panel.triggerAttachment` + `aria-expanded` + `panel.toggleMenu` + `aria-haspopup`. Its
 `class` is a parameter, because a trigger that steals `.ed-cmb` / `.ed-linkcard-act` / `.ed-tbc`
 is styled as an action button as a side effect of being keyboard-reachable.
 

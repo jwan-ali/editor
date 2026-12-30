@@ -24,7 +24,7 @@ import type { WithEditor } from "../actions";
 //     cannot re-run at all, and PalettePanel's colour ↔
 //     highlight swap re-drives focus from an `$effect` — the same event, two
 //     mechanisms, one of which cannot fire twice.
-//  3. `aria-controls` on the trigger, wired centrally by `panel.panelAction`.
+//  3. `aria-controls` on the trigger, wired centrally by `panel.panelAttachment`.
 
 // Rows carry NO shortcut data: this panel advertises no binding it does not
 // have (see the component's `MenuItem`), so there is no second shape to render.
@@ -49,7 +49,7 @@ function mountMenu(activeKey = "h1", items: MenuItem[] = ITEMS, existing?: Panel
   const panel = existing ?? createPanelState({ getReadonly: () => false });
   // Open the slot BEFORE mounting: `setSlot` clears `openPanelEl` whenever the
   // id changes, assuming the shell re-renders the panel inside an
-  // `{#if panel.openMenu === …}` (which re-runs `use:panel.panelAction`).
+  // `{#if panel.openMenu === …}` (which re-runs `panel.panelAttachment`).
   const trigger = document.createElement("button");
   document.body.appendChild(trigger);
   panel.toggleMenu("blockType", trigger);

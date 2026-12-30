@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { Button } from '@ja/ui';
-	import { fromAction } from 'svelte/attachments';
 	import type { Snippet } from 'svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import type { MenuId } from '../state/panel.svelte';
@@ -9,7 +8,7 @@
 	 * The button that opens a panel. One implementation of the FOUR-part
 	 * contract every trigger in the module has to satisfy together:
 	 *
-	 *  - `use:panel.triggerAction`, which registers the element in the slot's
+	 *  - `panel.triggerAttachment`, which registers the element in the slot's
 	 *    trigger map so `focusPanelOnOpen` can hand focus BACK to it on Escape,
 	 *    and so `PanelShell`'s effect can write `aria-controls`;
 	 *  - `aria-expanded`, which is the promise the trigger makes about a popup;
@@ -92,6 +91,8 @@
 		children: Snippet;
 	} = $props();
 
+	/** Derived, so only a new id re-registers the button and not every prop change. */
+	const register = $derived(panel.triggerAttachment(menuId));
 	const expanded = $derived(panel.openMenu === menuId);
 	/**
 	 * The PIXEL state, named rather than spelled inline: a toggled mark and an
@@ -110,7 +111,7 @@
 	variant="ghost"
 	size="sm"
 	type="button"
-	{@attach fromAction(panel.triggerAction, () => menuId)}
+	{@attach register}
 	class={[className, lit && 'is-on']}
 	{disabled}
 	aria-label={accessibleLabel ?? label}

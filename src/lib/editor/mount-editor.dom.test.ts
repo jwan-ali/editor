@@ -287,12 +287,12 @@ describe("wireEditorInstance", () => {
     const input = document.createElement("input");
     panelEl.appendChild(input);
     deps.containerEl.appendChild(panelEl);
-    // `use:panel` is what installs the element in production; the action is
+    // `panelAttachment` is what installs the element in production; the attachment is
     // the same call, so the fixture uses it rather than reaching into the
     // store's private slot. It runs AFTER the slot is opened, because
     // `setSlot` clears the element when the panel changes.
     deps.panel.openMenuForced("find", null);
-    deps.panel.panelAction(panelEl);
+    deps.panel.panelAttachment(panelEl);
     await trackedWireEditorInstance(deps);
     input.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
@@ -393,7 +393,7 @@ describe("wireEditorInstance", () => {
     const deps = makeDeps();
     await trackedWireEditorInstance(deps);
     const trigger = document.createElement("button");
-    deps.panel.triggerAction(trigger, "find");
+    deps.panel.triggerAttachment("find")(trigger);
     // getTrigger("find") is the Ctrl+F anchor the openFindBar path reads back.
     const e = new KeyboardEvent("keydown", {
       key: "f",
@@ -411,7 +411,7 @@ describe("wireEditorInstance", () => {
     await trackedWireEditorInstance(deps);
     const trigger = document.createElement("button");
     document.body.append(trigger);
-    deps.panel.triggerAction(trigger, "link");
+    deps.panel.triggerAttachment("link")(trigger);
     const event = new KeyboardEvent("keydown", {
       key: "k",
       ctrlKey: true,

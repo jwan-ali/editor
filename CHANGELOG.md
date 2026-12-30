@@ -152,6 +152,9 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 - `internals`: `messages` is required by `createUploadState`, `createFindState`,
   `createEditorShellState`, `createBubbleActionPredicates` and `wireEditorInstance`. Pass
   `DEFAULT_MESSAGES`, now exported there, or your own.
+- The panel store's actions are attachments: use `{@attach panel.panelAttachment}` for
+  `use:panel.panelAction` and `{@attach panel.triggerAttachment(id)}` for
+  `use:panel.triggerAction={id}`. `adoptPanelEl` is gone: the attachment re-runs on a slot change.
 - The upload store's `clearImageStatus()` (`createUploadState` in `internals`) is now
   `dismissImageStatus()`: during an upload it hides the row and keeps the batch.
 - The bubble store (`createContextMenuState` in `internals`) hands out its two forms' stores

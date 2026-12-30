@@ -125,7 +125,7 @@ describe("PanelSwitch", () => {
 
   it("re-registers the panel when the slot swaps to the SAME component", () => {
     // `blockType` → `align` keeps the `MenuPanel` node mounted, so
-    // `use:panel.panelAction` does not re-run. A null `openPanelEl` here means
+    // the attachment has to re-run on the slot. A null `openPanelEl` here means
     // the panel is never re-anchored and its roving container is gone.
     const shell = mountSwitch(makeShell());
     openMenu(shell, "blockType");

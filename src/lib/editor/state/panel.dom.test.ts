@@ -48,20 +48,20 @@ describe("panel state", () => {
     const p = makePanel();
     const el = document.createElement("button");
     p.toggleMenu("color", el);
-    // Same write use:panel performs when a panel renders.
-    p.panelAction(document.createElement("div") as unknown as HTMLDivElement);
+    // Same write the attachment performs when a panel renders.
+    p.panelAttachment(document.createElement("div") as unknown as HTMLDivElement);
     p.closeMenu();
     expect(p.openMenu).toBe(null);
     expect(p.openTriggerEl).toBe(null);
     expect(p.openPanelEl).toBe(null);
   });
 
-  it("triggerAction remembers the find trigger for keyboard open (others are never read)", () => {
+  it("triggerAttachment remembers the find trigger for keyboard open (others are never read)", () => {
     const p = makePanel();
     const el = document.createElement("button");
     document.body.appendChild(el);
     try {
-      p.triggerAction(el, "find");
+      p.triggerAttachment("find")(el);
       expect(p.getTrigger("find")).toBe(el);
     } finally {
       el.remove();
@@ -72,7 +72,7 @@ describe("panel state", () => {
     const p = makePanel();
     const el = document.createElement("button");
     document.body.append(el);
-    p.triggerAction(el, "link");
+    p.triggerAttachment("link")(el);
     expect(p.getTrigger("link")).toBe(el);
     el.remove();
   });
@@ -81,7 +81,7 @@ describe("panel state", () => {
     const p = makePanel();
     const el = document.createElement("button");
     document.body.appendChild(el);
-    p.triggerAction(el, "find");
+    p.triggerAttachment("find")(el);
     expect(p.getTrigger("find")).toBe(el);
     el.remove();
     expect(p.getTrigger("find")).toBe(null);
@@ -149,9 +149,9 @@ describe("panel state", () => {
     clear.className = "ed-btn ed-btn--icon";
     panel.append(apply, clear);
     document.body.append(panel);
-    // `use:panel` is the only writer of `openPanelEl`, so bind through the
-    // action a mounted panel runs.
-    p.panelAction(panel as unknown as HTMLDivElement);
+    // `panelAttachment` is the only writer of `openPanelEl`, so bind through what
+    // a mounted panel runs.
+    p.panelAttachment(panel as unknown as HTMLDivElement);
 
     // The keydown originates on the focused control and bubbles, which is
     // how a mounted panel's wrapper handler sees it.
@@ -327,23 +327,23 @@ describe("panel state", () => {
     const trigger = document.createElement("button");
     p.openMenuForced("find", trigger);
     const panel = document.createElement("div");
-    p.panelAction(panel);
+    p.panelAttachment(panel);
     p.openMenuForced("find", trigger);
     expect(p.openPanelEl).toBe(panel);
   });
 
-  it("adoptPanelEl re-registers an element a slot change left mounted", () => {
-    // `blockType` → `align` keeps the same `MenuPanel` node: `panelAction`
-    // does not re-run, so without re-adoption the store holds no element —
+  it("panelAttachment re-registers an element a slot change left mounted", () => {
+    // `blockType` → `align` keeps the same `MenuPanel` node, so the
+    // attachment re-runs on the slot. Without that the store holds no element —
     // the panel is never re-positioned and its arrow keys rove nowhere.
     const p = makePanel();
     const trigger = document.createElement("button");
     p.toggleMenu("blockType", trigger);
     const panel = document.createElement("div");
-    p.panelAction(panel);
+    p.panelAttachment(panel);
     p.toggleMenu("align", trigger);
     expect(p.openPanelEl, "the slot change drops the reference").toBe(null);
-    p.adoptPanelEl(panel);
+    p.panelAttachment(panel);
     expect(p.openPanelEl, "the surviving node is handed back").toBe(panel);
   });
 
@@ -467,7 +467,7 @@ describe("panel state", () => {
       });
       const trigger = document.createElement("button");
       document.body.appendChild(trigger);
-      panel.triggerAction(trigger, "find");
+      panel.triggerAttachment("find")(trigger);
       expect(panel.getTrigger("find")).toBe(trigger);
       panel.toggleMenu("find", trigger);
       expect(opened).toBe(1);
@@ -497,7 +497,7 @@ describe("panel state", () => {
 
     it("a destroyed panel refuses to re-adopt a panel element", async () => {
       // The retained-DOM-node half, which is the part that outlives the
-      // component: `panelAction` sets `openPanelEl` to the element it is
+      // component: `panelAttachment` sets `openPanelEl` to the element it is
       // applied to and installs a ResizeObserver. Applied after `destroy()`,
       // nothing will ever release that observer, because `destroy()` has
       // already run.
@@ -505,11 +505,11 @@ describe("panel state", () => {
       panel.destroy();
       const el = document.createElement("div");
       document.body.append(el);
-      const action = panel.panelAction(el);
+      const release = panel.panelAttachment(el);
       expect(panel.openPanelEl, "a torn-down store adopts no panel element").toBe(null);
       // Releasing is still the caller's job; the point is that nothing was
       // retained to begin with.
-      action?.destroy?.();
+      release?.();
       el.remove();
     });
 
@@ -526,7 +526,7 @@ describe("panel state", () => {
       panel.setPanelHooks({ onClose: (id) => (closed = id) });
       const trigger = document.createElement("button");
       document.body.appendChild(trigger);
-      panel.triggerAction(trigger, "find");
+      panel.triggerAttachment("find")(trigger);
       panel.toggleMenu("find", trigger);
       expect(panel.openMenu).toBe("find");
 
@@ -545,7 +545,7 @@ describe("panel state", () => {
       panel.setPanelHooks({ onClose: () => closed++ });
       const trigger = document.createElement("button");
       document.body.appendChild(trigger);
-      panel.triggerAction(trigger, "find");
+      panel.triggerAttachment("find")(trigger);
       panel.toggleMenu("find", trigger);
       panel.destroy();
       expect(closed).toBe(1);

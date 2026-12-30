@@ -19,7 +19,7 @@ async function mountPalette(current: string | null = null) {
   const panel = createPanelState({ getReadonly: () => false });
   // Open the slot BEFORE mounting. `setSlot` clears `openPanelEl` whenever the id
   // changes, on the assumption that the shell re-renders the panel inside a
-  // `{#if panel.openMenu === 'color'}`, which re-runs `use:panel.panelAction`.
+  // `{#if panel.openMenu === 'color'}`, which re-runs `panel.panelAttachment`.
   // Mounting unconditionally means the action never re-runs, so the order matters.
   const trigger = document.createElement("button");
   document.body.appendChild(trigger);

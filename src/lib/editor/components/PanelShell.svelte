@@ -7,7 +7,7 @@
 
 	// Shared floating-panel chrome: one home for the `ed-panel` wrapper
 	// across MenuPanel / PalettePanel / TableGrid / the toolbar link form
-	// (`use:panel` positioning + keydown + role/label/tabindex). Content
+	// (positioning + keydown + role/label/tabindex). Content
 	// renders via the children snippet so each panel keeps its own semantics.
 	let {
 		panel,
@@ -107,26 +107,6 @@
 		untrack(() => focusPanelOnOpen(el, panel.openTriggerEl, focusSelector));
 	});
 	/**
-	 * Re-adopt the element after a slot change that kept it mounted (same
-	 * component as the previous slot), where `use:panel.panelAction` does not
-	 * re-run. See editor-shell.md §"Write protection". The identity check keeps
-	 * the mount run from paying a second layout read.
-	 *
-	 * `untrack` on the guard, and it is load-bearing: `adoptPanelEl` WRITES
-	 * `panel.openPanelEl`, so reading that field here made the effect depend on a
-	 * value it writes — every adoption re-invalidated itself and re-ran once more
-	 * only to hit the guard. The two reads that should re-run it are the slot
-	 * (`openMenu`) and the node (`element`).
-	 */
-	$effect(() => {
-		const id = panel.openMenu;
-		const el = element;
-		if (!id || !el) return;
-		if (untrack(() => panel.openPanelEl) === el) return;
-		panel.adoptPanelEl(el);
-	});
-
-	/**
 	 * The shared panel keys, bound to THIS surface's axis.
 	 *
 	 * A named function rather than an inline arrow in the markup: it keeps the
@@ -153,13 +133,11 @@
 	 * open", so a displaced panel's late `focusout` could shut its REPLACEMENT —
 	 * the unscoped continuation every other close in the module avoids
 	 * (`closeIfOpen(epoch, id)`, `announceIfOpen`, the band's `closeBubble`).
-	 * `untrack` because `openPanelEl` is written by the adoption effect above and
-	 * a read here is not a reason to re-run this handler.
 	 */
 	function onFocusOut(e: FocusEvent) {
 		const owner = panel.openMenu;
 		if (!owner || !element || !panelIsDialog(owner)) return;
-		if (untrack(() => panel.openPanelEl) !== element) return;
+		if (panel.openPanelEl !== element) return;
 		const next = asNode(e.relatedTarget);
 		if (!next || element.contains(next) || isContainingShadowHost(next, element)) return;
 		panel.closeIfMenu(owner);
@@ -173,7 +151,7 @@
 	aria-label={label}
 	{id}
 	tabindex="-1"
-	use:panel.panelAction
+	{@attach panel.panelAttachment}
 	onkeydown={onkeydown ?? panelKeys}
 	onfocusout={onFocusOut}
 >

@@ -1,6 +1,6 @@
 /**
  *
- * `PanelTrigger` consolidates a four-part contract — `use:panel.triggerAction`,
+ * `PanelTrigger` consolidates a four-part contract — `panel.triggerAttachment`,
  * `aria-expanded`, `panel.toggleMenu`, and the `aria-haspopup` promise. The
  * interesting half is the last one: `aria-haspopup` has to be the role the
  * panel ACTUALLY renders, which is a claim about another element and therefore
@@ -84,7 +84,7 @@ describe("PanelTrigger", () => {
   });
 
   it("registers itself in the slot trigger map, so focus can return to it", () => {
-    // `triggerAction` is the half nothing else can check: the trigger map is
+    // `triggerAttachment` is the half nothing else can check: the trigger map is
     // what `focusPanelOnOpen` hands focus back to on Escape, and forgetting it
     // means Escape closes the panel and strands focus on `<body>`.
     const { instance, el, panel } = render(makePanel(), { menuId: "find" });

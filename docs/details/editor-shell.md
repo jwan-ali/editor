@@ -233,7 +233,7 @@ field is added in the store and the form, and neither caller can leave it unboun
 
 The slot is **write-protected**: `openMenu`, `openTriggerEl` and `openPanelEl` are
 read-only; every write goes through `toggleMenu` / `openMenuForced` / `closeMenu` /
-`closeIfMenu` (or `use:panel` for `openPanelEl`), so the hooks and slot invariants
+`closeIfMenu` (or `panelAttachment` for `openPanelEl`), so the hooks and slot invariants
 cannot be bypassed. The same discipline applies to `bubble.contextMenu` —
 read-only outside the module, every write through the `setMenu` funnel.
 
@@ -454,29 +454,23 @@ the state already being empty. `openContextMenu`, `openTableMenu` and `openLinkF
 each need their own check too, since they write `activeContextEl` and the form flags
 BEFORE reaching the funnel.
 
-`triggerAction` / `panelAction` return Svelte-action destroy handlers so unmount
-releases trigger and panel nodes instead of leaving them dangling on detached
-zero-rects.
+`triggerAttachment` / `panelAttachment` return a cleanup, so unmount releases trigger and panel
+nodes instead of leaving them dangling on detached zero-rects.
 
-**A Svelte action's `destroy` runs when the ELEMENT unmounts, not when the STORE is
-destroyed — and on the `internals` seam those are different events.** `panelAction`
-installed a `ResizeObserver` and captured its release in the action's own `destroy`, so a
-host that owns the panel state directly and destroys the STORE while the element is
-still mounted left a live observer — and the closure it holds — watching for the rest of
-the element's life. The store now holds every live release too — a `Set`, because a slot
-swap leaves the displaced panel mounted while its replacement's action runs, so a single
-slot only ever held the LAST one — and drains it in its own `destroy()`. `observeSize`'s
-release is idempotent, so the two owners can both call it.
+**An attachment's cleanup runs when the ELEMENT unmounts, not when the STORE is destroyed — and on
+the `internals` seam those are different events.** A host that owns the panel state directly can
+destroy the store with the panel still mounted, so the store holds every live `ResizeObserver`
+release too (a `Set`: a slot swap briefly has two) and drains it in `destroy()`. `observeSize`'s
+release is idempotent, so both owners may call it.
 
-**A slot change can KEEP the element, so adoption is not only `panelAction`'s.** `setSlot`
-drops `openPanelEl` on every id change, because the replacement is usually a different
-component whose action re-binds. Two pairs are backed by the SAME component — `blockType` ↔
-`align` (`MenuPanel`) and `ctxColor` ↔ `ctxHighlight` (`PalettePanel`) — and there Svelte
-re-renders props in place: the node survives, `panelAction` does not re-run, and the store
-would be left with no element for a panel that is on screen. `PanelShell` re-adopts it on
-every slot change (`adoptPanelEl`; position only, the size observer is still the action's).
-Without that the panel keeps the previous trigger's coordinates, `repositionPanels` skips it,
-and `panelKeys` roves against a null container — arrows, Home and End were dead keys.
+**A slot change can KEEP the element, so the attachment re-runs on the slot.** `setSlot` drops
+`openPanelEl` on every id change, because the replacement is usually a different component. Two
+pairs are backed by the SAME component — `blockType` ↔ `align` (`MenuPanel`) and `ctxColor` ↔
+`ctxHighlight` (`PalettePanel`) — and there Svelte re-renders props in place and the node survives.
+`panelAttachment` reads `openMenu`, so it runs again and hands the node back. Without that the panel
+keeps the previous trigger's coordinates, `repositionPanels` skips it, and `panelKeys` roves against
+a null container — arrows, Home and End were dead keys. The rest of its body is `untrack`ed:
+positioning reads the trigger, and a moved trigger must not rebuild the observer.
 
 **The same rule applies to a DOM node a tracker holds outside a `bind:this`.** The hover
 tracker kept its anchor element after `destroy()` — the anchor OUTLIVES the timer on
@@ -795,7 +789,7 @@ reached the root, which is still the right level since both of the module's
 window-level pointer gates live on `window`.
 
 `components/PanelTrigger.svelte` implements the FOUR-part trigger contract once:
-`use:panel.triggerAction` + `aria-expanded` + `panel.toggleMenu` + the `aria-haspopup`
+`panel.triggerAttachment` + `aria-expanded` + `panel.toggleMenu` + the `aria-haspopup`
 PROMISE. `class` is a parameter, because `roving.ts`'s `BUBBLE_ROVE_SELECTOR` keys
 arrow navigation on `.ed-cmb` / `.ed-linkcard-act` / `.ed-tbc` — a trigger that steals
 one of those classes is styled as an action button as a side effect of being

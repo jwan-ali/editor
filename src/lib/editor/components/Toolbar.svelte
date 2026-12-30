@@ -472,7 +472,7 @@
 	     label would have had to reproduce the suffix. A caller that needs the
 	     value-name form still passes `accessibleLabel` explicitly. -->
 	{const ariaLabel = $derived(accessibleLabel ?? (active ? messages.activeControl(label) : label))}
-	<!-- `PanelTrigger` owns the `triggerAction` / `aria-expanded` / `toggleMenu`
+	<!-- `PanelTrigger` owns the `triggerAttachment` / `aria-expanded` / `toggleMenu`
 	     quadruple and the `haspopup` promise; this snippet supplies the name, the
 	     class, the shortcut pair and the glyph. -->
 	<!-- Only blockType/align render role="menu" (MenuPanel); color/highlight

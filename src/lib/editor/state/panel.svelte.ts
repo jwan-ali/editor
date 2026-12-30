@@ -5,7 +5,8 @@
 // their trigger. See Editor.svelte for lifecycle wiring.
 
 import { claimEscape } from "@ja/ui";
-import type { Action } from "svelte/action";
+import { untrack } from "svelte";
+import type { Attachment } from "svelte/attachments";
 import { composedElementFromEvent, isDetached, observeSize } from "../menu-dom";
 import {
   handleDismissKeys,
@@ -210,17 +211,14 @@ export function createPanelState(opts: {
    */
   let openEpoch = 0;
   /** Every live `ResizeObserver` release, owned by the STORE as well as by the
-   * action: an action's `destroy` covers an unmounting ELEMENT, `destroy()`
-   * here covers a host on the `internals` seam tearing the store down while
-   * elements are still mounted. A SET, not one slot — a slot held only the
-   * panel applied LAST, so during a slot swap the older observer had no store
-   * owner. Read only imperatively, so a plain `Set` (see `triggerEls`). */
+   * attachment: `destroy()` can run while elements are still mounted. A SET, because
+   * a slot swap briefly has two. Read only imperatively, so plain. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const observerReleases = new Set<() => void>();
 
   // Teardown latch, the shared `createLatch` — every store in this family has
   // one. Without it, `destroy()` cleared the registries but left `setSlot` /
-  // `toggleMenu` / `openMenuForced` / `panelAction` live, so a host on the
+  // `toggleMenu` / `openMenuForced` / `panelAttachment` live, so a host on the
   // `internals` seam could drive a trigger post-teardown and repopulate the slot
   // with both hook arrays empty: find's `afterClosed`, the bubble's link-form
   // reset and the host's `onfindopenchange` mirror all stopped firing SILENTLY.
@@ -348,42 +346,21 @@ export function createPanelState(opts: {
     return dispose;
   }
 
-  // use:trigger — remember trigger buttons for keyboard-opened panels.
-  //
-  // A PLAIN `Map`, deliberately not a `SvelteMap` (hence the disable): the rule
-  // is right by default and wrong here. `getTrigger` is read from two imperative
-  // keydown handlers in `mount-editor.ts`, never from a template, a `$derived`
-  // or an effect — and `set` runs from a Svelte action body, outside any
-  // tracking context — so a `SvelteMap` would build a source per key and fire
-  // version notifications with nothing to invalidate. (Contrast
-  // `state/upload.svelte.ts`, whose lease map IS read by a `$derived`.)
+  // Trigger buttons, for keyboard-opened panels. A plain `Map`: `getTrigger` is read
+  // only from imperative handlers, so a `SvelteMap` would notify nothing.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const triggerEls = new Map<MenuId, HTMLElement>();
 
-  const triggerAction: Action<HTMLElement, MenuId> = (el, id) => {
-    // Latched like `panelAction`: an action applied after `destroy()` would
-    // otherwise re-populate the map `destroy()` just cleared, and the store
-    // would hand back a node it believes it owns — `getTrigger` and
-    // `getTrigger` would anchor a panel to an element nothing can reach.
-    if (!latch.guard()) return;
-    let currentId = id;
-    triggerEls.set(currentId, el);
-    return {
-      update: (next: MenuId) => {
-        // Latched like the setup above: an action's `update` runs when its
-        // id prop changes, and a host on the `internals` seam can change it
-        // after `destroy()` — which emptied this map and would otherwise get
-        // a fresh entry, the exact repopulation the setup guard prevents.
-        if (!latch.guard()) return;
-        if (triggerEls.get(currentId) === el) triggerEls.delete(currentId);
-        currentId = next;
-        triggerEls.set(currentId, el);
-      },
-      destroy: () => {
-        if (triggerEls.get(currentId) === el) triggerEls.delete(currentId);
-      },
+  /** Registers a trigger button under the panel it opens. */
+  function triggerAttachment(id: MenuId): Attachment<HTMLElement> {
+    return (el) => {
+      if (!latch.guard()) return;
+      triggerEls.set(id, el);
+      return () => {
+        if (triggerEls.get(id) === el) triggerEls.delete(id);
+      };
     };
-  };
+  }
 
   function getTrigger(id: MenuId): HTMLElement | null {
     const el = triggerEls.get(id) ?? null;
@@ -394,48 +371,28 @@ export function createPanelState(opts: {
     return el;
   }
 
-  // use:panel — position a freshly-rendered panel under its trigger. The
-  // menu id is not needed: the slot (openMenu) already carries it.
-  // Repositions on content-size change (palette swap, font load) via
-  // ResizeObserver so the anchor never drifts.
-  function panelAction(el: HTMLDivElement) {
-    // Latched like `setSlot`: an action applied after `destroy()` would
-    // otherwise adopt the element AND install the `ResizeObserver` below,
-    // which nothing can release because teardown has already run.
-    if (!latch.guard()) return;
+  /**
+   * Hands the store the mounted panel, positions it, and repositions it when its content
+   * resizes.
+   *
+   * It re-runs on a SLOT change too, because `openMenu` is read here: a swap between two
+   * panels of the same component keeps the node, and `setSlot` has dropped it. Everything
+   * else is `untrack`ed, or moving the trigger would rebuild the observer.
+   */
+  const panelAttachment: Attachment<HTMLDivElement> = (el) => {
+    if (!latch.guard() || !openMenu) return;
     openPanelEl = el;
-    positionPanel(el);
-    // `observeSize` rather than an inline observer: the identity check and the
-    // release are one binding, and an action's `destroy` is a separate statement
-    // from its setup — the shape where an observer is left watching a node the
-    // slot no longer points at.
+    untrack(() => positionPanel(el));
     const release = observeSize(el, (observed) => {
       if (openPanelEl === observed) positionPanel(observed);
     });
-    // …and the release is ALSO owned by the STORE: the action's `destroy` runs
-    // when the ELEMENT unmounts, while a host on the `internals` seam can destroy
-    // the store with the element still mounted, leaving the observer (and its
-    // closure) outliving the store. One release, two owners — `observeSize`'s
-    // release is already idempotent.
     observerReleases.add(release);
-    return {
-      destroy: () => {
-        release();
-        observerReleases.delete(release);
-        if (openPanelEl === el) openPanelEl = null;
-      },
+    return () => {
+      release();
+      observerReleases.delete(release);
+      if (openPanelEl === el) openPanelEl = null;
     };
-  }
-
-  /** Re-adopt an element a slot change left mounted: `setSlot` drops it, but a
-   * swap to the SAME component keeps the node (so `panelAction` does not
-   * re-run), leaving the panel unpositioned and its roving container null. See
-   * editor-shell.md §"Write protection". Position only; the observer is live. */
-  function adoptPanelEl(el: HTMLDivElement) {
-    if (!latch.guard()) return;
-    openPanelEl = el;
-    positionPanel(el);
-  }
+  };
 
   function positionPanel(el: HTMLDivElement) {
     const anchor = openTriggerEl;
@@ -588,7 +545,7 @@ export function createPanelState(opts: {
 
   // Read-only slot access: every write goes through toggleMenu /
   // openMenuForced / closeMenu / closeIfMenu so the open/close hooks and
-  // slot invariants can't be bypassed (openPanelEl is set by use:panel).
+  // slot invariants can't be bypassed (openPanelEl is set by `panelAttachment`).
   return {
     get liveMessage() {
       return live.message;
@@ -615,9 +572,8 @@ export function createPanelState(opts: {
     closeMenu,
     closeIfMenu,
     setPanelHooks,
-    triggerAction,
-    panelAction,
-    adoptPanelEl,
+    triggerAttachment,
+    panelAttachment,
     repositionPanels,
     panelKeys,
     /** Idempotent teardown of the same resources every state in this family
@@ -634,10 +590,7 @@ export function createPanelState(opts: {
       openHooks.length = 0;
       closeHooks.length = 0;
       triggerEls.clear();
-      // The observers the store installed. Each action's `destroy` releases its
-      // own when the element unmounts, but the store can be destroyed while
-      // elements are still mounted — and `observeSize`'s release is idempotent,
-      // so the two owners can both call it.
+      // `observeSize`'s release is idempotent, so the attachments may call it again.
       for (const release of observerReleases) release();
       observerReleases.clear();
       // Drops the queued repaint and blanks the region (`live-message`), so a

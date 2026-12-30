@@ -707,7 +707,7 @@
 
 	<!-- Dropdown panels. Fixed-position at the component root: outside the
 	     toolbar's horizontal scroller and the card's `overflow-clip`, anchored
-	     to their trigger by use:panel. One slot (`panel.openMenu`) — opening one
+	     to their trigger by `panelAttachment`. One slot (`panel.openMenu`) — opening one
 	     closes any other, and the `MenuId` → component map lives in
 	     `PanelSwitch`, so a missing panel is a compile error. -->
 	<PanelSwitch
