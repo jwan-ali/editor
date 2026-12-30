@@ -95,7 +95,7 @@ describe("the per-transaction refresh bumps it", () => {
       (m) => m[1],
     );
     const readers = bodies.filter((body) =>
-      /(isCodeBlockActive|isTableActive|activeEditor\(|getAttributes\(|isEditorReadingAction|\.isActive\()/.test(
+      /(isNodeActive|activeEditor\(|getAttributes\(|isEditorReadingAction|\.isActive\()/.test(
         body!,
       ),
     );
@@ -115,7 +115,7 @@ describe("the per-transaction refresh bumps it", () => {
     // `menus.link.edit` then kept the `aria-pressed` it had when the editor
     // was last in a text block, for as long as the bubble was open.
     const src = readSource(resolve(import.meta.dirname, "../components/ContextBubble.svelte"));
-    expect(src).toMatch(/rowActions\.some\(\(entry\) => isEditorReadingAction\(entry\.action\)\)/);
+    expect(src).toMatch(/rowActions\.some\(isEditorReadingAction\)/);
     expect(src).not.toMatch(/if \(isText\) void bubble\.caretTick;/);
   });
 });

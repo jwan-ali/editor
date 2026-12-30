@@ -30,7 +30,7 @@ lives in **domain states**, registered onto the panel via
   latches the last mirrored value, because the hooks fire per OPEN and
   `openMenuForced` re-enters `onOpen` for an already-open slot, so without the
   latch a host would see two `true`s for one open.
-- **context menu** (`state/context-menu.svelte.ts`, `bubble.panelHooks`) — seeds and
+- **context menu** (`state/context-menu.svelte.ts`, `bubble.link.panelHooks`) — seeds and
   focuses the toolbar-opened link form on open; always clears the active context-form
   state on close (a displaced `link` panel must not gate `refreshContextMenu`
   forever) but refocuses the document on explicit close only.
@@ -214,7 +214,7 @@ reintroduced by forgetting an argument.
 
 Escape in the mount wiring's keydown and the editor-blur handler both call
 `bubble.close()` (not a raw null assignment) for the same reason. The shared link
-form has one entry point, `bubble.openLinkForm(seedHref, mode)` — `replace` (the
+form has one entry point, `bubble.link.openLinkForm(seedHref, mode)` — `replace` (the
 ADD-LINK path, `bubbleLink`: nothing to accumulate, the selection is not a link yet) vs
 `accumulate` (the EDIT path — `editLink`, the preview card's Edit — and the toolbar form
 keep a typed draft only for the same anchor/selection of the same document: `setValue` forgets

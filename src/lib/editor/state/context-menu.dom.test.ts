@@ -283,7 +283,7 @@ describe("context-menu state", () => {
     expect(s.contextMenu, "the funnel never re-opened it").toBeNull();
 
     // The form flags are written directly, not through the funnel.
-    s.openLinkForm("https://example.com");
+    s.link.openLinkForm("https://example.com");
     expect(s.link.contextLinkOpen).toBe(false);
     expect(s.link.contextLinkHasLink).toBe(false);
     expect(s.link.contextLinkUrl).toBe("");
@@ -1059,17 +1059,17 @@ describe("context-menu state", () => {
 
   it("openLinkForm refuses in readonly mode", async () => {
     const s = makeState({ getReadonly: () => true });
-    await s.openLinkForm("https://x");
+    await s.link.openLinkForm("https://x");
     expect(s.link.contextLinkOpen).toBe(false);
     expect(s.link.contextLinkUrl).toBe("");
   });
 
   it("openLinkForm replace mode seeds fresh; accumulate keeps the draft", async () => {
     const s = makeState();
-    await s.openLinkForm("https://seed", "replace");
+    await s.link.openLinkForm("https://seed", "replace");
     expect(s.link.contextLinkUrl).toBe("https://seed");
     s.link.contextLinkUrl = "https://draft";
-    await s.openLinkForm("https://seed", "accumulate");
+    await s.link.openLinkForm("https://seed", "accumulate");
     expect(s.link.contextLinkUrl).toBe("https://draft");
   });
 
@@ -1080,10 +1080,10 @@ describe("context-menu state", () => {
       state: { selection: { from: 0, to: 4, empty: false }, doc: { textBetween: () => "Docs" } },
     } as never;
     const s = makeState({ getEditor: () => editor });
-    await s.openLinkForm("", "replace");
+    await s.link.openLinkForm("", "replace");
     expect(s.link.contextLinkText).toBe("Docs");
     s.link.contextLinkText = "Draft label";
-    await s.openLinkForm("", "accumulate");
+    await s.link.openLinkForm("", "accumulate");
     expect(s.link.contextLinkText).toBe("Draft label");
   });
 
@@ -1169,7 +1169,7 @@ describe("context-menu state", () => {
     const s = makeState({ getEditor: () => emptyEditor });
     s.link.contextLinkInput = urlInput;
     s.link.contextLinkTextInput = textInput;
-    await s.openLinkForm("", "replace");
+    await s.link.openLinkForm("", "replace");
     expect(textFocus).toHaveBeenCalled();
     // Non-empty selection → URL field (the paste target).
     textFocus.mockClear();
@@ -1182,7 +1182,7 @@ describe("context-menu state", () => {
     const s2 = makeState({ getEditor: () => rangeEditor });
     s2.link.contextLinkInput = urlInput;
     s2.link.contextLinkTextInput = textInput;
-    await s2.openLinkForm("", "replace");
+    await s2.link.openLinkForm("", "replace");
     expect(urlFocus).toHaveBeenCalled();
     expect(textFocus).not.toHaveBeenCalled();
   });
@@ -1194,8 +1194,8 @@ describe("context-menu state", () => {
       state: { selection: { from: 0, to: 0, empty: true }, doc: { textBetween: () => "" } },
     } as never;
     const s = makeState({ getEditor: () => editor });
-    const first = s.openLinkForm("https://a", "replace");
-    const second = s.openLinkForm("https://b", "replace");
+    const first = s.link.openLinkForm("https://a", "replace");
+    const second = s.link.openLinkForm("https://b", "replace");
     await Promise.all([first, second]);
     expect(s.link.contextLinkUrl).toBe("https://b");
   });
@@ -1216,16 +1216,16 @@ describe("context-menu state", () => {
 
     // Declined in readonly.
     const ro = makeState({ getEditor: () => editor, getReadonly: () => true });
-    await expect(ro.openLinkForm("https://x", "replace")).resolves.toBe(false);
+    await expect(ro.link.openLinkForm("https://x", "replace")).resolves.toBe(false);
 
     // Won.
     const ok = makeState({ getEditor: () => editor });
-    await expect(ok.openLinkForm("https://x", "replace")).resolves.toBe(true);
+    await expect(ok.link.openLinkForm("https://x", "replace")).resolves.toBe(true);
 
     // Superseded: `a` takes a ticket, `b` bumps it, `a` settles second.
     const s = makeState({ getEditor: () => editor });
-    const a = s.openLinkForm("https://a", "replace");
-    const b = s.openLinkForm("https://b", "replace");
+    const a = s.link.openLinkForm("https://a", "replace");
+    const b = s.link.openLinkForm("https://b", "replace");
     await expect(Promise.all([a, b])).resolves.toEqual([false, true]);
   });
 
@@ -1251,7 +1251,7 @@ describe("context-menu state", () => {
     const s = makeState({ getEditor: () => editor });
     s.link.contextLinkInput = input;
     s.link.contextLinkTextInput = textInput;
-    const opening = s.openLinkForm("", "replace");
+    const opening = s.link.openLinkForm("", "replace");
     s.destroy();
     await opening;
     expect(urlFocus).not.toHaveBeenCalled();
@@ -1280,7 +1280,7 @@ describe("context-menu state", () => {
     const s = makeState({ getEditor: () => editor });
     s.link.contextLinkInput = input;
     // Canonical wiring: the panel receives the ctx state's panelHooks.
-    panel.setPanelHooks(s.panelHooks);
+    panel.setPanelHooks(s.link.panelHooks);
     hooks.onOpen!("link" as MenuId);
     await vi.waitFor(() => expect(focus).toHaveBeenCalled());
     expect(s.link.contextLinkOpen).toBe(true);
@@ -1318,8 +1318,8 @@ describe("context-menu state", () => {
       const h = {} as { onOpen?: (id: MenuId) => void; onClose?: (id: MenuId) => void };
       hooks.onOpen = (id) => h.onOpen?.(id);
       hooks.onClose = (id) => h.onClose?.(id);
-      h.onOpen = s.panelHooks.onOpen!;
-      h.onClose = s.panelHooks.onClose!;
+      h.onOpen = s.link.panelHooks.onOpen!;
+      h.onClose = s.link.panelHooks.onClose!;
     }
 
     // A live text bubble, as a selection or a tap would leave behind.
@@ -1483,7 +1483,7 @@ describe("context-menu state", () => {
     } as never;
     const s = makeState({ getEditor: () => editor });
     // A stale anchor attribute — what a sanitising renderer leaves behind.
-    await s.openLinkForm("https://stale-attr.example", "replace");
+    await s.link.openLinkForm("https://stale-attr.example", "replace");
     expect(s.link.linkHref, "the mirror reads the mark").toBe("https://mark.example/doc");
     expect(
       s.link.contextLinkUrl,
@@ -1500,7 +1500,7 @@ describe("context-menu state", () => {
       state: { selection: { from: 0, to: 0, empty: true }, doc: { textBetween: () => "" } },
     } as never;
     const s = makeState({ getEditor: () => editor });
-    await s.openLinkForm("https://seed.example", "replace");
+    await s.link.openLinkForm("https://seed.example", "replace");
     expect(s.link.linkHref).toBe("https://seed.example");
     expect(s.link.contextLinkUrl).toBe("https://seed.example");
   });
@@ -1512,7 +1512,7 @@ describe("context-menu state", () => {
       state: { selection: { from: 0, to: 4, empty: false }, doc: { textBetween: () => "Docs" } },
     } as never;
     const s = makeState({ getEditor: () => editor });
-    await s.openLinkForm("", "replace");
+    await s.link.openLinkForm("", "replace");
     expect(s.link.contextLinkHasLink).toBe(true);
   });
 
@@ -1528,10 +1528,10 @@ describe("context-menu state", () => {
     const second = document.createElement("a");
     second.href = "https://b.example";
     s.openContextMenu("link", first);
-    await s.openLinkForm(first.href, "replace");
+    await s.link.openLinkForm(first.href, "replace");
     s.link.contextLinkUrl = "draft-a";
     s.openContextMenu("link", second);
-    await s.openLinkForm(second.href, "accumulate");
+    await s.link.openLinkForm(second.href, "accumulate");
     expect(s.link.contextLinkUrl).toBe(second.href);
   });
 

@@ -159,6 +159,7 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   `contextLinkInput`, `contextLinkTextInput`, `contextLinkHasLink`, `linkHref`,
   `adoptLinkMirror` and `markHref` are now on `bubble.link`. `contextImageAltOpen`,
   `contextImageAlt` and `contextImageAltInput` are `bubble.imageAlt.open`, `.alt` and `.input`.
+  `openLinkForm`, `resolveDisplayHref` and `panelHooks` are on `bubble.link` too.
 - `@ja/editor/internals` no longer exports `createFormIds`. In a component, use Svelte's
   `$props.id()`.
 - The panel store (`createPanelState`, and the `panel` of `createEditorShellState`, both from

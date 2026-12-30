@@ -408,7 +408,7 @@ describe("ContextBubble table section", () => {
   it("does not steal arrow keys while editing the link form", async () => {
     const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
     try {
-      await bubble.openLinkForm("", "replace");
+      await bubble.link.openLinkForm("", "replace");
       await tick();
       const input = document.body.querySelector(
         'input[placeholder^="Link URL"]',
@@ -439,7 +439,7 @@ describe("ContextBubble table section", () => {
   const escapeClosesOnlyTheForm = async (label: string) => {
     const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
     try {
-      await bubble.openLinkForm("https://example.com", "replace");
+      await bubble.link.openLinkForm("https://example.com", "replace");
       await tick();
       const buttons = [
         ...(document.body.querySelectorAll(".ed-bubble button") as NodeListOf<HTMLButtonElement>),
@@ -484,7 +484,7 @@ describe("ContextBubble table section", () => {
     const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
     try {
       // An EMPTY url, so the open-link control is unavailable.
-      await bubble.openLinkForm("", "replace");
+      await bubble.link.openLinkForm("", "replace");
       await tick();
       const proxy = [
         ...document.body.querySelectorAll<HTMLElement>('.ed-bubble .ed-tbc[role="button"]'),
@@ -940,7 +940,7 @@ describe("the bubble action row is one loop over one list", () => {
   it("has ONE divider arm, and no group boundary any more", () => {
     const row = actionRowSource();
     expect(row, "one arm: the danger divider").toMatch(
-      /\{#if\s+entry\.action\.danger\s*&&\s*i\s*>\s*0\s*\}/,
+      /\{#if\s+action\.danger\s*&&\s*i\s*>\s*0\s*\}/,
     );
     expect(row, "the table/text group boundary is gone").not.toMatch(/groupSeparatorAt/);
     expect(row.match(/ed-sep ed-sep--tight/g) ?? []).toHaveLength(1);
@@ -956,7 +956,7 @@ describe("the bubble action row is one loop over one list", () => {
     // guard is still the rule inside it.
     const row = actionRowSource();
     expect(row, "the danger arm tests the index").toMatch(
-      /\{#if\s+entry\.action\.danger\s*&&\s*i\s*>\s*0\s*\}/,
+      /\{#if\s+action\.danger\s*&&\s*i\s*>\s*0\s*\}/,
     );
     // …and no separator arm is emitted WITHOUT a guard, so a future third
     // divider cannot land without the check. (The group's own arm is
@@ -1221,7 +1221,7 @@ describe("the bubble surface ladder has ONE precedence", () => {
     // reads as a stutter. The group names what is INSIDE it.
     const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
     try {
-      await bubble.openLinkForm("https://example.com", "replace");
+      await bubble.link.openLinkForm("https://example.com", "replace");
       await tick();
       const dialog = document.body.querySelector('[role="dialog"]');
       const group = document.body.querySelector('.ed-bubble-form[role="group"]');

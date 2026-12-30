@@ -6,26 +6,13 @@
 	import { Highlighter as HighlighterIcon, Palette as PaletteIcon } from '@lucide/svelte';
 	import type { PaletteId as PaletteKey } from '../constants';
 
-	/**
-	 * The glyph for a `MenuAction.palette` opened FROM THE BUBBLE. WHICH
-	 * panel an id opens is `PaletteConfig.ctxId` in the shell — the same table that
-	 * owns the label, the colours and the writer. TOTAL over `PaletteId`: a fifth
-	 * palette fails to compile here instead of silently rendering a plain button.
-	 *
-	 * MODULE scope, not component scope: this is a constant table, and a per-mount
-	 * literal re-allocated four component references on every mount. The `ctx*`
-	 * entries read the BASE record rather than repeating the glyph, so "the bubble
-	 * palette looks like the toolbar palette" is one fact instead of two pairs.
-	 */
-	const BASE_PALETTE_ICONS: Record<'color' | 'highlight', SvelteComponent> = {
-		color: PaletteIcon,
-		highlight: HighlighterIcon
-	};
+	/** The glyph for a `MenuAction.palette`, by panel id. TOTAL over `PaletteId`, so a
+	 * fifth palette fails to compile here instead of rendering a plain button. */
 	const PALETTE_ICONS: Record<PaletteKey, SvelteComponent> = {
-		color: BASE_PALETTE_ICONS.color,
-		highlight: BASE_PALETTE_ICONS.highlight,
-		ctxColor: BASE_PALETTE_ICONS.color,
-		ctxHighlight: BASE_PALETTE_ICONS.highlight
+		color: PaletteIcon,
+		highlight: HighlighterIcon,
+		ctxColor: PaletteIcon,
+		ctxHighlight: HighlighterIcon
 	};
 </script>
 
@@ -33,11 +20,10 @@
 	import type { Editor } from '@tiptap/core';
 	import type { WithEditor } from '../actions';
 	import { Check } from '@lucide/svelte';
-	import { onDestroy, untrack, type Component, type Snippet } from 'svelte';
+	import { onDestroy, untrack, type Component } from 'svelte';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import {
 		bubbleActionRowVisible,
-		isCodeBlockActive,
 		sameContextTarget
 	} from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
@@ -62,6 +48,7 @@
 		type MenuTargetType
 	} from '../editor-menus';
 	import { bubbleFocusLatchPair, BUBBLE_CARD_ROVE_SELECTOR } from '../roving';
+	import { isNodeActive } from '../node-active';
 	import { makeEditorSeam } from '../panel-focus';
 	import { composedActiveElement, isDetached, observeSize } from '../menu-dom';
 	import { createCopyFlash } from '../state/copy-flash.svelte';
@@ -120,9 +107,6 @@
 	// exists to stop.
 	const EMPTY: readonly MenuAction[] = [];
 
-	/** The same shared answer for the MERGED row list — one constant per shape. */
-	const EMPTY_ROWS: readonly { action: MenuAction }[] = [];
-
 	// The inline copy confirmation's timer, retirement and destroy latch.
 	//
 	// Declared with the other component-scope stores rather than beside
@@ -157,7 +141,7 @@
 	 */
 	const inCodeBlock = $derived.by(() => {
 		track(bubble.caretTick);
-		return isCodeBlockActive(activeEditor());
+		return isNodeActive(activeEditor(), 'codeBlock');
 	});
 	// Derived at component scope (not {const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
@@ -199,14 +183,7 @@
 		// the handles' own menu. See `SELECTION_TABLE_ACTION_IDS`.
 		return resolveSelectionTableActions(menus);
 	});
-	const rowActions = $derived.by(() => {
-		if (tableActions.length > 0) return tableActions.map((action) => ({ action }));
-		// By LENGTH rather than by identity against a shared constant: the top-level
-		// `$effect` reading `contentKey` evaluates this on every transaction, and an
-		// empty answer must not allocate per caret tick with the bubble CLOSED.
-		if (actions.length === 0) return EMPTY_ROWS;
-		return actions.map((action) => ({ action }));
-	});
+	const rowActions = $derived(tableActions.length > 0 ? tableActions : actions);
 	/**
 	 * The merged rows as ONE string — ids AND labels, because a `menus` swap can
 	 * keep the ids and change the wording, which changes the measured width.
@@ -218,7 +195,7 @@
 	// real change. The old `WeakMap` keyed on the merged array could never hit —
 	// a derived re-runs only when a dependency changed.
 	const rowActionKey = $derived(
-		JSON.stringify(rowActions.map((entry) => [entry.action.id, nameOf(entry.action)]))
+		JSON.stringify(rowActions.map((action) => [action.id, nameOf(action)]))
 	);
 	/**
 	 * WHICH surface, and its name — ONE decision, in the order the template renders,
@@ -332,7 +309,7 @@
 	// The display href, through the store's own verb: the precedence is the
 	// MIRROR's contract (anchor side, mark side), read as the argument so the
 	// derivation still tracks the target.
-	const liveHref = $derived(bubble.resolveDisplayHref(menuHref));
+	const liveHref = $derived(bubble.link.resolveDisplayHref(menuHref));
 	// The IMAGE half is not part of that mirror: an image target carries `src`
 	// and no link at all, so this is the one place the two shapes meet.
 	const liveTargetUrl = $derived(liveHref || menuSrc || '');
@@ -360,14 +337,10 @@
 	// several synchronous reads per frame. One rect read, not offsetWidth +
 	// offsetHeight — two property reads force two layouts back-to-back.
 	const measureCoalescer = createRafCoalescer();
-	function scheduleMeasure(el: HTMLDivElement) {
-		measureCoalescer.schedule(() => {
-			if (bubble.contextMenuEl === el) {
-				const r = el.getBoundingClientRect();
-				bubbleW = r.width;
-				bubbleH = r.height;
-			}
-		});
+	function measure(el: HTMLDivElement) {
+		const rect = el.getBoundingClientRect();
+		bubbleW = rect.width;
+		bubbleH = rect.height;
 	}
 	// ONE content key: a hand-maintained `void` list misses a `menus` change that
 	// keeps the action count identical, and every content swap has to tear down and
@@ -391,17 +364,16 @@
 		const el = bubble.contextMenuEl;
 		// Sync on open (one rect read — first paint must clamp correctly), rAF
 		// for the resize bursts after it.
-		if (el) {
-			const r = el.getBoundingClientRect();
-			bubbleW = r.width;
-			bubbleH = r.height;
-		}
+		if (el) measure(el);
 		// `observeSize` (`menu-dom.ts`) owns the guard and the release, so the
 		// identity check below is the only thing left here and it cannot drift from
 		// the teardown: there is no second statement that has to agree about which
 		// element the observer belongs to.
 		const release = observeSize(el, (observed) => {
-			if (bubble.contextMenuEl === observed) scheduleMeasure(observed);
+			// Asked again in the frame: the bubble may have closed or swapped since.
+			measureCoalescer.schedule(() => {
+				if (bubble.contextMenuEl === observed) measure(observed);
+			});
 		});
 		return () => {
 			release();
@@ -439,18 +411,10 @@
 		// read and returns `''` on a torn-down editor.
 		const ed = activeEditor();
 		const href = bubble.link.markHref(ed);
-		// `isActive` is a SEPARATE probe that can throw on its own on a destroyed
-		// editor, so it keeps its own guard rather than joining the reader.
-		let active: boolean;
-		try {
-			active = typeof ed?.isActive === 'function' && ed.isActive('link');
-		} catch {
-			active = false;
-		}
 		// `adoptLinkMirror`, not two property assignments: it moves both fields at once
 		// (they always move together) and it WANTS `markHref`'s `''` to land, which is
 		// the opposite policy to `syncHrefFromAnchor`'s.
-		bubble.link.adoptLinkMirror(href, Boolean(href || active));
+		bubble.link.adoptLinkMirror(href, Boolean(href) || isNodeActive(ed, 'link'));
 		// A FORM-owned close, not a funnel reset: it keeps `linkHref` for the
 		// preview card this close returns to, which the store's
 		// `closeSubordinateForms` would clear with the flag.
@@ -562,7 +526,7 @@
 		//
 		// `isEditorReadingAction` is the one definition of which rows read the
 		// editor (see `bubble-actions.ts`).
-		if (rowActions.some((entry) => isEditorReadingAction(entry.action))) track(bubble.caretTick);
+		if (rowActions.some(isEditorReadingAction)) track(bubble.caretTick);
 		// A plain record rather than a `Map`: the value is BUILT here and only read
 		// by the template, so a reactive map would add a proxy to every lookup for
 		// a collection whose lifetime is one render.
@@ -578,10 +542,9 @@
 		// the map resolves to that object rather than `undefined`. A null-prototype
 		// record keeps the lookup honest without a reactive `Map`.
 		const rows: Partial<Record<string, RowState>> = Object.create(null);
-		for (const entry of rowActions) {
-			const id = entry.action.id;
-			const copied = entry.action.copies === true && copiedFor(id);
-			rows[id] = { ...actionState(entry.action), copied };
+		for (const action of rowActions) {
+			const copied = action.copies === true && copiedFor(action.id);
+			rows[action.id] = { ...actionState(action), copied };
 		}
 		return rows;
 	});
@@ -722,36 +685,6 @@
 	}
 </script>
 
-{#snippet bubbleForm(label: string, form: Snippet)}
-	<!-- No pointer handler: an `onpointerdown` here would halt native propagation
-	     and hide the press from `doc-listeners.ts`. The group names the FIELDS; the
-	     shell already names the surface. -->
-	<div class="ed-bubble-form" role="group" aria-label={label}>
-		{@render form()}
-	</div>
-{/snippet}
-
-{#snippet imageFormInner()}
-	<ImageForm
-		bind:alt={bubble.imageAlt.alt}
-		bind:input={bubble.imageAlt.input}
-		{withEditor}
-		onclose={closeImageForm}
-	/>
-{/snippet}
-
-{#snippet editFormInner()}
-	<!-- The same `LinkForm` the toolbar's link panel renders. `liveHref` rather
-	     than `bubble.link.linkHref` is the one thing that differs here. -->
-	<LinkForm
-		link={bubble.link}
-		{withEditor}
-		href={liveHref}
-		variant="bubble"
-		onclose={closeEditForm}
-	/>
-{/snippet}
-
 {#snippet linkPreviewCard()}
 	<!-- Two policies travel with the card — WCAG 2.5.3's tip-not-name split and a
      stable name across the copy flash — plus the "may this href be opened" gate
@@ -824,12 +757,12 @@
 	     composite widget and its widgets and the row stops being enumerated as
 	     toolbar members. -->
 	<div class="ed-row" role="none">
-		{#each rowActions as entry, i (entry.action.id)}
+		{#each rowActions as action, i (action.id)}
 			<!-- One divider rule: before the first DANGER action, never as the row's first child. -->
-			{#if entry.action.danger && i > 0}
+			{#if action.danger && i > 0}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
-			{const pal = $derived(entry.action.palette ? palettes[entry.action.palette] : undefined)}
+			{const pal = $derived(action.palette ? palettes[action.palette] : undefined)}
 			<!-- ONE state value for BOTH shapes of row, from `rowStates`. The palette
 			     branch used to render a bare `PanelTrigger` with no guard, so this
 			     row's state had two implementations and the one that ran was the one
@@ -843,8 +776,8 @@
 			     suffix here would announce twice — the focused button's own name,
 			     then the region. `copied` drives the Check icon and the label styling
 			     only. -->
-			{const st = $derived(rowStates[entry.action.id])}
-			{const title = $derived(nameOf(entry.action))}
+			{const st = $derived(rowStates[action.id])}
+			{const title = $derived(nameOf(action))}
 			{#if pal}
 				{@render paletteTrigger(
 					pal.ctxId,
@@ -854,7 +787,7 @@
 					st?.reason ?? null
 				)}
 			{:else}
-				{@render bubbleButton(entry.action, st)}
+				{@render bubbleButton(action, st)}
 			{/if}
 		{/each}
 	</div>
@@ -880,14 +813,29 @@
 			onfocusout={onBubbleFocusOut}
 			keys={bubbleKeys}
 		>
-			<!-- `surface.label` is the form group's name too, rather than a second
-			     copy of the same sentence: the shell's label and this one describe the
-			     same surface, and the string was written out three times (the label
-			     chain, the `bubbleForm` call, and `surface`'s own table). -->
-			{#if surface.kind === 'image'}
-				{@render bubbleForm(surface.groupLabel ?? surface.label, imageFormInner)}
-			{:else if surface.kind === 'link'}
-				{@render bubbleForm(surface.groupLabel ?? surface.label, editFormInner)}
+			{#if surface.kind === 'image' || surface.kind === 'link'}
+				<!-- No pointer handler: an `onpointerdown` here would halt native propagation
+				     and hide the press from `doc-listeners.ts`. The group names the FIELDS;
+				     the shell already names the surface. -->
+				<div class="ed-bubble-form" role="group" aria-label={surface.groupLabel}>
+					{#if surface.kind === 'image'}
+						<ImageForm
+							bind:alt={bubble.imageAlt.alt}
+							bind:input={bubble.imageAlt.input}
+							{withEditor}
+							onclose={closeImageForm}
+						/>
+					{:else if surface.kind === 'link'}
+						<!-- The toolbar's link form, but on `liveHref` rather than the mirror alone. -->
+						<LinkForm
+							link={bubble.link}
+							{withEditor}
+							href={liveHref}
+							variant="bubble"
+							onclose={closeEditForm}
+						/>
+					{/if}
+				</div>
 			{:else if surface.kind === 'card'}
 				{@render linkPreviewCard()}
 			{:else}

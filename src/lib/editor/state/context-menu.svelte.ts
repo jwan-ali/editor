@@ -26,6 +26,7 @@ import {
   REPOSITION_EPSILON_PX,
 } from "../placement";
 import { composedElementFromEvent, isDetached } from "../menu-dom";
+import { isNodeActive } from "../node-active";
 import { actionHref } from "../link-url";
 import { isCellSelection, mergeOrSplitEnabled } from "../table-commands";
 import { BUBBLE_ROVE_SELECTOR, focusEdge } from "../roving";
@@ -109,40 +110,6 @@ function sameContextMenu(current: ContextMenuTarget | null, next: ContextMenuTar
     current.selTo === next.selTo &&
     current.tableMenu === next.tableMenu
   );
-}
-
-/**
- * The ONE guarded `isActive` probe behind every "is the caret inside <node>?"
- * question here.
- *
- * `isActive` reads ProseMirror state and throws once the instance is destroyed,
- * which a rAF-coalesced refresh or a `selectionUpdate` can land in — the reason
- * `bubble-actions.ts` wraps its identical call. Written once because the guard
- * (not the node name) is the thing worth keeping identical.
- */
-function isNodeActive(editor: Editor | null | undefined, type: string): boolean {
-  if (!editor || typeof editor.isActive !== "function") return false;
-  try {
-    return editor.isActive(type);
-  } catch {
-    // Torn-down instance: `isActive` read ProseMirror state that no longer exists.
-    return false;
-  }
-}
-
-/**
- * Is the caret inside a table? Every site that asks "table?" for the bubble goes
- * through here, so the store and the component cannot answer it differently.
- * (`TableHandles` and the press handler ask for their own purposes and never feed
- * this gate.)
- */
-export function isTableActive(editor: Editor | null | undefined): boolean {
-  return isNodeActive(editor, "table");
-}
-
-/** Is the caret inside a `codeBlock`? The table probe's guard, for the same reason. */
-export function isCodeBlockActive(editor: Editor | null | undefined): boolean {
-  return isNodeActive(editor, "codeBlock");
 }
 
 /**
@@ -428,7 +395,6 @@ export function createContextMenuState(opts: {
     if (funnel.replacesTarget) {
       hover.clearTimers();
       keepOpenForKeyboardFocus = false;
-      closeSubordinateForms();
       opts.closeOrphanPalettes?.();
     }
     contextMenu = menu;
@@ -469,17 +435,9 @@ export function createContextMenuState(opts: {
     // Keyed on "is a subordinate form LIVE", never on the incoming type: a
     // geometry-only refresh rebuilds the menu from the same anchor, and keying
     // on the type dismissed the form being typed in on every scroll frame.
-    // The target change is already handled by the `replacesTarget` branch
-    // above; the case it cannot cover is a bubble opening with NO prior bubble
-    // — the panel-slot toolbar link form sitting open behind it — which is
-    // `formTakesOver`.
-    //
-    // The `replacesTarget` arm is a RE-ASSERTION: the branch above already ran
-    // the reset. It earns its place for a rewiring host, whose panel-slot
-    // close hook can call this module's exported `openLinkForm` and set
-    // `contextLinkOpen` synchronously between the two blocks. In the shipped
-    // wiring nothing sets the flag there, so the arm is a no-op; deleting it
-    // would trade a silent host-wiring bug for a documented one.
+    // `formTakesOver` is a bubble opening with NO prior bubble while the panel-slot
+    // toolbar link form sits open behind it.
+    // Last, so a panel close hook that opens the link form above cannot leave it open.
     if (!menu || funnel.replacesTarget || funnel.formTakesOver) {
       closeSubordinateForms();
     }
@@ -622,10 +580,12 @@ export function createContextMenuState(opts: {
     }
   }
 
+  type SelectionBase = Pick<ContextMenuTarget, "type" | "el" | "href" | "src">;
+
   /** Geometry → bubble position, from a geometry the caller already holds. */
   function placeAtSelectionGeometry(
     geometry: SelectionGeometry,
-    base: { type: "text" | "link" | "image"; el: HTMLElement; href?: string; src?: string },
+    base: SelectionBase,
   ): ContextMenuTarget {
     const { box, from, to } = geometry;
     const { y, below } = flipAboveBelow(box, CONTEXT_MENU_FLIP_PX);
@@ -642,10 +602,7 @@ export function createContextMenuState(opts: {
   /** Selection geometry → bubble position, for the open paths only.
    * `repositionContextMenu` does NOT come through here: it reads the geometry
    * itself so `anchorIsVisible` can share the same one. */
-  function placeAtSelection(
-    editor: Editor,
-    base: { type: "text" | "link" | "image"; el: HTMLElement; href?: string; src?: string },
-  ): ContextMenuTarget | null {
+  function placeAtSelection(editor: Editor, base: SelectionBase): ContextMenuTarget | null {
     const geometry = readSelectionGeometry(editor);
     if (!geometry) return null;
     return placeAtSelectionGeometry(geometry, base);
@@ -680,7 +637,7 @@ export function createContextMenuState(opts: {
       return false;
     if (!bubbleActionRowVisible("text", menus, false, false, true)) return false;
     const editor = liveEditor(opts.getEditor());
-    if (!editor || !isTableActive(editor) || !canMergeOrSplit(editor)) return false;
+    if (!editor || !isNodeActive(editor, "table") || !canMergeOrSplit(editor)) return false;
     const containerEl = opts.getContainerEl();
     if (!containerEl) return false;
     // After the fallible placement, for the reason the same ordering note
@@ -769,7 +726,14 @@ export function createContextMenuState(opts: {
         //
         // The close is scoped and matches the arm below: a text bubble that
         // is already up must go when its last row does.
-        if (!bubbleActionRowVisible("text", menus, opts.getReadonly(), isCodeBlockActive(editor))) {
+        if (
+          !bubbleActionRowVisible(
+            "text",
+            menus,
+            opts.getReadonly(),
+            isNodeActive(editor, "codeBlock"),
+          )
+        ) {
           if (contextMenu?.type === "text") setMenu(null);
           return;
         }
@@ -1407,21 +1371,6 @@ export function createContextMenuState(opts: {
     onDocPointerDown,
     onDocPointerUp,
     runMenuAction,
-    /**
-     * The rewire seam for the shared link form: the toolbar trigger, the
-     * preview card's Edit and the two registry actions all reach it INDIRECTLY
-     * (through `runMenuAction`'s `editLink` / `link` branches), so nothing in
-     * this repo calls it by name — but a host replacing `Editor.svelte` and
-     * wiring its own trigger needs exactly this entry point, and a
-     * hand-rolled equivalent would have to re-derive the epoch guard, the
-     * `accumulate` vs `replace` seeding rule and the focus target.
-     */
-    openLinkForm: link.openLinkForm,
-    /** The href a link surface should show, from the mirror and the target's
-     * own copy — ONE precedence rule, in the store that owns the mirror. See
-     * `state/link-form.svelte.ts#resolveDisplayHref`. */
-    resolveDisplayHref: link.resolveDisplayHref,
-    panelHooks: link.panelHooks,
   };
 }
 

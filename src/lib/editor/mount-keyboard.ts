@@ -17,6 +17,7 @@ import {
   resolveBubbleTarget,
   type BubbleTarget,
 } from "./menu-dom";
+import { isNodeActive } from "./node-active";
 import { mergeOrSplit } from "./table-commands";
 import type { EditorInstanceDeps } from "./mount-deps.js";
 import { pressBubbleTarget, PRESS_ANYWHERE } from "./mount-pointer.js";
@@ -262,8 +263,7 @@ export function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) =
       const contextTarget =
         pressBubbleTarget(e, ctx.deps, PRESS_ANYWHERE, menus) ??
         contextTargetAtSelection(ctx.editor, ctx.containerEl);
-      const inTable =
-        !contextTarget && typeof ctx.editor.isActive === "function" && ctx.editor.isActive("table");
+      const inTable = !contextTarget && isNodeActive(ctx.editor, "table");
       const tableMenu = inTable && ctx.bubble.openTableMenu();
       if (inTable && !tableMenu && ctx.editor.state.selection.empty) return;
       e.preventDefault();

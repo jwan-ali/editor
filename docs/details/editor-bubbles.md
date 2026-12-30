@@ -706,7 +706,7 @@ could accept a target the other refused. Both now call
 
 The two boolean arguments are the CALLER's because only the component can subscribe to
 `caretTick` (`isActive('codeBlock')` is a read, not a reactive edge). The store reads
-`inCodeBlock` imperatively through `isCodeBlockActive` (which also absorbs the throw a destroyed
+`inCodeBlock` imperatively through `isNodeActive` (which also absorbs the throw a destroyed
 instance raises) and `tableMenu` off the target it is installing; the component derives them from
 `bubble.caretTick` and `contextMenu.tableMenu`. The predicate needs only the booleans, so neither
 side restates the rule.

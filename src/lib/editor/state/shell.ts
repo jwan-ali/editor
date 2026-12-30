@@ -118,9 +118,8 @@ export function createEditorShellState(opts: EditorShellOpts) {
       if (isCtxPaletteMenu(panel.openMenu)) panel.closeMenu();
     },
   });
-  // Canonical hook wiring (uniform with find.panelHooks): the bubble exposes
-  // panelHooks; the shell is the only wiring site.
-  panel.setPanelHooks(bubble.panelHooks);
+  // The shell is the only wiring site for the panel hooks.
+  panel.setPanelHooks(bubble.link.panelHooks);
 
   // Readonly host mirror: onfindopenchange reports an open only while readonly (the
   // view page blurs surrounding chrome while the bar is up; edit pages keep

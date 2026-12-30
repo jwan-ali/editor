@@ -23,6 +23,7 @@
 
 import { tick } from "svelte";
 import type { Editor } from "@tiptap/core";
+import { isNodeActive } from "../node-active";
 import { isSameLiveEditor, liveEditor } from "../panel-focus";
 import { createLatch, fireAndForget, reportDegradation } from "./defer";
 import { boundedSelectionText } from "../selection-text";
@@ -259,22 +260,7 @@ export function createLinkFormState(opts: {
     // form takes `seedHref` when the mark is empty, which is why the two
     // mark-side writes differ while sharing one read.
     const editorHref = markHref(editor);
-    let hasLink: boolean;
-    try {
-      hasLink = Boolean(
-        editorHref ||
-        seedHref ||
-        (typeof editor?.isActive === "function" && editor.isActive("link")),
-      );
-    } catch {
-      // Benign by design: the mark read raced a teardown between the
-      // `liveEditor` above and this call, so `editor.isActive` threw on a
-      // half-destroyed view. Recoverable — the seed is the fallback the form
-      // uses for a selection that has no mark yet, which is exactly the state
-      // a torn-down editor is indistinguishable from. No log: the panel it
-      // would open against is the one being torn down.
-      hasLink = Boolean(seedHref);
-    }
+    const hasLink = Boolean(editorHref || seedHref || isNodeActive(editor, "link"));
     contextLinkOpen = true;
     // ONE resolver for both fields. They describe the same thing — "the URL
     // this link has" — so they must not use OPPOSITE precedence on the same
@@ -331,9 +317,7 @@ export function createLinkFormState(opts: {
     try {
       const sel = editor?.state.selection;
       const empty = sel?.empty ?? true;
-      const inLink =
-        typeof editor?.isActive === "function" ? (editor.isActive("link") ?? false) : false;
-      if (empty && !inLink && !contextLinkText) contextLinkTextInput?.focus();
+      if (empty && !isNodeActive(editor, "link") && !contextLinkText) contextLinkTextInput?.focus();
       else contextLinkInput?.focus();
     } catch {
       // Benign by construction: the selection read raced a detach between the
