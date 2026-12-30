@@ -74,3 +74,5 @@ export function createEditorMount(opts: {
     },
   };
 }
+
+export type EditorMount = ReturnType<typeof createEditorMount>;

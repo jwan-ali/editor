@@ -8,7 +8,7 @@
 	import type { PanelState } from '../state/panel.svelte';
 	import type { PaletteConfig } from '../state/shell';
 	import type { PaletteId } from '../constants';
-	import { createRafCoalescer } from '../state/raf-coalesce';
+	import { followSize } from '../state/follow-size';
 	import {
 		editorMenus,
 		type MenuAction,
@@ -18,7 +18,7 @@
 	import { bubbleFocusLatchPair, BUBBLE_CARD_ROVE_SELECTOR } from '../roving';
 	import { isNodeActive } from '../node-active';
 	import { makeEditorSeam } from '../panel-focus';
-	import { composedActiveElement, isDetached, observeSize } from '../menu-dom';
+	import { composedActiveElement, isDetached } from '../menu-dom';
 	import { createCopyFlash } from '../state/copy-flash.svelte';
 	import { runSignal } from '../run-signal';
 	import { track } from '../state/track';
@@ -236,16 +236,6 @@
 	// and the coalesced read live in `state/viewport-watch.svelte.ts`, which
 	// `TableHandles` also uses; only the Y clamp is this surface's own.
 	const viewport = createViewportWatch();
-	// Measurement reads (getBoundingClientRect forces layout) are coalesced to one
-	// rAF per burst: content swaps and the ResizeObserver can otherwise fire
-	// several synchronous reads per frame. One rect read, not offsetWidth +
-	// offsetHeight — two property reads force two layouts back-to-back.
-	const measureCoalescer = createRafCoalescer();
-	function measure(el: HTMLDivElement) {
-		const rect = el.getBoundingClientRect();
-		bubbleW = rect.width;
-		bubbleH = rect.height;
-	}
 	// ONE content key: a hand-maintained `void` list misses a `menus` change that
 	// keeps the action count identical, and every content swap has to tear down and
 	// rebuild the observer. `surface.kind` is the swap half — it changes on exactly
@@ -266,29 +256,11 @@
 		}
 		track(contentKey);
 		const el = bubble.contextMenuEl;
-		// Sync on open (one rect read — first paint must clamp correctly), rAF
-		// for the resize bursts after it.
-		if (el) measure(el);
-		// `observeSize` (`menu-dom.ts`) owns the guard and the release, so the
-		// identity check below is the only thing left here and it cannot drift from
-		// the teardown: there is no second statement that has to agree about which
-		// element the observer belongs to.
-		const release = observeSize(el, (observed) => {
-			// Asked again in the frame: the bubble may have closed or swapped since.
-			measureCoalescer.schedule(() => {
-				if (bubble.contextMenuEl === observed) measure(observed);
-			});
+		if (!el) return;
+		return followSize(el, ({ width, height }) => {
+			bubbleW = width;
+			bubbleH = height;
 		});
-		return () => {
-			release();
-			// `cancel`, NOT `destroy`: this is a re-init (the effect re-runs on
-			// every content swap and on every open), and `destroy` is a
-			// permanent latch — one card↔form swap would leave the coalescer
-			// dead for the rest of the component's life and every later
-			// ResizeObserver fire would measure nothing. Teardown of the
-			// coalescer itself is `onDestroy` below.
-			measureCoalescer.cancel();
-		};
 	});
 	// The viewport listener itself is `createViewportWatch`'s (declared above) —
 	// it owns BOTH halves, because an iOS keyboard resizes `visualViewport`
@@ -466,9 +438,6 @@
 
 	onDestroy(() => {
 		copiedFlash.destroy();
-		// Real teardown of the measure coalescer (the effect above only
-		// cancels — it re-runs on every content swap).
-		measureCoalescer.destroy();
 		// …and of the viewport subscription, which outlives every effect: it was
 		// component-scope rather than inside an `$effect` precisely so teardown
 		// releases exactly the instance this component created.

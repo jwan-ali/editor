@@ -498,6 +498,10 @@ export type UploadImageOptions = {
   maxBytes?: number;
 };
 
+export function warnUploadNotConfigured(): void {
+  if (DEV) console.warn(UPLOAD_NOT_CONFIGURED_HINT);
+}
+
 /** Upload an image file and return the inserted URL or an error message.
  * `url` must be supplied by the host (no portable default). Passing an
  * empty string is treated as "not configured" by the editor's wrapper — this
@@ -522,7 +526,7 @@ export async function uploadImageFileWith(
 ): Promise<UploadResult> {
   if (signal?.aborted) return { aborted: true };
   if (!uploadUrl) {
-    if (DEV) console.warn(UPLOAD_NOT_CONFIGURED_HINT);
+    warnUploadNotConfigured();
     return { error: messages.uploadNotConfigured };
   }
   const refused = uploadRefusalFor(file, maxBytes, messages);

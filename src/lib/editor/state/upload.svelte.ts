@@ -10,8 +10,10 @@
 // See docs/details/editor-upload.md §`state/upload.svelte.ts`.
 
 import type { Editor } from "@tiptap/core";
+import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import {
+  warnUploadNotConfigured,
   pickImageFile,
   progressIsMeasurable,
   progressPercent,
@@ -63,6 +65,10 @@ export function createUploadState(opts: {
     signal?: AbortSignal,
     onProgress?: (p: UploadProgress) => void,
   ) => Promise<UploadResult>;
+  /** Whether the host gave an uploader. */
+  canUpload: () => boolean;
+  /** Hears each change of `imageUploading` once. */
+  onUploadingChange: (uploading: boolean) => void;
   /** The host's size cap; the default is `MAX_IMAGE_BYTES`. */
   getMaxBytes?: () => number | undefined;
   messages: Readonly<EditorMessages>;
@@ -288,7 +294,23 @@ export function createUploadState(opts: {
     showImageStatus(messages.uploadCancelled, "notice");
   }
 
-  /** The document is being replaced: every upload and pending Retry belonged to the old one. */
+  let reportedUploading = false;
+  function tellHost(uploading: boolean) {
+    if (uploading === reportedUploading) return;
+    reportedUploading = uploading;
+    untrack(() => opts.onUploadingChange(uploading));
+  }
+  /** Runs in the component's effect, so that the host hears a change once it has settled. */
+  const reportUploading = () => tellHost(imageUploading);
+
+  /** For a file that arrives with nowhere to send it: pasted, dropped or passed in. */
+  function refuseUnconfigured() {
+    warnUploadNotConfigured();
+    showImageStatus(messages.uploadNotConfigured);
+  }
+
+  /** The document is being replaced, or is no longer editable: every upload and pending Retry
+   * belonged to it. The host hears `false` now, before the pending `onchange` goes out. */
   function abandonUploads() {
     if (!latch.guard()) return;
     const wasUploading = imageUploading;
@@ -297,6 +319,7 @@ export function createUploadState(opts: {
     pickAbort = null;
     clearImageStatus();
     if (wasUploading) showImageStatus(messages.uploadCancelled, "notice");
+    tellHost(false);
   }
 
   function isStatusFocused(): boolean {
@@ -782,6 +805,10 @@ export function createUploadState(opts: {
   /** `EditorHandle.insertImage`: the single-file path, answering whether the image landed.
    * The editor is passed in, because `onready` can call before `getEditor` has one. */
   async function insertImage(file: File, editor: Editor): Promise<boolean> {
+    if (!opts.canUpload()) {
+      refuseUnconfigured();
+      return false;
+    }
     let inserted = false;
     try {
       await uploadAndInsert(file, editor, undefined, undefined, 0, () => (inserted = true));
@@ -803,6 +830,10 @@ export function createUploadState(opts: {
     skipped = 0,
   ): Promise<UploadOutcome> {
     if (!latch.guard() || files.length === 0) return "abandoned";
+    if (!opts.canUpload()) {
+      refuseUnconfigured();
+      return "refused";
+    }
     const editor = liveEditor(opts.getEditor());
     if (!editor) return "abandoned";
     if (files.length === 1) return uploadAndInsert(files[0]!, editor, undefined, at, skipped);
@@ -1000,6 +1031,7 @@ export function createUploadState(opts: {
     // deliberately unguarded so the closing latch does not keep it from
     // emptying what it must.
     clearImageStatus();
+    tellHost(false);
   }
 
   return {
@@ -1021,6 +1053,7 @@ export function createUploadState(opts: {
     },
     cancelUpload,
     abandonUploads,
+    reportUploading,
     /** The live status message, or `null` when no row is showing. */
     get imageStatus() {
       return imageStatusRow?.message ?? null;

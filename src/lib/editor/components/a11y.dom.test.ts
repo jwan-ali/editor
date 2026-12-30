@@ -1232,7 +1232,9 @@ describe("a live region announces TEXT, not the controls beside it", () => {
   });
 
   it("the editor's load-failure row keeps its Retry button OUT of the live region", () => {
-    const source = readSource(resolve(process.cwd(), "src/lib/editor/Editor.svelte"));
+    const source = readSource(
+      resolve(process.cwd(), "src/lib/editor/components/LoadStatus.svelte"),
+    ).replace(/<!--[\s\S]*?-->/g, "");
     const row = /<div class="ed-loadfail"[\s\S]*?<\/div>/.exec(source)?.[0] ?? "";
     expect(row, "the failure row is found").not.toBe("");
     // The ROW is content, not the announcement channel. The alert region is
@@ -1246,13 +1248,14 @@ describe("a live region announces TEXT, not the controls beside it", () => {
       /role="alert"/,
     );
     expect(row, "the message span is found").toMatch(/<span>\{names\.loadFailed\}<\/span>/);
-    // The alert region is mounted ABOVE the gate, so the text's arrival is a
-    // content change to a region that already exists.
-    const alertAt = source.search(/class="ed-sr-only" role="alert"/);
-    expect(alertAt, "errors are announced from an always-mounted region").toBeGreaterThan(-1);
-    const gate = source.lastIndexOf("{#if mount.state === 'failed'}");
-    expect(gate, "the visible row is gated").toBeGreaterThan(-1);
-    expect(alertAt, "the alert region is mounted above the gate").toBeLessThan(gate);
+    // The region is outside every `{#if}`, so the text's arrival is a content change to a region
+    // that already exists.
+    const alertAt = source.search(/<span class="ed-sr-only" role="alert"/);
+    expect(alertAt, "errors are announced from a region").toBeGreaterThan(-1);
+    const before = source.slice(0, alertAt);
+    expect(before.match(/\{#if/g)?.length, "the region is always mounted").toBe(
+      before.match(/\{\/if\}/g)?.length,
+    );
     // …and the announcer holds no button.
     const announcer =
       /<span class="ed-sr-only" role="alert"[\s\S]*?<\/span/.exec(source)?.[0] ?? "";

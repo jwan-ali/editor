@@ -1,30 +1,20 @@
 <script lang="ts">
-	import { Button, Skeleton } from '@ja/ui';
-	import { DEV } from 'esm-env';
 	import { onMount, untrack } from 'svelte';
-	import { CircleAlert } from '@lucide/svelte';
 	import { editorMenus, menusEnableTableHandles, withHostActions } from './editor-menus';
 	import { uploadImageFileWith, type UploadProgress } from './upload';
 	import { createLabels, provideLabels } from './labels-context';
 	import {
-		BUTTON_PROPS,
-		UPLOAD_NOT_CONFIGURED_HINT,
 		CODE_LANG_MENU_CLASS,
 		EDITOR_OWNER_ATTR
 	} from './constants';
-	import {
-		callHostCallback,
-		fireAndForget,
-		reportDegradation
-	} from './state/defer';
+	import { callHostCallback, fireAndForget } from './state/defer';
 	import { track } from './state/track';
 	import { createEditorShellState } from './state/shell';
-	import { createMountOnlyGuard } from './state/mount-props';
+	import { createMountOnlyGuard, createSizeCapGuard } from './state/mount-props';
 	import { chromeHeightPx, resolveContentCap } from './placement';
-	import { observeSize } from './menu-dom';
 	import { createUploadState } from './state/upload.svelte';
 	import { createMarkdownOfferState } from './state/markdown-offer.svelte';
-	import { createRafCoalescer } from './state/raf-coalesce';
+	import { followSize } from './state/follow-size';
 	import { createMoreBelow } from './state/more-below.svelte';
 	import { createFocusReclaim } from './state/focus-reclaim';
 	import { watchFieldsetDisabled } from './state/fieldset-disabled';
@@ -34,6 +24,7 @@
 	import { createEditorMount } from './state/editor-mount.svelte';
 	import { contributeFormValue } from './state/form-value';
 	import Toolbar from './components/Toolbar.svelte';
+	import LoadStatus from './components/LoadStatus.svelte';
 	import ImageStatusRow from './components/ImageStatusRow.svelte';
 	import MarkdownOffer from './components/MarkdownOffer.svelte';
 	import TableHandles from './components/TableHandles.svelte';
@@ -119,10 +110,8 @@
 	// With neither prop there is nowhere to send a file, so Image is not offered.
 	const canUploadImage = $derived(Boolean(props.uploadImage || props.uploadUrl));
 
-	// Hydration-stable per-instance id for the detail's node: two editors on one
-	// page must not describe their Retry buttons with each other's error.
+	// Per instance and stable over hydration, so two editors on one page share no id.
 	const uid = $props.id();
-	const loadErrorId = $derived(`${uid}-loaderr`);
 	const tabExitHintId = $derived(`${uid}-tabexit`);
 	let tabStuck = $state(false);
 	const shortcutsHintId = $derived(`${uid}-shortcuts`);
@@ -176,11 +165,6 @@
 	});
 	let toolbarEl: HTMLDivElement | null = $state(null);
 	let toolbarHeight = $state(0);
-	// One rAF per resize burst rather than one layout read per ResizeObserver
-	// callback — the height is a style input, so measuring inside the observer's
-	// own frame is the write-then-read inversion `state/raf-coalesce.ts` exists
-	// to stop.
-	const toolbarSize = createRafCoalescer();
 	// The `--ed-header-h` CSS var's value, clamped once here. The shell is handed
 	// the RAW prop instead (see `getHeaderHeight` below): it applies the same
 	// `chromeHeightPx` clamp to whatever it receives, so passing this derivation
@@ -231,6 +215,9 @@
 		// AFTER an upload started does not retarget the in-flight one, because the
 		// progress closure is bound per attempt inside the state.
 		doUpload: (file, signal, onProgress) => doUpload(file, signal, onProgress),
+		canUpload: () => canUploadImage,
+		onUploadingChange: (uploading) =>
+			callHostCallback('onuploadingchange handler', () => props.onuploadingchange?.(uploading)),
 		getMaxBytes: () => props.maxImageBytes,
 		getWrapEl,
 		messages
@@ -275,26 +262,19 @@
 				bubble,
 				toolbar,
 				find,
-				onImageFiles: (files, at, skipped) => {
-					if (canUploadImage)
-						fireAndForget(uploadState.uploadAndInsertFiles(files, at, skipped));
-					else refuseUnconfigured();
-				},
-				onDocumentReplace: abandonUploads,
-				insertImage: (file, editor) => {
-					if (canUploadImage) return uploadState.insertImage(file, editor);
-					refuseUnconfigured();
-					return Promise.resolve(false);
-				},
+				onImageFiles: (files, at, skipped) =>
+					fireAndForget(uploadState.uploadAndInsertFiles(files, at, skipped)),
+				onDocumentReplace: uploadState.abandonUploads,
+				insertImage: uploadState.insertImage,
 				markdownOffer,
 				pickImage: (beforeUpload) => uploadState.pickImage(beforeUpload),
 				isAlive,
 				// The callbacks are read per event, so a host can swap one after mount.
 				getOnChange: () => props.onchange,
-				onLeaveEdit: abandonUploads,
+				onLeaveEdit: uploadState.abandonUploads,
 				getChangeDebounceMs: () => props.changeDebounceMs ?? 0,
 				onReady: (handle) => props.onready?.(handle),
-				showImageStatus,
+				showImageStatus: uploadState.showImageStatus,
 				getOnContentError: () => props.oncontenterror,
 				onLockChange: (locked) => (contentLocked = locked)
 			});
@@ -366,68 +346,16 @@
 	});
 
 	$effect(() => {
-		const el = toolbarEl;
-		if (!el) return;
-		const measure = () => {
-			toolbarHeight = el.getBoundingClientRect().height;
-		};
-		// The first paint measures synchronously (the token is needed on the same
-		// frame); everything after it is coalesced.
-		measure();
-		const release = observeSize(el, () => toolbarSize.schedule(measure));
-		return () => {
-			release();
-			// `cancel`, not `destroy`: this effect re-runs when the element changes.
-			toolbarSize.cancel();
-		};
+		if (toolbarEl) return followSize(toolbarEl, ({ height }) => (toolbarHeight = height));
 	});
 
-	// Edges only, so a host can count on `true` and `false` alternating.
-	let reportedUploading = false;
-	const reportUploading = (uploading: boolean) => {
-		if (uploading === reportedUploading) return;
-		reportedUploading = uploading;
-		callHostCallback('onuploadingchange handler', () => props.onuploadingchange?.(uploading));
-	};
-	$effect(() => {
-		const uploading = uploadState.imageUploading;
-		untrack(() => reportUploading(uploading));
-	});
-	// Reported here and now: the effect above would tell the host only after the pending
-	// `onchange` had gone out.
-	const abandonUploads = () => {
-		uploadState.abandonUploads();
-		reportUploading(false);
-	};
+	$effect(() => uploadState.reportUploading());
 
 	// Floated here, not dropped: `pickImage` is `async`, and `Toolbar` takes it
 	// as a `() => void` action. The store guards its own insert call, but the
 	// picker/lease half runs outside that guard — so this is the one press whose
 	// rejection had no handler at all.
 	const pickImage = () => fireAndForget(uploadState.pickImage());
-	const showImageStatus = uploadState.showImageStatus;
-
-	/** For a file that arrives with nowhere to send it: pasted, dropped or passed in. */
-	const refuseUnconfigured = () => {
-		if (DEV) console.warn(UPLOAD_NOT_CONFIGURED_HINT);
-		showImageStatus(messages.uploadNotConfigured);
-	};
-
-	/**
-	 * A status-row verb plus the focus reclaim every one of them ends with — one
-	 * shape, so a fourth verb cannot arrive without it.
-	 *
-	 * The reclaim is not optional: these three controls live under the toolbar and
-	 * dismissing one must put the caret back where the author left it, which is
-	 * the same reason the row is focus-tracked at all.
-	 */
-	const statusAction = (verb: () => void) => () => {
-		verb();
-		focusReclaim.reclaim();
-	};
-	const retryImageUpload = statusAction(() => uploadState.retryUpload());
-	const cancelImageUpload = statusAction(() => uploadState.cancelUpload());
-	const dismissImageStatus = statusAction(() => uploadState.dismissImageStatus());
 
 	function retryEditorLoad() {
 		fireAndForget(mount.start());
@@ -468,35 +396,9 @@
 		});
 	});
 
-	// The DEV guard for the SIZE CAP, and a separate one from the table above
-	// because `contentMaxHeight` is NOT mount-only — the template reads it live,
-	// so a change takes effect on the next render. An unparseable STRING is
-	// still dropped by the browser silently, which is what this exists to
-	// surface — and so is every value `resolveContentCap` refuses.
-	//
-	// The READ is unconditional, for the reason the mount-only guard states:
-	// `DEV` folds to `false` in a production build, and a guarded
-	// read would leave the effect with no sources at all.
-	let warnedContentCap = false;
+	const warnOfSizeCap = createSizeCapGuard();
 	$effect(() => {
-		// The resolution, not the normalized string: a REFUSED value is
-		// `undefined` there, so a guard reading the cap alone would stay silent
-		// about exactly the values it exists to report (a `NaN` from
-		// `height - 100`, a negative cap).
-		const { invalid } = contentCapResolution;
-		if (!DEV) return;
-		// Per REGRESSION, not per mount: a fixed-then-rebroken value warns again,
-		// while a value that stays invalid still reports once.
-		if (!invalid) {
-			warnedContentCap = false;
-			return;
-		}
-		if (warnedContentCap) return;
-		warnedContentCap = true;
-		// The seam, not a bare console call — see `checkUpdateCost`.
-		reportDegradation(
-			`contentMaxHeight ("${props.contentMaxHeight}") is not a usable size cap — the editor keeps its default scroll clamp.`
-		);
+		warnOfSizeCap(contentCapResolution.invalid, props.contentMaxHeight);
 	});
 
 	onMount(() => {
@@ -513,13 +415,11 @@
 
 		return () => {
 			detachListeners();
-			// Uploads end while the editor is still alive, so the host hears `false` before
-			// the pending `onchange` that the mount's teardown delivers.
+			// While the editor is still alive, so the host hears `false` before the pending
+			// `onchange` that the mount's teardown delivers.
 			uploadState.destroy();
-			reportUploading(false);
 			mount.destroy();
 			moreBelow.destroy();
-			toolbarSize.destroy();
 			markdownOffer.destroy();
 			shell.destroy();
 		};
@@ -565,12 +465,7 @@
 			bind:element={toolbarEl}
 		/>
 
-		<ImageStatusRow
-			upload={uploadState}
-			onRetry={retryImageUpload}
-			onCancel={cancelImageUpload}
-			onDismiss={dismissImageStatus}
-		/>
+		<ImageStatusRow upload={uploadState} onaction={focusReclaim.reclaim} />
 	{/if}
 
 	{#if bubbleOpen}
@@ -671,50 +566,8 @@
 		/>
 	{/if}
 
-	<!-- Skeleton shown while the editor JS loads (view mode's wrapper is
-	     height-less too, so the skeleton reads as "loading" rather than a blank
-	     card there as well). Must live inside .tiptap-wrap so the CSS design
-	     tokens cascade to it. -->
-	{#if mount.state === 'failed'}
-		<!-- The live region is the MESSAGE, not the row: an `aria-atomic="true"`
-		region reads out its whole content, so a row whose region held the
-		Retry button announced "The editor failed to load. Retry" and the
-		user could not tell which words were the message and which were the
-		control. The announcer itself is ALWAYS MOUNTED below — a region that
-		enters the tree with its text announces nothing reliably — and this
-		row's message is plain text. The module's own rule, stated for the popup in
-		     `state/panel.svelte.ts#announce` and for every dispatch surface in
-		     `docs/details/editor-accessibility.md`. -->
-		<!-- The failure detail rides on the ROW, not on the alert span: the span is
-		     the announcement text and `a11y.dom.test.ts` reads its markup, while a host
-		     debugging an offline chunk or a stale deploy needs the message somewhere
-		     visible-hoverable. A `title` on the row is that somewhere. -->
-		<!-- The detail rides on the row's `title` and on the Retry button's
-		     DESCRIPTION: a `title` is a hover-only channel and the row is not
-		     focusable, so the same string reaches AT through the one control. -->
-		<div class="ed-loadfail" title={mount.failureDetail || undefined}>
-			<CircleAlert class="ed-ic" aria-hidden="true"></CircleAlert>
-			<span>{names.loadFailed}</span>
-			{#if mount.failureDetail}
-				<span id={loadErrorId} class="ed-sr-only">{mount.failureDetail}</span>
-			{/if}
-			<Button
-				{...BUTTON_PROPS.compact}
-				type="button"
-				aria-describedby={mount.failureDetail ? loadErrorId : undefined}
-				onclick={retryEditorLoad}
-			>
-				{names.retry}
-			</Button>
-		</div>
-	{:else if mount.state === 'loading'}
-		<div class="ed-skel" aria-hidden="true">
-			<Skeleton width="40%" height="var(--space-6)" />
-			<Skeleton width="80%" />
-			<Skeleton width="60%" />
-			<Skeleton width="66%" />
-		</div>
-	{/if}
+	<!-- Inside `.tiptap-wrap`, so that the design tokens reach it. -->
+	<LoadStatus {mount} onretry={retryEditorLoad} />
 
 	<!-- The "there is more below" hint. A sibling of the scroller rather than a
 	     sticky element inside the wrap, and `aria-hidden` because it is a VISUAL
@@ -729,30 +582,8 @@
 		</div>
 	{/if}
 
-	<!-- Load status lives OUTSIDE the `{:else if !ready}` branch, and the BRANCH
-	     is what is conditional. A live region and its text mounting in the same
-	     frame announce nothing: the region has to already exist when the text
-	     arrives. So the always-mounted span carries a conditional body. Empty
-	     (not `&nbsp;`) when ready — the span is `ed-sr-only`, so there is no
-	     layout to hold. See docs/details/editor-accessibility.md. -->
-	<span class="ed-sr-only" role="status" aria-atomic="true"
-		>{#if mount.state === 'loading'}{names.loading}{/if}</span
-	>
-
-	<!-- The failure message's ANNOUNCER. Always mounted, for the reason the
-	     loading region above states: a region and its text entering the tree in
-	     the same frame announce nothing reliably. The visible row is content;
-	     this span is the channel. -->
-	<span class="ed-sr-only" role="alert" aria-atomic="true"
-		>{#if mount.state === 'failed'}{names.loadFailed}{/if}</span
-	>
-
 	<TooltipOverlay {tooltip} />
-	<!-- `LiveRegion`, the module's one always-mounted polite region. The two
-	     `role="status"` rows above are deliberately NOT this component: a
-	     semantic ROLE is what a screen reader keys its announcement cadence off,
-	     and `components/a11y.dom.test.ts` pins those spellings. This one is already
-	     the explicit `aria-live`/`aria-atomic` form, so it is the exact match. -->
+	<!-- `LiveRegion`, the module's one always-mounted polite region. -->
 	<LiveRegion message={bubble.liveMessage} />
 	<!-- The PANEL and BAND channels, each separate from the bubble's: the speeches
 	     differ, and one shared region would let either surface retire the other's.

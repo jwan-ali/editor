@@ -37,6 +37,8 @@ describe("upload state", () => {
     ) as unknown as (file: File) => Promise<UploadResult>;
     const state = createUploadState({
       messages: DEFAULT_MESSAGES,
+      canUpload: () => true,
+      onUploadingChange: () => {},
       getEditor: (overrides.getEditor ?? (() => null)) as () => never,
       doUpload: upload,
       getWrapEl: overrides.getWrapEl ?? (() => null),
@@ -732,6 +734,8 @@ describe("upload state", () => {
     const editor = { isDestroyed: false } as never;
     const state = createUploadState({
       messages: DEFAULT_MESSAGES,
+      canUpload: () => true,
+      onUploadingChange: () => {},
       getEditor: () => editor,
       doUpload: upload,
       getWrapEl: () => null,
@@ -763,6 +767,8 @@ describe("upload state", () => {
     const editor = { isDestroyed: false } as never;
     const state = createUploadState({
       messages: DEFAULT_MESSAGES,
+      canUpload: () => true,
+      onUploadingChange: () => {},
       getEditor: () => editor,
       doUpload: ((
         _f: File,
@@ -806,6 +812,8 @@ describe("upload state", () => {
     const channel: { send?: (p: { loaded: number; total: number }) => void } = {};
     const state = createUploadState({
       messages: DEFAULT_MESSAGES,
+      canUpload: () => true,
+      onUploadingChange: () => {},
       getEditor: () => editor,
       doUpload: ((
         _f: File,

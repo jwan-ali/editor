@@ -32,9 +32,7 @@ async function mountRow(upload: ReturnType<typeof makeUpload>) {
     target: document.body,
     props: {
       upload: upload as unknown as UploadState,
-      onRetry: vi.fn(),
-      onCancel: vi.fn(),
-      onDismiss: vi.fn(),
+      onaction: vi.fn(),
     },
   });
   await Promise.resolve();
@@ -232,6 +230,8 @@ describe("ImageStatusRow during an upload", () => {
     };
     const upload = createUploadState({
       messages: DEFAULT_MESSAGES,
+      canUpload: () => true,
+      onUploadingChange: () => {},
       getEditor: () => editor as never,
       doUpload: () => new Promise((r) => (finish = r)),
       getWrapEl: () => null,

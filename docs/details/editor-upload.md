@@ -85,14 +85,14 @@ covers it too. While `setValue` runs, the handle refuses new ones: see
 **Leaving edit mode (`readonly` or `disabled`) abandons uploads**, as `setValue` does.
 
 **The host hears about uploads through `onuploadingchange`,** which mirrors `imageUploading`:
-`Editor.svelte` reports each change once, and `false` at unmount. `getValue()` lacks the image
+the store reports each change once, and `false` at unmount. `getValue()` lacks the image
 until then, so a save made while it is `true` misses it.
 
 **Abandoning reports `false` before the pending `onchange` is delivered,** on unmount, `setValue`
 and leaving edit mode. A host that holds its save during an upload would otherwise get that
 `onchange` while still holding, and hear `false` after `setValue` had replaced the document. So
-`Editor.svelte` calls `reportUploading(false)` itself rather than leaving it to the `$effect`, which
-runs after the caller has finished.
+the store's `abandonUploads` and `destroy` report it themselves. Other changes go through
+`reportUploading`, which `Editor.svelte` runs in an `$effect`, after the caller has finished.
 
 **A file the client gate refuses is not offered for Retry** (`uploadRefusalFor`): too large or
 the wrong format will be refused every time.

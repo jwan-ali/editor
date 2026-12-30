@@ -1763,7 +1763,10 @@ describe("the focus reclaim uses the module seam, not a raw DOM focus", () => {
     expect(reclaimSource()).toMatch(/focusEditor\(\s*deps\.getEditor\(\)\s*\)/);
     const code = editorScript();
     expect(code).toMatch(/createFocusReclaim\(\{[\s\S]*?getEditor[\s\S]*?\}\)/);
-    expect(code, "both reclaim callers go through it").toMatch(/focusReclaim\.reclaim\(\)/);
+    expect(
+      readSource(resolve(import.meta.dirname, "Editor.svelte")),
+      "the status row's verbs hand focus back through it",
+    ).toMatch(/onaction=\{focusReclaim\.reclaim\}/);
     expect(code).toMatch(/focusReclaim\.focus\(true\)/);
   });
 

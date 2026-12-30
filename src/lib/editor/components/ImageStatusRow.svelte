@@ -27,15 +27,17 @@
 	 */
 	let {
 		upload,
-		onRetry,
-		onCancel,
-		onDismiss
+		onaction
 	}: {
 		upload: UploadState;
-		onRetry: () => void;
-		onCancel: () => void;
-		onDismiss: () => void;
+		/** After a button has run: these sit under the toolbar, so the caret goes back. */
+		onaction: () => void;
 	} = $props();
+
+	function act(verb: () => void) {
+		verb();
+		onaction();
+	}
 
 	const kind = $derived(upload.imageStatusKind);
 	const isError = $derived(kind === 'error');
@@ -199,7 +201,7 @@
 		{#if upload.canCancelUpload}
 			{@render statusButton({
 				label: controls.cancel,
-				onclick: onCancel,
+				onclick: () => act(upload.cancelUpload),
 				describedBy: messageId,
 				cancel: true
 			})}
@@ -207,14 +209,14 @@
 		{#if upload.canRetryUpload}
 			{@render statusButton({
 				label: controls.retry,
-				onclick: onRetry,
+				onclick: () => act(upload.retryUpload),
 				describedBy: messageId
 			})}
 		{/if}
 		{#if upload.imageStatus}
 			{@render statusButton({
 				label: controls.dismiss,
-				onclick: onDismiss,
+				onclick: () => act(upload.dismissImageStatus),
 				tip: dismissTip,
 				describedBy: dismissTipId
 			})}

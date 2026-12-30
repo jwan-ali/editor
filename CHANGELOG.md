@@ -159,6 +159,8 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   and `createEditorShellState` requires `getWrapEl` and `getLabels`. Pass `() => editorMenus`,
   `createCaretTick()` (exported there), `() => {}`, `() => null` and `() => undefined` for the old defaults. The
   caller ends the counter it passes with `destroy()`.
+- `internals`: `createUploadState` requires `canUpload` and `onUploadingChange`. Pass `() => true` and
+  `() => {}` for the old behaviour. Call `reportUploading()` in an `$effect` to hear of changes.
 - `internals`: every member of `wireEditorInstance`'s argument is required. Pass a function that does
   nothing, or returns `undefined`, for one you left out.
 - The table size grid's hover announcement needs `MediaQueryList.addEventListener` (Safari 14).
