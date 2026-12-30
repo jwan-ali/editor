@@ -72,15 +72,15 @@ export function createLinkFormState(opts: {
 }) {
   const latch = createLatch();
 
-  // The form's FLAGS. `contextLinkOpen` says the form is showing and
-  // `contextLinkHasLink` says what it is editing.
-  let contextLinkOpen = $state(false);
-  let contextLinkHasLink = $state(false);
+  // The form's FLAGS. `linkOpen` says the form is showing and
+  // `linkExists` says what it is editing.
+  let linkOpen = $state(false);
+  let linkExists = $state(false);
   // The two DRAFTS the form binds to, and the two elements it focuses.
-  let contextLinkUrl = $state("");
-  let contextLinkText = $state("");
-  let contextLinkInput = $state<HTMLInputElement | null>(null);
-  let contextLinkTextInput = $state<HTMLInputElement | null>(null);
+  let linkUrl = $state("");
+  let linkText = $state("");
+  let linkInput = $state<HTMLInputElement | null>(null);
+  let linkTextInput = $state<HTMLInputElement | null>(null);
   // The MIRROR: the URL the form will commit, mirrored for the bubble's
   // preview card and its Open/Copy gate. See the header.
   let linkHref = $state("");
@@ -103,7 +103,7 @@ export function createLinkFormState(opts: {
    */
   function writeMirror(href: string, hasLink: boolean): void {
     linkHref = href;
-    contextLinkHasLink = hasLink;
+    linkExists = hasLink;
   }
 
   /**
@@ -261,7 +261,7 @@ export function createLinkFormState(opts: {
     // mark-side writes differ while sharing one read.
     const editorHref = markHref(editor);
     const hasLink = Boolean(editorHref || seedHref || isNodeActive(editor, "link"));
-    contextLinkOpen = true;
+    linkOpen = true;
     // ONE resolver for both fields. They describe the same thing — "the URL
     // this link has" — so they must not use OPPOSITE precedence on the same
     // two inputs: whenever the document's link MARK and the anchor ELEMENT's
@@ -277,14 +277,14 @@ export function createLinkFormState(opts: {
     // `writeMirror(resolvedUrl, hasLink)`, not a bare field write: this is the
     // one site that knows BOTH halves at once, and it is what the verb exists
     // for. The RESOLVED url, so the mirrored pair and the bound `<input>` (and
-    // the `contextLinkUrl` below) are one string by construction — writing the
+    // the `linkUrl` below) are one string by construction — writing the
     // pre-resolution `linkHref` here and overwriting it a line later is the
     // shape the verb exists to remove.
     writeMirror(resolvedUrl, hasLink);
     linkDraftTarget = target;
     // `accumulate` keeps what the user already typed, and only falls back to
     // the resolved URL when the draft is empty.
-    contextLinkUrl = keepDraft ? contextLinkUrl || resolvedUrl : resolvedUrl;
+    linkUrl = keepDraft ? linkUrl || resolvedUrl : resolvedUrl;
     let selText = "";
     try {
       if (editor) selText = boundedSelectionText(editor);
@@ -292,7 +292,7 @@ export function createLinkFormState(opts: {
       // Range read failed (detached doc): keep the empty seed, so the form
       // opens blank rather than with a stale selection's text.
     }
-    contextLinkText = keepDraft ? contextLinkText || selText : selText;
+    linkText = keepDraft ? linkText || selText : selText;
     await tick();
     // The supersede check lives HERE, beside the `++linkFormEpoch` that took
     // the ticket — there are two early returns above it, so a caller reading
@@ -304,7 +304,7 @@ export function createLinkFormState(opts: {
     // superseded and closed-across-the-tick cases without the caller
     // re-deriving any of them.
     if (epoch !== linkFormEpoch) return false;
-    if (!contextLinkOpen) return false;
+    if (!linkOpen) return false;
     // The SAME re-check the `editLink` continuation carries, and for the
     // same stated reason: when the editor behind this form was replaced — the
     // load-failure Retry builds a new instance — the selection and the mark
@@ -317,14 +317,14 @@ export function createLinkFormState(opts: {
     try {
       const sel = editor?.state.selection;
       const empty = sel?.empty ?? true;
-      if (empty && !isNodeActive(editor, "link") && !contextLinkText) contextLinkTextInput?.focus();
-      else contextLinkInput?.focus();
+      if (empty && !isNodeActive(editor, "link") && !linkText) linkTextInput?.focus();
+      else linkInput?.focus();
     } catch {
       // Benign by construction: the selection read raced a detach between the
       // check above and here. Recoverable — the URL field is a valid focus
       // target for every state this form can be in, so the user loses nothing
       // but the intended default.
-      contextLinkInput?.focus();
+      linkInput?.focus();
     }
     return true;
   }
@@ -333,7 +333,7 @@ export function createLinkFormState(opts: {
    * The link form's two flags, closed.
    *
    * ONE writer for the pair, because the pair is one thing:
-   * `contextLinkOpen` says the form is showing and `contextLinkHasLink` says
+   * `linkOpen` says the form is showing and `linkExists` says
    * what it is editing. Two places closed it — `closeSubordinateForms` and
    * the panel's close hook — and the hook wrote the fields directly, against
    * a store whose latch may already be closed (the shell's teardown runs the
@@ -344,15 +344,15 @@ export function createLinkFormState(opts: {
    * mirror, and the bubble closing says nothing about it.
    */
   function closeLinkForm(): void {
-    contextLinkOpen = false;
-    contextLinkHasLink = false;
+    linkOpen = false;
+    linkExists = false;
   }
 
   /**
    * The form's flags AND the mirror, closed together — the bubble's
    * subordinate-reset verb.
    *
-   * `contextLinkHasLink` is in here but the re-assertion in the bubble's
+   * `linkExists` is in here but the re-assertion in the bubble's
    * funnel re-clears the whole set: a replacement target must not inherit the
    * outgoing anchor's "has a link" answer, and `linkHref` is re-seeded by
    * every path that can open a link surface, so a stale one is unreachable
@@ -374,7 +374,7 @@ export function createLinkFormState(opts: {
    * The href a LINK SURFACE should SHOW: the mirror, then the target's own copy,
    * then the empty string.
    *
-   * A verb here rather than `bubble.linkHref || menu.href` at the rendering
+   * A verb here rather than `bubble.link.href || menu.href` at the rendering
    * component, because the precedence is part of the MIRROR's contract and the
    * store is where that contract lives. The two sources are the documented
    * pair (`syncHrefFromAnchor` writes the anchor side, `adoptLinkMirror` the
@@ -416,7 +416,7 @@ export function createLinkFormState(opts: {
     onOpen: (id) => {
       if (id !== "link") return;
       // The bubble MUST close first, and the ORDER is load-bearing:
-      // the bubble's funnel is what clears `contextLinkOpen`, so closing
+      // the bubble's funnel is what clears `linkOpen`, so closing
       // afterwards would leave the flag set and put us straight back here.
       //
       // There is one shared `LinkForm` behind two independent render gates —
@@ -490,63 +490,63 @@ export function createLinkFormState(opts: {
     // nothing left to re-open into, and the handlers stay reachable,
     // so the drafts would hold a URL and a label the user
     // had typed into a component that no longer exists.
-    contextLinkInput = null;
-    contextLinkTextInput = null;
-    contextLinkUrl = "";
-    contextLinkText = "";
+    linkInput = null;
+    linkTextInput = null;
+    linkUrl = "";
+    linkText = "";
   }
 
   return {
-    get linkHref() {
+    get href() {
       return linkHref;
     },
-    get contextLinkHasLink() {
-      return contextLinkHasLink;
+    get hasLink() {
+      return linkExists;
     },
-    get contextLinkOpen() {
-      return contextLinkOpen;
+    get open() {
+      return linkOpen;
     },
-    set contextLinkOpen(v: boolean) {
+    set open(v: boolean) {
       // Guarded, like every `bind:this` in this family: the teardown nulls
       // these nodes and THEN closes the latch, so a `bind:this` unmount write
       // landing between those two statements was accepted, leaving the store
       // believing it owns a node that is no longer in the document.
       if (!latch.guard()) return;
-      contextLinkOpen = v;
+      linkOpen = v;
     },
-    get contextLinkUrl() {
-      return contextLinkUrl;
+    get url() {
+      return linkUrl;
     },
-    set contextLinkUrl(v: string) {
+    set url(v: string) {
       if (!latch.guard()) return;
-      contextLinkUrl = v;
+      linkUrl = v;
     },
-    get contextLinkText() {
-      return contextLinkText;
+    get text() {
+      return linkText;
     },
-    set contextLinkText(v: string) {
+    set text(v: string) {
       if (!latch.guard()) return;
-      contextLinkText = v;
+      linkText = v;
     },
-    get contextLinkInput() {
-      return contextLinkInput;
+    get input() {
+      return linkInput;
     },
-    set contextLinkInput(v: HTMLInputElement | null) {
+    set input(v: HTMLInputElement | null) {
       // The teardown guard `table-grid.svelte.ts`'s `set tableGridEl`
       // documents at length, applied to every `bind:this` in this family.
       if (!latch.guard()) return;
-      contextLinkInput = v;
+      linkInput = v;
     },
-    get contextLinkTextInput() {
-      return contextLinkTextInput;
+    get textInput() {
+      return linkTextInput;
     },
-    set contextLinkTextInput(v: HTMLInputElement | null) {
-      // Guarded for the reason `contextLinkInput` above states, and this one
+    set textInput(v: HTMLInputElement | null) {
+      // Guarded for the reason `linkInput` above states, and this one
       // is the binding that reaches the store from TWO components
       // (`ContextBubble.svelte` and `Editor.svelte`) — so it has the most
       // unmount writes to refuse of the four.
       if (!latch.guard()) return;
-      contextLinkTextInput = v;
+      linkTextInput = v;
     },
     adoptLinkMirror,
     markHref,

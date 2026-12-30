@@ -129,13 +129,12 @@ preferred over the body because a portalled node outside the wrap's subtree woul
 not inherit its `data-theme` — which is why `.code-lang-menu` is ALSO a token
 scope in tokens.css (like `.sc-pop` for the slash popup). `document.body` is the
 last resort, for a host that renders no wrap — and it is also the only case
-where the portal Ctrl+F bridge in `mount-editor.ts` can fire.
+where the portal Ctrl+F bridge in `mount-listeners.ts` can fire.
 
 **The portal's two identifying strings are a TWO-FILE contract, so they live in a light
 shared module.** The class `.code-lang-menu` and the attribute
 `data-ed-editor-owner` are WRITTEN by the lazily-imported menu here and READ by the eager
-barrel (`mount-editor.ts`, which resolves the menu from a pointer event and from the
-portal Ctrl+F bridge). Neither file can import the other — the writer is in a chunk the
+barrel (`mount-listeners.ts`, which resolves the menu for the portal Ctrl+F bridge). Neither file can import the other — the writer is in a chunk the
 reader's module does not reach, and the reader is in the eager graph the writer's module
 must not pull in — so the strings live in `constants.ts`, beside `SAFE_PROTOCOLS` and
 `PALETTE_IDS`, which exist for the same reason. A two-file contract with nothing keeping
@@ -294,7 +293,7 @@ than on the menu's rows.
 - `extensions.ts` — the extension sets, the content probe, and the injected
   `mergeAttributes`. See [editor-audit-lessons.md](editor-audit-lessons.md) §29
   and §32.
-- `mount-editor.ts` — the portal Ctrl+F bridge, which is the only way a keydown
+- `mount-listeners.ts` — the portal Ctrl+F bridge, which is the only way a keydown
   inside the body-portalled language menu reaches the editor.
 - [editor-shell.md](editor-shell.md) — the panel slot and the global listener
   bundles, none of which the language menu belongs to.

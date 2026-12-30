@@ -165,7 +165,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
       // Re-opening the grid starts with a fresh hover: the hover survives
       // the panel being closed (Escape mid-hover), so the hook — not the
       // state — is what resets it on open.
-      if (id === "table") tableGrid.tableHover = null;
+      if (id === "table") tableGrid.hover = null;
       // A `ctx*` palette is opened from the selection bubble, and the
       // bubble is never opened while menus are disabled — so with the
       // config off, a displaced ctx palette has no owner left. A hook, not

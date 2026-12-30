@@ -16,33 +16,33 @@ contract.
 
 **The extension's storage is the source of truth, and the store keeps MIRRORS of
 it.** `reconcileFindState()` publishes `editor.storage.findAndReplace` into the bar's
-fields: `currentIndex` → `findIndex`, `results.length` → `findTotal`, and the three
-flags → `findCaseSensitive` / `findWholeWord` / `findRegex`. Every counter in the
+fields: `currentIndex` → `find.index`, `results.length` → `find.total`, and the three
+flags → `find.caseSensitive` / `find.wholeWord` / `find.regex`. Every counter in the
 bar is therefore a mirror of a plugin value, and `findCommands()` is the only way
 back to the plugin.
 
-| Field                                               | Meaning                                                                                              | Owner                                  |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `findTerm`                                          | the LIVE search term — what the input holds                                                          | the panel, via `value` + `oninput`     |
-| `findReplaceTerm`                                   | the replacement text; the extension holds its own copy, the store holds this one                     | the store, via `setReplaceTerm`        |
-| `findReplaceOpen`                                   | whether the replace fold is open                                                                     | the store, via `toggleReplaceRow`      |
-| `findIndex`                                         | the index of the CURRENT match (0-based; the panel renders `findIndex + 1`), or `-1` for "none"      | the plugin, clamped by the store       |
-| `findTotal`                                         | the plugin's `results.length`                                                                        | the plugin                             |
-| `findCaseSensitive` / `findWholeWord` / `findRegex` | the plugin's three flags                                                                             | the plugin                             |
-| `findPatternRefused`                                | whether the last COMMIT was refused as an invalid regular expression                                 | the store                              |
-| `findPatternUnusable`                               | what the BAR renders: a pattern that cannot compile as typed, or the committed verdict for THIS pair | the store (derived)                    |
-| `findCommittedTerm`                                 | the term the current result set belongs to — the third fact the live/committed gap needs             | the store, written by `commitFindTerm` |
-| `findPending`                                       | `findTerm !== findCommittedTerm`: the box holds a term nobody has searched yet                       | the store (derived)                    |
-| `replaceRun`                                        | the last replace-all as ONE record — `{ count, doc }` — or `null` when none has run                  | the store                              |
-| `replaceOutcome`                                    | the outcome line derived from `replaceRun.count`, or `null`                                          | the store                              |
-| `canUndoReplaceAll`                                 | derived from `replaceRun`: the batch replaced something and `doc` is still the newest document       | the store                              |
-| `findInput`                                         | the bound `<input>` node                                                                             | the panel, via `bind:this`             |
+| Field                                                  | Meaning                                                                                              | Owner                                  |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `find.term`                                            | the LIVE search term — what the input holds                                                          | the panel, via `value` + `oninput`     |
+| `find.replaceTerm`                                     | the replacement text; the extension holds its own copy, the store holds this one                     | the store, via `setReplaceTerm`        |
+| `find.replaceOpen`                                     | whether the replace fold is open                                                                     | the store, via `toggleReplaceRow`      |
+| `find.index`                                           | the index of the CURRENT match (0-based; the panel renders `find.index + 1`), or `-1` for "none"     | the plugin, clamped by the store       |
+| `find.total`                                           | the plugin's `results.length`                                                                        | the plugin                             |
+| `find.caseSensitive` / `find.wholeWord` / `find.regex` | the plugin's three flags                                                                             | the plugin                             |
+| `find.patternRefused`                                  | whether the last COMMIT was refused as an invalid regular expression                                 | the store                              |
+| `find.patternUnusable`                                 | what the BAR renders: a pattern that cannot compile as typed, or the committed verdict for THIS pair | the store (derived)                    |
+| `findCommittedTerm`                                    | the term the current result set belongs to — the third fact the live/committed gap needs             | the store, written by `commitFindTerm` |
+| `find.pending`                                         | `find.term !== findCommittedTerm`: the box holds a term nobody has searched yet                      | the store (derived)                    |
+| `replaceRun`                                           | the last replace-all as ONE record — `{ count, doc }` — or `null` when none has run                  | the store                              |
+| `replaceOutcome`                                       | the outcome line derived from `replaceRun.count`, or `null`                                          | the store                              |
+| `canUndoReplaceAll`                                    | derived from `replaceRun`: the batch replaced something and `doc` is still the newest document       | the store                              |
+| `find.input`                                           | the bound `<input>` node                                                                             | the panel, via `bind:this`             |
 
 **The LIVE term and the COMMITTED term are two different values, and the gap
-between them is bounded by the debounce.** `findTerm` is whatever the box holds.
+between them is bounded by the debounce.** `find.term` is whatever the box holds.
 The COMMITTED term is whatever the plugin holds, and it only changes when
 `commitFindTerm` reaches the extension — which typing reaches through
-`applyFindTermDebounced` (`FIND_DEBOUNCE_MS`, so a large document pays one scan per
+`find.applyTermDebounced` (`FIND_DEBOUNCE_MS`, so a large document pays one scan per
 burst rather than one per keystroke). Programmatic paths commit immediately.
 
 Every counter in the bar describes the COMMITTED term's result set, not the live
@@ -50,34 +50,34 @@ one. `flushForCommand` closes the gap before any command runs, and it is the rea
 the counters and the commands can be trusted to describe the same frame.
 
 **The flush is decided by the two TERMS, not by the debounce timer.** A pending
-timer is one way to hold an uncommitted term; a programmatic `find.findTerm` write
+timer is one way to hold an uncommitted term; a programmatic `find.term` write
 arms no timer at all. A
 flush gated on `findDebounceTimer.pending` therefore did nothing for it, and
-`replaceAll()` rewrote the PREVIOUS term's matches while `findPending` had already
+`replaceAll()` rewrote the PREVIOUS term's matches while `find.pending` had already
 blanked the counter — nothing on screen disagreed with it. `flushFindTerm` fires
-whenever `findPending` is true, which is the same comparison the bar renders.
+whenever `find.pending` is true, which is the same comparison the bar renders.
 
-**`findPending` is what lets a surface SAY that, instead of lying during the gap.**
-`findTotal` mirrors the plugin, so during the debounce it still counts the previous
+**`find.pending` is what lets a surface SAY that, instead of lying during the gap.**
+`find.total` mirrors the plugin, so during the debounce it still counts the previous
 term's matches — and the counter rendered "1/12" for a query nobody had run yet. The
 store therefore records which term the result set belongs to (`findCommittedTerm`,
 written on the one successful commit path and cleared with the session) and derives
-`findPending` from it. The bar blanks its counter while pending and keeps its
+`find.pending` from it. The bar blanks its counter while pending and keeps its
 buttons live: a press FLUSHES the term before acting, so Replace and Enter are the
 one pair that is correct during the window — only the count is a claim about the
 wrong term. "Live" includes the stale count being ZERO: gating Replace on
-`findTotal === 0` disabled it for a term that does match whenever the previous term
+`find.total === 0` disabled it for a term that does match whenever the previous term
 did not, which is the same dead-button window the steppers are already exempt from.
 
-**`findIndex` is a POSITION in the result set, and the store clamps it.** The panel
-renders `findIndex + 1` against `findTotal`, so an index that names nothing renders
+**`find.index` is a POSITION in the result set, and the store clamps it.** The panel
+renders `find.index + 1` against `find.total`, so an index that names nothing renders
 `0/N` — a counter that starts at zero. The bundled extension keeps the two in step
 (`currentIndex` is null only when `results` is empty), so the clamp is the guard for
 a host extension that does not, and for an index that points past the end of the set.
 `0` is the answer when there are results, because it is the fallback the extension
 itself uses when a result set has no current index; `-1` is the answer when there
-are none. The invariant is one line: **`findTotal > 0` implies
-`0 <= findIndex < findTotal`**, and the counter is built on it. The counter's WORDS are not the store's: `findCountLabel`
+are none. The invariant is one line: **`find.total > 0` implies
+`0 <= find.index < find.total`**, and the counter is built on it. The counter's WORDS are not the store's: `find.countLabel`
 renders the numbers alone, and `FindPanel` composes the miss word from
 `names.findControls.noResults` (overridable through `EditorLabels.findControls`), so the one
 string in the bar that is not a count is reachable like every other find string.
@@ -85,7 +85,7 @@ string in the bar that is not a count is reachable like every other find string.
 **`commitFindTerm` is the one place a term reaches the extension**, and both entry
 points (typing and the regex toggle) go through it. It pre-validates the pattern,
 pushes `setSearchTerm` (and `setUseRegex` only when the flag has actually
-changed), clears `findPatternRefused` on success, and runs the post-command
+changed), clears `find.patternRefused` on success, and runs the post-command
 housekeeping. `setUseRegex` is compared against `findStorage()?.useRegex` rather
 than a memo, so there is no second copy of a boolean that must agree with the
 plugin's.
@@ -121,16 +121,16 @@ two paths are deliberately different lists:
 
 | Field                                                   | Cleared on close | Cleared on `destroy()` |
 | ------------------------------------------------------- | ---------------- | ---------------------- |
-| `findIndex`, `findTotal`, `findCommittedTerm`           | yes              | yes                    |
-| `findPatternRefused`                                    | yes              | yes                    |
+| `find.index`, `find.total`, `findCommittedTerm`         | yes              | yes                    |
+| `find.patternRefused`                                   | yes              | yes                    |
 | `replaceRun` (so `replaceOutcome`, `canUndoReplaceAll`) | yes              | yes                    |
-| `findTerm`                                              | no               | yes                    |
-| `findCaseSensitive` / `findWholeWord` / `findRegex`     | no               | yes                    |
-| `findReplaceTerm`, `findReplaceOpen`                    | no               | yes / no               |
+| `find.term`                                             | no               | yes                    |
+| `find.caseSensitive` / `find.wholeWord` / `find.regex`  | no               | yes                    |
+| `find.replaceTerm`, `find.replaceOpen`                  | no               | yes / no               |
 
 A close is a displacement: the bar can come back, so the search TERM and the three
 flags survive it — they are the plugin's own state and the plugin keeps them. A
-teardown ends the store, so it retires everything it reports. `findReplaceOpen` is
+teardown ends the store, so it retires everything it reports. `find.replaceOpen` is
 the one field neither path touches, because it is a preference about the BAR rather
 than about the session.
 
@@ -193,7 +193,7 @@ holds.
 never reached the extension, the result set is the one it was, and the sentence is
 still true of the document.
 
-**Stepping deliberately does NOT clear it.** `stepFind` moves the cursor without
+**Stepping deliberately does NOT clear it.** `find.step` moves the cursor without
 changing the document or the result set, so the sentence about the last replace-all
 is still true.
 
@@ -224,7 +224,7 @@ because the count, the document and "the affordance is live" are one fact and th
 fields held together only by their shared writer. `undo` reverts the NEWEST history
 step; after any content edit the newest step is that edit, so an Undo offered on
 the strength of the sentence alone would silently undo the user's typing and call
-it a replace-all. The affordance is therefore withdrawn by `syncFindState` on the
+it a replace-all. The affordance is therefore withdrawn by `find.sync` on the
 first transaction whose document is not `replaceRun.doc`, and re-checked inside
 `undoReplaceAll` — a dispatch can come without the panel
 the hot path is gated on, and the verb may not trust the flag it is handed.
@@ -257,24 +257,24 @@ Several paths decline to act, and every one of them says nothing.
 
 **An invalid pattern never reaches the extension.** `commitFindTerm` pre-validates
 it; on refusal it rolls the caller back (the regex toggle restores its previous
-mode), raises `findPatternRefused`, and returns `false`. The bar keeps the previous
+mode), raises `find.patternRefused`, and returns `false`. The bar keeps the previous
 highlights.
 
 **A refused regex toggle keeps its explanation.** The rollback restores the
-literal pair, which is a perfectly valid search — so `findPatternUnusable`, which
+literal pair, which is a perfectly valid search — so `find.patternUnusable`, which
 reads the LIVE pair, said nothing and the switch popped back off with no reason
-given. `toggleFindOption` records the refusal against the term AND the case flag
+given. `find.toggleOption` records the refusal against the term AND the case flag
 the pattern was compiled with (`regexToggleRefusal`) — `isInvalidRegex` reads
 both, so a term-only key left the hint standing across a case toggle that
 changed the verdict — and the render gate ORs it in, so the hint survives the
-rollback while `findPatternRefused` — a claim about the pair that now stands —
+rollback while `find.patternRefused` — a claim about the pair that now stands —
 stays retracted. It retires like every other verdict, through `refusalDescribes`:
 an input it was not about (`reconcileFindState`), a commit that succeeds, and the
 two paths that end the session whose attempt it explained (`afterClosed`,
 `destroy`).
 
 **A pattern longer than the ceiling is refused without being compiled.** Validation
-runs on the LIVE pair on every keystroke (`findPatternUnusable`), and the find box is
+runs on the LIVE pair on every keystroke (`find.patternUnusable`), and the find box is
 the one input a user can paste a megabyte into: an unbounded compile would put a
 synchronous RE2JS pass in front of every keystroke and every control the panel
 disables. `MAX_FIND_REGEX_CHARS` (`state/find.svelte.ts`) bounds it, and
@@ -282,7 +282,7 @@ disables. `MAX_FIND_REGEX_CHARS` (`state/find.svelte.ts`) bounds it, and
 the extension either. The direction is the CONSERVATIVE one `find-regex.ts`
 documents for its fallback — refused rather than searched unvalidated — and the bar says SO, in its own sentence: a pattern that is long
 is not an invalid pattern, and reporting it as one is a false claim about input
-the user can see in the box. `findPatternTooLong` is that distinction, read from
+the user can see in the box. `find.patternTooLong` is that distinction, read from
 the same gate the refusal uses, and `FindPanel` picks its sentence from it.
 
 The **compiler verdict is cached** on the `(term, mode, case)` triple it was
@@ -291,10 +291,10 @@ validates the pair it was handed, so the two calls per keystroke asked the same
 question and each paid a RE2JS compile.
 
 **The committed verdict and the rendered hint are two different questions, and
-only the second is live.** `findPatternRefused` is a statement about the pair the
+only the second is live.** `find.patternRefused` is a statement about the pair the
 last COMMIT saw, so it is up to one `FIND_DEBOUNCE_MS` behind the box — and the
 bar must not render it, because a user who types the missing paren has already
-disproved it. The panel reads `findPatternUnusable`, which is derived from the
+disproved it. The panel reads `find.patternUnusable`, which is derived from the
 LIVE pair: the pattern does not compile as typed, or the last commit was refused
 for exactly this pair (the extension-rejection arm, which a recompute would erase).
 The commands keep reading the committed verdict, which the flush refreshes before
@@ -302,7 +302,7 @@ they act.
 
 **A pattern error STANDS or is NEW — two different questions about one flag.**
 `withFindCommand` (step / replace / replace-all) refuses while an error stands
-after the flush. `toggleFindOption` (the case and whole-word toggles) refuses only
+after the flush. `find.toggleOption` (the case and whole-word toggles) refuses only
 if the flush PRODUCED a new error, because those act on a FLAG, which is valid
 input whatever the term is. One inverted boolean cannot express the difference:
 collapsing the two policies refuses a step into results the user has just fixed
@@ -339,7 +339,7 @@ owns both, for two different jobs.
 The **latch** (`createLatch()` from `state/defer.ts`) guards every exported entry
 point: the term appliers, the option toggles, the steppers, the replace verbs, the
 scroll, the open and close verbs, and every settable field. After `destroy()` they
-all refuse, so a `findInput` unmount write landing between the teardown's own
+all refuse, so a `find.input` unmount write landing between the teardown's own
 statements cannot resurrect the store.
 
 **`open()` was the one that did not, and the sentence above was the claim it
@@ -431,8 +431,8 @@ keeps the name containing the visible label (WCAG 2.5.3); the replace and undo
 verbs keep a short visible word (`replaceVisible`, `undoVisible`) beside their
 longer name (`replaceOne`, `undoReplaceAll`). A
 host that needs more than wording still renders its own teardown of `FindState`,
-which is why the gates (`findStepDisabled`, `findReplaceDisabled`,
-`findCountLabel`, …) are exposed.
+which is why the gates (`find.stepDisabled`, `find.replaceDisabled`,
+`find.countLabel`, …) are exposed.
 
 ## The panel
 
@@ -442,7 +442,7 @@ writes the live term and the replacement text; everything else it reads.
 
 **The count is ONE derivation, and the label is rendered from the STATE.**
 `countState` is `'hits' | 'miss' | 'idle' | 'error' | 'pending'`, derived from
-`findPatternUnusable`, `findPending`, `findTotal` and `findTerm`. `count` is the
+`find.patternUnusable`, `find.pending`, `find.total` and `find.term`. `count` is the
 rendered PAIR — the index and the total for `'hits'`, "No results" for a `'miss'`,
 nothing for the rest — and its `miss` flag is what the amber styling is composed
 from, so the label and the class are one read of one state.
@@ -453,12 +453,12 @@ ellipsis or localising it drops the styling with no compile error and no test
 failure. One expression for the state, one for the pair it renders.
 
 **Stepping and replacing have DIFFERENT disabled states, and the split is
-`withFindCommand`'s rule.** `findStepReason` is the ONE expression behind both the
+`withFindCommand`'s rule.** `find.stepReason` is the ONE expression behind both the
 steppers' `disabled` and the sentence a disabled stepper shows in its tip — the
 rendered pattern hint, or "there is no term at all" — so the button follows the box
 rather than the last commit, an empty query is refused without reopening the
-`findTotal` window, and a refusal is never silent. `replaceDisabled` is the count
-mirror plus that same hint. `findTotal` is 0 for the frame between a
+`find.total` window, and a refusal is never silent. `replaceDisabled` is the count
+mirror plus that same hint. `find.total` is 0 for the frame between a
 keystroke and the extension's storage read, so gating the steppers on it made
 Previous/Next dead buttons for exactly the window in which Enter and Shift+Enter still
 stepped — the asymmetry `withFindCommand`'s docstring argues against. Replacing does
@@ -466,9 +466,9 @@ need a match to act on (`replaceCurrent`) and a count to report (`replaceAll`), 
 results yet" is a real refusal there.
 
 **Whole word and regex are mutually exclusive, and the STORE owns it.** The panel
-disables Whole word in regex mode, so `toggleFindOption('regex')` retires the flag
+disables Whole word in regex mode, so `find.toggleOption('regex')` retires the flag
 when it turns regex on (dispatching `setWholeWord(false)` to the extension), and
-`toggleFindOption('word')` refuses the flag while regex is on — after the flush,
+`find.toggleOption('word')` refuses the flag while regex is on — after the flush,
 not before, so a refused toggle still validates the term the user just fixed.
 Without the pair the extension kept searching with a mode the bar could only show
 as pressed-and-unavailable, and that the user could not clear.
@@ -503,8 +503,8 @@ replace buttons omit it and the three option toggles do not.
 
 ## The replace controls' third refusal
 
-`findReplaceDisabled` has three inputs, and the third arrived with the tip that
+`find.replaceDisabled` has three inputs, and the third arrived with the tip that
 explains it: a host wired without the extension's `setReplaceTerm` command gets a
-DISABLED Replace / Replace all and `findReplaceReason`'s sentence in their tooltip.
+DISABLED Replace / Replace all and `find.replaceReason`'s sentence in their tooltip.
 Before that, `setReplaceTerm` refused the write silently while Replace kept
 inserting the extension's own term — a wrong edit rather than a missing one.

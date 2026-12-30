@@ -346,7 +346,7 @@ export const BUBBLE_CARD_ROVE_SELECTOR =
  * Is this a navigation key that a floating surface should rove on?
  *
  * ONE predicate, shared by `handleMenuKeys` below, the toolbar's own keydown
- * (`Toolbar.svelte`) and the table grid's (`tableGridKeys`, which needs its own
+ * (`Toolbar.svelte`) and the table grid's (`tableGrid.keys`, which needs its own
  * clamped grid math and so cannot call `handleMenuKeys` but must still honour
  * the same key set and the same modifier exemption).
  *

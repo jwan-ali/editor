@@ -208,7 +208,7 @@ press inside the bubble, and answer only a press the editor owns (`pressIsForEdi
   handlers run on `document`, the same node as the dialog's listener.
 - `defaultPrevented` does not either: ProseMirror prevents every Escape in the text.
 - The claim has to happen before the dialog's listener runs. A readonly editor's keydown listener
-  is on `document` and registered after it, so `mount-editor.ts` claims for it in a second,
+  is on `document` and registered after it, so `mount-listeners.ts` claims for it in a second,
   capture-phase listener.
 - The tooltip claims the press it is dismissed by, as the kit's own tooltip does, so the first
   Escape hides the tip and the next one reaches the dialog. It listens on `document`, where the
@@ -299,7 +299,7 @@ lesson.** `handleBubbleKeys` and the panel slot both open with `isTypingTarget`,
 arrows must not be hijacked inside a text field. That guard also sat ABOVE the Escape/Tab
 handling, because Escape and Tab reached it through `handleMenuKeys` rather than ahead of
 it. So Tab out of the bubble's link form (URL, display text, alt) was consumed by nothing
-at all: focus left the `role="dialog"`, the blur-close is exempted while `contextLinkOpen`
+at all: focus left the `role="dialog"`, the blur-close is exempted while `link.open`
 is true, and the bubble stayed mounted describing a selection the user had left — with no
 dismiss and no caret reclaim. The same shape hit the panel-slot link panel.
 
@@ -576,7 +576,7 @@ The client keymap also backs the toolbar's Divider (`Mod-Alt--`) and Task list
 
 **A mount that resolves `null` and the reader that claims the attribute is absent** —
 `mount-editor.ts` stamps `data-ed-editor-owner` on the editor's view DOM **best-effort**,
-and the portal Ctrl+F bridge read it back with a fails-OPEN test. The attribute can
+and the portal Ctrl+F bridge (`mount-listeners.ts`) read it back with a fails-OPEN test. The attribute can
 legitimately be absent (`CodeLanguageMenu.svelte` omits it whenever the trigger has no
 `.tiptap` ancestor), so "absent" meant "nobody's" and every mounted editor on the page
 claimed the key: two editors, two find bars. The write is best-effort and the read now fails

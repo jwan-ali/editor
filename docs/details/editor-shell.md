@@ -75,7 +75,7 @@ fans teardown out over every child it created, so Editor teardown is one call.
 
 ### The find panel's commit ordering
 
-`withFindCommand` tested `findPatternRefused` FIRST and returned, so the flush below it
+`withFindCommand` tested `find.patternRefused` FIRST and returned, so the flush below it
 never ran: Enter/Shift+Enter in the find input and both replace keys did nothing for
 the debounce window, and the corrected term was not committed either. The flush is
 now first and the post-flush read is the only check.
@@ -89,40 +89,40 @@ there would make Enter/Shift+Enter a dead key for that frame" — reintroduced o
 line earlier, for the same key.
 
 **The case/whole-word toggles must not RE-ASSERT the error, which is the half of
-that rule that reads like a contradiction.** `toggleFindOption` acts on a FLAG, and
+that rule that reads like a contradiction.** `find.toggleOption` acts on a FLAG, and
 a stale pattern error (which is about the TERM) is no reason to refuse it — hence
-`refuseIfNew` rather than `refuseIfStands`. Snapshotting `findPatternRefused`
+`refuseIfNew` rather than `refuseIfStands`. Snapshotting `find.patternRefused`
 before the flush and writing it back afterwards is the same ordering bug with
 the opposite sign: the flush validates the term, and the write-back puts `true` back
 over it. Nothing now re-asserts the pre-flush value.
 
-The mirror (`findCaseSensitive` / `findWholeWord`) is written AFTER the dispatch and
+The mirror (`find.caseSensitive` / `find.wholeWord`) is written AFTER the dispatch and
 both calls share one `try` — a throw here would escape through Svelte's dispatch with
 no status row and no log, and a mirror flipped before a failing call disagrees with
-`storage.findAndReplace` until some later transaction's `syncFindState` re-syncs it.
+`storage.findAndReplace` until some later transaction's `find.sync` re-syncs it.
 
 **The transaction-driven mirror is gated on the panel owning the slot; the COMMAND
-path is not, and the two have to be different functions.** `syncFindState` is wired to
+path is not, and the two have to be different functions.** `find.sync` is wired to
 every editor transaction, so skipping the storage read while the bar is closed is
 correct — `afterClosed` cleared the search, so there is nothing to sync. But
 `flushForCommand` and `replaceAll` read the same mirrors to decide whether a command
-has anything to act on, and reading them through the gated `syncFindState` made
-`replaceAll()` / `replaceCurrent()` refuse outright and `stepFind` blind whenever the
+has anything to act on, and reading them through the gated `find.sync` made
+`replaceAll()` / `replaceCurrent()` refuse outright and `find.step` blind whenever the
 bar was closed. So the read is split:
 `reconcileFindState()` publishes the storage unconditionally and both the command prologue
 and `afterFindCommand` call it, while the hot path keeps its gate. `flushForCommand`
 reads it UNCONDITIONALLY rather than only after a flush, because a caller that assigned
-`find.findTerm` programmatically and called `replaceAll()` with nothing pending has
+`find.term` programmatically and called `replaceAll()` with nothing pending has
 exactly as stale a mirror as one inside the debounce window.
 
 An invalid regex never reaches the extension: the bar keeps the previous highlights
-and shows an inline hint. The hint reads `findPatternUnusable`, not the committed
-`findPatternRefused`, because the box is up to one debounce ahead of the last commit
+and shows an inline hint. The hint reads `find.patternUnusable`, not the committed
+`find.patternRefused`, because the box is up to one debounce ahead of the last commit
 and a hint about a pattern the user has already fixed is a lie the same keystroke
 disproved. The hint owns its own `role="alert"` and the count live region is left
 EMPTY on a pattern error, so the message speaks once rather than twice.
 
-Typing searches through `applyFindTermDebounced` (`FIND_DEBOUNCE_MS`, so a large
+Typing searches through `find.applyTermDebounced` (`FIND_DEBOUNCE_MS`, so a large
 document pays one scan per burst, not per keystroke); programmatic paths stay
 immediate. **A debounced keystroke costs three transactions instead of one** if
 `commitFindTerm` re-pushes `setUseRegex` on every committed term even though only
@@ -169,7 +169,7 @@ Every write to `bubble.contextMenu` goes through the `setMenu` funnel:
    and never closes on a detached anchor.
 
 **There is ONE shared `LinkForm` and TWO independent render gates for it** — the
-panel slot in `Editor.svelte` and the bubble's own `contextLinkOpen` — and neither
+panel slot in `Editor.svelte` and the bubble's own `link.open` — and neither
 was aware of the other, so both could be true at once: two visible "Edit link"
 dialogs editing one URL, with the form's two drafts and two inputs
 bound twice. Whichever unmounted first wrote `null` over the survivor's node, and
@@ -177,7 +177,7 @@ bound twice. Whichever unmounted first wrote `null` over the survivor's node, an
 caret on `<body>`. This is reachable with **no document `pointerdown`**: Ctrl/Cmd+K
 over a selection, or a tap on a link while the toolbar link panel is already open.
 `panelHooks.onOpen` now closes the bubble first, and the order is load-bearing —
-`setMenu(null)` is what clears `contextLinkOpen`, so closing afterwards would put us
+`setMenu(null)` is what clears `link.open`, so closing afterwards would put us
 straight back where we started. The test asserts the INVARIANT (the bubble is gone,
 so exactly one gate is true) rather than "the panel opened", which was not what was
 broken.
@@ -193,7 +193,7 @@ down. It is reachable with no pointer at all (`openTableMenu` via `Alt+Shift+T` 
 `Shift+F10` writes a `text` target).
 
 The predicate now asks whether a subordinate form is **LIVE** —
-`(contextLinkOpen || imageAlt.open)` — which covers every target type and retires
+`(link.open || imageAlt.open)` — which covers every target type and retires
 the special case. The `image` arm had only been correct by accident: `imageAlt.open`
 cannot be true without a prior menu, which is an argument the comment never made and a
 reader could not have supplied. Two existing tests asserted the old behaviour as intent
@@ -202,8 +202,8 @@ takeover"); they were rewritten to assert the invariant, because the continuatio
 is what made the duplication look acceptable.
 
 **`LinkForm`'s `href` is a REQUIRED prop, and both callers pass a tracked
-expression.** It was `href = bubble.linkHref`, a prop DEFAULT — read once at component
-init — so the panel-slot form carried whatever `linkHref` held when it mounted while the
+expression.** It was `href = bubble.link.href`, a prop DEFAULT — read once at component
+init — so the panel-slot form carried whatever `link.href` held when it mounted while the
 bubble's form, which passes its own `liveHref` `$derived`, tracked it. Same store, same
 field, two answers, and nothing said which was which. The two render gates coincided for
 as long as the panel branch remounted per open, so nothing failed; making the prop
@@ -223,7 +223,7 @@ never lets A's tick focus or reseed B.
 
 **The shared link form takes the link form's store, not one binding per field.**
 `components/LinkForm.svelte` reads and writes the drafts, the two inputs and
-`contextLinkHasLink` on the `link` store it is given (`bubble.link`), so its two callers (`PanelSwitch` and
+`link.hasLink` on the `link` store it is given (`bubble.link`), so its two callers (`PanelSwitch` and
 `ContextBubble`) pass only what differs: `href`'s expression, `variant` and `onclose`. A new
 field is added in the store and the form, and neither caller can leave it unbound.
 
@@ -237,10 +237,10 @@ read-only outside the module, every write through the `setMenu` funnel.
 
 The two forms are their own stores, `bubble.link` and `bubble.imageAlt`. Two-way bindable flags
 keep their setters because Svelte `bind:` needs them:
-`contextLinkUrl`, `contextLinkInput`, `contextLinkText`, `contextLinkTextInput`,
-`findInput`, `tableHover`, `tableGridEl`.
+`link.url`, `link.input`, `link.text`, `link.textInput`,
+`find.input`, `tableGrid.hover`, `tableGrid.gridEl`.
 
-`findReplaceOpen` is NOT on that list, and it is the one field whose ownership needed
+`find.replaceOpen` is NOT on that list, and it is the one field whose ownership needed
 deciding rather than documenting. Its accessor once had a public setter that `FindPanel` wrote
 directly, so the store held the value while the view wrote it; the same docstring also claimed a
 reset that could not happen, because the flag outlives every mount of the panel. It is now
@@ -255,32 +255,32 @@ omitted paths are the ones that change what it describes.** Nothing cleared it w
 SEARCH changed, so search `cat` → Replace all → type one more character and the bar
 renders `role="status"` "Replaced 38 matches." directly beneath a counter that has moved to
 `3/12`. The clearing list is now every path that makes the sentence false — both replace
-verbs, `commitFindTerm`'s success tail, `toggleFindOption`, and the close/teardown pair —
-and what deliberately does **not** clear it is `stepFind`, because stepping moves the cursor
+verbs, `commitFindTerm`'s success tail, `find.toggleOption`, and the close/teardown pair —
+and what deliberately does **not** clear it is `find.step`, because stepping moves the cursor
 without changing the document or the result set, so the sentence is still true. The fence is
 `find.dom.test.ts`'s "clears the outcome when the TERM changes, and keeps it across a step",
 which asserts both halves.
 
-`tableHover` sits in the same list and IS reset on the panel's `onOpen` hook (`shell.ts`),
+`tableGrid.hover` sits in the same list and IS reset on the panel's `onOpen` hook (`shell.ts`),
 because the hover survives a close (Escape mid-hover) and the hook is what resets it on the way back
 in. Its public setter therefore has a real production writer — the shell's `null` — which is worth
 recording because `clampCell`'s docstring used to name that setter as the path that could hand it a
 non-number, when every actual reader uses the GETTER and the setter's only value is `null`.
 
 The write-protection claim is about `contextMenu`, and the list above is narrower
-than "no invariant sits behind them" makes it sound. `contextLinkOpen` and
+than "no invariant sits behind them" makes it sound. `link.open` and
 `imageAlt.open` are also settable from outside, and they are exactly the flags
 the subordination rule above is about: a stale one gates `refreshContextMenu` and arms
-the hover tracker's `isFormOpen`. `contextLinkHasLink` and `linkHref` are driven from
+the hover tracker's `isFormOpen`. `link.hasLink` and `link.href` are driven from
 `ContextBubble` for the same reason, but through the exported verb `adoptLinkMirror`
 rather than through setters — so the policy for resolving them stays in one place and
 a third writer cannot spell a different one.
 
 **BOTH mirror fields are reset by the FUNNEL, and this file said otherwise for long
 enough to be believed.** `setMenu` routes through `closeSubordinateForms`, which calls
-`adoptLinkMirror('', false)` — so it clears `linkHref` too, on every close and on
-every target replacement. The claim that it "never touches `linkHref`" appeared here and
-on the field's own docstring, and sites hand-wrote a `linkHref = …` while citing it. Those
+`adoptLinkMirror('', false)` — so it clears `link.href` too, on every close and on
+every target replacement. The claim that it "never touches `link.href`" appeared here and
+on the field's own docstring, and sites hand-wrote a `link.href = …` while citing it. Those
 clears were answering a hole rather than making a second home: the reset above reaches only
 `!menu`, `replacesTarget` and `formTakesOver`, and a non-link target opening with no prior
 bubble and no live form is none of them — so a text or table bubble could carry the previous
@@ -290,9 +290,9 @@ the field's own file are WRITERS, not clears: the mirror verb (`writeMirror`, re
 `adoptLinkMirror` and `setMirrorHref`), the anchor read (`syncHrefFromAnchor`), the form seed
 (`openLinkForm`) and the `editLink` mark re-seed.
 
-The distinction worth keeping straight is still _last-writer-wins_ (`linkHref`, re-seeded
-per open) versus _funnel-reset_ (`contextLinkHasLink`, cleared on the way out) — but only
-as an explanation for why `linkHref` is a `$state` field and not a `$derived`, which is
+The distinction worth keeping straight is still _last-writer-wins_ (`link.href`, re-seeded
+per open) versus _funnel-reset_ (`link.hasLink`, cleared on the way out) — but only
+as an explanation for why `link.href` is a `$state` field and not a `$derived`, which is
 the field's own docstring's point. A false claim in a comment is not a small thing here
 even when the code is right: this module's rule is that a docstring is a claim, and a
 reader who trusts a false one stops auditing the thing it describes.
@@ -319,7 +319,7 @@ spam that trains every reader to ignore the console, and it buries the first occ
 config mistake that caused it.
 
 **Every host callback is CONTAINED, and the containment is what decides what a failure MEANS.**
-`onchange`, `onImageFiles`, `oncontenterror`, both upload error handlers and the panel hooks all
+`onchange`, `oncontenterror`, both upload error handlers and the panel hooks all
 route through `callHostCallback`. `onready` is the member where the distinction is sharpest: the
 handoff runs at the end of `wireEditorInstance`, so a throw there is indistinguishable from a
 failed mount unless it is contained — and it used to be rethrown after a teardown, which made
@@ -394,7 +394,7 @@ fan-out is the list — `tableGrid`, `toolbar`, `bubble`, `caretTick`, `tooltip`
 `panel` — so a store added to `createEditorShellState` without its `destroy()` shows up in
 one place. Upload state is the exception: the component owns it and destroys it there. A
 store whose reset is hand-written in the fan-out rather than through its own `destroy()` —
-as `tableGrid.tableHover = null` was — has no disposer and no compile-time signal the
+as `tableGrid.hover = null` was — has no disposer and no compile-time signal the
 moment it grows a timer.
 
 **A store's `destroy()` also releases the DOM nodes its `bind:this` fields hold, and
@@ -402,9 +402,9 @@ that is a per-field list, so it has to be read off the `bind:` sites.** Svelte's
 unmount nulls a `bind:this` on the way out, so the shipped path retains nothing
 either way and this is pure insurance: a store driven with no component, as the tests do, never runs
 that teardown, and every handler on the store stays reachable.
-The fields are `contextMenuEl`, `contextLinkInput`, `contextLinkTextInput`,
-`imageAlt.input`, `tableGridEl`, `findInput`. The list must be written from the
-`bind:` sites rather than from the components: `contextLinkTextInput` is bound in two
+The fields are `contextMenuEl`, `link.input`, `link.textInput`,
+`imageAlt.input`, `tableGrid.gridEl`, `find.input`. The list must be written from the
+`bind:` sites rather than from the components: `link.textInput` is bound in two
 places (`ContextBubble.svelte` and `Editor.svelte`) and a component-derived list
 missed it. The teardown test binds each field before asserting it is null, because an
 assertion against a field nothing ever set is trivially true — that is how the
@@ -432,7 +432,7 @@ latch guard for the one reported field a caller could still write; the browser-w
 `markPlatformKnown` deliberately stays unguarded, because one destroyed toolbar must not
 veto what other editors on the page need.
 
-**The same asymmetry is why `contextLinkUrl`, `contextLinkText` and `imageAlt.alt`
+**The same asymmetry is why `link.url`, `link.text` and `imageAlt.alt`
 are in `createContextMenuState`'s teardown.** Those are user-typed DRAFTS, and a close
 must not clear them — the palette's accumulate mode depends on a draft surviving a
 re-open. A teardown ends the component that owns them, so there is nothing left to
@@ -506,17 +506,17 @@ nothing of its own — apart from the caret tick, whose latch travels with the c
 owns (see the paragraph above).
 
 **Every public accessor latches, including the bindable ones — and the one that
-did not was the one the ORDER made matter.** `set tableGridEl` wrote straight through while
-`set tableHover`, `setHover` and `clearHover` all carried `if (!latch.guard()) return`. It is
+did not was the one the ORDER made matter.** `set gridEl` wrote straight through while
+`set hover`, `setHover` and `clearHover` all carried `if (!latch.guard()) return`. It is
 the only setter a `bind:this` drives, and `destroy()` nulls the field BEFORE closing the latch
 (release first, because `clearHover` is the mechanism doing the releasing), so Svelte's unmount
 write lands in exactly that window and hands the store a DETACHED node it still believes it
-owns — which `tableGridKeys` and `focusCell` then operate on. A sibling accessor that refuses
+owns — which `tableGrid.keys` and `focusCell` then operate on. A sibling accessor that refuses
 teardown writes makes the omission visible without reading the destroy order.
 
 **And the second instance was HALF a class, in the largest store.** `context-menu.svelte.ts`
 had exactly that shape: the four `bind:this` setters carried `if (!latch.guard()) return`,
-and `contextLinkOpen`, `contextLinkUrl`, `contextLinkText`, `imageAlt.open`,
+and `link.open`, `link.url`, `link.text`, `imageAlt.open`,
 `imageAlt.alt`, `bubbleFocused`, `blockSelectionMenu`, `clearSelectionBlock` and
 `adoptLinkMirror` did not. The omission was invisible _precisely because_ its siblings
 refused — which is the whole argument, and it cuts both ways: a uniform invariant is what
@@ -567,7 +567,7 @@ matches it now, and `upload.dom.test.ts` asserts the property rather than the ab
 Two bundles of window/document listeners exist, and they are deliberately
 separate. `doc-listeners.ts` owns the editor-WIDE bundle — pointer, scroll,
 resize and focus handlers, all of them delegating to the state stores — and
-`mount-editor.ts` owns the listeners that belong to the tiptap INSTANCE:
+`mount-listeners.ts` owns the listeners that belong to the tiptap INSTANCE:
 keydown, file drag, page hide, the readonly owner-rememberers and the portal keydown. That set
 depends on the mode, so a change of mode aborts it and binds a new one.
 
@@ -667,7 +667,7 @@ field-wise. The complete list, because the rule is only useful if it is exhausti
   `repositionContextMenu` rewrites it on every capture-phase window scroll)
 - `tip` (`state/tooltip.svelte.ts`), `failedFiles` and `progress`
   (`state/upload.svelte.ts`), `live` (`state/copy-flash.svelte.ts`)
-- `tableHover` (`state/table-grid.svelte.ts`)
+- `tableGrid.hover` (`state/table-grid.svelte.ts`)
 - in `state/table-band.svelte.ts`: `handles`, `openHandle`, `openRect`, `preview`,
   `handlesTableEl`, `openTableEl`
 - in `TableGrid.svelte`: `roving` (the live-region message beside it is a plain
@@ -685,7 +685,7 @@ not have been proxied, and on plain literals for both reasons.
 
 **In practice the DOM-node fields are `$state`, not `raw`** — `openTriggerEl` /
 `openPanelEl` (`panel.svelte.ts`), `contextMenuEl` (`context-menu.svelte.ts`),
-`tableGridEl`, `findInput`, and the `bind:this` nodes in `TooltipOverlay` /
+`tableGrid.gridEl`, `find.input`, and the `bind:this` nodes in `TooltipOverlay` /
 `TableHandles`' `bubbleEl`. Svelte never proxied them, so there is no behaviour
 difference and no cost either way; the list above is the list of fields where the
 choice DOES matter, which is the sense in which it is complete.

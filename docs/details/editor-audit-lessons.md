@@ -298,7 +298,7 @@ says that having found it, a fence on that dimension still has to sample it more
 
 ## 16. A test asserting a BEHAVIOUR that two implementations share is testing the shared part
 
-The same file's `replaceAll` count was `Math.max(0, before - findTotal)` — a delta of two match
+The same file's `replaceAll` count was `Math.max(0, before - find.total)` — a delta of two match
 COUNTS, on the theory that the difference was the number of edits. It is not: the tiptap extension
 re-runs `searchDocument` over the NEW document as part of the same transaction, so a replacement
 containing the search term leaves the count unchanged. `cat` → `catalog` replaced 2 and announced
@@ -324,7 +324,7 @@ THROUGH: it sets `storage.findAndReplace.useRegex`. The bar reads that flag back
 `commitFindTerm` compares the requested mode against `findStorage()?.useRegex`, and
 `afterFindCommand` re-syncs the mirror (`reconcileFindState`) from the same storage — so a spy that only
 records leaves the extension's own state at its old value, and the post-command sync rewinds the
-bar's `findRegex` to what the spy never wrote. The toggle then reads as if it never happened, and
+bar's `find.regex` to what the spy never wrote. The toggle then reads as if it never happened, and
 the NEXT toggle computes its direction from the stale mirror. The cases whose assertions depend on
 the extension's own flag override the shared spy with one that writes through
 (`setUseRegex: (v) => { storage.useRegex = v; }`), and each carries the requirement in its own
@@ -441,7 +441,7 @@ to what the stylesheet says, not a subset of it.
 This is the same shape as §14 and §20 but on the ASSERTION rather than the code, and the pair
 together are the module's strongest claim: **a fence is evidence only in the direction it was
 written to read.** Three separate fences in this module now read a different direction than they
-did — the print list, the `tableHover` setter's delegation, and the `reportDegradation` import in
+did — the print list, the `tableGrid.hover` setter's delegation, and the `reportDegradation` import in
 `panel.svelte.ts` — and in all three cases the original direction was passing while asserting
 something narrower than intended.
 
@@ -574,7 +574,7 @@ property whose absence has an observable consequence.
 `find.svelte.ts` used `openEpoch` where its seven sibling stores use `createLatch()`. An epoch
 invalidates the tickets an outstanding continuation holds — which is what `afterOpened` needs, since
 it awaits `tick()` and then focuses. It does nothing to the METHODS: after `destroy()`,
-`applyFindTerm`, `stepFind`, `replaceAll` and the rest still ran and still reached the editor
+`find.applyTerm`, `find.step`, `replaceAll` and the rest still ran and still reached the editor
 through `findCommands()`.
 
 Invisible in-repo because of an accident of ORDER: `Editor.svelte` tears the instance down before
@@ -855,7 +855,7 @@ describes a past state must say so in the first sentence") is the fallback for a
 has to stay.
 
 The second half is cheaper and nastier: **a comment that names a RENAMED identifier cannot be read
-by any tool.** `withFindCommand` described clearing `findPatternRefused`, which is now a public
+by any tool.** `withFindCommand` described clearing `find.patternRefused`, which is now a public
 getter over `patternErrorInput` — so the sentence describes an assignment that no longer exists,
 and the name still resolves, which is what makes it survive. Renames have to grep comments, and a
 comment that names code should name something a reader can find.

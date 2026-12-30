@@ -11,7 +11,7 @@ import { readSource } from "../testing/read-source";
 
 /**
  * `TableGrid` carries real component-local logic: the two-cursor `tabindex`
- * expression (focus-only `roving` vs hover-only `tableHover`) and the memoized
+ * expression (focus-only `roving` vs hover-only `tableGrid.hover`) and the memoized
  * label table.
  *
  * The behavior under test is the contract in `docs/details/editor-tables.md`
@@ -79,7 +79,7 @@ const cell = (row: number, col: number): HTMLElement =>
 /**
  * Dispatch on the FOCUSED element, not the panel. The keydown originates on the
  * focused `<button>` and bubbles to `PanelShell`'s handler, which is what lets
- * `tableGridKeys` read the focused cell off `e.target` — a synthetic dispatch
+ * `tableGrid.keys` read the focused cell off `e.target` — a synthetic dispatch
  * on the panel root has no cell to read, so `Home`/`End` would fall back to the
  * hover row and the test would pass for the wrong reason.
  */
@@ -254,7 +254,7 @@ describe("TableGrid", () => {
     expect(cell(3, 4).classList.contains("is-on")).toBe(true);
     expect(tabStops()).toHaveLength(1);
     expect(tabStops()[0]).toBe(cell(3, 4));
-    expect(grid.tableHover).toEqual({ rows: 3, cols: 4 });
+    expect(grid.hover).toEqual({ rows: 3, cols: 4 });
   });
 
   it("focusing a cell takes the tab stop from the hover, not the other way round", async () => {
@@ -272,7 +272,7 @@ describe("TableGrid", () => {
     // `onfocus` deliberately moves BOTH cursors: the preview must not keep
     // pointing at a row the keyboard user has left, or the highlighted
     // "Insert N × M" label would disagree with the focused cell's own name.
-    expect(grid.tableHover).toEqual({ rows: 7, cols: 7 });
+    expect(grid.hover).toEqual({ rows: 7, cols: 7 });
   });
 
   it("a resting pointer does not steal the tab stop back from the focused cell", async () => {
@@ -288,7 +288,7 @@ describe("TableGrid", () => {
     expect(tabStops()).toHaveLength(1);
     expect(tabStops()[0]).toBe(cell(2, 2));
     // …while the visible preview does follow the pointer.
-    expect(grid.tableHover).toEqual({ rows: 9, cols: 1 });
+    expect(grid.hover).toEqual({ rows: 9, cols: 1 });
   });
 
   it("clears the roving cursor on blur so the tab stop falls back to the highlight", async () => {
@@ -342,14 +342,14 @@ describe("TableGrid", () => {
     // The capture-phase `onfocusout` must not fire on an intra-grid move, or every
     // arrow press would drop the roving cursor and reset the tab stop.
     const { grid } = await mountGrid();
-    expect(grid.tableHover).toBeNull();
+    expect(grid.hover).toBeNull();
     cell(1, 1).focus();
     await tick();
     cell(2, 2).focus();
     await tick();
     expect(tabStops()).toHaveLength(1);
     expect(tabStops()[0]).toBe(cell(2, 2));
-    expect(grid.tableHover).toEqual({ rows: 2, cols: 2 });
+    expect(grid.hover).toEqual({ rows: 2, cols: 2 });
   });
 
   it("arrow keys CLAMP at the edges rather than wrapping", async () => {
@@ -361,7 +361,7 @@ describe("TableGrid", () => {
     press("ArrowUp");
     press("ArrowLeft");
     await tick();
-    expect(grid.tableHover).toEqual({ rows: 1, cols: 1 });
+    expect(grid.hover).toEqual({ rows: 1, cols: 1 });
     expect(document.activeElement).toBe(cell(1, 1));
 
     cell(TABLE_GRID_SIZE, TABLE_GRID_SIZE).focus();
@@ -369,7 +369,7 @@ describe("TableGrid", () => {
     press("ArrowDown");
     press("ArrowRight");
     await tick();
-    expect(grid.tableHover).toEqual({ rows: TABLE_GRID_SIZE, cols: TABLE_GRID_SIZE });
+    expect(grid.hover).toEqual({ rows: TABLE_GRID_SIZE, cols: TABLE_GRID_SIZE });
   });
 
   it("Home/End follow the focused row, not the hover preview", async () => {
@@ -382,11 +382,11 @@ describe("TableGrid", () => {
     await tick();
     press("End");
     await tick();
-    expect(grid.tableHover).toEqual({ rows: 2, cols: TABLE_GRID_SIZE });
+    expect(grid.hover).toEqual({ rows: 2, cols: TABLE_GRID_SIZE });
     expect(document.activeElement).toBe(cell(2, TABLE_GRID_SIZE));
     press("Home");
     await tick();
-    expect(grid.tableHover).toEqual({ rows: 2, cols: 1 });
+    expect(grid.hover).toEqual({ rows: 2, cols: 1 });
   });
 
   it("a modified navigation key is left to the browser", async () => {
@@ -396,7 +396,7 @@ describe("TableGrid", () => {
     const e = press("ArrowDown", { metaKey: true });
     await tick();
     expect(e.defaultPrevented).toBe(false);
-    expect(grid.tableHover).toEqual({ rows: 3, cols: 3 });
+    expect(grid.hover).toEqual({ rows: 3, cols: 3 });
   });
 
   it("clicking a cell inserts that size and closes the panel", async () => {
@@ -412,12 +412,12 @@ describe("TableGrid", () => {
   });
 
   it("inserts the cell the click came from, not the one the pointer is resting on", async () => {
-    // The two-cursor rule the module states — and the one `tableGridKeys`'s
+    // The two-cursor rule the module states — and the one `tableGrid.keys`'s
     // Home/End already honours by reading the FOCUSED row: the insert reads
-    // the CLICKED cell, not the shared `tableHover`, which is the pointer's
+    // the CLICKED cell, not the shared `tableGrid.hover`, which is the pointer's
     // value.
     //
-    // `tableGridKeys` delegates Enter/Space to NATIVE button activation, and
+    // `tableGrid.keys` delegates Enter/Space to NATIVE button activation, and
     // jsdom does not synthesise a click from a keypress on a `<button>`, so the
     // click is dispatched on the focused cell here — the state delegation
     // produces, and the state under test.
@@ -427,7 +427,7 @@ describe("TableGrid", () => {
     // Pointer wanders off the focused cell.
     cell(7, 1).dispatchEvent(new MouseEvent("mouseenter"));
     await tick();
-    expect(grid.tableHover).toEqual({ rows: 7, cols: 1 });
+    expect(grid.hover).toEqual({ rows: 7, cols: 1 });
     // The activation a native Enter produces: a click on the FOCUSED cell.
     cell(1, 1).click();
     await tick();
@@ -458,7 +458,7 @@ describe("TableGrid", () => {
 /**
  * The pointer arm must use `setHover`, like the focus arm two lines below it.
  *
- * `setHover`'s compare exists because `tableHover` is `$state.raw`: replacing
+ * `setHover`'s compare exists because `tableGrid.hover` is `$state.raw`: replacing
  * the object with an EQUAL one still invalidates, and the template reads it
  * four times per cell across 100 cells. `onfocus` has to re-enter the guard;
  * `mouseenter` has no such reason, so a pointer that leaves and re-enters the
@@ -523,10 +523,8 @@ describe("the pointer arm goes through setHover", () => {
     // Comments stripped, so prose about the setter is not the construct.
     const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "");
     // The exported SETTER is the hazard: it bypasses the compare. Reading
-    // `grid.tableHover` (the getter) is fine, so only assignments count.
-    expect(code, "no component assigns grid.tableHover directly").not.toMatch(
-      /grid\.tableHover\s*=(?!=)/,
-    );
+    // `grid.hover` (the getter) is fine, so only assignments count.
+    expect(code, "no component assigns grid.hover directly").not.toMatch(/grid\.hover\s*=(?!=)/);
     expect(code, "the hover path uses setHover").toMatch(/grid\.setHover\(\s*rows,\s*cols\s*\)/);
   });
 
@@ -534,7 +532,7 @@ describe("the pointer arm goes through setHover", () => {
     const { grid } = await mountGrid();
     cell(3, 3).dispatchEvent(new MouseEvent("mouseenter"));
     await tick();
-    const first = grid.tableHover;
+    const first = grid.hover;
     expect(first).toEqual({ rows: 3, cols: 3 });
 
     // Leave (over the label strip) and come back to the same cell.
@@ -544,6 +542,6 @@ describe("the pointer arm goes through setHover", () => {
     // `setHover`'s compare means the object is IDENTICAL, so the 100 cells
     // that read it are not invalidated. Identity is the observable proxy for
     // "nothing re-rendered", because `$state.raw` compares with `===`.
-    expect(grid.tableHover, "the very same object — no re-invalidation").toBe(first);
+    expect(grid.hover, "the very same object — no re-invalidation").toBe(first);
   });
 });

@@ -161,7 +161,7 @@ leaving space beside the grid.
 
 Tab from a cell advances into the typed size form. Closing the panel on that Tab
 made the form unreachable from the keyboard: focus-on-open lands on cell (1,1),
-the form follows the grid in DOM order, and `tableGridKeys` returned early for
+the form follows the grid in DOM order, and `tableGrid.keys` returned early for
 fields only. Anywhere else in the panel Tab is the shared dismissal — the fields
 return early, so the submit button is the last stop and closes the slot.
 
@@ -871,7 +871,7 @@ buttons (not `grid`/`gridcell` — the role hid button semantics, and the flat-l
 **The grid keeps TWO cursors, and so does the INSERT.** `insertTableFromGrid` takes the cell
 the click came from rather than reading the shared pointer preview. Enter/Space is delegated
 to native button activation, so a keyboard user's click lands on the FOCUSED button — reading
-`tableHover` inserted whatever the resting pointer was over, which is the exact failure the
+`tableGrid.hover` inserted whatever the resting pointer was over, which is the exact failure the
 Home/End rule exists to prevent, and preferring the component's `roving` cursor instead
 would break the mirror case (a mouse click after the pointer roamed). The event's own cell is
 the only input that is right for both.
@@ -882,7 +882,7 @@ cell click and the typed submit) announce `messages.actionFailed` on `false`. It
 return nothing, so a press with no live editor — or a readonly document — cleared the
 preview, left the panel open and said nothing at all.
 
-`Home`/`End` reads the keyboard cursor: `tableHover` is a preview written by `onmouseenter`
+`Home`/`End` reads the keyboard cursor: `tableGrid.hover` is a preview written by `onmouseenter`
 with no focus involved, and the roving `tabindex` is driven from `TableGrid.svelte`'s own
 focus-only `roving` field. Driving either from the hover let a resting pointer move the tab
 stop out from under the focused cell (`Shift+Tab` then left the grid) and send `End` to a row
@@ -902,8 +902,8 @@ the region cannot name different sizes. That sentence is the cell's own `aria-la
 `TABLE_GRID_LABELS`, not a second template literal — one wording, one edit.
 
 **Leaving the grid clears BOTH pointer-owned pieces of state, and the visual half was missing.**
-`onmouseleave` cleared the region only, so `tableHover` — the lit cells, the visible "Insert 7 ×
-2 table" strip, and the tab stop that prefers `roving ?? tableHover` — outlived the pointer: the
+`onmouseleave` cleared the region only, so `tableGrid.hover` — the lit cells, the visible "Insert 7 ×
+2 table" strip, and the tab stop that prefers `roving ?? tableGrid.hover` — outlived the pointer: the
 strip contradicted the typed form's `Insert 3 × 3` button, and `Shift+Tab` re-entered the grid on
 a cell nothing pointed at. `clearHover()` is the store's own verb for that polarity
 (`TableHandles.setPreview` states it: a `null` cursor means "nothing is hovered", and the honest
@@ -924,10 +924,10 @@ on: `TableGrid.svelte` renders exactly one `LiveRegion`, and what it excludes is
 being empty, not the region being absent.
 
 **The preview and the tab stop are read once per ROW, not once per cell.** The highlight is
-`r < tableHover.rows` hoisted into two `{const}`s on each of the ten row blocks, and the tab
-stop is one flat cell index (`(rows - 1) * 10 + (cols - 1)`) derived from `roving ?? tableHover`
+`r < tableGrid.hover.rows` hoisted into two `{const}`s on each of the ten row blocks, and the tab
+stop is one flat cell index (`(rows - 1) * 10 + (cols - 1)`) derived from `roving ?? tableGrid.hover`
 and split into a row and a column `{const}` per row — so a cell compares two plain numbers to
-decide `tabindex`. Reading `tableHover` (and, before the hoist, `activeCellIndex`, which folds it
+decide `tabindex`. Reading `tableGrid.hover` (and, before the hoist, `activeCellIndex`, which folds it
 in) in each cell's `highlighted`/`isActive`/`tabindex` expression cost roughly 800 reads of a
 `$state.raw` signal per pointer move; the two cursors, the highlight and the tab-stop rule are
 otherwise unchanged.
@@ -945,7 +945,7 @@ rectangle left one panel showing two sizes with nothing saying which one the but
 7×2, press Insert, get 3×3. Each affordance now describes itself and neither can contradict the
 other.
 
-`tableGridKeys` returns early on an `INPUT`/`TEXTAREA`/`SELECT` target — a field owns its arrows
+`tableGrid.keys` returns early on an `INPUT`/`TEXTAREA`/`SELECT` target — a field owns its arrows
 (the caret), Enter (its form) and Tab (leaving it) — while Escape still belongs to the panel.
 Values clamp to `1 … TABLE_GRID_SIZE`, and an empty field means 1, not 0. The fields are typed
 `number | null` because that is what `bind:value` on a number input produces for the empty case.
@@ -965,8 +965,8 @@ unfinite preview row became a `[data-row="NaN"]` selector that matched nothing.
 
 **The store's latch guards EVERY exported writer, not only the mutating one.**
 `state/table-grid.svelte.ts` holds a `createLatch()` and every entry point it returns
-refuses after teardown: `setHover`, `clearHover`, `insertTableFromGrid`, `tableGridKeys`
-and the `set tableGridEl` setter. The one that matters most is `insertTableFromGrid`: it is
+refuses after teardown: `setHover`, `clearHover`, `insertTableFromGrid`, `tableGrid.keys`
+and the `set gridEl` setter. The one that matters most is `insertTableFromGrid`: it is
 the only editor-MUTATING call in the state layer, so it dispatches through
 `withEditor(…, { mutating: true })` rather than running
 `focusedChain(editor).insertTable(...)` directly. Both refusals then land on the same `false`
@@ -981,7 +981,7 @@ ordinary.
 run while the store is still live. `surface.dom.test.ts` fences the SHAPE of the guard,
 because a behavioural test would have to win a race to observe it.
 
-**The `set tableHover` setter routes through the two verbs rather than assigning.**
+**The `set hover` setter routes through the two verbs rather than assigning.**
 The equality compare is part of the value, not part of the writer: `$state.raw` compares
 with `===`, so a direct assignment accepts an equal-valued replacement and still
 invalidates the signal, re-evaluating `highlighted`/`isActive`/`tabindex` across all 100

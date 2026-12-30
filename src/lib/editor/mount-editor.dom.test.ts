@@ -87,7 +87,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     refreshContextMenu: vi.fn(),
     blockSelectionMenu: vi.fn(),
     clearSelectionBlock: vi.fn(),
-    link: { contextLinkOpen: false },
+    link: { open: false },
     imageAlt: { open: false },
     close: vi.fn(),
     dropDocument: vi.fn(),
@@ -1154,7 +1154,7 @@ describe("wireEditorInstance", () => {
     const toolbar = deps.toolbar as unknown as { refreshToolbar: ReturnType<typeof vi.fn> };
     const ctx = deps.bubble as unknown as { refreshContextMenu: ReturnType<typeof vi.fn> };
     // The shared scheduler — not the states' own deferreds — owns both paths.
-    expect(transactionHandlers).toHaveLength(2); // scheduleUiRefresh + find.syncFindState
+    expect(transactionHandlers).toHaveLength(2); // scheduleUiRefresh + find.sync
     expect(selectionHandlers).toHaveLength(1); // merged suppression reset + scheduleUiRefresh
     ctx.refreshContextMenu.mockClear();
     for (const h of [...transactionHandlers.slice(0, 1), ...selectionHandlers.slice(0, 1)]) h();

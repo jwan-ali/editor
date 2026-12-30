@@ -81,8 +81,8 @@
 	// STORE gate (`applyLink` → `safeHrefOrNull`), so a `file:` destination can
 	// still be saved while the open action refuses it. See
 	// docs/details/editor-urls-and-content.md.
-	const typed = $derived(link.contextLinkUrl.trim() !== '');
-	const openHref = $derived(safeRenderableHrefOrNull(link.contextLinkUrl));
+	const typed = $derived(link.url.trim() !== '');
+	const openHref = $derived(safeRenderableHrefOrNull(link.url));
 	const canOpen = $derived(openHref !== null);
 	// The SAME two-step gate, for the "test the current link" anchor: the open
 	// action and the field cannot show two spellings of one link.
@@ -121,8 +121,8 @@
 			actionError = messages.linkRemoveFailed;
 			return;
 		}
-		link.contextLinkUrl = '';
-		link.contextLinkText = '';
+		link.url = '';
+		link.text = '';
 		onclose();
 	}
 
@@ -135,7 +135,7 @@
 		if (typed && !canOpen) return messages.linkSchemeBlocked;
 		// Empty URL clears an existing link; with no link to clear it is a
 		// missing input, not a remove — keep the form open.
-		if (!typed && !link.contextLinkHasLink) return messages.linkUrlRequired;
+		if (!typed && !link.hasLink) return messages.linkUrlRequired;
 		return null;
 	}
 
@@ -146,12 +146,12 @@
 		const invalid = fieldError();
 		if (invalid) {
 			linkError = invalid;
-			link.contextLinkInput?.focus();
+			link.input?.focus();
 			return;
 		}
 		linkError = null;
 		const result = withEditor(
-			(editor) => applyLink(editor, link.contextLinkUrl, link.contextLinkText),
+			(editor) => applyLink(editor, link.url, link.text),
 			{ mutating: true }
 		);
 		if (result === false || result === 'failed') {
@@ -160,8 +160,8 @@
 			actionError = messages.linkApplyFailed;
 			return;
 		}
-		link.contextLinkUrl = '';
-		link.contextLinkText = '';
+		link.url = '';
+		link.text = '';
 		onclose();
 	}
 
@@ -171,7 +171,7 @@
 	// would walk the document and land outside a shadow root, so `openInNewTab`
 	// takes its own safe path instead.
 	function formMount(): HTMLElement | DocumentFragment | null {
-		const el: Element | null = link.contextLinkInput ?? link.contextLinkTextInput;
+		const el: Element | null = link.input ?? link.textInput;
 		if (!el) return null;
 		return lastResortMount(mountFromElement(el));
 	}
@@ -194,12 +194,12 @@
 		<TextField
 			id={textId}
 			label={controls.textLabel}
-			bind:input={link.contextLinkTextInput}
-			value={link.contextLinkText}
+			bind:input={link.textInput}
+			value={link.text}
 			placeholder={controls.textPlaceholder}
 			attrs={PLAIN_TEXT_INPUT_ATTRS}
 			oninput={(value) => {
-				link.contextLinkText = value;
+				link.text = value;
 				// NOT the URL error: this field cannot make a blocked URL valid.
 				clearActionError();
 			}}
@@ -207,15 +207,15 @@
 		<TextField
 			id={urlId}
 			label={controls.urlLabel}
-			bind:input={link.contextLinkInput}
-			value={link.contextLinkUrl}
+			bind:input={link.input}
+			value={link.url}
 			inputmode="url"
 			placeholder={controls.urlPlaceholder}
 			invalid={!!linkError}
 			describedBy={linkError ? errId : undefined}
 			attrs={PLAIN_TEXT_INPUT_ATTRS}
 			oninput={(value) => {
-				link.contextLinkUrl = value;
+				link.url = value;
 				clearUrlError(value);
 			}}
 		/>
@@ -263,7 +263,7 @@
 				<ExternalLink class="ed-ic" aria-hidden="true"></ExternalLink>
 			</a>
 		{/if}
-		{#if link.contextLinkHasLink}
+		{#if link.hasLink}
 			{const removeLabel = $derived(controls.remove)}
 			<Button
 				type="button"

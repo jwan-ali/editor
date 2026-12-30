@@ -196,7 +196,7 @@ function wireEditorEvents(deps: EditorInstanceDeps, editor: Editor): () => void 
   });
   // blur keeps the immediate read — it can fire without a transaction.
   editor.on("transaction", () => {
-    if (!deps.getReadonly()) find.syncFindState();
+    if (!deps.getReadonly()) find.sync();
   });
   editor.on("blur", ({ event }) => {
     if (deps.getReadonly()) return;
@@ -218,7 +218,7 @@ function wireEditorEvents(deps: EditorInstanceDeps, editor: Editor): () => void 
     // preventDefault'd by the bubble, so focus should never leave.
     if (
       isPaletteMenu(panel.openMenu) ||
-      bubble.link.contextLinkOpen ||
+      bubble.link.open ||
       bubble.imageAlt.open ||
       bubble.shouldKeepOpenOnBlur
     )

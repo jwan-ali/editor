@@ -271,8 +271,8 @@ describe("LinkForm", () => {
     });
     unsubscribes.push(() => bubble.destroy());
     bubble.link.adoptLinkMirror(url, hasLink);
-    bubble.link.contextLinkUrl = url;
-    bubble.link.contextLinkText = "Page";
+    bubble.link.url = url;
+    bubble.link.text = "Page";
     return bubble;
   }
 

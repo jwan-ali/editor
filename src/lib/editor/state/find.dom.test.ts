@@ -53,7 +53,7 @@ function flushFrames() {
  * **The commands WRITE THROUGH, the way the extension's do.** `setUseRegex` and
  * its siblings flip a flag on the extension's own storage, and `onTransaction`
  * copies it back out — so a stub that only records the call leaves the storage
- * stale, and the next `syncFindState` rewinds the toggled state. One case
+ * stale, and the next `find.sync` rewinds the toggled state. One case
  * hand-rolled a mutable storage and a write-through `setUseRegex` to get that
  * right, which is a second spelling of the extension's behaviour; the default
  * here is the one place it is written down.
@@ -112,10 +112,10 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.findInput = document.createElement("input");
-    expect(s.findInput).not.toBeNull();
+    s.input = document.createElement("input");
+    expect(s.input).not.toBeNull();
     s.destroy();
-    expect(s.findInput).toBeNull();
+    expect(s.input).toBeNull();
     // Teardown stays idempotent: the shell can fan destroy out more than once
     // (a remount racing an unmount), and the second pass must not throw.
     expect(() => s.destroy()).not.toThrow();
@@ -142,9 +142,9 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.findTerm = "needle";
+    s.term = "needle";
     s.setReplaceTerm("replacement");
-    s.syncFindState();
+    s.sync();
 
     s.destroy();
 
@@ -169,43 +169,43 @@ describe("find state", () => {
     for (const name of commands) cmds[name]!.mockClear();
 
     // The methods.
-    s.applyFindTerm();
-    s.applyFindTermDebounced();
+    s.applyTerm();
+    s.applyTermDebounced();
     s.setReplaceTerm("other");
-    s.toggleFindOption("case");
-    s.stepFind(1);
+    s.toggleOption("case");
+    s.step(1);
     s.replaceCurrent();
     s.replaceAll();
     s.undoReplaceAll();
     s.clearSearch();
     s.scrollToCurrentMatch();
-    s.syncFindState();
+    s.sync();
     // …and the accessors, because a component unmounting writes through these
-    // last and `findInput` is a retained DOM node.
-    s.findTerm = "later";
+    // last and `find.input` is a retained DOM node.
+    s.term = "later";
     s.setReplaceTerm("later");
-    s.findInput = document.createElement("input");
+    s.input = document.createElement("input");
 
     for (const name of commands) {
       expect(cmds[name], `${name} must not run after destroy`).not.toHaveBeenCalled();
     }
-    expect(s.findInput, "no retained node after destroy").toBeNull();
+    expect(s.input, "no retained node after destroy").toBeNull();
 
     // And the reported session state is released, so a store that outlived its
     // component cannot render a match count for a bar that cannot be reopened.
     // `upload.svelte.ts` and `copy-flash.svelte.ts` both release theirs for the
     // same reason; find is the third store that reports one.
-    expect(s.findTerm).toBe("");
-    expect(s.findReplaceTerm).toBe("");
+    expect(s.term).toBe("");
+    expect(s.replaceTerm).toBe("");
     // `-1` and not `0`: the index is the position of the CURRENT match, and
-    // there is none. The panel renders `findIndex + 1` against `findTotal`,
+    // there is none. The panel renders `find.index + 1` against `find.total`,
     // so a `0` with no results would be a counter starting at one for
     // nothing.
-    expect(s.findIndex).toBe(-1);
-    expect(s.findTotal).toBe(0);
-    expect(s.findCaseSensitive).toBe(false);
-    expect(s.findRegex).toBe(false);
-    expect(s.findPatternRefused).toBe(false);
+    expect(s.index).toBe(-1);
+    expect(s.total).toBe(0);
+    expect(s.caseSensitive).toBe(false);
+    expect(s.regex).toBe(false);
+    expect(s.patternRefused).toBe(false);
   });
 
   it("the close hook refuses after destroy, so teardown schedules no caret reclaim", async () => {
@@ -288,12 +288,12 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.syncFindState();
-    expect(s.findTotal).toBe(3);
-    expect(s.findIndex).toBe(2);
-    expect(s.findCaseSensitive).toBe(true);
-    expect(s.findRegex).toBe(true);
-    expect(s.findWholeWord).toBe(false);
+    s.sync();
+    expect(s.total).toBe(3);
+    expect(s.index).toBe(2);
+    expect(s.caseSensitive).toBe(true);
+    expect(s.regex).toBe(true);
+    expect(s.wholeWord).toBe(false);
   });
 
   it("syncFindState defaults currentIndex to -1 when missing", () => {
@@ -304,13 +304,13 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.syncFindState();
-    expect(s.findIndex).toBe(-1);
+    s.sync();
+    expect(s.index).toBe(-1);
   });
 
   it("clamps the index to a real match when the extension reports results but no current one", () => {
-    // THE DEFECT THIS GUARDS: the panel renders `findIndex + 1` against
-    // `findTotal`, so a `-1` with results present renders `0/N` — a counter
+    // THE DEFECT THIS GUARDS: the panel renders `find.index + 1` against
+    // `find.total`, so a `-1` with results present renders `0/N` — a counter
     // that starts at zero. The bundled extension keeps the two in step
     // (`currentIndex` is null only when `results` is empty), so this is the
     // guard for a host extension that does not.
@@ -334,9 +334,9 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.syncFindState();
-    expect(s.findTotal).toBe(2);
-    expect(s.findIndex).toBe(0);
+    s.sync();
+    expect(s.total).toBe(2);
+    expect(s.index).toBe(0);
   });
 
   it("clamps an index that points past the end of the result set", () => {
@@ -355,9 +355,9 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.syncFindState();
-    expect(s.findTotal).toBe(1);
-    expect(s.findIndex).toBe(0);
+    s.sync();
+    expect(s.total).toBe(1);
+    expect(s.index).toBe(0);
   });
 
   it("syncFindState is no-op without editor or storage", () => {
@@ -367,7 +367,7 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    expect(() => s1.syncFindState()).not.toThrow();
+    expect(() => s1.sync()).not.toThrow();
     const ed = mockEditor(undefined);
     (ed as unknown as { storage: unknown }).storage = {};
     const s2 = createFindState({
@@ -376,7 +376,7 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    expect(() => s2.syncFindState()).not.toThrow();
+    expect(() => s2.sync()).not.toThrow();
   });
 
   it("toggleFindOption flips case and calls command", () => {
@@ -391,7 +391,7 @@ describe("find state", () => {
       getContainerEl: makeContainer,
       getReadonly: () => false,
     });
-    s.toggleFindOption("case");
+    s.toggleOption("case");
     expect(setCaseSensitive).toHaveBeenCalledWith(true);
   });
 
@@ -408,9 +408,9 @@ describe("find state", () => {
       getContainerEl: makeContainer,
       getReadonly: () => false,
     });
-    s.stepFind(1);
+    s.step(1);
     expect(goToNextResult).toHaveBeenCalled();
-    s.stepFind(-1);
+    s.step(-1);
     expect(goToPreviousResult).toHaveBeenCalled();
   });
 
@@ -426,7 +426,7 @@ describe("find state", () => {
       getContainerEl: makeContainer,
       getReadonly: () => false,
     });
-    s.syncFindState();
+    s.sync();
     s.replaceCurrent();
     expect(replace).not.toHaveBeenCalled();
   });
@@ -446,7 +446,7 @@ describe("find state", () => {
 
   it("clearSearch retires the reported state too, not only the extension search", () => {
     // The exported verb serves a host rendering its own match list. Clearing
-    // the extension's search while `findTotal` / `findIndex` / `replaceOutcome`
+    // the extension's search while `find.total` / `find.index` / `replaceOutcome`
     // kept describing it left that host showing "1/12" and an Undo offer for a
     // search that no longer existed — the close path reset them by hand, which
     // a host had no way to copy.
@@ -475,17 +475,17 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.findTerm = "cat";
-    s.applyFindTerm();
-    expect(s.findTotal, "the committed term reports its matches").toBe(3);
+    s.term = "cat";
+    s.applyTerm();
+    expect(s.total, "the committed term reports its matches").toBe(3);
     s.setReplaceTerm("dog");
     s.replaceAll();
-    expect(s.findTotal, "the remaining match is reported").toBe(1);
+    expect(s.total, "the remaining match is reported").toBe(1);
     expect(s.replaceOutcome, "and the outcome with it").toBeTruthy();
 
     s.clearSearch();
-    expect(s.findTotal).toBe(0);
-    expect(s.findIndex).toBe(-1);
+    expect(s.total).toBe(0);
+    expect(s.index).toBe(-1);
     expect(s.replaceOutcome, "no Undo offer for a retired search").toBe(null);
     s.destroy();
   });
@@ -647,7 +647,7 @@ describe("find state", () => {
   it("invalid regex never reaches the extension and flags the bar", () => {
     const setSearchTerm = vi.fn();
     // Mutable storage: the real extension flips its flags on set*, so the
-    // mock mirrors that or syncFindState would rewind the toggled state —
+    // mock mirrors that or find.sync would rewind the toggled state —
     // which `mockEditor`'s write-through commands now do by default.
     const storage = {
       currentIndex: 0,
@@ -663,17 +663,17 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.toggleFindOption("regex");
-    expect(s.findRegex).toBe(true);
-    s.findTerm = "(unclosed";
-    s.applyFindTerm();
+    s.toggleOption("regex");
+    expect(s.regex).toBe(true);
+    s.term = "(unclosed";
+    s.applyTerm();
     expect(setSearchTerm).not.toHaveBeenCalled();
-    expect(s.findPatternRefused).toBe(true);
+    expect(s.patternRefused).toBe(true);
     // A fixed pattern clears the flag and searches.
-    s.findTerm = "(closed)";
-    s.applyFindTerm();
+    s.term = "(closed)";
+    s.applyTerm();
     expect(setSearchTerm).toHaveBeenCalledTimes(1);
-    expect(s.findPatternRefused).toBe(false);
+    expect(s.patternRefused).toBe(false);
     s.destroy();
   });
 
@@ -736,10 +736,10 @@ describe("find state", () => {
     });
     // A pending debounced term is what makes the flush do work; with nothing
     // armed the whole question is vacuous.
-    s.findTerm = "gamma";
-    s.applyFindTermDebounced();
+    s.term = "gamma";
+    s.applyTermDebounced();
     expect(generation).toBe(0);
-    s.stepFind(1);
+    s.step(1);
     s.replaceCurrent();
     s.replaceAll();
     // Every one of them ran against generation 1 — the term the flush pushed
@@ -752,10 +752,10 @@ describe("find state", () => {
 
   it("commits a PROGRAMMATIC term before a command acts on the result set", () => {
     // A caller other than the bar's input
-    // assigns `findTerm` and then calls a command. The setter arms no
+    // assigns `find.term` and then calls a command. The setter arms no
     // debounce, so a flush gated on `findDebounceTimer.pending` did nothing
     // and `replaceAll` rewrote the PREVIOUS term's matches — with the counter
-    // already blanked by `findPending`, so nothing on screen disagreed.
+    // already blanked by `find.pending`, so nothing on screen disagreed.
     //
     // Asserted through the extension's own storage, which is what the command
     // reads: without the fix `termSeen` is `''` while the box says `needle`.
@@ -776,11 +776,11 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.findTerm = "needle";
-    expect(s.findPending, "the box holds a term nobody committed").toBe(true);
+    s.term = "needle";
+    expect(s.pending, "the box holds a term nobody committed").toBe(true);
     s.replaceAll();
     expect(termSeen, "the command ran against the flushed term").toBe("needle");
-    expect(s.findPending).toBe(false);
+    expect(s.pending).toBe(false);
     s.destroy();
   });
 
@@ -826,17 +826,17 @@ describe("find state", () => {
       getContainerEl: makeContainer,
       getReadonly: () => false,
     });
-    s.findTerm = "gamma";
-    s.applyFindTermDebounced();
-    s.toggleFindOption("case");
+    s.term = "gamma";
+    s.applyTermDebounced();
+    s.toggleOption("case");
     expect(ranAt.case).toBe(1);
-    s.toggleFindOption("word");
+    s.toggleOption("word");
     expect(ranAt.word).toBe(1);
     s.destroy();
   });
 
   it("stepFind is not gated on the match count, replace is", () => {
-    // The mirror `findTotal` is 0 until the pending term is flushed and the
+    // The mirror `find.total` is 0 until the pending term is flushed and the
     // extension's storage is read. Enter/Shift+Enter must still reach the
     // extension through that window (otherwise the keys read as dead for a
     // frame after every keystroke); Replace has nothing to act on with an
@@ -851,7 +851,7 @@ describe("find state", () => {
       wholeWord: false,
       useRegex: false,
     };
-    // Never synced by hand: findTotal is 0 going in and stays 0 after the
+    // Never synced by hand: find.total is 0 going in and stays 0 after the
     // flush reads this empty result set.
     const ed = mockEditor(storage, { goToNextResult, replace, replaceAll });
     const s = createFindState({
@@ -860,8 +860,8 @@ describe("find state", () => {
       getContainerEl: makeContainer,
       getReadonly: () => false,
     });
-    s.stepFind(1);
-    expect(s.findTotal).toBe(0);
+    s.step(1);
+    expect(s.total).toBe(0);
     expect(goToNextResult).toHaveBeenCalledTimes(1);
     s.replaceCurrent();
     s.replaceAll();
@@ -874,7 +874,7 @@ describe("find state", () => {
     // The draft and the replace FOLD are one class of state — a preference
     // about the BAR rather than about the search session — and they used to be
     // reset on different schedules: `afterClosed` cleared the draft while
-    // deliberately keeping `findReplaceOpen`, so a reopened bar arrived
+    // deliberately keeping `find.replaceOpen`, so a reopened bar arrived
     // UNFOLDED with an EMPTY field, which is the shape that made the fold
     // recall a preference the draft had forgotten.
     //
@@ -913,7 +913,7 @@ describe("find state", () => {
     // the path Escape and the ✕ button take rather than a direct call.
     panel.setPanelHooks(s.panelHooks);
     s.setReplaceTerm("draft replacement");
-    expect(s.findReplaceTerm).toBe("draft replacement");
+    expect(s.replaceTerm).toBe("draft replacement");
     expect(storage.replaceTerm, "the term is pushed on write").toBe("draft replacement");
 
     // Close the way the panel hook does — the same path Escape and the ✕
@@ -921,24 +921,24 @@ describe("find state", () => {
     panel.openMenuForced("find", null);
     panel.closeMenu();
     expect(panel.openMenu, "the bar is closed").toBeNull();
-    expect(s.findReplaceTerm, "the draft survives the close").toBe("draft replacement");
+    expect(s.replaceTerm, "the draft survives the close").toBe("draft replacement");
 
     // Simulate the extension starting again with nothing: the reopen has to
     // put the draft back, or Replace would use a term the user cannot see.
     storage.replaceTerm = "";
     panel.openMenuForced("find", null);
     await new Promise((r) => setTimeout(r, 0));
-    expect(s.findReplaceTerm).toBe("draft replacement");
+    expect(s.replaceTerm).toBe("draft replacement");
     expect(storage.replaceTerm, "reopening re-pushes the draft").toBe("draft replacement");
     s.destroy();
   });
 
   it("replace/step run with the find bar CLOSED, off the extension storage", () => {
     // The mirrors must not depend on the bar being open.
-    // `syncFindState` is gated on the panel owning the slot (a correct
+    // `find.sync` is gated on the panel owning the slot (a correct
     // HOT-PATH guard — it runs on every transaction), and every command read
     // the mirrors through it, so `afterClosed`'s zeroing made
-    // `replaceAll()`/`replaceCurrent()` refuse outright and `stepFind` blind.
+    // `replaceAll()`/`replaceCurrent()` refuse outright and `find.step` blind.
     //
     // So the command path reads the extension's storage UNCONDITIONALLY, which
     // is the only place that can answer "does this term have matches right now".
@@ -972,11 +972,11 @@ describe("find state", () => {
     });
     // Nothing is open, and the transaction-driven mirror has never run: the
     // mirrors are exactly what `afterClosed` left behind.
-    s.syncFindState();
+    s.sync();
     expect(panel.openMenu).toBeNull();
-    expect(s.findTotal).toBe(0);
+    expect(s.total).toBe(0);
     // …and the commands still reach the extension, off its own storage.
-    s.stepFind(1);
+    s.step(1);
     expect(goToNextResult).toHaveBeenCalledTimes(1);
     s.replaceAll();
     expect(replaceAll).toHaveBeenCalledTimes(1);
@@ -1007,8 +1007,8 @@ describe("find state", () => {
       getContainerEl: makeContainer,
       getReadonly: () => false,
     });
-    s.findTerm = "plain text";
-    s.applyFindTerm();
+    s.term = "plain text";
+    s.applyTerm();
     expect(setUseRegex).toHaveBeenCalledWith(false);
     expect(setUseRegex).toHaveBeenCalledTimes(1);
     s.destroy();
@@ -1032,8 +1032,8 @@ describe("find state", () => {
       getContainerEl: makeContainer,
       getReadonly: () => false,
     });
-    s.findTerm = "plain text";
-    s.applyFindTerm();
+    s.term = "plain text";
+    s.applyTerm();
     expect(setUseRegex).not.toHaveBeenCalled();
     s.destroy();
   });
@@ -1058,8 +1058,8 @@ describe("find state", () => {
       getContainerEl: makeContainer,
       getReadonly: () => false,
     });
-    s.findTerm = "plain text";
-    s.applyFindTerm();
+    s.term = "plain text";
+    s.applyTerm();
     expect(setUseRegex).toHaveBeenCalledWith(false);
     s.destroy();
   });
@@ -1098,21 +1098,21 @@ describe("find state", () => {
       getReadonly: () => false,
     });
     // Matches → no push, however many terms are committed.
-    s.findTerm = "a";
-    s.applyFindTerm();
-    s.findTerm = "ab";
-    s.applyFindTerm();
-    s.findTerm = "abc";
-    s.applyFindTerm();
+    s.term = "a";
+    s.applyTerm();
+    s.term = "ab";
+    s.applyTerm();
+    s.term = "abc";
+    s.applyTerm();
     expect(setUseRegex, "an unchanged mode is never re-pushed").not.toHaveBeenCalled();
 
     // Toggling the mode DOES reach the extension, in both directions, and a
     // committed term after a toggle does not push again.
-    s.toggleFindOption("regex");
+    s.toggleOption("regex");
     expect(setUseRegex).toHaveBeenLastCalledWith(true);
-    s.findTerm = "abcd";
-    s.applyFindTerm();
-    s.toggleFindOption("regex");
+    s.term = "abcd";
+    s.applyTerm();
+    s.toggleOption("regex");
     expect(setUseRegex).toHaveBeenLastCalledWith(false);
     expect(setUseRegex, "two toggles, two pushes").toHaveBeenCalledTimes(2);
     s.destroy();
@@ -1146,15 +1146,15 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.toggleFindOption("regex");
+    s.toggleOption("regex");
     // A genuinely unparseable pattern. Any syntax heuristic is the wrong tool
     // here: `(?<=x)y` is valid ES2018 (Safari 16.4+, so every webview Tauri
     // ships), and a heuristic that rejects any backslash-digit makes a Windows
     // path like `C:\Users\1photo` unsearchable in regex mode.
-    s.findTerm = "(unclosed";
-    s.applyFindTerm();
-    expect(s.findPatternRefused).toBe(true);
-    s.stepFind(1);
+    s.term = "(unclosed";
+    s.applyTerm();
+    expect(s.patternRefused).toBe(true);
+    s.step(1);
     s.replaceCurrent();
     s.replaceAll();
     expect(goToNextResult).not.toHaveBeenCalled();
@@ -1198,37 +1198,37 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.toggleFindOption("regex");
+    s.toggleOption("regex");
     // Unparseable, and let the debounce commit it so the error row is real.
-    s.findTerm = "(unclosed";
-    s.applyFindTermDebounced();
+    s.term = "(unclosed";
+    s.applyTermDebounced();
     vi.advanceTimersByTime(FIND_DEBOUNCE_MS + 10);
-    expect(s.findPatternRefused).toBe(true);
+    expect(s.patternRefused).toBe(true);
 
     // The user types the missing paren. The box now holds a VALID pattern;
     // its commit is still 150ms away, so the COMMITTED verdict is stale by
     // design — but the row the bar renders has to follow the box.
-    s.findTerm = "(unclosed)";
-    s.applyFindTermDebounced();
-    expect(s.findPatternRefused, "the committed verdict is still the old one").toBe(true);
-    expect(s.findPatternUnusable, "but the bar has nothing to complain about").toBe(false);
+    s.term = "(unclosed)";
+    s.applyTermDebounced();
+    expect(s.patternRefused, "the committed verdict is still the old one").toBe(true);
+    expect(s.patternUnusable, "but the bar has nothing to complain about").toBe(false);
 
-    s.stepFind(1);
+    s.step(1);
 
     // The command flushed the pending term, so the extension searched the
     // pattern the user can SEE, and navigation happened in that same call.
     expect(setSearchTerm).toHaveBeenLastCalledWith("(unclosed)");
     expect(goToNextResult).toHaveBeenCalled();
-    expect(s.findPatternRefused).toBe(false);
+    expect(s.patternRefused).toBe(false);
     vi.useRealTimers();
     s.destroy();
   });
 
   it("reports a pending term until the commit that makes the results describe it", () => {
-    // The bar's counter mirrors the EXTENSION, so `findTotal`/`findIndex` belong
-    // to the last COMMITTED term while `findTerm` is the live box. Showing the
+    // The bar's counter mirrors the EXTENSION, so `find.total`/`find.index` belong
+    // to the last COMMITTED term while `find.term` is the live box. Showing the
     // pair during the debounce reported "1/12" for a query nobody had run, and
-    // the counter has no flush to save it (Replace does). `findPending` is the
+    // the counter has no flush to save it (Replace does). `find.pending` is the
     // third fact that makes the difference sayable.
     vi.useFakeTimers();
     const ed = mockEditor(
@@ -1247,17 +1247,17 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    expect(s.findPending, "an empty box describes an empty result set").toBe(false);
-    s.findTerm = "needle";
-    s.applyFindTermDebounced();
-    expect(s.findPending, "typed, not committed").toBe(true);
-    s.applyFindTerm();
-    expect(s.findPending, "the commit made the result set describe this term").toBe(false);
+    expect(s.pending, "an empty box describes an empty result set").toBe(false);
+    s.term = "needle";
+    s.applyTermDebounced();
+    expect(s.pending, "typed, not committed").toBe(true);
+    s.applyTerm();
+    expect(s.pending, "the commit made the result set describe this term").toBe(false);
     // A close ends the session's claim: the extension's search is cleared, so
     // the next open starts pending until `afterOpened` re-commits.
-    s.findTerm = "other";
+    s.term = "other";
     s.close();
-    expect(s.findPending).toBe(true);
+    expect(s.pending).toBe(true);
     vi.useRealTimers();
     s.destroy();
   });
@@ -1287,7 +1287,7 @@ describe("find state", () => {
       getReadonly: () => false,
     });
     expect(() => s.setReplaceTerm("draft")).not.toThrow();
-    expect(s.findReplaceTerm).toBe("draft");
+    expect(s.replaceTerm).toBe("draft");
     s.destroy();
 
     // …and a host that wired the editor without the extension has no command at
@@ -1300,7 +1300,7 @@ describe("find state", () => {
       getReadonly: () => false,
     });
     expect(() => s2.setReplaceTerm("later")).not.toThrow();
-    expect(s2.findReplaceTerm).toBe("later");
+    expect(s2.replaceTerm).toBe("later");
     s2.destroy();
   });
 
@@ -1320,11 +1320,11 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.toggleFindOption("regex");
-    s.findTerm = "(unclosed";
-    s.applyFindTermDebounced();
-    expect(s.findPatternRefused, "nothing is committed yet").toBe(false);
-    expect(s.findPatternUnusable, "but the box already holds a bad pattern").toBe(true);
+    s.toggleOption("regex");
+    s.term = "(unclosed";
+    s.applyTermDebounced();
+    expect(s.patternRefused, "nothing is committed yet").toBe(false);
+    expect(s.patternUnusable, "but the box already holds a bad pattern").toBe(true);
     vi.useRealTimers();
     s.destroy();
   });
@@ -1341,12 +1341,12 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.toggleFindOption("regex");
+    s.toggleOption("regex");
     // Valid syntax, so only the ceiling can refuse it — and the compile is what
     // the ceiling exists to avoid on a per-keystroke path.
-    s.findTerm = "a".repeat(2049);
-    expect(s.findPatternUnusable).toBe(true);
-    s.applyFindTerm();
+    s.term = "a".repeat(2049);
+    expect(s.patternUnusable).toBe(true);
+    s.applyTerm();
     expect(setSearchTerm).not.toHaveBeenCalled();
     s.destroy();
   });
@@ -1389,11 +1389,11 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.toggleFindOption("regex");
+    s.toggleOption("regex");
     for (const term of ["(?<=x)y", "(?<!x)y", "C:\\Users\\1photo"]) {
-      s.findTerm = term;
-      s.applyFindTerm();
-      expect(s.findPatternRefused, term).toBe(false);
+      s.term = term;
+      s.applyTerm();
+      expect(s.patternRefused, term).toBe(false);
     }
     s.destroy();
   });
@@ -1446,19 +1446,19 @@ describe("find state", () => {
         getContainerEl: () => null,
         getReadonly: () => false,
       });
-      s.toggleFindOption("regex");
-      s.findTerm = "(?<=foo)bar";
-      s.applyFindTerm();
-      expect(s.findPatternRefused, "the error is on screen").toBe(true);
+      s.toggleOption("regex");
+      s.term = "(?<=foo)bar";
+      s.applyTerm();
+      expect(s.patternRefused, "the error is on screen").toBe(true);
       expect(setSearchTerm, "and the pattern never reached the extension").not.toHaveBeenCalledWith(
         "(?<=foo)bar",
       );
 
       // And the other direction: a pattern RE2 accepts and the platform
       // does not is committed, with no error.
-      s.findTerm = "(?i)hello";
-      s.applyFindTerm();
-      expect(s.findPatternRefused, "(?i) is valid RE2").toBe(false);
+      s.term = "(?i)hello";
+      s.applyTerm();
+      expect(s.patternRefused, "(?i) is valid RE2").toBe(false);
       expect(setSearchTerm).toHaveBeenCalledWith("(?i)hello");
       s.destroy();
     } finally {
@@ -1495,12 +1495,12 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.syncFindState();
-    s.findTerm = "(unclosed";
-    s.applyFindTerm();
-    s.toggleFindOption("case");
+    s.sync();
+    s.term = "(unclosed";
+    s.applyTerm();
+    s.toggleOption("case");
     expect(setCaseSensitive).toHaveBeenCalledWith(true);
-    expect(s.findPatternRefused).toBe(true);
+    expect(s.patternRefused).toBe(true);
     s.destroy();
   });
 
@@ -1529,12 +1529,12 @@ describe("find state", () => {
         getContainerEl: () => makeContainer(),
         getReadonly: () => false,
       });
-      s.findTerm = "a";
-      s.applyFindTermDebounced();
-      s.findTerm = "ab";
-      s.applyFindTermDebounced();
-      s.findTerm = "abc";
-      s.applyFindTermDebounced();
+      s.term = "a";
+      s.applyTermDebounced();
+      s.term = "ab";
+      s.applyTermDebounced();
+      s.term = "abc";
+      s.applyTermDebounced();
       expect(setSearchTerm).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(200);
       expect(setSearchTerm).toHaveBeenCalledTimes(1);
@@ -1560,9 +1560,9 @@ describe("find state", () => {
         getContainerEl: () => null,
         getReadonly: () => false,
       });
-      s.findTerm = "new query";
-      s.applyFindTermDebounced();
-      s.stepFind(1);
+      s.term = "new query";
+      s.applyTermDebounced();
+      s.step(1);
       expect(setSearchTerm).toHaveBeenCalledWith("new query");
       expect(goToNextResult).toHaveBeenCalledTimes(1);
       s.destroy();
@@ -1578,14 +1578,14 @@ describe("find state", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.findTerm = "hello";
-    expect(s.findTerm).toBe("hello");
+    s.term = "hello";
+    expect(s.term).toBe("hello");
     s.setReplaceTerm("bye");
-    expect(s.findReplaceTerm).toBe("bye");
+    expect(s.replaceTerm).toBe("bye");
     s.toggleReplaceRow();
-    expect(s.findReplaceOpen).toBe(true);
+    expect(s.replaceOpen).toBe(true);
     s.toggleReplaceRow();
-    expect(s.findReplaceOpen).toBe(false);
+    expect(s.replaceOpen).toBe(false);
   });
 
   it("close without a panel still clears search and refocuses the editor", async () => {
@@ -1697,7 +1697,7 @@ describe("find bar lifecycle", () => {
     expect(panel.openMenu).toBe("find");
     panel.toggleMenu("color", el);
     expect(panel.openMenu).toBe("color");
-    expect(s.findTerm).toBe("");
+    expect(s.term).toBe("");
   });
 
   it("the OPEN verb refuses after destroy, so a dead store cannot open the bar", () => {
@@ -1747,7 +1747,7 @@ describe("find bar lifecycle", () => {
     });
     const input = document.createElement("input");
     document.body.append(input);
-    s.findInput = input;
+    s.input = input;
     try {
       // The host drives the bar itself, so it fires the hook itself rather
       // than going through a `PanelState`. It has no slot to report, which is
@@ -1769,7 +1769,7 @@ describe("find bar lifecycle", () => {
     // (tests, a custom shell)", and `open()` was `getPanel()?.openMenuForced(
     // 'find', …)` and nothing else — the optional chain WAS the whole body. So
     // for exactly that configuration Ctrl/Cmd+F did nothing at all: no seed,
-    // no `applyFindTerm`, no focus.
+    // no `find.applyTerm`, no focus.
     //
     // The fix reuses `afterOpened` — which is what the panel path runs through
     // `panelHooks.onOpen` — so the seed → apply → `tick` → focus order and the
@@ -1784,12 +1784,12 @@ describe("find bar lifecycle", () => {
     });
     const input = document.createElement("input");
     document.body.append(input);
-    s.findInput = input;
+    s.input = input;
     try {
       s.open();
       // The synchronous half, matching the panel path exactly: `afterOpened`
       // seeds and commits the term before its first `await`.
-      expect(s.findTerm).toBe("hello world");
+      expect(s.term).toBe("hello world");
       expect(setSearchTerm).toHaveBeenCalledWith("hello world");
       // …and the focus half, which lands a tick later.
       await tick();
@@ -1817,7 +1817,7 @@ describe("find bar lifecycle", () => {
     panel.setPanelHooks(s.panelHooks);
     const input = document.createElement("input");
     document.body.append(input);
-    s.findInput = input;
+    s.input = input;
     try {
       panel.toggleMenu("find", document.createElement("button"));
       // Something else takes the slot in the frame `afterOpened` is awaiting.
@@ -1839,7 +1839,7 @@ describe("find bar lifecycle", () => {
     const { s, panel } = makeWired(ed);
     s.open(null);
     expect(panel.openMenu).toBe("find");
-    expect(s.findTerm).toBe("hello world");
+    expect(s.term).toBe("hello world");
     expect(setSearchTerm).toHaveBeenCalledWith("hello world");
   });
 
@@ -1849,7 +1849,7 @@ describe("find bar lifecycle", () => {
     const { s, panel } = makeWired(ed);
     panel.toggleMenu("find", document.createElement("button"));
     expect(panel.openMenu).toBe("find");
-    expect(s.findTerm).toBe("hello world");
+    expect(s.term).toBe("hello world");
     expect(setSearchTerm).toHaveBeenCalledWith("hello world");
   });
 
@@ -1859,7 +1859,7 @@ describe("find bar lifecycle", () => {
     (ed.state.selection as { empty: boolean }).empty = true;
     const { s } = makeWired(ed);
     s.open(null);
-    expect(s.findTerm).toBe("");
+    expect(s.term).toBe("");
     expect(setSearchTerm).toHaveBeenCalledWith("");
   });
 
@@ -1922,10 +1922,10 @@ describe("find bar lifecycle", () => {
     const ed = mockSelectableEditor("hello world", { setSearchTerm });
     const { s, panel } = makeWired(ed);
     s.open(null);
-    s.findTerm = "";
+    s.term = "";
     s.open(null); // second Ctrl+F
     expect(panel.openMenu).toBe("find");
-    expect(s.findTerm).toBe("hello world");
+    expect(s.term).toBe("hello world");
     expect(setSearchTerm).toHaveBeenCalledTimes(2);
   });
 
@@ -1957,10 +1957,10 @@ describe("find bar lifecycle", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.findTerm = "(unclosed";
-    s.toggleFindOption("regex");
-    expect(s.findPatternRefused).toBe(true);
-    expect(s.findRegex).toBe(false);
+    s.term = "(unclosed";
+    s.toggleOption("regex");
+    expect(s.patternRefused).toBe(true);
+    expect(s.regex).toBe(false);
     expect(setUseRegex).not.toHaveBeenCalled();
     s.destroy();
   });
@@ -1989,16 +1989,16 @@ describe("find bar lifecycle", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.findTerm = "(unclosed";
-    s.toggleFindOption("regex");
-    expect(s.findRegex, "the mode rolled back").toBe(false);
-    expect(s.findPatternUnusable, "and the bar says why").toBe(true);
+    s.term = "(unclosed";
+    s.toggleOption("regex");
+    expect(s.regex, "the mode rolled back").toBe(false);
+    expect(s.patternUnusable, "and the bar says why").toBe(true);
     expect(setUseRegex).not.toHaveBeenCalled();
 
     // A term the refusal was not about retires it rather than leaving the hint
     // standing over a pattern nobody typed.
-    s.findTerm = "(unclosed)";
-    expect(s.findPatternUnusable).toBe(false);
+    s.term = "(unclosed)";
+    expect(s.patternUnusable).toBe(false);
     s.destroy();
   });
 
@@ -2020,11 +2020,11 @@ describe("find bar lifecycle", () => {
       getContainerEl: () => null,
       getReadonly: () => false,
     });
-    s.syncFindState();
-    s.findTerm = "(unclosed";
-    s.toggleFindOption("regex");
-    expect(s.findRegex).toBe(false);
-    expect(s.findPatternRefused).toBe(false);
+    s.sync();
+    s.term = "(unclosed";
+    s.toggleOption("regex");
+    expect(s.regex).toBe(false);
+    expect(s.patternRefused).toBe(false);
     expect(setUseRegex).toHaveBeenCalledWith(false);
     s.destroy();
   });
@@ -2050,7 +2050,7 @@ describe("find bar lifecycle", () => {
    * An editor double whose match COUNT the test drives, so a replace-all can be
    * run against a term whose match total differs from the last committed
    * one. `setSearchTerm` re-seeds `results` from `pendingTotal`, standing in for
-   * the extension recomputing matches: that recompute is what `syncFindState`
+   * the extension recomputing matches: that recompute is what `find.sync`
    * reads back, and it is the step that makes the pre-flush and post-flush
    * counts differ.
    */
@@ -2080,8 +2080,8 @@ describe("find bar lifecycle", () => {
         setWholeWord: vi.fn((v: boolean) => {
           storage.wholeWord = v;
         }),
-        // Must write THROUGH to storage: `syncFindState` re-reads
-        // `findRegex` from it, so a double that only records the call has
+        // Must write THROUGH to storage: `find.sync` re-reads
+        // `find.regex` from it, so a double that only records the call has
         // the toggle silently reverted by the post-command sync — which
         // is the extension's actual contract.
         setUseRegex: vi.fn((v: boolean) => {
@@ -2140,11 +2140,11 @@ describe("find bar lifecycle", () => {
     // The extension does not shrink: `replaceAllResults` makes the transaction
     // docChanged, so `refreshDocumentState` re-runs `searchDocument` over the
     // NEW document. Replace `cat` with `catalog` and the two matches are still
-    // there, so `Math.max(0, before - findTotal)` was `2 - 2` and the bar said
+    // there, so `Math.max(0, before - find.total)` was `2 - 2` and the bar said
     // "Replaced 0 matches." — for the single most common reason to run a
     // replace-all. Same for `cat` → `cats`, `a` → `and`.
     //
-    // The count is `findTotal` read inside the command, before the run,
+    // The count is `find.total` read inside the command, before the run,
     // because that is what the extension replaces.
     const panel = createPanelState({ getReadonly: () => false });
     const storage = { results: [{}, {}], currentIndex: 0, searchTerm: "cat" };
@@ -2181,8 +2181,8 @@ describe("find bar lifecycle", () => {
     });
     panel.setPanelHooks(state.panelHooks);
     state.open();
-    state.syncFindState();
-    expect(state.findTotal).toBe(2);
+    state.sync();
+    expect(state.total).toBe(2);
     expect(total).toBe(2);
 
     state.replaceAll();
@@ -2191,7 +2191,7 @@ describe("find bar lifecycle", () => {
     // And the delta it must NOT be computing is pinned too, so a future
     // "optimisation" back to a difference is visibly wrong on this fixture
     // rather than silently right on every shrink-only one.
-    expect(total - state.findTotal, "the count is not a delta").toBe(0);
+    expect(total - state.total, "the count is not a delta").toBe(0);
   });
 
   it("counts the matches a replace-all removed, and forgets it when the bar closes", () => {
@@ -2223,7 +2223,7 @@ describe("find bar lifecycle", () => {
         goToPreviousResult: vi.fn(),
         replace: vi.fn(),
         // The command's effect: the matches are gone, and the bar's own
-        // `syncFindState` then re-reads that from storage.
+        // `find.sync` then re-reads that from storage.
         replaceAll: vi.fn(() => {
           total = 0;
           storage.results = [];
@@ -2246,10 +2246,10 @@ describe("find bar lifecycle", () => {
     // `afterClosed` is what forgets the count.
     panel.setPanelHooks(state.panelHooks);
     // The bar skips its storage read entirely while closed (see
-    // `syncFindState`), so it has to be OPEN before the count means anything.
+    // `find.sync`), so it has to be OPEN before the count means anything.
     state.open();
-    state.syncFindState();
-    expect(state.findTotal).toBe(3);
+    state.sync();
+    expect(state.total).toBe(3);
     state.replaceAll();
     expect(state.replaceOutcome).toBe("Replaced 3 matches.");
     expect(total).toBe(0);
@@ -2263,10 +2263,10 @@ describe("find bar lifecycle", () => {
     // nothing pending, so the pre-flush and post-flush counts coincided and
     // the assertion passed vacuously).
     //
-    // `replaceAll` read `findTotal` for its "before", but `withFindCommand`
+    // `replaceAll` read `find.total` for its "before", but `withFindCommand`
     // flushes the pending term FIRST (`flushForCommand` → `flushFindTerm` →
-    // `commitFindTerm` → `setSearchTerm` → a transaction → `syncFindState`),
-    // which rewrites `findTotal` to the NEW term's count. So the reported
+    // `commitFindTerm` → `setSearchTerm` → a transaction → `find.sync`),
+    // which rewrites `find.total` to the NEW term's count. So the reported
     // number belonged to the PREVIOUS search. Type "alpha" (25), type "gamma"
     // (19), hit Replace-All inside the 150ms window: the bar announced
     // "Replaced 25 matches."
@@ -2280,23 +2280,23 @@ describe("find bar lifecycle", () => {
         getReadonly: () => false,
       });
       state.open();
-      state.syncFindState();
+      state.sync();
 
       // "alpha" → 25 matches, typed the way `FindPanel`'s input types it:
-      // the setter is a bare state write, and `applyFindTermDebounced` is
+      // the setter is a bare state write, and `find.applyTermDebounced` is
       // what arms the timer.
       editor.seed(25);
-      state.findTerm = "alpha";
-      state.applyFindTermDebounced();
+      state.term = "alpha";
+      state.applyTermDebounced();
       vi.advanceTimersByTime(FIND_DEBOUNCE_MS);
-      state.syncFindState();
-      expect(state.findTotal).toBe(25);
+      state.sync();
+      expect(state.total).toBe(25);
 
       // "gamma" → 19, typed but NOT yet committed (inside the window).
       editor.seed(19);
-      state.findTerm = "gamma";
-      state.applyFindTermDebounced();
-      expect(state.findTotal, "still the committed count").toBe(25);
+      state.term = "gamma";
+      state.applyTermDebounced();
+      expect(state.total, "still the committed count").toBe(25);
 
       // Replace-All flushes "gamma" and removes 19.
       state.replaceAll();
@@ -2322,26 +2322,26 @@ describe("find bar lifecycle", () => {
         getReadonly: () => false,
       });
       state.open();
-      state.syncFindState();
+      state.sync();
 
       editor.seed(3);
-      state.findTerm = "alpha";
-      state.applyFindTermDebounced();
+      state.term = "alpha";
+      state.applyTermDebounced();
       vi.advanceTimersByTime(FIND_DEBOUNCE_MS);
-      state.syncFindState();
-      expect(state.findTotal).toBe(3);
+      state.sync();
+      expect(state.total).toBe(3);
       state.replaceAll();
       expect(state.replaceOutcome).toBe("Replaced 3 matches.");
 
       // Now a term the engine rejects, inside the debounce window.
-      // `toggleFindOption` is the public way in (`findRegex` is a getter).
-      state.toggleFindOption("regex");
-      expect(state.findRegex).toBe(true);
+      // `find.toggleOption` is the public way in (`find.regex` is a getter).
+      state.toggleOption("regex");
+      expect(state.regex).toBe(true);
       editor.seed(0);
-      state.findTerm = "(unclosed";
-      state.applyFindTermDebounced();
+      state.term = "(unclosed";
+      state.applyTermDebounced();
       state.replaceAll();
-      expect(state.findPatternRefused).toBe(true);
+      expect(state.patternRefused).toBe(true);
       expect(state.replaceOutcome, "the stale sentence is gone").toBe(null);
     } finally {
       vi.useRealTimers();
@@ -2364,24 +2364,24 @@ describe("find bar lifecycle", () => {
         getReadonly: () => false,
       });
       state.open();
-      state.syncFindState();
+      state.sync();
 
       editor.seed(3);
-      state.findTerm = "alpha";
-      state.applyFindTermDebounced();
+      state.term = "alpha";
+      state.applyTermDebounced();
       vi.advanceTimersByTime(FIND_DEBOUNCE_MS);
-      state.syncFindState();
+      state.sync();
       state.replaceAll();
       expect(state.replaceOutcome).toBe("Replaced 3 matches.");
 
       // One more keystroke in the term: a new result set. Re-seed because
       // `replaceAll` zeroed the match count, as the extension does.
       editor.seed(3);
-      state.findTerm = "alphaX";
-      state.applyFindTermDebounced();
+      state.term = "alphaX";
+      state.applyTermDebounced();
       vi.advanceTimersByTime(FIND_DEBOUNCE_MS);
-      state.syncFindState();
-      expect(state.findTotal).toBe(3);
+      state.sync();
+      expect(state.total).toBe(3);
       expect(
         state.replaceOutcome,
         'a stale "replaced 3" beside a counter that has moved on is a false claim',
@@ -2393,7 +2393,7 @@ describe("find bar lifecycle", () => {
       editor.seed(3);
       state.replaceAll();
       expect(state.replaceOutcome).toBe("Replaced 3 matches.");
-      state.stepFind(1);
+      state.step(1);
       expect(state.replaceOutcome).toBe("Replaced 3 matches.");
     } finally {
       vi.useRealTimers();
@@ -2412,13 +2412,13 @@ describe("find bar lifecycle", () => {
       getReadonly: () => false,
     });
     state.open();
-    state.syncFindState();
+    state.sync();
     editor.seed(2);
-    state.findTerm = "alpha";
-    state.applyFindTerm();
+    state.term = "alpha";
+    state.applyTerm();
     state.replaceAll();
     expect(state.replaceOutcome).toBe("Replaced 2 matches.");
-    state.toggleFindOption("case");
+    state.toggleOption("case");
     expect(state.replaceOutcome).toBe(null);
   });
 });
@@ -2428,8 +2428,8 @@ describe("find bar lifecycle", () => {
  * performs has just disproved.
  *
  * The defect is an ORDERING one, which is why no assertion of the shape "the
- * error is still shown" would have caught it: `toggleFindOption` snapshotted
- * `findPatternRefused` BEFORE `flushForCommand` and re-asserted it AFTER, so
+ * error is still shown" would have caught it: `find.toggleOption` snapshotted
+ * `find.patternRefused` BEFORE `flushForCommand` and re-asserted it AFTER, so
  * fixing an invalid regex and pressing a toggle inside `FIND_DEBOUNCE_MS`
  * validated the term (the flush) and then put `true` back. The user was left
  * staring at "That pattern is not a valid regular expression" over a search
@@ -2481,12 +2481,12 @@ describe("a find option toggle does not resurrect a cleared pattern error", () =
 
   /** Regex on, an invalid term committed, so the error row is on screen. */
   function withInvalidPattern(find: ReturnType<typeof harness>["find"]) {
-    find.toggleFindOption("regex");
-    expect(find.findRegex).toBe(true);
-    find.findTerm = "[";
-    find.applyFindTermDebounced();
+    find.toggleOption("regex");
+    expect(find.regex).toBe(true);
+    find.term = "[";
+    find.applyTermDebounced();
     vi.advanceTimersByTime(FIND_DEBOUNCE_MS + 5);
-    expect(find.findPatternRefused, "the error is on screen").toBe(true);
+    expect(find.patternRefused, "the error is on screen").toBe(true);
   }
 
   it("leaves no error standing after a toggle fixed the term", () => {
@@ -2496,12 +2496,12 @@ describe("a find option toggle does not resurrect a cleared pattern error", () =
 
     // The user fixes the regex but does not wait out the debounce, then
     // presses the Match case toggle. The toggle's flush validates `[a-z]`.
-    find.findTerm = "[a-z]";
-    find.applyFindTermDebounced();
-    find.toggleFindOption("case");
+    find.term = "[a-z]";
+    find.applyTermDebounced();
+    find.toggleOption("case");
 
     expect(cmds.setCaseSensitive, "the flag was applied").toHaveBeenCalledWith(true);
-    expect(find.findPatternRefused, "the flush proved the term valid, so no error may stand").toBe(
+    expect(find.patternRefused, "the flush proved the term valid, so no error may stand").toBe(
       false,
     );
   });
@@ -2515,13 +2515,13 @@ describe("a find option toggle does not resurrect a cleared pattern error", () =
     const { find, cmds } = harness();
     withInvalidPattern(find);
 
-    find.findTerm = "(a|b)";
-    find.applyFindTermDebounced();
-    find.toggleFindOption("word");
+    find.term = "(a|b)";
+    find.applyTermDebounced();
+    find.toggleOption("word");
 
     expect(cmds.setWholeWord, "the flag is refused under regex").not.toHaveBeenCalled();
-    expect(find.findWholeWord, "the store agrees with the extension").toBe(false);
-    expect(find.findPatternRefused, "no resurrected error").toBe(false);
+    expect(find.wholeWord, "the store agrees with the extension").toBe(false);
+    expect(find.patternRefused, "no resurrected error").toBe(false);
   });
 
   it("still leaves a GENUINE error standing, so the control is not a blind clear", () => {
@@ -2533,9 +2533,9 @@ describe("a find option toggle does not resurrect a cleared pattern error", () =
     const { find } = harness();
     withInvalidPattern(find);
 
-    find.toggleFindOption("case");
+    find.toggleOption("case");
 
-    expect(find.findPatternRefused, "the term is still invalid, so the error stands").toBe(true);
+    expect(find.patternRefused, "the term is still invalid, so the error stands").toBe(true);
   });
 
   it("leaves the mirror agreeing with the extension when the dispatch throws", () => {
@@ -2548,8 +2548,8 @@ describe("a find option toggle does not resurrect a cleared pattern error", () =
       throw boom;
     });
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(() => find.toggleFindOption("case")).not.toThrow();
-    expect(find.findCaseSensitive, "the mirror did not move").toBe(false);
+    expect(() => find.toggleOption("case")).not.toThrow();
+    expect(find.caseSensitive, "the mirror did not move").toBe(false);
     expect(err, "the throw is reported, not swallowed").toHaveBeenCalled();
     err.mockRestore();
   });
@@ -2605,13 +2605,13 @@ describe("undo for replace-all", () => {
     });
     panel.setPanelHooks(find.panelHooks);
     find.open();
-    find.syncFindState();
+    find.sync();
     return { find, ed, undo, replaceAll, before };
   }
 
   it("offers an undo after a batch, and reverts the batch in ONE step", () => {
     const { find, undo } = harness();
-    expect(find.findTotal, "the fixture has a result set").toBe(2);
+    expect(find.total, "the fixture has a result set").toBe(2);
 
     find.replaceAll();
 
@@ -2632,12 +2632,12 @@ describe("undo for replace-all", () => {
     find.replaceAll();
     expect(find.canUndoReplaceAll).toBe(true);
 
-    // A content edit after the batch. `syncFindState` is the hot path the
+    // A content edit after the batch. `find.sync` is the hot path the
     // transaction hook drives, and doc IDENTITY is what tells an edit from a
     // metadata dispatch: this is a new object, so the newest history step is no
     // longer ours.
     (ed.state as unknown as { doc: unknown }).doc = { content: { size: 41 } };
-    find.syncFindState();
+    find.sync();
 
     expect(find.canUndoReplaceAll).toBe(false);
     expect(find.replaceOutcome, "the count described the pre-edit document").toBeNull();
@@ -2651,7 +2651,7 @@ describe("undo for replace-all", () => {
     // — which would withdraw the offer on the bar's own scroll dispatch.
     const { find } = harness();
     find.replaceAll();
-    find.syncFindState();
+    find.sync();
     expect(find.canUndoReplaceAll).toBe(true);
   });
 
@@ -2683,7 +2683,7 @@ describe("undo for replace-all", () => {
     });
     panel.setPanelHooks(find.panelHooks);
     find.open();
-    find.syncFindState();
+    find.sync();
     find.replaceAll();
     expect(ed.commands.replaceAll).not.toHaveBeenCalled();
     expect(find.canUndoReplaceAll).toBe(false);

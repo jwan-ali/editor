@@ -293,7 +293,7 @@ one thing, whether the current target is a LINK, which is what decides the draft
 commits to. The form's OWN state — the drafts, the two bound elements, the mirror and the
 epoch — is not in the bubble store, and nothing there writes it.
 
-The public surface did not move: the components still bind `bubble.contextLinkUrl` and
+The public surface did not move: the components still bind `bubble.link.url` and
 the rest, so the delegation is invisible to them, and it is the reason the form's state has
 one home rather than two.
 
@@ -344,7 +344,7 @@ action errors — clicking Apply is not a keystroke, which is why `apply` clears
 itself — while only the URL field's keystroke retires `linkError`, since editing
 the display text cannot make a blocked or missing URL valid.
 
-## `linkHref` has TWO SOURCES
+## `link.href` has TWO SOURCES
 
 The anchor ELEMENT (`el.getAttribute('href')`) answers it on the open, the
 scroll-driven reposition and the action dispatch; the DOCUMENT's link mark
@@ -357,7 +357,7 @@ opener going through one.
 
 `syncHrefFromAnchor(el, menuHref)` is the anchor writer, and it owns the fallback
 chain's two rungs — element → the menu's own copy — with the caller supplying a third
-when it has one: `runMenuAction` passes `menu.href ?? linkHref`, and `openContextMenu`
+when it has one: `runMenuAction` passes `menu.href ?? link.href`, and `openContextMenu`
 passes `''` (a fresh open has no prior menu to inherit from, which is also why a link
 with no `href` attribute must still clear the field rather than leave the previous
 link's URL in it).
@@ -368,8 +368,8 @@ reads the mark under such an anchor instead, so the card shows the stored URL as
 judge it. Actions still get `''`: `actionHref` blanks a URL that is not opened, for `run` and
 `pressed` alike.
 
-**The two fields that SHOW the URL resolve it ONCE.** `linkHref` (which feeds the bubble's preview
-card and its Open/Copy safety gate) and `contextLinkUrl` (the bound `<input>`, i.e. what the form
+**The two fields that SHOW the URL resolve it ONCE.** `link.href` (which feeds the bubble's preview
+card and its Open/Copy safety gate) and `link.url` (the bound `<input>`, i.e. what the form
 commits) describe the same thing — "the URL this link has" — so they must not use OPPOSITE
 precedence on the same two inputs. The document's link MARK and the anchor ELEMENT's `href`
 disagree whenever a sanitising renderer has rewritten one, and a form whose mirror and whose input
@@ -379,10 +379,10 @@ show what the document currently holds, and the seed is the fallback for a selec
 yet.
 
 **The mirror field beside it is written through ONE verb, and that claim was false for
-three of its four writers.** `adoptLinkMirror(href, hasLink)` exists because `linkHref` and
-`contextLinkHasLink` are one datum — "the URL this link has" and "the mark is actually
+three of its four writers.** `adoptLinkMirror(href, hasLink)` exists because `link.href` and
+`link.hasLink` are one datum — "the URL this link has" and "the mark is actually
 there" — and a caller holding the href has to set both or it has answered half a question.
-`setMenu` reached around it with a bare `contextLinkHasLink = false` on its `!menu` arm,
+`setMenu` reached around it with a bare `link.hasLink = false` on its `!menu` arm,
 while 76 lines later the same function called `closeSubordinateForms()`, whose `!menu`
 predicate it already satisfies, and that verb routes the pair through `adoptLinkMirror('', false)`.
 `openLinkForm` and `panelHooks.onClose` each had their own spelling too. Both docstrings
@@ -390,7 +390,7 @@ claimed a single writer, so **the code was the bug**; all three sites now go thr
 and `openLinkForm`'s is the one that had both halves at once.
 
 **The funnel clears the mirror, and it is the only thing that does.** `setMenu` is the one writer of
-`contextMenu`, and the mirror describes that target, so the funnel clears `linkHref` through
+`contextMenu`, and the mirror describes that target, so the funnel clears `link.href` through
 `setMirrorHref('')` for any target it installs that is not a link. The rule replaced three
 hand-written clears — `openContextMenu`'s non-link arm, `openTableMenu`, `refreshContextMenu` — and
 all three existed for the same hole: `setMenu` reaches `closeSubordinateForms()` only on `!menu`, on
@@ -399,7 +399,7 @@ live form is none of those. Missing the clear leaves a text or table bubble carr
 link's URL, and the bubble's Open and Copy actions then gate on an unrelated link. Which of its arms
 run is not a question an opener can answer, so the answer lives with the field's owner; the link
 arm's own re-seed (`syncHrefFromAnchor`) runs after the funnel returns and is untouched by it. The
-other `linkHref` write in that family, `openLinkForm`'s `linkHref = resolvedUrl`, is not a clear —
+other `link.href` write in that family, `openLinkForm`'s `link.href = resolvedUrl`, is not a clear —
 it is the form seeding the mirror and the bound field from one source.
 
 **And `openContextMenu`'s text half is covered by construction now.** Its signature accepts

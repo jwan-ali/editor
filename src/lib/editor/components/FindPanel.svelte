@@ -46,11 +46,11 @@
 	 * control table (the store holds no labels). `idle`, `pending` and `error`
 	 * stay blank — only `miss` has something to say that is not a count. */
 	const countMessage = $derived(
-		find.findCountState === 'miss' ? controls.noResults : find.findCountLabel
+		find.countState === 'miss' ? controls.noResults : find.countLabel
 	);
 	/** The same, as words: a screen reader reads "1/3" as a fraction or a slash. */
 	const spokenCount = $derived.by(() => {
-		const position = find.findPosition;
+		const position = find.position;
 		if (!position) return countMessage;
 		return controls.matchPosition
 			.replace('{index}', String(position.index))
@@ -71,11 +71,11 @@
 			// Shift+Enter is "previous" in BOTH fields, so the shift test precedes
 			// the `replace` split; and the gates are the ones the buttons render.
 			if (e.shiftKey) {
-				if (!find.findStepDisabled) find.stepFind(-1);
+				if (!find.stepDisabled) find.step(-1);
 			} else if (field === 'replace') {
-				if (!find.findReplaceDisabled) find.replaceCurrent();
-			} else if (!find.findStepDisabled) {
-				find.stepFind(1);
+				if (!find.replaceDisabled) find.replaceCurrent();
+			} else if (!find.stepDisabled) {
+				find.step(1);
 			}
 		} else if (e.key === 'Escape') {
 			e.preventDefault();
@@ -129,8 +129,8 @@
 		{label}
 		icon={Icon}
 		onclick={action}
-		disabled={find.findStepDisabled}
-		reason={find.findStepReason ?? undefined}
+		disabled={find.stepDisabled}
+		reason={find.stepReason ?? undefined}
 	/>
 {/snippet}
 
@@ -147,8 +147,8 @@
 		variant={BUTTON_PROPS.find.variant}
 		label={controls[name]}
 		{kbd}
-		disabled={find.findReplaceDisabled}
-		reason={find.findReplaceReason ?? undefined}
+		disabled={find.replaceDisabled}
+		reason={find.replaceReason ?? undefined}
 		onclick={action}
 	>
 		{#snippet iconContent()}{controls[visible]}{/snippet}
@@ -164,17 +164,17 @@
 			<TextField
 				id={inputId}
 				label={controls.find}
-				bind:input={find.findInput}
-				value={find.findTerm}
+				bind:input={find.input}
+				value={find.term}
 				placeholder={controls.findPlaceholder}
 				attrs={PLAIN_TEXT_INPUT_ATTRS}
-				invalid={find.findPatternUnusable}
-				describedBy={find.findPatternUnusable ? errorId : undefined}
+				invalid={find.patternUnusable}
+				describedBy={find.patternUnusable ? errorId : undefined}
 				oninput={(value) => {
 					// The ONE writer: the store is written here only. The event value,
 					// debounced, so a large document pays one scan per pause.
-					find.findTerm = value;
-					find.applyFindTermDebounced();
+					find.term = value;
+					find.applyTermDebounced();
 				}}
 				onkeydown={(e) => findInputKeys(e, 'find')}
 			/>
@@ -184,26 +184,26 @@
 				{@render findToggle({
 					Icon: CaseSensitive,
 					label: controls.matchCase,
-					active: find.findCaseSensitive,
-					action: () => find.toggleFindOption('case')
+					active: find.caseSensitive,
+					action: () => find.toggleOption('case')
 				})}
 				{@render findToggle({
 					Icon: WholeWord,
 					label: controls.wholeWord,
-					active: find.findWholeWord,
-					disabled: find.findRegex,
-					action: () => find.toggleFindOption('word'),
-					reason: find.findRegex ? controls.wholeWordUnavailable : undefined
+					active: find.wholeWord,
+					disabled: find.regex,
+					action: () => find.toggleOption('word'),
+					reason: find.regex ? controls.wholeWordUnavailable : undefined
 				})}
 				{@render findToggle({
 					Icon: Regex,
 					label: controls.regex,
-					active: find.findRegex,
-					action: () => find.toggleFindOption('regex')
+					active: find.regex,
+					action: () => find.toggleOption('regex')
 				})}
 			</span>
 		</div>
-		<span class="ed-count{find.findCountState === 'miss' ? ' ed-miss' : ''}" aria-hidden="true"
+		<span class="ed-count{find.countState === 'miss' ? ' ed-miss' : ''}" aria-hidden="true"
 			>{countMessage}</span
 		>
 		<!-- Always mounted (a region that mounts with its text is announced
@@ -212,11 +212,11 @@
 		<LiveRegion message={spokenCount} />
 	</div>
 	<!-- Per-instance id from `$props.id()`; the alert names it, the count region stays empty. -->
-	{#if find.findPatternUnusable}
+	{#if find.patternUnusable}
 		<!-- Two sentences: an over-long pattern is never compiled, so "invalid"
 		     would be a false claim. -->
 		<p id={errorId} class="ed-form-err" role="alert">
-			{find.findPatternTooLong ? messages.findPatternTooLong : messages.findInvalidPattern}
+			{find.patternTooLong ? messages.findPatternTooLong : messages.findInvalidPattern}
 		</p>
 	{/if}
 	<!-- The replace-all outcome. `role="status"` on a paragraph that mounts with
@@ -258,9 +258,9 @@
 				<IconToggle
 					class={GHOST_BTN}
 					label={replaceLabel}
-					expanded={find.findReplaceOpen}
+					expanded={find.replaceOpen}
 					ariaControls={replaceRowId}
-					icon={find.findReplaceOpen ? ChevronUp : ChevronDown}
+					icon={find.replaceOpen ? ChevronUp : ChevronDown}
 					onclick={() => find.toggleReplaceRow()}
 				/>
 			</span>
@@ -268,8 +268,8 @@
 		<span class="ed-grow" aria-hidden="true"></span>
 		<!-- Neither `aria-keyshortcuts` nor the `kbd` chip: Enter/Shift+Enter only
 		     step while focus is in the inputs. Close below declares both, correctly. -->
-		{@render stepper(controls.previous, ArrowUp, () => find.stepFind(-1))}
-		{@render stepper(controls.next, ArrowDown, () => find.stepFind(1))}
+		{@render stepper(controls.previous, ArrowUp, () => find.step(-1))}
+		{@render stepper(controls.next, ArrowDown, () => find.step(1))}
 		<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 		<!-- `IconToggle` with no `pressed` — its "not a toggle" mode — so the
 		     `kbd` chip and `aria-keyshortcuts` come from the shared seams. -->
@@ -293,8 +293,8 @@
 			`hidden` on a plain `div`, not on `.ed-row`: the row's own
 			`display: flex` would beat the UA's `[hidden] { display: none }`.
 		-->
-		<div id={replaceRowId} hidden={!find.findReplaceOpen}>
-			{#if find.findReplaceOpen}
+		<div id={replaceRowId} hidden={!find.replaceOpen}>
+			{#if find.replaceOpen}
 				<!-- The ROW; the id that `aria-controls` names rides on the wrapper. -->
 				<div class="ed-row ed-gap">
 					<span class="ed-lead" aria-hidden="true"
@@ -306,7 +306,7 @@
 					<TextField
 						id={replaceInputId}
 						label={controls.replaceWith}
-						value={find.findReplaceTerm}
+						value={find.replaceTerm}
 						placeholder={controls.replacePlaceholder}
 						attrs={PLAIN_TEXT_INPUT_ATTRS}
 						class="ed-in ed-grow"

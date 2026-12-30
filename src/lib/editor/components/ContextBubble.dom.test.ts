@@ -193,7 +193,7 @@ describe("the focus latch across a keyed surface swap", () => {
     // user clicked. See `releaseFocusLatch`.
     const { instance, bubble, chain } = await mountBubble({ inTable: false, readonly: false });
     bubble.bubbleFocused = true;
-    bubble.link.contextLinkOpen = true;
+    bubble.link.open = true;
     await tick();
     chain.focus!.mockClear();
     bubble.close();
@@ -280,8 +280,10 @@ describe("ContextBubble table section", () => {
     );
     expect(btn).toBeTruthy();
     btn!.click();
-    await settleTimers();
-    expect(bubble.liveMessage, "the failure is still reported").toBe("Could not copy");
+    // Not a fixed wait: the message has a timer of its own, which a busy machine runs late.
+    await vi.waitFor(() =>
+      expect(bubble.liveMessage, "the failure is still reported").toBe("Could not copy"),
+    );
     await unmount(instance);
   });
 
@@ -459,7 +461,7 @@ describe("ContextBubble table section", () => {
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
       );
       await tick();
-      expect(bubble.link.contextLinkOpen, `${label}: the form closed`).toBe(false);
+      expect(bubble.link.open, `${label}: the form closed`).toBe(false);
       expect(bubble.contextMenu, `${label}: the bubble survived`).not.toBeNull();
     } finally {
       await unmount(instance);
@@ -493,7 +495,7 @@ describe("ContextBubble table section", () => {
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
       );
       await tick();
-      expect(bubble.link.contextLinkOpen, "the form closed").toBe(false);
+      expect(bubble.link.open, "the form closed").toBe(false);
       expect(bubble.contextMenu, "the bubble survived").not.toBeNull();
     } finally {
       await unmount(instance);

@@ -364,7 +364,7 @@ export const SWATCH_CLEAR_LABEL = "None";
  * **A two-file contract, so it lives in a light module.** The class is
  * written by the lazily-imported language menu
  * (`components/CodeLanguageMenu.svelte`) and read by the eager barrel
- * (`mount-editor.ts`, which resolves the menu from a pointer event) — and
+ * (`mount-listeners.ts`, which resolves the menu from a key event) — and
  * neither file can import the other: the writer is in a chunk the reader's
  * module does not reach, and the reader is in the eager graph the writer's
  * module must not pull in. So the string lives here, beside `SAFE_PROTOCOLS`

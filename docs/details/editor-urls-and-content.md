@@ -178,7 +178,7 @@ value before that folding, so `//host` stays a link. The Word export writes `//h
 
 The bubble judges the stored URL, so Open, Copy URL and `needsSafeHref` actions are disabled on a
 refused link. A host's menu action gets `''` as its `ctx.href` (`actionHref`). See
-[editor-bubbles.md](editor-bubbles.md) §linkHref.
+[editor-bubbles.md](editor-bubbles.md) §link.href.
 
 **`safeHrefOrNull` is the single two-step href gate, and it is used by _every_ href-writing
 path, `applyLink` included.** Normalizing first and gating second is a second implementation of

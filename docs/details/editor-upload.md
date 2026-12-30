@@ -26,6 +26,9 @@ Map: a Set and a Map written and cleared in lockstep leave the pairing unenforce
 there is exactly the "spinner pinned true for the editor's lifetime" state the single-upload
 policy exists to prevent.
 
+**The mount wiring takes the store itself** (`uploads` in `mount-deps.ts`), so paste, drop, the
+slash palette and `EditorHandle.insertImage` all call the methods the toolbar does.
+
 **The slash palette has no upload path of its own.** `mount-editor.ts` registers the store's
 `pickImage` as the editor's `setSlashImageHandler`, so `/image` gets the same lease, transport,
 progress, Cancel and Retry as the toolbar. The command passes `beforeUpload`, which deletes the

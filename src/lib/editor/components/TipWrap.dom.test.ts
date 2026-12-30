@@ -40,7 +40,7 @@ async function mountFindPanel() {
     setCaseSensitive: () => {},
     setWholeWord: () => {},
     // FAITHFUL to the real extension: these WRITE storage. Bare no-op
-    // stubs make `syncFindState` (which re-reads storage after every
+    // stubs make `find.sync` (which re-reads storage after every
     // command) revert the state, and the test then measures the mock.
     setUseRegex: (v: boolean) => {
       storage.useRegex = v;
@@ -80,9 +80,9 @@ describe("a disabled TipWrap proxy does not double-expose its control", () => {
   it("the inner wrapper is aria-hidden, the proxy is not, and it keeps the name and state", async () => {
     const { instance, target, find } = await mountFindPanel();
     // The default config's own reachable case: regex on ⇒ Whole word off.
-    find.toggleFindOption("regex");
-    find.findTerm = "";
-    find.applyFindTerm();
+    find.toggleOption("regex");
+    find.term = "";
+    find.applyTerm();
     await tick();
 
     const proxies = [...target.querySelectorAll<HTMLElement>('.ed-tbc[role="button"]')];
@@ -138,7 +138,7 @@ describe("a disabled TipWrap proxy does not double-expose its control", () => {
     const { instance, target, find } = await mountFindPanel();
     // Regex OFF ⇒ Whole word is available, so it renders as a real button
     // with no proxy at all.
-    find.applyFindTerm();
+    find.applyTerm();
     await tick();
     const btn = [...target.querySelectorAll("button")].find(
       (b) => b.getAttribute("aria-label") === "Whole word",
@@ -169,9 +169,9 @@ describe("a disabled TipWrap proxy does not double-expose its control", () => {
  *
  * The reachable cases are ordinary user actions, and this is driven through the
  * REAL `FindPanel`, because the property is about the relationship between the
- * wrapper and a live control. `findTotal` is a getter over the extension's
+ * wrapper and a live control. `find.total` is a getter over the extension's
  * storage, so it is driven the way the extension drives it — write
- * `storage.results`, then `syncFindState()` — rather than assigned.
+ * `storage.results`, then `find.sync()` — rather than assigned.
  */
 describe("a control that merely disables keeps focus", () => {
   async function mountFind(matches: number) {
@@ -211,17 +211,17 @@ describe("a control that merely disables keeps focus", () => {
     panel.setPanelHooks(find.panelHooks);
     find.open(document.createElement("button"));
     find.toggleReplaceRow();
-    find.findTerm = "alpha";
-    // COMMIT the term, don't just move the mirror: the bar reads `findTotal`
+    find.term = "alpha";
+    // COMMIT the term, don't just move the mirror: the bar reads `find.total`
     // only while it describes the box's term, so a store left "pending" would
     // treat this fixture's zero matches as a term nobody has searched yet
     // rather than as an honest zero — and the disable this suite is about
-    // would never happen. `applyFindTerm` is the same commit a debounced
+    // would never happen. `find.applyTerm` is the same commit a debounced
     // keystroke performs; the commands are noops, so the count comes from
     // `storage` either way.
-    find.applyFindTerm();
+    find.applyTerm();
     // `open` seeds from the editor before the storage above is published.
-    find.syncFindState();
+    find.sync();
     const target = document.createElement("div");
     document.body.appendChild(target);
     const inst = mount(FindPanel, {
@@ -234,7 +234,7 @@ describe("a control that merely disables keeps focus", () => {
     const setMatches = async (n: number) => {
       storage.results = Array.from({ length: n }, (_, i) => ({ from: i, to: i + 5 }));
       storage.currentIndex = n ? 0 : -1;
-      find.syncFindState();
+      find.sync();
       await tick();
     };
     const button = (label: string) =>
@@ -250,7 +250,7 @@ describe("a control that merely disables keeps focus", () => {
 
   it("keeps the focused Replace-all button focused when the match count hits zero", async () => {
     const { find, inst, setMatches, button, proxy } = await mountFind(24);
-    expect(find.findTotal).toBe(24);
+    expect(find.total).toBe(24);
 
     const replaceAll = button("Replace all matches");
     expect(replaceAll, "the Replace all button renders live").toBeTruthy();
@@ -259,7 +259,7 @@ describe("a control that merely disables keeps focus", () => {
 
     // The command ran: the extension's result set is empty.
     await setMatches(0);
-    expect(find.findTotal).toBe(0);
+    expect(find.total).toBe(0);
     expect(proxy("Replace all matches"), "the proxy took over").toBeTruthy();
 
     expect(
@@ -308,9 +308,9 @@ describe("aria-busy is opt-in, not a default", () => {
   async function toggleProxies() {
     const { find, target, instance } = await mountFindPanel();
     // Regex on ⇒ "Whole word" disables ⇒ an IconToggle proxy is on screen.
-    find.toggleFindOption("regex");
-    find.findTerm = "";
-    find.applyFindTerm();
+    find.toggleOption("regex");
+    find.term = "";
+    find.applyTerm();
     await tick();
     const proxies = [...target.querySelectorAll<HTMLElement>('.ed-tbc[role="button"]')];
     return { instance, proxies };

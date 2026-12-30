@@ -274,7 +274,7 @@ export function createContextMenuState(opts: {
   const hover = createHoverTracker({
     getMenus: opts.getMenus,
     getContainerEl: opts.getContainerEl,
-    isFormOpen: () => link.contextLinkOpen || imageAlt.open,
+    isFormOpen: () => link.open || imageAlt.open,
     getMenu: () => contextMenu,
     getMenuEl: () => contextMenuEl,
     openMenu: (type, el) => openContextMenu(type, el),
@@ -301,7 +301,7 @@ export function createContextMenuState(opts: {
     const noPriorBubble = contextMenu === null;
     return {
       replacesTarget: next !== null && !noPriorBubble && !sameContextTarget(next, contextMenu!),
-      formTakesOver: next !== null && noPriorBubble && (link.contextLinkOpen || imageAlt.open),
+      formTakesOver: next !== null && noPriorBubble && (link.open || imageAlt.open),
     };
   }
 
@@ -330,13 +330,13 @@ export function createContextMenuState(opts: {
       const pendingHover = hover.pendingTarget();
       if (pendingHover && pendingHover !== menu.el) hover.cancelPendingOpen();
     }
-    if (menu === null && contextMenu === null && !link.contextLinkOpen && !imageAlt.open) return;
+    if (menu === null && contextMenu === null && !link.open && !imageAlt.open) return;
     // Both predicates are read BEFORE the write below, or they are
     // unreachable: `contextMenu = menu` a few lines on makes
     // `contextMenu === null` false for every non-null `menu`.
     const funnel = captureFunnelState(menu);
     // The LINK MIRROR belongs to a LINK bubble, and this is where the two are
-    // kept in step: the bubble reads `linkHref || contextMenu.href`
+    // kept in step: the bubble reads `link.href || contextMenu.href`
     // (`ContextBubble.liveHref`), which cannot tell a live mirror from a
     // leftover one — so a target that carries no link of its own must leave the
     // field empty.
@@ -361,7 +361,7 @@ export function createContextMenuState(opts: {
     contextMenu = menu;
     if (!menu) {
       keepOpenForKeyboardFocus = false;
-      // NOT `contextLinkHasLink = false` here: `!menu` satisfies the
+      // NOT `link.hasLink = false` here: `!menu` satisfies the
       // `closeSubordinateForms()` condition at the tail of this function, and
       // that verb owns the pair through `adoptLinkMirror('', false)`. Two
       // writers for one field is how a third mirror field added later gets
@@ -390,7 +390,7 @@ export function createContextMenuState(opts: {
     }
     // The shared link form lives inside the text/link bubble; the image-alt
     // form lives inside the image bubble. Both die with the bubble, and a stale
-    // `contextLinkOpen` would gate refreshContextMenu and silence selection
+    // `link.open` would gate refreshContextMenu and silence selection
     // menus forever.
     //
     // Keyed on "is a subordinate form LIVE", never on the incoming type: a
@@ -409,14 +409,14 @@ export function createContextMenuState(opts: {
    * FUNNEL's close paths, so the conditions that reset them cannot disagree
    * about the list. A form's OWN close (`ContextBubble`'s `closeEditForm` /
    * `closeImageForm`) writes its own flag directly: it closes one surface, not
-   * the pair, and the link arm deliberately keeps `linkHref` for the preview
+   * the pair, and the link arm deliberately keeps `link.href` for the preview
    * card the close returns to.
    *
    * BOTH halves belong to their own stores (`state/link-form.svelte.ts`,
    * `state/image-alt-form.svelte.ts`): the bubble owns the funnel's decision of
    * WHEN to close a form, and each store owns what closing means for its state.
    *
-   * **The `linkHref` half is a side effect here, and the funnel does not rely on
+   * **The `link.href` half is a side effect here, and the funnel does not rely on
    * it.** `setMenu` clears the mirror itself, through `setMirrorHref('')`, for
    * any target it installs that is not a link — so which of its arms reach this
    * verb is no longer a question the mirror's correctness turns on. This call is
@@ -646,7 +646,7 @@ export function createContextMenuState(opts: {
       if (contextMenu) setMenu(null);
       return;
     }
-    if (link.contextLinkOpen || imageAlt.open || opts.getOpenMenu() === "find") return;
+    if (link.open || imageAlt.open || opts.getOpenMenu() === "find") return;
     // One branch, because the two latches it replaces are mutually exclusive in
     // practice (an in-container press cannot also be an outside one) and both
     // answered the same question. `pointer` is named rather than folded into
@@ -998,12 +998,12 @@ export function createContextMenuState(opts: {
           // later open, and closed across the tick — all three mean
           // "this open must not seed anything".
           if (!opened) return;
-          if (!link.contextLinkOpen) return;
+          if (!link.open) return;
           // The bubble must still be open AND still be the one
           // this form belongs to. A null `contextMenu` is a
           // FAILURE, not a pass: the bubble closed and the
           // panel-slot toolbar form took the slot over, and the
-          // remaining guards (`contextLinkOpen`,
+          // remaining guards (`link.open`,
           // `isSameLiveEditor`) are both true for that surface —
           // so a closed bubble's anchor text would be written
           // into the live toolbar form.
@@ -1025,13 +1025,13 @@ export function createContextMenuState(opts: {
           const href = link.markHref(editor);
           if (href) {
             link.setMirrorHref(href);
-            if (!link.contextLinkUrl) link.contextLinkUrl = href;
+            if (!link.url) link.url = href;
           }
           // Seeded whole or not at all: Apply writes a changed text back, so a
           // truncated seed would cut the link. Empty means "keep the text".
           const anchorText = (menu.el.textContent ?? "").trim();
           const fits = anchorText.length <= FIND_SEED_MAX_CHARS * SEED_POSITIONS_PER_CHAR;
-          if (fits && !link.contextLinkText) link.contextLinkText = anchorText;
+          if (fits && !link.text) link.text = anchorText;
         }),
       );
       return true;
@@ -1075,9 +1075,7 @@ export function createContextMenuState(opts: {
     // as the tail rather than spelled here so this stays the ONE place the
     // chain exists.
     const liveHref =
-      targetType === "link"
-        ? link.syncHrefFromAnchor(menu.el, menu.href ?? link.linkHref)
-        : menu.href;
+      targetType === "link" ? link.syncHrefFromAnchor(menu.el, menu.href ?? link.href) : menu.href;
     const ctx = {
       type: targetType,
       el: menu.el,
@@ -1256,9 +1254,9 @@ export function createContextMenuState(opts: {
       // focus call.
       //
       // The epoch is the gate that says what it means; the flag is state.
-      // The teardown also clears `contextLinkOpen` indirectly, via
+      // The teardown also clears `link.open` indirectly, via
       // `setMenu(null)` → `closeSubordinateForms()`, and the post-tick
-      // `if (!contextLinkOpen)` check would notice — but that couples "this
+      // `if (!link.open)` check would notice — but that couples "this
       // form may not focus itself after teardown" to an unrelated function's
       // field list.
       //

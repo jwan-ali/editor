@@ -39,7 +39,7 @@ describe("table-grid state", () => {
       close,
       () => null,
     );
-    s.tableHover = { rows: 3, cols: 2 };
+    s.hover = { rows: 3, cols: 2 };
     s.insertTableFromGrid();
     expect(close).toHaveBeenCalled();
     expect(insertTable).toHaveBeenCalledWith({ rows: 3, cols: 2, withHeaderRow: true });
@@ -59,7 +59,7 @@ describe("table-grid state", () => {
       close,
       () => null,
     );
-    s.tableHover = { rows: 3, cols: 2 };
+    s.hover = { rows: 3, cols: 2 };
     s.insertTableFromGrid();
     expect(insertTable).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
@@ -86,7 +86,7 @@ describe("table-grid state", () => {
       openMenu = null;
     });
     const s = createTableGridState(() => null, close, scopedTrigger);
-    s.tableGridKeys(new KeyboardEvent("keydown", { key: "Escape" }));
+    s.keys(new KeyboardEvent("keydown", { key: "Escape" }));
 
     expect(close, "the scoped closer refused").toHaveBeenCalled();
     expect(openMenu, "and left the other panel alone").toBe("find");
@@ -102,7 +102,7 @@ describe("table-grid state", () => {
     openMenu = "table";
     openTriggerEl = own;
     const s2 = createTableGridState(() => null, close, scopedTrigger);
-    s2.tableGridKeys(new KeyboardEvent("keydown", { key: "Escape" }));
+    s2.keys(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(openMenu).toBe(null);
     expect(document.activeElement).toBe(own);
     own.remove();
@@ -118,7 +118,7 @@ describe("table-grid state", () => {
       () => trigger,
     );
     const e = new KeyboardEvent("keydown", { key: "Escape" });
-    s.tableGridKeys(e);
+    s.keys(e);
     expect(close).toHaveBeenCalled();
     expect(focus).toHaveBeenCalled();
   });
@@ -134,8 +134,8 @@ describe("table-grid state", () => {
       close,
       () => null,
     );
-    s.tableHover = { rows: 2, cols: 2 };
-    s.tableGridKeys(new KeyboardEvent("keydown", { key: "Enter" }));
+    s.hover = { rows: 2, cols: 2 };
+    s.keys(new KeyboardEvent("keydown", { key: "Enter" }));
     expect(insertTable).toHaveBeenCalled();
   });
 
@@ -156,19 +156,19 @@ describe("table-grid state", () => {
         if (r === 10 && c === 10) b.id = "edge";
         container.appendChild(b);
       }
-    s.tableGridEl = container;
+    s.gridEl = container;
     const cur = container.querySelector("#cur") as HTMLElement;
     // jsdom: closest('button') on cur returns itself
     const e = new KeyboardEvent("keydown", { key: "ArrowDown" });
     Object.defineProperty(e, "target", { value: cur });
-    s.tableGridKeys(e);
-    expect(s.tableHover).toEqual({ rows: 2, cols: 1 });
+    s.keys(e);
+    expect(s.hover).toEqual({ rows: 2, cols: 1 });
     // At the far edge arrows clamp instead of wrapping to the far side.
     const edge = container.querySelector("#edge") as HTMLElement;
     const e2 = new KeyboardEvent("keydown", { key: "ArrowRight" });
     Object.defineProperty(e2, "target", { value: edge });
-    s.tableGridKeys(e2);
-    expect(s.tableHover).toEqual({ rows: 10, cols: 10 });
+    s.keys(e2);
+    expect(s.hover).toEqual({ rows: 10, cols: 10 });
   });
 
   it("defers to a FIELD in the panel, so the typed size form is usable", () => {
@@ -185,16 +185,16 @@ describe("table-grid state", () => {
       close,
       () => null,
     );
-    s.tableHover = { rows: 2, cols: 2 };
+    s.hover = { rows: 2, cols: 2 };
     for (const key of ["ArrowDown", "Enter", "Tab"]) {
       const input = document.createElement("input");
       const e = new KeyboardEvent("keydown", { key, cancelable: true });
       Object.defineProperty(e, "target", { value: input });
-      s.tableGridKeys(e);
+      s.keys(e);
       expect(e.defaultPrevented, key).toBe(false);
       expect(insertTable, key).not.toHaveBeenCalled();
       // The grid cursor and the panel both stay where they were.
-      expect(s.tableHover, key).toEqual({ rows: 2, cols: 2 });
+      expect(s.hover, key).toEqual({ rows: 2, cols: 2 });
       expect(close, key).not.toHaveBeenCalled();
     }
   });
@@ -207,8 +207,8 @@ describe("table-grid state", () => {
     );
     const e = new KeyboardEvent("keydown", { key: "ArrowRight" });
     Object.defineProperty(e, "target", { value: document.createElement("div") });
-    expect(() => s.tableGridKeys(e)).not.toThrow();
-    expect(s.tableHover).toBeNull();
+    expect(() => s.keys(e)).not.toThrow();
+    expect(s.hover).toBeNull();
   });
 
   it("arrow keys with a null target do not throw (guarded closest)", () => {
@@ -219,8 +219,8 @@ describe("table-grid state", () => {
     );
     const e = new KeyboardEvent("keydown", { key: "ArrowDown" });
     Object.defineProperty(e, "target", { value: null });
-    expect(() => s.tableGridKeys(e)).not.toThrow();
-    expect(s.tableHover).toBeNull();
+    expect(() => s.keys(e)).not.toThrow();
+    expect(s.hover).toBeNull();
   });
 
   it("an arrow key with no cell under it is NOT consumed", () => {
@@ -236,10 +236,10 @@ describe("table-grid state", () => {
     for (const key of ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"]) {
       const e = new KeyboardEvent("keydown", { key, cancelable: true });
       Object.defineProperty(e, "target", { value: document.createElement("div") });
-      s.tableGridKeys(e);
+      s.keys(e);
       expect(e.defaultPrevented, key).toBe(false);
     }
-    expect(s.tableHover).toBeNull();
+    expect(s.hover).toBeNull();
   });
 
   it("an arrow key that DOES move a cell is consumed", () => {
@@ -256,31 +256,31 @@ describe("table-grid state", () => {
     b.dataset.row = "2";
     b.dataset.col = "2";
     container.appendChild(b);
-    s.tableGridEl = container;
+    s.gridEl = container;
     const e = new KeyboardEvent("keydown", { key: "ArrowDown", cancelable: true });
     Object.defineProperty(e, "target", { value: b });
-    s.tableGridKeys(e);
+    s.keys(e);
     expect(e.defaultPrevented).toBe(true);
-    expect(s.tableHover).toEqual({ rows: 3, cols: 2 });
+    expect(s.hover).toEqual({ rows: 3, cols: 2 });
   });
 
   it('a non-finite preview row does not become a [data-row="NaN"] query', () => {
     // `clampCell(NaN)` is `NaN` — `Math.min(10, NaN)` is `NaN` and the `Math.max`
     // does not rescue it — so `Home`/`End` built a selector no cell matches and
-    // moved focus nowhere. Reachable through the public `tableHover` setter, the
+    // moved focus nowhere. Reachable through the public `tableGrid.hover` setter, the
     // one path that can hand `clampCell` a non-number.
     const s = createTableGridState(
       () => null,
       vi.fn(),
       () => null,
     );
-    s.tableHover = { rows: Number.NaN, cols: Number.NaN };
-    s.tableGridKeys(new KeyboardEvent("keydown", { key: "End" }));
-    expect(s.tableHover).toEqual({ rows: 1, cols: TABLE_GRID_SIZE });
+    s.hover = { rows: Number.NaN, cols: Number.NaN };
+    s.keys(new KeyboardEvent("keydown", { key: "End" }));
+    expect(s.hover).toEqual({ rows: 1, cols: TABLE_GRID_SIZE });
   });
 
   it("Home/End follow KEYBOARD focus, not a mouse hover on another row", () => {
-    // `tableHover` is a preview written by `onmouseenter` with no focus
+    // `tableGrid.hover` is a preview written by `onmouseenter` with no focus
     // involved. Reading it here meant a pointer resting on row 7 while the
     // keyboard sat on row 3 sent `End` to row 7 — a row the keyboard user
     // never navigated to, and (via the template's `tabindex`) a migrated
@@ -290,23 +290,23 @@ describe("table-grid state", () => {
       vi.fn(),
       () => null,
     );
-    s.tableHover = { rows: 3, cols: 5 };
+    s.hover = { rows: 3, cols: 5 };
     const cell = document.createElement("button");
     cell.dataset.row = "3";
     cell.dataset.col = "5";
-    s.tableGridKeys(new KeyboardEvent("keydown", { key: "End" }));
+    s.keys(new KeyboardEvent("keydown", { key: "End" }));
     // Sanity: no target → falls back to the preview row.
-    expect(s.tableHover).toEqual({ rows: 3, cols: TABLE_GRID_SIZE });
+    expect(s.hover).toEqual({ rows: 3, cols: TABLE_GRID_SIZE });
     // Now a pointer parks the preview on row 7 while focus stays on row 3.
-    s.tableHover = { rows: 7, cols: 1 };
-    s.tableGridKeys(new KeyboardEvent("keydown", { key: "Home" }));
-    expect(s.tableHover).toEqual({ rows: 7, cols: 1 });
+    s.hover = { rows: 7, cols: 1 };
+    s.keys(new KeyboardEvent("keydown", { key: "Home" }));
+    expect(s.hover).toEqual({ rows: 7, cols: 1 });
     // The focused cell is the authority when the event lands on one.
     Object.defineProperty(cell, "closest", { value: () => cell });
     const keyed = new KeyboardEvent("keydown", { key: "Home" });
     Object.defineProperty(keyed, "target", { value: cell });
-    s.tableGridKeys(keyed);
-    expect(s.tableHover).toEqual({ rows: 3, cols: 1 });
+    s.keys(keyed);
+    expect(s.hover).toEqual({ rows: 3, cols: 1 });
   });
 
   it("Home/End on the typed-size form do not jump focus into the grid", () => {
@@ -320,7 +320,7 @@ describe("table-grid state", () => {
       vi.fn(),
       () => null,
     );
-    s.tableHover = { rows: 3, cols: 5 };
+    s.hover = { rows: 3, cols: 5 };
     const container = document.createElement("div");
     const cell = document.createElement("button");
     cell.className = "ed-tcell";
@@ -329,12 +329,12 @@ describe("table-grid state", () => {
     const submit = document.createElement("button");
     submit.type = "submit";
     container.append(cell, submit);
-    s.tableGridEl = container;
+    s.gridEl = container;
     const e = new KeyboardEvent("keydown", { key: "End", cancelable: true });
     Object.defineProperty(e, "target", { value: submit });
-    s.tableGridKeys(e);
+    s.keys(e);
     expect(e.defaultPrevented).toBe(false);
-    expect(s.tableHover).toEqual({ rows: 3, cols: 5 });
+    expect(s.hover).toEqual({ rows: 3, cols: 5 });
   });
 
   it("Home/End jump to the first/last column of the current row", () => {
@@ -343,11 +343,11 @@ describe("table-grid state", () => {
       vi.fn(),
       () => null,
     );
-    s.tableHover = { rows: 3, cols: 5 };
-    s.tableGridKeys(new KeyboardEvent("keydown", { key: "Home" }));
-    expect(s.tableHover).toEqual({ rows: 3, cols: 1 });
-    s.tableGridKeys(new KeyboardEvent("keydown", { key: "End" }));
-    expect(s.tableHover).toEqual({ rows: 3, cols: TABLE_GRID_SIZE });
+    s.hover = { rows: 3, cols: 5 };
+    s.keys(new KeyboardEvent("keydown", { key: "Home" }));
+    expect(s.hover).toEqual({ rows: 3, cols: 1 });
+    s.keys(new KeyboardEvent("keydown", { key: "End" }));
+    expect(s.hover).toEqual({ rows: 3, cols: TABLE_GRID_SIZE });
   });
 
   it("Home without a hover anchors from 1x1", () => {
@@ -356,8 +356,8 @@ describe("table-grid state", () => {
       vi.fn(),
       () => null,
     );
-    s.tableGridKeys(new KeyboardEvent("keydown", { key: "Home" }));
-    expect(s.tableHover).toEqual({ rows: 1, cols: 1 });
+    s.keys(new KeyboardEvent("keydown", { key: "Home" }));
+    expect(s.hover).toEqual({ rows: 1, cols: 1 });
   });
 
   it("Tab dismisses the grid without preventing the browser default", () => {
@@ -368,13 +368,13 @@ describe("table-grid state", () => {
       () => null,
     );
     const e = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
-    s.tableGridKeys(e);
+    s.keys(e);
     expect(close).toHaveBeenCalledOnce();
     expect(e.defaultPrevented).toBe(false);
   });
 
   it("destroy releases the preview and the bound element", () => {
-    // Hand-writing `tableGrid.tableHover = null` in the shell's `destroy()` gives
+    // Hand-writing `tableGrid.hover = null` in the shell's `destroy()` gives
     // this state no disposer of its own — so a timer here has nowhere to be
     // released, and nothing says so until it leaks at runtime.
     const s = createTableGridState(
@@ -382,19 +382,19 @@ describe("table-grid state", () => {
       vi.fn(),
       () => null,
     );
-    s.tableHover = { rows: 3, cols: 4 };
-    s.tableGridEl = document.createElement("div");
+    s.hover = { rows: 3, cols: 4 };
+    s.gridEl = document.createElement("div");
     s.destroy();
-    expect(s.tableHover).toBeNull();
-    expect(s.tableGridEl).toBeNull();
+    expect(s.hover).toBeNull();
+    expect(s.gridEl).toBeNull();
   });
 });
 
 /**
- * `tableHover` is written once per keypress by the store AND once more by the
+ * `tableGrid.hover` is written once per keypress by the store AND once more by the
  * cell's own `onfocus`, because `focusCell` focuses the cell synchronously and
  * jsdom (like a browser) fires `focus` for it. Two writes of two DIFFERENT
- * object literals with the same values — and `tableHover` is `$state.raw`, whose
+ * object literals with the same values — and `tableGrid.hover` is `$state.raw`, whose
  * `equals` is `===`, so each write invalidates the signal and re-evaluates
  * `highlighted` / `isActive` / `tabindex` for all 100 cells.
  *
@@ -417,15 +417,15 @@ describe("tableHover writes once per cursor move", () => {
     const t = makeState();
     try {
       t.state.setHover(3, 4);
-      const first = t.state.tableHover;
+      const first = t.state.hover;
       expect(first).toEqual({ rows: 3, cols: 4 });
       // The second write is what the cell's `onfocus` performs on the way
       // out of `focusCell`; identity proves it changed nothing.
       t.state.setHover(3, 4);
-      expect(t.state.tableHover, "no replacement → no invalidation").toBe(first);
+      expect(t.state.hover, "no replacement → no invalidation").toBe(first);
       // A genuine move still replaces.
       t.state.setHover(3, 5);
-      expect(t.state.tableHover).not.toBe(first);
+      expect(t.state.hover).not.toBe(first);
     } finally {
       t.grid.remove();
     }
@@ -437,9 +437,9 @@ describe("tableHover writes once per cursor move", () => {
     const t = makeState();
     try {
       t.state.setHover(2, 2);
-      expect(t.state.tableHover).not.toBe(null);
+      expect(t.state.hover).not.toBe(null);
       t.state.clearHover();
-      expect(t.state.tableHover).toBe(null);
+      expect(t.state.hover).toBe(null);
     } finally {
       t.grid.remove();
     }
@@ -451,7 +451,7 @@ describe("tableHover writes once per cursor move", () => {
     const t = makeState();
     try {
       t.state.setHover(3.7, 2.4);
-      expect(t.state.tableHover).toEqual({ rows: 3, cols: 2 });
+      expect(t.state.hover).toEqual({ rows: 3, cols: 2 });
     } finally {
       t.grid.remove();
     }
@@ -507,26 +507,26 @@ describe("table-grid refuses every entry point after destroy()", () => {
   });
 
   it("a `bind:this` write after destroy() does not re-adopt the element", () => {
-    // The one entry point that was missing the guard. `set tableGridEl` wrote
+    // The one entry point that was missing the guard. `set tableGrid.gridEl` wrote
     // straight through, and `destroy()` nulls the field BEFORE closing the latch
     // — so Svelte's unmount write, which lands in that window, handed the store
-    // a DETACHED node it then believed it owned: `tableGridKeys` and `focusCell`
-    // both operate on `tableGridEl`, and the keydown path above reaches them.
+    // a DETACHED node it then believed it owned: `tableGrid.keys` and `focusCell`
+    // both operate on `tableGrid.gridEl`, and the keydown path above reaches them.
     const { state } = makeLiveState();
     const grid = document.createElement("div");
-    state.tableGridEl = grid;
-    expect(state.tableGridEl).toBe(grid);
+    state.gridEl = grid;
+    expect(state.gridEl).toBe(grid);
 
     state.destroy();
     const unmountWrite = document.createElement("div");
-    state.tableGridEl = unmountWrite;
-    expect(state.tableGridEl, "the bound element stays released after teardown").toBeNull();
+    state.gridEl = unmountWrite;
+    expect(state.gridEl, "the bound element stays released after teardown").toBeNull();
 
     // Non-vacuity in the other direction: the setter is not simply inert, it
     // refuses only AFTER teardown.
     const live = makeLiveState().state;
-    live.tableGridEl = unmountWrite;
-    expect(live.tableGridEl).toBe(unmountWrite);
+    live.gridEl = unmountWrite;
+    expect(live.gridEl).toBe(unmountWrite);
     live.destroy();
   });
 
@@ -542,7 +542,7 @@ describe("table-grid refuses every entry point after destroy()", () => {
       state.destroy();
       const ev = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true });
       cell.dispatchEvent(ev);
-      expect(state.tableHover, "no preview written").toBe(null);
+      expect(state.hover, "no preview written").toBe(null);
       expect(ev.defaultPrevented, "the key is not consumed either").toBe(false);
       expect(insertTable).not.toHaveBeenCalled();
       expect(run).not.toHaveBeenCalled();
@@ -572,11 +572,11 @@ describe("table-grid refuses every entry point after destroy()", () => {
     );
     try {
       state.setHover(5, 6);
-      expect(state.tableHover).not.toBe(null);
-      state.tableGridEl = document.createElement("div");
+      expect(state.hover).not.toBe(null);
+      state.gridEl = document.createElement("div");
       state.destroy();
-      expect(state.tableHover, "preview released").toBe(null);
-      expect(state.tableGridEl, "element released").toBe(null);
+      expect(state.hover, "preview released").toBe(null);
+      expect(state.gridEl, "element released").toBe(null);
     } finally {
       grid.remove();
     }
@@ -613,19 +613,19 @@ describe("the table-grid cursor", () => {
     // the preview would outlive the store.
     //
     // The GUARD itself is fenced on SHAPE in `surface.dom.test.ts`, and this file
-    // cannot test it: `clearHover` writes only `null` and `tableHover` is
+    // cannot test it: `clearHover` writes only `null` and `tableGrid.hover` is
     // `$state.raw`, so re-assigning `null` over `null` invalidates nothing —
     // there is no observable consequence either way. That is the module's own
     // rule for a rule with no observable consequence.
     const { s } = harness();
     s.setHover(3, 4);
-    expect(s.tableHover).toEqual({ rows: 3, cols: 4 });
+    expect(s.hover).toEqual({ rows: 3, cols: 4 });
     s.destroy();
-    expect(s.tableHover, "the preview was released").toBeNull();
+    expect(s.hover, "the preview was released").toBeNull();
   });
 
   it("an equal-valued write through the public setter is a no-op, like setHover", () => {
-    // The setter was the one writer of `tableHover` without the equality
+    // The setter was the one writer of `tableGrid.hover` without the equality
     // compare, and `$state.raw` compares with `===`, so an equal-valued
     // replacement still invalidated the signal — re-evaluating
     // `highlighted`/`isActive`/`tabindex` across all 100 cells for a value
@@ -633,28 +633,28 @@ describe("the table-grid cursor", () => {
     // this is behavioural.
     const { s } = harness();
     s.setHover(3, 4);
-    const before = s.tableHover;
+    const before = s.hover;
     // A fresh literal with the same rows and cols — exactly what a caller
-    // writing `state.tableHover = { rows: t.rowIndex, cols: t.colIndex }`
+    // writing `state.hover = { rows: t.rowIndex, cols: t.colIndex }`
     // produces on every pointer move.
-    s.tableHover = { rows: 3, cols: 4 };
-    expect(s.tableHover, "the signal was invalidated for an equal value").toBe(before);
+    s.hover = { rows: 3, cols: 4 };
+    expect(s.hover, "the signal was invalidated for an equal value").toBe(before);
 
     // A genuinely different value still lands, and `null` still clears.
-    s.tableHover = { rows: 3, cols: 5 };
-    expect(s.tableHover).toEqual({ rows: 3, cols: 5 });
-    s.tableHover = null;
-    expect(s.tableHover).toBeNull();
+    s.hover = { rows: 3, cols: 5 };
+    expect(s.hover).toEqual({ rows: 3, cols: 5 });
+    s.hover = null;
+    expect(s.hover).toBeNull();
   });
 
   it("insertTableFromGrid clamps a non-finite cursor before ProseMirror sees it", () => {
-    // `clampCell`'s docstring names the public `tableHover` setter as the one
-    // path that can hand this a non-number, and `tableGridKeys` clamps both of
+    // `clampCell`'s docstring names the public `tableGrid.hover` setter as the one
+    // path that can hand this a non-number, and `tableGrid.keys` clamps both of
     // its sources. The no-cursor arm — reachable from the keydown handler,
     // where the event target is not a cell — did not, so `NaN` reached
     // `insertTable` as the actual arguments.
     const { s, insertTable } = harness();
-    s.tableHover = { rows: Number.NaN, cols: Number.NaN };
+    s.hover = { rows: Number.NaN, cols: Number.NaN };
     s.insertTableFromGrid();
     expect(insertTable).toHaveBeenCalled();
     expect(insertTable.mock.calls[0]![0], "clamped to the 1×1 default").toEqual({

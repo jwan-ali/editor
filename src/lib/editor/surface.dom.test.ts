@@ -1063,7 +1063,7 @@ describe("scratch state uses a plain collection, with the disable that says so",
  *
  * This is a SHAPE fence and it is deliberately one. The claim — "a post-teardown
  * call is inert" — has no observable consequence for most of these members:
- * `tableGrid.setHover`, `insertTableFromGrid`, the `tableHover` setter and the
+ * `tableGrid.setHover`, `insertTableFromGrid`, the `tableGrid.hover` setter and the
  * `editLink` continuation are all reachable only after a component that would
  * have unmounted first, so a behavioural test would be green either way. That
  * is the case this module's own rule names: **a rule with no observable
@@ -1153,7 +1153,7 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
     );
     const body = blankSourceComments(file!.source);
 
-    // Every function whose body ASSIGNS `tableHover` must consult the latch
+    // Every function whose body ASSIGNS `tableGrid.hover` must consult the latch
     // first. Read per function body rather than as a whole-file count, so one
     // guarded member cannot cover an unguarded neighbour.
     //
@@ -1180,11 +1180,11 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
     // cells. Asserting the delegation is what keeps the compare from
     // drifting out of the setter a second time; the latch is then inherited
     // from both callees rather than spelled a fourth time.
-    expect(body, "the tableHover setter delegates rather than assigning").toMatch(
-      /set\s+tableHover\s*\([^)]*\)\s*\{[^}]*clearHover\(\)[^}]*setHover\(/,
+    expect(body, "the hover setter delegates rather than assigning").toMatch(
+      /set\s+hover\s*\([^)]*\)\s*\{[^}]*clearHover\(\)[^}]*setHover\(/,
     );
     expect(body, "and never assigns the raw field directly from the setter").not.toMatch(
-      /set\s+tableHover\s*\([^)]*\)\s*\{\s*if\s*\(!latch\.guard\(\)\)\s*return;\s*tableHover\s*=/,
+      /set\s+hover\s*\([^)]*\)\s*\{\s*if\s*\(!latch\.guard\(\)\)\s*return;\s*tableHover\s*=/,
     );
 
     // …and `destroy()` releases through `clearHover` while still live.
@@ -1359,8 +1359,8 @@ describe("FormShell hands both rows the same Escape handler", () => {
  * the counter rather than by depending on a flag some other function clears.
  *
  * Also a SHAPE fence: bumping the epoch in `destroy()` has NO observable
- * consequence today, because `destroy()` also clears `contextLinkOpen`, and the
- * continuation's `if (!contextLinkOpen)` check catches it. A behavioural test is
+ * consequence today, because `destroy()` also clears `link.open`, and the
+ * continuation's `if (!link.open)` check catches it. A behavioural test is
  * green with or without the bump — verified by mutation.
  *
  * So the bump is a decoupling, not a fix: it removes a dependency of "this form

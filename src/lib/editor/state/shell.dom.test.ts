@@ -22,9 +22,9 @@ describe("createEditorShellState", () => {
   it("wires find + bubble hooks and resets table hover on open", () => {
     const shell = makeShell();
     expect(shell.panel.openMenu).toBe(null);
-    shell.tableGrid.tableHover = { rows: 3, cols: 3 };
+    shell.tableGrid.hover = { rows: 3, cols: 3 };
     shell.panel.toggleMenu("table", document.createElement("button"));
-    expect(shell.tableGrid.tableHover).toBe(null);
+    expect(shell.tableGrid.hover).toBe(null);
     shell.panel.closeMenu();
   });
 

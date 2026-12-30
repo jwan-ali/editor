@@ -87,7 +87,7 @@ describe("FindPanel keyboard reachability", () => {
 
 describe("FindPanel count honesty", () => {
   it("blanks the counter while the box holds a term no result set describes", async () => {
-    // THE MUTATION THIS GUARDS: deriving `countState` from `findTotal` alone.
+    // THE MUTATION THIS GUARDS: deriving `countState` from `find.total` alone.
     // That mirror belongs to the last COMMITTED term, so during the debounce the
     // counter rendered "1/12" for a query that had not run yet — the same
     // stale-verdict bug the pattern half already had fixed. The counter has no
@@ -96,8 +96,8 @@ describe("FindPanel count honesty", () => {
     try {
       const countText = () => document.body.querySelector(".ed-count")?.textContent ?? "";
       expect(countText(), "nothing typed, nothing to say").toBe("");
-      find.findTerm = "needle";
-      find.applyFindTermDebounced();
+      find.term = "needle";
+      find.applyTermDebounced();
       await tick();
       expect(countText(), "a pending term has no count").toBe("");
     } finally {
@@ -118,9 +118,9 @@ describe("FindPanel count announcement", () => {
         getReadonly: () => false,
         getPanel: () => panel,
       }),
-      findCountState: "hits",
-      findCountLabel: "1/3",
-      findPosition: { index: 1, total: 3 },
+      countState: "hits",
+      countLabel: "1/3",
+      position: { index: 1, total: 3 },
     };
     const instance = mount(FindPanel, {
       target: document.body,
@@ -141,7 +141,7 @@ describe("FindPanel count announcement", () => {
 
 describe("FindPanel replace availability", () => {
   it("stays pressable while a term is pending, even though the count is zero", async () => {
-    // THE MUTATION THIS GUARDS: gating on `findTotal === 0` alone. That count
+    // THE MUTATION THIS GUARDS: gating on `find.total === 0` alone. That count
     // belongs to the last COMMITTED term, so a box holding a new term after a
     // search with no hits showed two DEAD buttons for the whole debounce — for
     // a term that does match. The press flushes the term first, which is the
@@ -160,9 +160,9 @@ describe("FindPanel replace availability", () => {
       // Non-vacuity: an honest zero still disables them.
       expect(replaceOne().disabled, "nothing typed, nothing to replace").toBe(true);
 
-      find.findTerm = "needle";
+      find.term = "needle";
       await tick();
-      expect(find.findPending, "the box is ahead of the result set").toBe(true);
+      expect(find.pending, "the box is ahead of the result set").toBe(true);
       expect(replaceOne().disabled, "a pending term is not a reason to refuse the press").toBe(
         false,
       );

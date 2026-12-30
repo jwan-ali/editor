@@ -305,10 +305,10 @@ export function createTableGridState(
   }
 
   return {
-    get tableGridEl() {
+    get gridEl() {
       return tableGridEl;
     },
-    set tableGridEl(v: HTMLDivElement | null) {
+    set gridEl(v: HTMLDivElement | null) {
       // The teardown guard every sibling entry point carries, and
       // `destroy()` orders it to matter: it nulls the field and THEN closes
       // the latch, so a `bind:this` unmount write landing between those two
@@ -318,10 +318,10 @@ export function createTableGridState(
       if (!latch.guard()) return;
       tableGridEl = v;
     },
-    get tableHover() {
+    get hover() {
       return tableHover;
     },
-    set tableHover(v: { rows: number; cols: number } | null) {
+    set hover(v: { rows: number; cols: number } | null) {
       // Routed through the two verbs rather than assigned, because the
       // EQUALITY COMPARE is part of the value, not part of the writer. A
       // direct `tableHover = v` accepts an equal-valued replacement, and
@@ -335,7 +335,7 @@ export function createTableGridState(
     setHover,
     clearHover,
     insertTableFromGrid,
-    tableGridKeys,
+    keys: tableGridKeys,
     /**
      * Release the preview and the bound element, then REFUSE every entry
      * point above. The shell's `destroy()` fans out to

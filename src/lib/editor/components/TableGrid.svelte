@@ -26,8 +26,8 @@
 
 	// TWO cursors, and neither is the live-region announcement: the cell's own
 	// `aria-label` carries that — see the module block. `roving` is focus-only,
-	// written from `onfocus`; `tableHover` is a replace-only pointer preview.
-	// The template reads `tableHover` for the preview and for the tab stop's
+	// written from `onfocus`; `tableGrid.hover` is a replace-only pointer preview.
+	// The template reads `tableGrid.hover` for the preview and for the tab stop's
 	// base value only.
 	//
 	// `$state.raw`, not `$state`: a plain object literal that is REPLACED
@@ -42,7 +42,7 @@
 	 * stop only before a cell has focus. `0` is the initial value (and the
 	 * keyboard-open target). */
 	const activeCellIndex = $derived.by(() => {
-		const cursor = roving ?? grid.tableHover;
+		const cursor = roving ?? grid.hover;
 		return cursor ? (cursor.rows - 1) * TABLE_GRID_SIZE + (cursor.cols - 1) : 0;
 	});
 	// The tab stop as a coordinate PAIR, derived once per change rather than
@@ -75,8 +75,8 @@
 	);
 	/** The strip's text. */
 	const previewText = $derived(
-		grid.tableHover
-			? names.tablePreview(grid.tableHover.rows, grid.tableHover.cols)
+		grid.hover
+			? names.tablePreview(grid.hover.rows, grid.hover.cols)
 			: names.tableSizeHint
 	);
 	const clearHoverMessage = () => {
@@ -260,9 +260,9 @@
 	role="dialog"
 	label={names.table}
 	extraClass="ed-panel--table"
-	onkeydown={grid.tableGridKeys}
+	onkeydown={grid.keys}
 	focusSelector={FOCUS_SELECTOR}
-	bind:element={grid.tableGridEl}
+	bind:element={grid.gridEl}
 >
 	<div
 		class="ed-tgrid"
@@ -305,8 +305,8 @@
 			     difference between ~30 raw-signal reads per pointer move and ~600:
 			     the cells below compare against these plain numbers, so only the
 			     ten row blocks re-read `tableHover`. -->
-			{const rowInPreview = $derived(grid.tableHover !== null && r < grid.tableHover.rows)}
-			{const previewCols = $derived(grid.tableHover?.cols ?? 0)}
+			{const rowInPreview = $derived(grid.hover !== null && r < grid.hover.rows)}
+			{const previewCols = $derived(grid.hover?.cols ?? 0)}
 			<!-- Plain layout row (not role="row"): the cells are buttons, not
 			     gridcells — a gridcell role on a <button> hides its button
 			     semantics from AT, and display:contents rows (needed for the

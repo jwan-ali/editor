@@ -71,14 +71,14 @@ const items = () =>
 
 describe("PanelSwitch", () => {
   it("renders the find bar with its state wired", () => {
-    // `find.findTerm` is what the panel's input binds, so a missing `find` prop
+    // `find.term` is what the panel's input binds, so a missing `find` prop
     // is a throw on the first read rather than a missing feature — and this is
     // the only place `FindPanel` is rendered.
     const shell = mountSwitch(makeShell());
     openMenu(shell, "find");
     const input = document.querySelector(".ed-panel input");
     expect(input).not.toBeNull();
-    expect((input as HTMLInputElement).value).toBe(shell.find.findTerm);
+    expect((input as HTMLInputElement).value).toBe(shell.find.term);
   });
 
   it("renders the block-type and align menus with their OWN items", () => {

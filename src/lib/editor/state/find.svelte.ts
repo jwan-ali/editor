@@ -573,7 +573,7 @@ export function createFindState(opts: {
     //
     // UNCONDITIONAL, and not only when the flush actually committed. A caller
     // with nothing pending — `replaceAll` straight after assigning
-    // `find.findTerm` programmatically — has exactly as stale a mirror as one
+    // `find.term` programmatically — has exactly as stale a mirror as one
     // inside the debounce window, and reading the mirrors only when
     // `findDebounceTimer.pending` is what made the `requireMatch` refusal two
     // lines below swallow it. On the flush path this is a second read of the
@@ -1033,10 +1033,10 @@ export function createFindState(opts: {
   const findCountLabel = $derived(findCountState === "hits" ? `${findIndex + 1}/${findTotal}` : "");
 
   return {
-    get findTerm() {
+    get term() {
       return findTerm;
     },
-    set findTerm(v: string) {
+    set term(v: string) {
       if (!latch.guard()) return;
       findTerm = v;
     },
@@ -1045,7 +1045,7 @@ export function createFindState(opts: {
      * setter beside it would let the mirror move without the extension, and
      * Replace would then insert the PREVIOUS term.
      */
-    get findReplaceTerm() {
+    get replaceTerm() {
       return findReplaceTerm;
     },
     /**
@@ -1061,7 +1061,7 @@ export function createFindState(opts: {
      * accessor is get-only now, so the only write is a latch-guarded method on
      * this factory.
      */
-    get findReplaceOpen() {
+    get replaceOpen() {
       return findReplaceOpen;
     },
     toggleReplaceRow() {
@@ -1077,10 +1077,10 @@ export function createFindState(opts: {
      * counter that never starts at zero. `reconcileFindState` clamps; this
      * comment is the fence.
      */
-    get findIndex() {
+    get index() {
       return findIndex;
     },
-    get findTotal() {
+    get total() {
       return findTotal;
     },
     /**
@@ -1089,21 +1089,21 @@ export function createFindState(opts: {
      * same reason the bar does: `findTotal` is the COMMITTED term's count, and
      * showing it during the debounce is a claim about a query nobody ran.
      */
-    get findPending() {
+    get pending() {
       return findPending;
     },
-    get findCaseSensitive() {
+    get caseSensitive() {
       return findCaseSensitive;
     },
-    get findWholeWord() {
+    get wholeWord() {
       return findWholeWord;
     },
-    get findRegex() {
+    get regex() {
       return findRegex;
     },
     /** The COMMITTED verdict: the last commit was refused as an invalid
      * regular expression. See `patternErrorStands`. */
-    get findPatternRefused() {
+    get patternRefused() {
       return patternErrorStands;
     },
     /**
@@ -1115,42 +1115,42 @@ export function createFindState(opts: {
      * things: this one answers "should the bar show the hint right now?", and
      * a host rendering its own find input wants exactly that answer.
      */
-    get findPatternUnusable() {
+    get patternUnusable() {
       return patternErrorShown;
     },
     /** Whether the hint above is the size refusal — the panel picks its sentence
      * from this. See `findPatternTooLong`. */
-    get findPatternTooLong() {
+    get patternTooLong() {
       return findPatternTooLong;
     },
     /** The steppers' refusal — see `findStepDisabled`. A host rendering its
      * own Previous/Next wants this answer rather than a re-derivation of it. */
-    get findStepDisabled() {
+    get stepDisabled() {
       return findStepDisabled;
     },
     /** Why the steppers are refused, for the disabled proxy's tip. */
-    get findStepReason() {
+    get stepReason() {
       return findStepReason;
     },
     /** The replace controls' refusal — see `findReplaceDisabled`. */
-    get findReplaceDisabled() {
+    get replaceDisabled() {
       return findReplaceDisabled;
     },
     /** Why they are refused, for the disabled control's tip — `null` for the
      * ordinary "no matches yet" case, which the counter already explains. */
-    get findReplaceReason() {
+    get replaceReason() {
       return findReplaceReason;
     },
     /** Which of the counter's five states the bar is in. */
-    get findCountState() {
+    get countState() {
       return findCountState;
     },
     /** The counter's text; empty whenever the counter must stay silent. */
-    get findCountLabel() {
+    get countLabel() {
       return findCountLabel;
     },
     /** The same numbers for the spoken form, `null` when the counter shows none. */
-    get findPosition() {
+    get position() {
       return findCountState === "hits" ? { index: findIndex + 1, total: findTotal } : null;
     },
     /**
@@ -1175,17 +1175,17 @@ export function createFindState(opts: {
     get canUndoReplaceAll() {
       return replaceAllUndoable;
     },
-    get findInput() {
+    get input() {
       return findInput;
     },
-    set findInput(v: HTMLInputElement | null) {
+    set input(v: HTMLInputElement | null) {
       // The guard refuses every write once `destroy()` has closed the latch —
       // including a `bind:this` unmount write, so a torn-down store cannot
       // re-adopt a detached node `scrollToCurrentMatch` would then operate on.
       if (!latch.guard()) return;
       findInput = v;
     },
-    syncFindState,
+    sync: syncFindState,
     /**
      * The IMMEDIATE term application, alongside the debounced one the panel
      * types through. Nothing in this repo calls it by name — every keystroke
@@ -1194,8 +1194,8 @@ export function createFindState(opts: {
      * un-debounced form, and reaching for the debounced one would put a
      * `FIND_DEBOUNCE_MS` stall in front of a programmatic search.
      */
-    applyFindTerm,
-    applyFindTermDebounced,
+    applyTerm: applyFindTerm,
+    applyTermDebounced: applyFindTermDebounced,
     // `flushFindTerm` is deliberately NOT exposed, and there is exactly ONE
     // reason: exposing it would give a caller a second, racing way to
     // drive the term alongside `applyFindTerm`. It exists for the two INTERNAL
@@ -1205,8 +1205,8 @@ export function createFindState(opts: {
     // that owns both is `flushForCommand`, which is itself internal. The pair is
     // one decision, not two.
     setReplaceTerm,
-    toggleFindOption,
-    stepFind,
+    toggleOption: toggleFindOption,
+    step: stepFind,
     replaceCurrent,
     replaceAll,
     undoReplaceAll,

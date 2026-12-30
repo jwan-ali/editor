@@ -151,7 +151,7 @@
 					visible: true
 				};
 			}
-			if (linkLike && bubble.link.contextLinkOpen) {
+			if (linkLike && bubble.link.open) {
 				return { kind: 'link', label: names.linkForm, groupLabel: names.linkFormGroup, visible: true };
 			}
 			if (type === 'link') {
@@ -283,7 +283,7 @@
 	// LinkForm's Escape/Cancel/Apply routes here instead of panel.closeMenu,
 	// which does not apply to the bubble.
 	function closeEditForm() {
-		// The MARK side of `linkHref`, through the store's own reader: it guards the
+		// The MARK side of `link.href`, through the store's own reader: it guards the
 		// read and returns `''` on a torn-down editor.
 		const ed = activeEditor();
 		const href = bubble.link.markHref(ed);
@@ -291,10 +291,10 @@
 		// (they always move together) and it WANTS `markHref`'s `''` to land, which is
 		// the opposite policy to `syncHrefFromAnchor`'s.
 		bubble.link.adoptLinkMirror(href, Boolean(href) || isNodeActive(ed, 'link'));
-		// A FORM-owned close, not a funnel reset: it keeps `linkHref` for the
+		// A FORM-owned close, not a funnel reset: it keeps `link.href` for the
 		// preview card this close returns to, which the store's
 		// `closeSubordinateForms` would clear with the flag.
-		bubble.link.contextLinkOpen = false;
+		bubble.link.open = false;
 		focusDocument();
 	}
 
@@ -320,7 +320,7 @@
 		getEditor: activeEditor,
 		getHeaderState: () => null,
 		getTargetUrl: () => liveTargetUrl,
-		getAnchor: () => ({ linkHref: bubble.link.linkHref, menu: bubble.contextMenu })
+		getAnchor: () => ({ linkHref: bubble.link.href, menu: bubble.contextMenu })
 	});
 
 	/** The card's rows are not in `rowStates`, so they subscribe to the caret themselves. */
