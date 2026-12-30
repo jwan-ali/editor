@@ -187,7 +187,7 @@ describe("the focus latch across a keyed surface swap", () => {
   });
 
   it("is released when the bubble is rebuilt for a dialog surface", async () => {
-    // The `{#key isDialogSurface}` remount replaces the subtree that may hold
+    // The `{#key view.isDialog}` remount replaces the subtree that may hold
     // focus, and a removed focused node does not reliably fire `focusout`. A
     // latch left set makes the next close pull the caret out of whatever the
     // user clicked. See `releaseFocusLatch`.
@@ -921,31 +921,26 @@ describe("the bubble action row is one loop over one list", () => {
     const row = actionRowSource();
     const loops = row.match(/\{#each\b/g) ?? [];
     expect(loops, "exactly one loop, not one per action source").toHaveLength(1);
-    expect(row, "and it iterates rowActions").toMatch(/\{#each\s+rowActions\b/);
+    expect(row, "and it iterates the view's rows").toMatch(/\{#each\s+view\.rows\b/);
   });
 
   it("the ladder appears once, with both branches fed from one row state", () => {
     const row = actionRowSource();
-    expect(row.match(/\{#if pal\}/g) ?? [], "one palette branch").toHaveLength(1);
-    // ONE lookup per row, read by BOTH branches. The copy flag used to be a
-    // `justCopied` constant here, which asked `copiedFor` (and the editor
-    // selection behind it) a second time for an answer the row-state map
-    // already carries.
+    expect(row.match(/\{#if palette\}/g) ?? [], "one palette branch").toHaveLength(1);
+    // ONE wrapper around both branches, and both controls read the row's own
+    // state: a branch asking a predicate of its own is how the two came to
+    // disagree about the same action.
+    expect(row.match(/<TipWrap\b/g) ?? [], "one wrapper for both").toHaveLength(1);
     expect(
-      row.match(/\{const st = \$derived\(rowStates\[/g) ?? [],
-      "one row-state lookup",
-    ).toHaveLength(1);
-    expect(row, "the palette branch reads that lookup").toMatch(
-      /paletteTrigger\([^)]*st\?\.disabled/,
-    );
-    // A second loop carrying NEITHER is the whole finding.
-    expect(row, "no bare {#each tableActions}").not.toMatch(/\{#each\s+tableActions\b/);
+      row.match(/disabled=\{row\.disabled\}/g) ?? [],
+      "the wrapper and both controls",
+    ).toHaveLength(3);
   });
 
   it("has ONE divider arm, and no group boundary any more", () => {
     const row = actionRowSource();
     expect(row, "one arm: the danger divider").toMatch(
-      /\{#if\s+action\.danger\s*&&\s*i\s*>\s*0\s*\}/,
+      /\{#if\s+row\.action\.danger\s*&&\s*i\s*>\s*0\s*\}/,
     );
     expect(row, "the table/text group boundary is gone").not.toMatch(/groupSeparatorAt/);
     expect(row.match(/ed-sep ed-sep--tight/g) ?? []).toHaveLength(1);
@@ -961,13 +956,13 @@ describe("the bubble action row is one loop over one list", () => {
     // guard is still the rule inside it.
     const row = actionRowSource();
     expect(row, "the danger arm tests the index").toMatch(
-      /\{#if\s+action\.danger\s*&&\s*i\s*>\s*0\s*\}/,
+      /\{#if\s+row\.action\.danger\s*&&\s*i\s*>\s*0\s*\}/,
     );
     // …and no separator arm is emitted WITHOUT a guard, so a future third
     // divider cannot land without the check. (The group's own arm is
-    // guarded by the `-1` sentinel rather than an inline test, so the shape		// this looks for is a bare `{#if entry.action.danger}` / `{#if danger}`
+    // guarded by the `-1` sentinel rather than an inline test, so the shape		// this looks for is a bare `{#if row.action.danger}` / `{#if danger}`
     // with nothing else in it.)
-    const bareArm = /\{#if\s+(?:entry\.)?(?:action\.)?danger\s*\}\s*<span[^>]*ed-sep/;
+    const bareArm = /\{#if\s+(?:row\.)?(?:action\.)?danger\s*\}\s*<span[^>]*ed-sep/;
     expect(row, "no separator arm is unguarded").not.toMatch(bareArm);
   });
 });
@@ -990,7 +985,9 @@ describe("the bubble action row is one loop over one list", () => {
  */
 describe("the bubble action dispatch carries its rejection handler", () => {
   function bubbleScript(): string {
-    return readSource(resolve(process.cwd(), "src/lib/editor/components/ContextBubble.svelte"))
+    return ["state/bubble-view.svelte.ts", "components/ContextBubble.svelte"]
+      .map((rel) => readSource(resolve(process.cwd(), "src/lib/editor", rel)))
+      .join("\n")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/<!--[\s\S]*?-->/g, "");
   }
@@ -1070,10 +1067,10 @@ describe("the bubble palette row goes through the disabled predicate too", () =>
       const { instance, bubble } = await mountBubble({ inTable: false, readonly: false, menus });
       // The target's URL is what the predicate reads, and it is unsafe —
       // `isSafeHref('javascript:…')` is false, which is the state an editor's
-      // own href gate also refuses. `adoptLinkMirror`, the store's one writer
+      // own href gate also refuses. `setMirrorHref`, the store's own writer
       // for the mirror field, rather than an assignment the public shape does
       // not offer.
-      bubble.link.adoptLinkMirror("javascript:alert(1)", true);
+      bubble.link.setMirrorHref("javascript:alert(1)");
       await tick();
 
       expect(rowFor("Open link").disabled, "the refused palette row is disabled").toBe(true);
@@ -1093,7 +1090,7 @@ describe("the bubble palette row goes through the disabled predicate too", () =>
     const { menus, release } = paletteActionOnAnHrefGatedId();
     try {
       const { instance, bubble } = await mountBubble({ inTable: false, readonly: false, menus });
-      bubble.link.adoptLinkMirror("https://example.com/page", true);
+      bubble.link.setMirrorHref("https://example.com/page");
       await tick();
       expect(rowFor("Open link").disabled, "a safe target opens its palette").toBe(false);
       await unmount(instance);
@@ -1122,7 +1119,7 @@ describe("the bubble palette row goes through the disabled predicate too", () =>
  * The SURFACE ladder: which of the four surfaces the bubble shows, and in what
  * order that is decided.
  *
- * `ContextBubble.svelte` derives ONE `surface.kind` — `image` / `link` /
+ * `bubble-view.svelte.ts` derives ONE `surface.kind` — `image` / `link` /
  * `card` / `actions` — from three inputs (the image form's flag, the link
  * form's flag, the card's flag), and the template renders one surface per kind.
  *
@@ -1143,11 +1140,12 @@ describe("the bubble palette row goes through the disabled predicate too", () =>
  * the ladder is module-private — there is no seam to import it by.
  */
 describe("the bubble surface ladder has ONE precedence", () => {
-  /** The component's source, with BOTH comment grammars blanked. */
+  /** The store's derivation and the component's template, with BOTH comment
+   * grammars blanked: the two spellings of the one precedence. */
   function componentSource(): string {
-    const src = readSource(
-      resolve(process.cwd(), "src/lib/editor/components/ContextBubble.svelte"),
-    );
+    const src = ["state/bubble-view.svelte.ts", "components/ContextBubble.svelte"]
+      .map((rel) => readSource(resolve(process.cwd(), "src/lib/editor", rel)))
+      .join("\n");
     return blankSourceComments(src).replace(/<!--[\s\S]*?-->/g, (b) => b.replace(/[^\n]/g, " "));
   }
 

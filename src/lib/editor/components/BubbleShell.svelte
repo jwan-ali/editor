@@ -4,19 +4,7 @@
 	 * `ContextBubble` (the selection / link / image bubble) and `TableHandles` (the
 	 * table action bubble). One element, one keyboard contract, one focus latch.
 	 *
-	 * The two surfaces diverge on the first frame — the table bubble is hidden
-	 * until measured, `ContextBubble` paints unclamped — and that decision belongs
-	 * HERE, next to the class both share (the same argument `BubbleButton` makes).
-	 *
-	 * What stays with the caller: the POSITION MATH and the BODY. `ContextBubble`
-	 * clamps against the viewport and swaps between four bodies (image form, link
-	 * form, card, action row); `TableHandles` positions from a handle rect and
-	 * renders a band list. Neither is shared, and pretending otherwise is how a
-	 * shared component turns into a component with eleven boolean props.
-	 *
-	 * The existing selectors are unchanged (`.ed-bubble`, `.is-below`, the
-	 * `tbl-bubble` modifier), so `ContextBubble.dom.test.ts`, `TableHandles.dom.test.ts`
-	 * and `media-queries.test.ts` all keep reading the same DOM.
+	 * The POSITION MATH and the BODY stay with the caller: neither is shared.
 	 */
 	import type { Snippet } from 'svelte';
 	import {
@@ -26,6 +14,7 @@
 		TEXT_FIELD_SELECTOR,
 		type BubbleKeysOptions
 	} from '../roving';
+	import { fadeOnClose } from '../fade-on-close';
 	import { asNode, composedElementFromEvent, isContainingShadowHost } from '../menu-dom';
 
 	let {
@@ -48,31 +37,16 @@
 		below = false,
 		left,
 		top,
-		/**
-		 * Hide until measured. `TableHandles` passes it because its first paint has
-		 * no width to clamp against; `ContextBubble` does not, and that difference is
-		 * a decision rather than an omission — but it is a decision that belongs
-		 * HERE, next to the class both of them share, not in one of two files.
-		 */
+		/** Hide until measured: the table bubble's first paint has no width to clamp against. */
 		unmeasured = false,
 		/**
 		 * `prevent` keeps editor focus when a control is pressed (the action rows);
 		 * `stop` only keeps the press off the module's WINDOW-level pointer gates
 		 * (the hover tracker's and `TableHandles`' own).
 		 *
-		 * **What `stop` does and does not stop, measured rather than assumed.** Svelte
-		 * 5 DELEGATES `pointerdown` — it is in the framework's `DELEGATED_EVENTS`
-		 * alongside `focusin`/`focusout`/`keydown` — so this handler is invoked from
-		 * one root listener rather than from the element. `stopPropagation()`
-		 * therefore cannot retract native propagation that has already reached that
-		 * root: the event still reaches `document.body`, and does not reach `document`
-		 * or `window`. That is nevertheless exactly the level this needs, because
-		 * both window-level gates live on `window`, and the table bubble still stops
-		 * the hover tracker closing under a press inside itself.
-		 *
-		 * A bare `e.stopPropagation()` with no such note is the failure mode, since
-		 * read as "nothing above this element sees the press" — stronger than what
-		 * the framework can deliver. `BubbleShell.dom.test.ts` pins the real boundary.
+		 * Svelte delegates `pointerdown`, so `stop` acts at the framework's root listener: the press
+		 * still reaches `document.body`, and not `document` or `window`, which is where both gates
+		 * are. `BubbleShell.dom.test.ts` pins that boundary.
 		 */
 		pointer = 'prevent' as 'prevent' | 'stop',
 		/**
@@ -100,17 +74,6 @@
 		pointer?: 'prevent' | 'stop';
 		onfocus?: () => void;
 		onfocusout?: (e: FocusEvent) => void;
-		/**
-		 * `handleBubbleKeys`' options, and the NAMED type rather than a
-		 * re-spelling of it.
-		 *
-		 * A hand-copied structural type for a shape `roving.ts` already declares
-		 * would leave the prop silently out of date with the value it is passed
-		 * straight to, and a caller's `{ container, close, focusDocument }` would
-		 * still typecheck. `BubbleKeysOptions` is exported for exactly this: the
-		 * options are two things' vocabulary now (this prop and the derived
-		 * `arrows` below), not one function's private parameter list.
-		 */
 		keys: BubbleKeysOptions;
 		children?: Snippet;
 	} = $props();
@@ -198,6 +161,7 @@
 	aria-orientation={orientation}
 	aria-hidden={unmeasured ? true : undefined}
 	inert={unmeasured ? true : undefined}
+	{@attach fadeOnClose}
 	onpointerdown={(e) => {
 		// Buttons preventDefault to keep editor focus; links/inputs keep
 		// native behaviour (drag, selection, AT focus).

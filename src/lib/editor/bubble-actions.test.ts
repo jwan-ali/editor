@@ -66,7 +66,7 @@ function makePredicates(
     predicates,
     pressed: (id: string) => predicates.pressed(act(id)),
     disabled: (id: string) => predicates.disabled(act(id)),
-    disabledReason: (id: string) => predicates.disabledReason(act(id)),
+    disabledReason: (id: string) => predicates.state(act(id)).reason,
   };
 }
 
@@ -276,7 +276,7 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
     // refresh that replaces `contextMenu`. The target's own `selFrom`/`selTo`
     // are the identity `sameContextMenu` compares, so they must be the identity
     // the flash uses: reading the live selection there gave ONE target two
-    // keys — the click stored one and `copiedFor` compared the other, so a
+    // keys — the click stored one and the row compared the other, so a
     // successful copy rendered no confirmation.
     const anchor = { ...textAnchor(), selFrom: 1, selTo: 4 } as ContextMenuTarget;
     const predicates = makePredicates({
@@ -455,6 +455,6 @@ describe("a host action's own flags", () => {
   it("disables a `needsSafeHref` action on an unsafe link", () => {
     const unsafe = makePredicates({ targetUrl: "javascript:alert(1)" });
     expect(unsafe.predicates.disabled(own)).toBe(true);
-    expect(unsafe.predicates.disabledReason(own)).toBe(DEFAULT_MESSAGES.unsafeLink);
+    expect(unsafe.predicates.state(own).reason).toBe(DEFAULT_MESSAGES.unsafeLink);
   });
 });

@@ -235,22 +235,11 @@ export function createTableBand(options: TableSurfaceOptions) {
       }
       // `info.cell` is index-matched; one table-rect read feeds both consumers.
       const tableRect = info.tableEl.getBoundingClientRect();
-      // `prev` is the EXISTING set unless the table changed: a fresh `[]`
-      // re-renders both buttons for geometry that did not move.
-      const freshTable = handlesTableEl !== info.tableEl;
-      const next = computeHandles(
-        freshTable ? [] : handles,
+      showBand(
+        info.tableEl,
         { row: info.row, col: info.col, rect: info.cell.getBoundingClientRect() },
         tableRect,
       );
-      // Written only once the replacement is ACCEPTED (a refused one keeps the
-      // frozen band, which still needs this cache).
-      if (!replaceHandles(next, freshTable)) return;
-      handlesTableEl = info.tableEl;
-      handlesTableRect = tableRect;
-      // Asked BY SIDE: this paints the ROW band.
-      const rowBand = handleFor(handles, "row");
-      setPreview(rowBand ? targetBandRect(rowBand, info.tableEl, tableRect) : null);
     } catch {
       // Named benign cause: the caret can leave the table between these
       // geometry reads — a transaction landing mid-frame is the ordinary
@@ -317,6 +306,26 @@ export function createTableBand(options: TableSurfaceOptions) {
     // the pointer's row.
     handlesStale = false;
     return true;
+  }
+
+  /** The band moves to `cell` of `tableEl`: the handles, the cached table and the row preview.
+   * `tableRect` is the caller's one read per event. Frozen while a handle holds focus. */
+  function showBand(
+    tableEl: HTMLTableElement,
+    cell: Parameters<typeof computeHandles>[1],
+    tableRect: DOMRect,
+  ) {
+    // The existing set carries over unless the table changed: a fresh `[]` re-renders both
+    // buttons for geometry that did not move, while another table's equal indices are not equal.
+    const freshTable = handlesTableEl !== tableEl;
+    const next = computeHandles(freshTable ? [] : handles, cell, tableRect);
+    // The cache follows an ACCEPTED replacement only: a refused one keeps the frozen band.
+    if (!replaceHandles(next, freshTable)) return;
+    handlesTableEl = tableEl;
+    handlesTableRect = tableRect;
+    // Asked BY SIDE: this paints the ROW band.
+    const rowBand = handleFor(handles, "row");
+    setPreview(rowBand ? targetBandRect(rowBand, tableEl, tableRect) : null);
   }
 
   /** Is this element the overlay's own chrome? One predicate for the three
@@ -440,38 +449,19 @@ export function createTableBand(options: TableSurfaceOptions) {
       bandDrag.move(e);
       return;
     }
-    // A FINGER on a table is a SCROLL, not a hover: the browser emits one
-    // `pointermove` per frame for the whole gesture while the capture `scroll`
-    // listener clears the band for the same frame, so the hover path rebuilt
-    // the handle set and the preview band dozens of times a second — two
-    // forced layouts apiece — for geometry the scroll then discarded. The
-    // `drag` branch above still runs (a handle drag is armed on the handle's
-    // own `pointerdown`), and a touch TAP is owned by the caret path
-    // (`selectionUpdate` → `syncHandlesFromCaret`). `state/hover.ts` bails on
-    // touch for the same reason.
+    // A FINGER on a table is a SCROLL, not a hover, and the scroll listener clears the band for
+    // the same frame. A touch TAP is the caret path's. See docs/details/editor-tables.md.
     if (e.pointerType === "touch") return;
     if (!handlesEnabled()) {
-      // Plain call, no `untrack`: this is an EVENT handler, not an effect, so
-      // there is no tracking context for the read to register against. Only
-      // the `$effect` arm needs it.
-      //
-      // `clearHandles`, not `dropHandles`, for the same reason as the other
-      // five teardown arms: `menus.enabled` flipping to false with a handle
-      // focused must not unmount the element holding the caret.
+      // `clearHandles`, not `dropHandles`: `menus.enabled` flipping to false with a handle focused
+      // must not unmount the element holding the caret.
       clearHandles();
       return;
     }
     const ed = activeEditor();
-    // Two exits, not one, and the split is the fix: the `openHandle` half is a
-    // deliberate FREEZE (a handle row/column band is open, so the hover
-    // preview must not be re-derived under it), while the `!ed` half is a
-    // teardown like every other arm on this path — `!handlesEnabled()` above,
-    // off-container below, no hovered or caret table further down. Sharing
-    // one `return` would make the `!ed` half the only arm with NO teardown,
-    // leaving `handles` and `preview` mounted at frozen `position: fixed`
-    // coordinates over arbitrary content with nothing left to remove them.
-    // Reachable when the editor is rebuilt while the pointer rests on a
-    // table. See docs/details/editor-tables.md.
+    // Two exits, not one: an open handle is a deliberate FREEZE, while a missing editor (rebuilt
+    // under a resting pointer) is a teardown like every other arm here.
+    // See docs/details/editor-tables.md.
     if (!ed) {
       // The pointer's CLAIM goes with the pointers that left: `bandLiveForPointer`
       // is what `onHandleFocusOut` reads to decide whether the band may be dropped,
@@ -550,26 +540,9 @@ export function createTableBand(options: TableSurfaceOptions) {
     // before `replaceHandles`: a REFUSED write (a handle holds focus) is a
     // pointer that IS over the band.
     bandLiveForPointer = true;
-    // Hysteresis is per table: crossing into another table recomputes
-    // even when the row/column indices coincide with the previous set
-    // (computeHandles alone would return the stale positions).
-    const freshTable = handlesTableEl !== tableEl;
-    // Frozen while a handle holds focus — see `replaceHandles`. The pointer's
-    // claim (`hoveredTableEl`) is already written above, so the caret path
-    // stays out of the way either way.
-    if (!replaceHandles(computeHandles(freshTable ? [] : handles, info, rect), freshTable)) return;
-    handlesTableEl = tableEl;
-    handlesTableRect = rect;
-    // `setPreview` owns the value compare: `targetBandRect` builds a fresh
-    // object per move, and a blind assignment would re-render the overlay
-    // on every pointermove within the same band. Deliberately not
-    // rAF-coalesced (like the hover tracker in doc-listeners.ts, this path
-    // is event-sequence-sensitive and the browser already coalesces
-    // pointermove per frame).
-    //
-    // Asked BY SIDE — see `syncHandlesFromCaret`: this is the ROW band.
-    const rowBand = handleFor(handles, "row");
-    setPreview(rowBand ? targetBandRect(rowBand, tableEl, rect) : null);
+    // Deliberately not rAF-coalesced (like the hover tracker in doc-listeners.ts, this path is
+    // event-sequence-sensitive and the browser already coalesces pointermove per frame).
+    showBand(tableEl, info, rect);
   }
 
   // No `pointerdown` arm, and that is the fix rather than an omission: a touch

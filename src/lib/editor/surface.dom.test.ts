@@ -1243,11 +1243,15 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
       expect(fnBody, `${name} is a writer this fence reads`).toBeDefined();
       expect(fnBody, `${name} consults the latch`).toMatch(/latch\.guard\(\)/);
     }
-    // `bubble.link.adoptLinkMirror` is driven from outside too. It is a function
-    // declaration with a return type, so the pattern assumes neither shape.
-    const mirror = /function adoptLinkMirror[^{]*\{([\s\S]*?)\n\t\}/.exec(linkBody)?.[1];
-    expect(mirror, "adoptLinkMirror is a writer this fence reads").toBeDefined();
-    expect(mirror!, "adoptLinkMirror consults the latch").toMatch(/latch\.guard\(\)/);
+    // The link form's own writers are driven from outside too. They are function
+    // declarations with a return type, so the pattern assumes neither shape.
+    for (const name of ["closeToCard", "setMirrorHref", "syncHrefFromAnchor"]) {
+      const fnBody = new RegExp(
+        `\\n\\tfunction ${name}\\([\\s\\S]*?\\)[^{]*\\{([\\s\\S]*?)\\n\\t\\}`,
+      ).exec(linkBody)?.[1];
+      expect(fnBody, `${name} is a writer this fence reads`).toBeDefined();
+      expect(fnBody!, `${name} consults the latch`).toMatch(/latch\.guard\(\)/);
+    }
   });
 
   /**

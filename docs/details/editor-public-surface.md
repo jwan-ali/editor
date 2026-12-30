@@ -445,7 +445,7 @@ the same way.
 the one the event handler actually calls.** `settleActionResult` never rejecting is what let
 `runBubbleAction` `await` it bare — but `runBubbleAction` is itself `async`, so any synchronous throw
 _inside_ it becomes a rejected promise, and both callers still passed it as `() => runBubbleAction(...)`,
-which floats it. `ContextBubble` now floats it through `fireAndForget`, so the pairing is
+which floats it. `bubble-view.svelte.ts#run` now floats it through `fireAndForget`, so the pairing is
 unrepresentable rather than conventional.
 
 An unknown id warns in DEV instead of silently rendering a dead button, and a missing `type` with an

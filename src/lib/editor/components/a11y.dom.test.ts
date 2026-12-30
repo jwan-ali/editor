@@ -1338,7 +1338,7 @@ describe("an accessible name and the tip that describes it are one value", () =>
     // `LinkPreviewCard` names the action and describes the outcome from two
     // different props, so the text-level rule cannot see through either
     // boundary; the shared component is where the pairing is expressed.
-    'LinkPreviewCard.svelte: TipWrap tip="cardTip" / label="name"',
+    'LinkPreviewCard.svelte: TipWrap tip="reason ?? label" / label="label"',
     // `ContextBubble`'s action row, the same shape for the same reason: the
     // NAME is the action's own label and the TIP is the REASON it is
     // unavailable, and the two are different values on purpose. The reason
@@ -1348,14 +1348,9 @@ describe("an accessible name and the tip that describes it are one value", () =>
     //
     // The row had no reason channel at all before this: a disabled `Open` on an
     // unsafe href announced "Open, unavailable" with no explanation, while the
-    // link card a few pixels away said exactly why. The shared
-    // `disabledReason` predicate is what makes the two surfaces agree.
-    'ContextBubble.svelte: TipWrap tip="tip" / label="name"',
-    // The same split one snippet up: the palette trigger's `label` is its own
-    // snippet parameter, so the key differs from `bubbleButton`'s in the
-    // expression name only — one value at the default (`tip` falls back to
-    // `label`), differing only when a disabled row has a reason.
-    'ContextBubble.svelte: TipWrap tip="tip" / label="label"',
+    // link card a few pixels away said exactly why. Both now render the same
+    // `BubbleRow`, which is what makes the two surfaces agree.
+    'ContextBubble.svelte: TipWrap tip="row.reason ?? row.label" / label="row.label"',
   ]);
 
   it("no tag writes one string into aria-label and data-tip twice", () => {

@@ -650,6 +650,20 @@
   animation: ed-pop-in var(--ed-dur-pop) ease-out;
 }
 
+/* The exit: `fade-on-close.ts` puts this on an inert copy of a closed panel or bubble. After the
+   entrance above, which it replaces, and one class, so that the forced-colors `animation: none`
+   still wins. */
+@keyframes ed-pop-out {
+  to {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+.ed-leaving {
+  animation: ed-pop-out var(--ed-dur-pop) ease-in forwards;
+  pointer-events: none;
+}
+
 /* A menu ROW, shared by the two portalled menus for the reason above: the slash
    popup's `.sc-item` (which imports only this file) and the code-language menu's
    `.code-lang-opt`. Each keeps its own padding, radius and type scale.

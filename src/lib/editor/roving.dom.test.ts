@@ -997,7 +997,8 @@ describe("the bubble focus latch is shared in both directions", () => {
       readSource(resolve(process.cwd(), rel))
         .replace(/\/\*[\s\S]*?\*\//g, "")
         .replace(/<!--[\s\S]*?-->/g, "");
-    const CONTEXT = "src/lib/editor/components/ContextBubble.svelte";
+    const CONTEXT = "src/lib/editor/state/bubble-view.svelte.ts";
+    const CONTEXT_VIEW = "src/lib/editor/components/ContextBubble.svelte";
     const TABLE_BUBBLE = "src/lib/editor/state/table-bubble.svelte.ts";
     const TABLE_VIEW = "src/lib/editor/components/TableBubble.svelte";
     const TABLE_SURFACES = [
@@ -1018,13 +1019,13 @@ describe("the bubble focus latch is shared in both directions", () => {
       );
     }
     // …and every BINDER wires both halves, never assigning the flag itself.
-    for (const rel of [CONTEXT, TABLE_VIEW, ...TABLE_SURFACES, TABLE_BUBBLE]) {
+    for (const rel of [CONTEXT, CONTEXT_VIEW, TABLE_VIEW, ...TABLE_SURFACES, TABLE_BUBBLE]) {
       expect(read(rel), `${rel} does not assign the latch by hand`).not.toMatch(
         /bubbleFocused\s*=\s*true/,
       );
     }
-    expect(read(CONTEXT)).toMatch(/onfocus=\{onBubbleFocusIn\}/);
-    expect(read(CONTEXT)).toMatch(/onfocusout=\{onBubbleFocusOut\}/);
+    expect(read(CONTEXT_VIEW)).toMatch(/onfocus=\{view\.onFocusIn\}/);
+    expect(read(CONTEXT_VIEW)).toMatch(/onfocusout=\{view\.onFocusOut\}/);
     // The table surfaces share one binder, `TableBubble`, and both render it.
     expect(read(TABLE_VIEW)).toMatch(/onfocus=\{bubble\.onFocusIn\}/);
     expect(read(TABLE_VIEW)).toMatch(/onfocusout=\{bubble\.onFocusOut\}/);
@@ -1032,8 +1033,8 @@ describe("the bubble focus latch is shared in both directions", () => {
       expect(read(rel), `${rel} renders the shared bubble`).toMatch(/<TableBubble\s/);
       expect(read(rel), `${rel} does not wire a shell of its own`).not.toMatch(/<BubbleShell\s/);
     }
-    // A table surface composing its own pair would be a second composer.
-    for (const rel of [TABLE_VIEW, ...TABLE_SURFACES]) {
+    // A view composing its own pair would be a second composer.
+    for (const rel of [CONTEXT_VIEW, TABLE_VIEW, ...TABLE_SURFACES]) {
       expect(read(rel), `${rel} takes the pair from the controller`).not.toMatch(
         /bubbleFocusLatchPair\(/,
       );

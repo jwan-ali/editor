@@ -4,7 +4,7 @@
 
 import { tick } from "svelte";
 import type { Editor } from "@tiptap/core";
-import type { MenuAction, EditorMenusConfig, MenuTargetType } from "../editor-menus";
+import type { BubbleTargetType, EditorMenusConfig, MenuAction } from "../editor-menus";
 import {
   actionAllowedInReadonly,
   lookupContextAction,
@@ -59,7 +59,7 @@ type SelectionGeometry = {
  * IDENTITY, not observable identity: `sameContextMenu` is the stricter one. Four
  * call sites depend on this being ONE rule with opposite polarity — `setMenu`'s
  * `replacesTarget` (inverted), `runMenuAction`'s `finish`, the editLink reseed and
- * `ContextBubble.runBubbleAction`'s flash guard — gating two halves of one
+ * `bubble-view.svelte.ts`'s flash guard — gating two halves of one
  * invariant (reset the subordinate forms / keep the bubble open). **Dropping the
  * `type` half fails nothing today**, because a DOM element is either an `<a>` or
  * an `<img>` and never both — and that is not a safety margin: a divergence is
@@ -88,7 +88,7 @@ export function sameContextTarget(
  * than `movedTo`'s epsilon. All three groups the bubble derives from must match —
  * the geometry, the anchor's `href`/`src`, and the selection's own range — because
  * all three reach the template: the position, the Open/Copy safety gate and the
- * preview card, and the copy-flash key (`ContextBubble.anchorExtra`).
+ * preview card, and the copy-flash key (`bubble-actions.ts#anchorExtra`).
  *
  * The selection range is the field that makes this safe to skip at all: the
  * bubble's mark toggles are re-probed on every render, which only happens when
@@ -120,7 +120,7 @@ const NO_ROWS: readonly MenuAction[] = [];
  * `inCodeBlock` is the caller's read, because the component has to follow `caretTick` for it.
  */
 export function bubbleRowActions(
-  type: "text" | "link" | "image",
+  type: BubbleTargetType,
   menus: EditorMenusConfig,
   readonly: boolean,
   inCodeBlock: boolean,
@@ -132,12 +132,7 @@ export function bubbleRowActions(
 }
 
 export type ContextMenuTarget = {
-  /** The bubble only ever targets link/image (hover + readonly click) or
-   * text (selection). There is no `'table'` target: the table UI is the
-   * Notion-style row/column handles (TableHandles.svelte), so this stays a
-   * strict subset of `MenuTargetType`, which types the action registry's ctx
-   * shape and `runMenuAction`'s dispatched `actionType`. */
-  type: "text" | "link" | "image";
+  type: BubbleTargetType;
   x: number;
   y: number;
   below: boolean;
@@ -337,7 +332,7 @@ export function createContextMenuState(opts: {
     const funnel = captureFunnelState(menu);
     // The LINK MIRROR belongs to a LINK bubble, and this is where the two are
     // kept in step: the bubble reads `link.href || contextMenu.href`
-    // (`ContextBubble.liveHref`), which cannot tell a live mirror from a
+    // (`link.resolveDisplayHref`), which cannot tell a live mirror from a
     // leftover one — so a target that carries no link of its own must leave the
     // field empty.
     //
@@ -363,7 +358,7 @@ export function createContextMenuState(opts: {
       keepOpenForKeyboardFocus = false;
       // NOT `link.hasLink = false` here: `!menu` satisfies the
       // `closeSubordinateForms()` condition at the tail of this function, and
-      // that verb owns the pair through `adoptLinkMirror('', false)`. Two
+      // that verb owns the pair through `writeMirror('', false)`. Two
       // writers for one field is how a third mirror field added later gets
       // wired into the verb and missed at this site.
       activeContextEl = null;
@@ -407,7 +402,7 @@ export function createContextMenuState(opts: {
   /**
    * The bubble's subordinate forms, closed — the ONE writer for the flags on the
    * FUNNEL's close paths, so the conditions that reset them cannot disagree
-   * about the list. A form's OWN close (`ContextBubble`'s `closeEditForm` /
+   * about the list. A form's OWN close (`link.closeToCard`, and the bubble view's
    * `closeImageForm`) writes its own flag directly: it closes one surface, not
    * the pair, and the link arm deliberately keeps `link.href` for the preview
    * card the close returns to.
@@ -481,7 +476,7 @@ export function createContextMenuState(opts: {
     return { ...base, x: rectMidX(rect), y, below };
   }
 
-  function openContextMenu(type: "link" | "image" | "text", el: HTMLElement) {
+  function openContextMenu(type: BubbleTargetType, el: HTMLElement) {
     // `setMenu` latches too, but this opener writes `activeContextEl` BEFORE
     // reaching the funnel — and `activeContextEl` is the retained DOM node,
     // which is the half teardown must not leave behind.
@@ -1051,22 +1046,15 @@ export function createContextMenuState(opts: {
    * function above), then the registry / `action.run` path and its one
    * `settleActionResult` ladder.
    */
-  function runMenuAction(
-    action: MenuAction,
-    /** `MenuTargetType`, not a copy of it: this is the value handed to
-     * `runContextAction`, so the two vocabularies must be the SAME type or a
-     * new target type reaches one and is refused by the other. */
-    actionType?: MenuTargetType,
-  ): boolean | Promise<boolean> {
+  function runMenuAction(action: MenuAction): boolean | Promise<boolean> {
     const menu = contextMenu;
     const editor = liveEditor(opts.getEditor());
     if (!menu || !editor) return false;
-    const targetType = actionType ?? menu.type;
     if (action.hook === "editImage") return imageAlt.openForm(editor, menu);
     if (action.hook === "bubbleLink" || action.hook === "editLink")
       return runLinkHook(editor, menu, action.hook);
     // The action's `copies`, not a local `=== 'copy' || === 'copyText'`: this
-    // `keepOpen` and `ContextBubble`'s flash predicate are two halves of ONE
+    // `keepOpen` and `bubble-view.svelte.ts`'s flash are two halves of ONE
     // rule, and when they disagree the bubble closes with no Check icon
     // while `announce('Copied')` still fires.
     const keepOpen = action.copies === true;
@@ -1075,9 +1063,9 @@ export function createContextMenuState(opts: {
     // as the tail rather than spelled here so this stays the ONE place the
     // chain exists.
     const liveHref =
-      targetType === "link" ? link.syncHrefFromAnchor(menu.el, menu.href ?? link.href) : menu.href;
+      menu.type === "link" ? link.syncHrefFromAnchor(menu.el, menu.href ?? link.href) : menu.href;
     const ctx = {
-      type: targetType,
+      type: menu.type,
       el: menu.el,
       href: actionHref(liveHref),
       src: menu.src,
@@ -1149,7 +1137,7 @@ export function createContextMenuState(opts: {
     /**
      * The per-transaction counter, forwarded from the shell's store. Read inside
      * a `$derived` to make that derivation re-run when the caret moves — see
-     * `caret-tick.svelte.ts`. `ContextBubble`'s `tableActions` and `rowStates`
+     * `caret-tick.svelte.ts`. `bubble-view.svelte.ts`'s `inCodeBlock` and `rows`
      * both need it; an editor-wide consumer reads `shell.caretTick` directly.
      */
     get caretTick() {
@@ -1222,7 +1210,7 @@ export function createContextMenuState(opts: {
     /**
      * Drop the focus latch without closing the bubble.
      *
-     * The one caller is `ContextBubble.svelte`'s teardown, which is the only
+     * The one caller is `bubble-view.svelte.ts`'s teardown, which is the only
      * place that can see the bubble going away WITHOUT a close: `menus` is a
      * live host prop, so setting `enabled = false` while the link form is open
      * unmounts the component with the latch still `true` — and the next close

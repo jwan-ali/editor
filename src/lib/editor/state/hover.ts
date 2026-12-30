@@ -45,7 +45,7 @@ export function createHoverTracker(opts: {
   // handle owns the teardown verb (`clear` vs `destroy`), so a raw
   // "clearTimeout(id); id = undefined" pair at a call site is the second
   // spelling of the clearing discipline. Each of the two below is cleared
-  // from exactly one place — `clearHover` and `clearGrace` — and those two
+  // from `clearHover`, `closableMenu` and `clearTimers`, and those
   // are the only callers of `.clear()` in the file.
   const hoverTimer = createTimeout();
   const closeGraceTimer = createTimeout();
@@ -86,13 +86,11 @@ export function createHoverTracker(opts: {
     return Boolean(opts.isFormOpen?.() ?? false);
   }
 
+  /** Drops the armed open AND releases its element: a kept one fails the `hoverTargetEl !== el`
+   * test, so the hover-open would stay dead until the pointer left the link. */
   function clearHover() {
     hoverTimer.clear();
     hoverTargetEl = null;
-  }
-
-  function clearGrace() {
-    closeGraceTimer.clear();
   }
 
   // Hover tracking: arm the open timer for the link/image under the pointer.
@@ -134,46 +132,37 @@ export function createHoverTracker(opts: {
         // `setTimeout` as 0, which opens the bubble on contact.
         const showDelay = hoverShowDelayMs(menus);
         hoverTimer.set(() => {
-          // The TIMER drops itself on fire; `hoverTargetEl` is
-          // deliberately NOT cleared on a SUCCESSFUL fire (as `clearHover`
-          // does), or the very next pointermove over this same link re-arms
-          // and re-fires `openMenu` — a forced layout plus a fresh `setMenu`
-          // object identity, re-rendering the whole bubble — every
-          // `showDelay` for as long as it stayed there. The target is
-          // released by `clearHover` when the pointer leaves, by
-          // `clearTimers` when the bubble closes, and when the target is
-          // replaced.
-          //
-          // **Every ABORTED fire has to release it too, and that is the half
-          // the rule above is easy to over-read as covering.** The timer is
-          // gone once it fires, so a return below leaves `hoverTargetEl`
-          // pointing at an element nothing will ever act on again: the next
-          // pointermove over the SAME link fails the `hoverTargetEl !== el`
-          // test, never re-arms, and the hover-open is dead until the
-          // pointer leaves the link entirely. The `isFormOpen()` arm is the
-          // easiest to hit — click a link, close its form with Escape, and
-          // the link is un-hoverable from then on. One `abort()` on the way
-          // out keeps every arm reading the same question.
-          const abort = () => {
-            clearHover();
-            return;
-          };
-          if (isFormOpen()) return abort();
+          // A SUCCESSFUL fire keeps `hoverTargetEl`: released, the next pointermove over this
+          // link would re-arm and open the bubble again, every `showDelay`. An ABORTED one
+          // releases it: kept, the link could not be hovered open until the pointer left it.
+          if (isFormOpen()) return clearHover();
           const currentMenus = opts.getMenus();
           if (!currentMenus.enabled || !sectionOpensOnHover(currentMenus[target.type]))
-            return abort();
-          if (typeof document !== "undefined" && isDetached(el)) return abort();
+            return clearHover();
+          if (typeof document !== "undefined" && isDetached(el)) return clearHover();
           // Pointer demonstrably elsewhere — suppress the flash.
           // (Containment counts as "on it". jsdom has no
           // layout — fall through to open on throw/null.)
           const under = hitTest(lastPointer.x, lastPointer.y);
-          if (under && under !== el && !el.contains(under)) return abort();
+          if (under && under !== el && !el.contains(under)) return clearHover();
           opts.openMenu(target.type, el);
         }, showDelay);
       }
     } else {
       clearHover();
     }
+  }
+
+  /** The open link/image menu a grace close may act on, or `null`. An open form calls the close
+   * off: a pending timer would otherwise take the newborn form down with the menu. */
+  function closableMenu() {
+    const menu = opts.getMenu();
+    if (!menu || (menu.type !== "link" && menu.type !== "image")) return null;
+    if (isFormOpen()) {
+      closeGraceTimer.clear();
+      return null;
+    }
+    return menu;
   }
 
   // Grace close: an open link/image hover menu stays open only while the
@@ -184,62 +173,22 @@ export function createHoverTracker(opts: {
     openPanelEl: HTMLDivElement | null,
     under?: Element | null,
   ) {
-    // The two cheap questions first, both answered WITHOUT touching layout.
-    // `hitTest` below is a `document.elementFromPoint` — a layout-flushing
-    // read — and this listener is on `window`, so it saw one per pointermove
-    // anywhere on the page for as long as a link/image bubble was open (the
-    // state you are in whenever the pointer is resting on a link, which is
-    // exactly when this runs). `doc-listeners.ts` asserts the window
-    // pointermove is deliberately uncoalesced because "their own guards
-    // already make them cheap" — this guard was the one that was not.
-    const menu = opts.getMenu();
-    if (!menu || (menu.type !== "link" && menu.type !== "image")) return;
-    // The link form opening cancels any pending grace-close: the timer
-    // below would otherwise kill the newborn form via closeMenu.
-    if (isFormOpen()) {
-      clearGrace();
-      return;
-    }
+    // The cheap questions first: this runs on every pointermove of the page, and `hitTest` below
+    // flushes layout.
+    if (!closableMenu()) return;
     const menus = opts.getMenus();
     if (!menus.enabled) {
-      clearGrace();
+      closeGraceTimer.clear();
       opts.closeMenu();
       return;
     }
-    // ONE decision per frame. `clearTimers` (called whenever a menu closes)
-    // and the teardown both cancel the pending frame, so a deferred probe
-    // cannot arm a timer against a closed or destroyed store.
-    //
-    // A frame of latency is free here: this decision exists to start a
-    // `HOVER_CLOSE_GRACE_MS` (120 ms) timer, so moving the probe ~16 ms
-    // later cannot outrun the thing it is protecting. What is NOT free is
-    // the event, and `composedPath()` is the reason: it is only populated
-    // while the event is IN FLIGHT, so a probe that captured `e` and walked
-    // it a frame later got an empty path and fell through to `e.target` —
-    // which a window-bound listener sees RETARGETED to the shadow HOST. On
-    // the shadow-root topology `elementFromPointFor` above exists to
-    // support, `menuEl.contains(host)` is false, and the bubble closed 120 ms
-    // later with the pointer still resting on it. So the composed element is
-    // RESOLVED HERE, while the event is still live, and only the coordinates
-    // and the layout probe (the expensive half, and a pure function of the
-    // coordinates) are deferred to the frame.
-    // Resolved by the caller when it already has the answer: `onWindowPointerMove`
-    // needs the same composed element for `trackHoverTarget`, and paying
-    // `composedPath()` twice per pointermove for one answer was the
-    // duplication. The fallback still resolves HERE, which is the only
-    // correct moment — `composedPath()` is populated only while the event is
-    // in flight.
+    // The composed element is resolved HERE, because `composedPath()` is only populated while the
+    // event is in flight: a frame later it falls back to a target retargeted to the shadow HOST,
+    // and the bubble would close under a resting pointer. Only the layout probe is deferred, and
+    // `clearTimers` and `destroy` cancel it.
     const eventUnder = under === undefined ? composedElementFromEvent(e) : under;
-    // `reschedule`, not `schedule`: the probe must judge the FRAME's
-    // coordinates, not the first pointermove's. `schedule` is first-wins —
-    // every later pointermove in the frame is dropped — so the queued probe
-    // would carry the frame's FIRST coordinates, and a pointer that crossed
-    // onto the bubble later in the same frame would be judged "not inside",
-    // arming the 120 ms grace timer, and the bubble would close 120 ms later
-    // WITH THE POINTER STILL RESTING ON IT. The comment above says the
-    // coordinates are deferred to the frame; `reschedule` is what makes that
-    // true. `raf-coalesce.ts` documents it as the latest-wins counterpart,
-    // and `find.svelte.ts` already uses it for the same reason.
+    // `reschedule`, so the probe judges the frame's LAST coordinates: with the first, a pointer
+    // that crossed onto the bubble within the frame would still close it.
     graceProbe.reschedule(() => probeGraceClose(e.clientX, e.clientY, eventUnder, openPanelEl));
   }
 
@@ -252,19 +201,15 @@ export function createHoverTracker(opts: {
     if (!latch.guard()) return;
     // Re-read the menu: the frame may have landed after it closed, and this
     // arm must not call `closeMenu` for a bubble that is already gone.
-    const menu = opts.getMenu();
-    if (!menu || (menu.type !== "link" && menu.type !== "image")) return;
-    if (isFormOpen()) {
-      clearGrace();
-      return;
-    }
+    const menu = closableMenu();
+    if (!menu) return;
     const menuEl = opts.getMenuEl();
     // The 3-way containment check, written once and asked twice below.
     const inside = (node: Element | null) =>
       Boolean(
         node && (menuEl?.contains(node) || menu.el.contains(node) || openPanelEl?.contains(node)),
       );
-    clearGrace();
+    closeGraceTimer.clear();
     // **The composed element first, because it is free**: it answers "on the
     // card" for the state this probe lives in, and `hitTest` flushes layout —
     // running it first paid a forced layout per frame for a known answer.
@@ -282,29 +227,10 @@ export function createHoverTracker(opts: {
     // object, and one more pointermove would otherwise re-arm both timers
     // and drive `openContextMenu`/`closeMenu` on a destroyed bubble store.
     if (!latch.guard()) return;
-    // The cheap gate FIRST, before `composedElementFromEvent`.
-    //
-    // This listener is on `window`, so it sees every pointermove on the page.
-    // `composedElementFromEvent` allocates a `composedPath()` array and then
-    // walks it with `closest` selectors, and `trackHoverTarget` rejects the
-    // result with `containerEl.contains(t)` a few lines below — so without this
-    // gate, moving the mouse anywhere outside the editor paid a path allocation
-    // plus two `closest` walks per event, twice over (this tracker and
-    // `TableHandles`' own window listener).
-    //
-    // `eventInsideContainer`, not a bare `contains(e.target)`: a window-bound
-    // listener sees a RETARGETED target inside a shadow root, and the container
-    // is in that root. See its docstring.
-    //
-    // Soundness — for the OPEN path only. Retargeting moves the target across a
-    // shadow boundary and the composed read resolves it back, so nothing that
-    // `trackHoverTarget` would have acted on is lost.
-    //
-    // The CLOSE half is a different question and the gate must NOT answer it,
-    // which is why this falls through to `graceCloseHoverMenu` instead of
-    // returning: a hover-opened bubble is open precisely because the pointer IS
-    // on the card, so a move off the card is the clearest possible "not on it"
-    // signal. Skipping it strands the bubble until a click, Escape or scroll.
+    // The cheap gate FIRST: this sees every pointermove of the page, and the composed read
+    // allocates a path. `eventInsideContainer`, not `contains(e.target)`, because a window
+    // listener's target is retargeted inside a shadow root. It gates the OPEN path only: a move
+    // off the card is what CLOSES a hover bubble.
     const containerEl = opts.getContainerEl();
     if (containerEl && !eventInsideContainer(containerEl, e)) {
       // A pointer that LEFT the container must drop its armed open timer,
@@ -313,10 +239,7 @@ export function createHoverTracker(opts: {
       graceCloseHoverMenu(e, openPanelEl ?? null);
       return;
     }
-    // ONE composed read for the two consumers below. The event is still in
-    // flight here, so this is the moment the path exists; resolving again
-    // inside `graceCloseHoverMenu` was a second `composedPath()` allocation
-    // and two more `closest` walks for the same element.
+    // ONE composed read for the two consumers below.
     const under = composedElementFromEvent(e);
     trackHoverTarget(under, containerEl, e);
     graceCloseHoverMenu(e, openPanelEl ?? null, under);
@@ -327,7 +250,7 @@ export function createHoverTracker(opts: {
    * is replaced. */
   function clearTimers() {
     clearHover();
-    clearGrace();
+    closeGraceTimer.clear();
     // A probe queued by a pointermove that arrived before the close would
     // otherwise arm a fresh grace timer for a menu that is already gone.
     graceProbe.cancel();
@@ -346,22 +269,6 @@ export function createHoverTracker(opts: {
     return hoverTimer.pending ? hoverTargetEl : null;
   }
 
-  /**
-   * Cancel the ARMED open, and release the element it was armed for.
-   *
-   * `clearTimers` is the wrong verb here: it also drops the grace timer and
-   * the queued probe, which belong to a menu that is still open. This one is
-   * for the case where a menu opened for something ELSE — the armed open
-   * would then REPLACE that menu when it fired, so it has to be dropped AND
-   * its element released. Releasing the element matters: the next
-   * pointermove over it fails the `hoverTargetEl !== el` test otherwise, and
-   * the hover-open stays dead until the pointer leaves the element
-   * entirely.
-   */
-  function cancelPendingOpen() {
-    clearHover();
-  }
-
   // A teardown entry point like every other factory here: it owns two timers. Latches
   // as well as clearing, matching `tooltip.destroy()`. Idempotent.
   function destroy() {
@@ -373,7 +280,7 @@ export function createHoverTracker(opts: {
     // still run. Order follows what has to happen, not what the latch wants.)
     latch.close();
     // `destroy`, not `clear`, and NOT `clearTimers()` first: `clearTimers` is
-    // `clearHover()` + `clearGrace()`, and both timers' `destroy()` already
+    // both `clear()`s, and both timers' `destroy()` already
     // clears them. `destroy` rather than `clear` because these latch
     // independently, so a callback already queued when teardown ran cannot
     // fire either.
@@ -389,5 +296,14 @@ export function createHoverTracker(opts: {
     hoverTargetEl = null;
   }
 
-  return { onWindowPointerMove, clearTimers, pendingTarget, cancelPendingOpen, destroy };
+  return {
+    onWindowPointerMove,
+    clearTimers,
+    pendingTarget,
+    /** Drop the ARMED open alone, for a menu that opened for something ELSE and would be replaced
+     * when it fired. Not `clearTimers`, which also drops the grace timer and the queued probe of
+     * a menu that is still open. */
+    cancelPendingOpen: clearHover,
+    destroy,
+  };
 }

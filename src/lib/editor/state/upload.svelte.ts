@@ -46,6 +46,9 @@ type UploadAttempt = {
   lease?: AbortController;
 };
 
+/** The status row's urgency. */
+type ImageStatusKind = "error" | "success" | "notice";
+
 export function createUploadState(opts: {
   /** Lazily read: the instance only exists after the tiptap chunk loads. */
   getEditor: () => Editor | null;
@@ -78,7 +81,7 @@ export function createUploadState(opts: {
    * same shape `state/copy-flash.svelte.ts` uses for its flash. */
   let imageStatusRow = $state.raw<{
     message: string;
-    kind: "error" | "success" | "notice";
+    kind: ImageStatusKind;
   } | null>(null);
   // Files that failed to upload — powers the status line's Retry button
   // (Editor.svelte). Cleared on the next successful pick/insert or dismiss.
@@ -383,7 +386,7 @@ export function createUploadState(opts: {
    * surface's report lands here.
    * See docs/details/editor-upload.md §`state/upload.svelte.ts`.
    */
-  function writeStatus(message: string, kind: "error" | "success" | "notice" = "error") {
+  function writeStatus(message: string, kind: ImageStatusKind = "error") {
     if (!latch.guard()) return;
     // A repeated sentence is not a new announcement: `ImageStatusRow`'s two
     // live regions key off the row's TEXT, so "Image inserted." twice in a row
@@ -426,7 +429,7 @@ export function createUploadState(opts: {
 
   /** A report that is not an attempt's own result. Beside a pending Retry, an error says
    * what the button is for. */
-  function showImageStatus(message: string, kind: "error" | "success" | "notice" = "error") {
+  function showImageStatus(message: string, kind: ImageStatusKind = "error") {
     const retryShows = kind === "error" && failedFiles.length > 0;
     writeStatus(
       retryShows ? `${message} ${messages.retryPending(failedFiles.length)}` : message,
@@ -857,7 +860,7 @@ export function createUploadState(opts: {
     },
     /** The live row's urgency, or `null` when no row is showing — the kind is
      * a property OF a row, so an absent row must not answer `'error'`. */
-    get imageStatusKind(): "error" | "success" | "notice" | null {
+    get imageStatusKind(): ImageStatusKind | null {
       return imageStatusRow?.kind ?? null;
     },
     get imageUploading() {

@@ -810,18 +810,6 @@ describe("context-menu state", () => {
     expect(s.contextMenu).toBe(null);
   });
 
-  it("uses the explicit semantic target for table actions", () => {
-    let seenType: string | undefined;
-    const editor = { isDestroyed: false, isEditable: true, chain: () => ({}) } as never;
-    const s = makeState({ getEditor: () => editor });
-    s.openContextMenu("text", document.createElement("div"));
-    s.runMenuAction(
-      { id: "custom-table", label: "Table action", run: (ctx) => void (seenType = ctx.type) },
-      "table",
-    );
-    expect(seenType).toBe("table");
-  });
-
   it("does not run a custom mutating action in readonly mode", () => {
     const run = vi.fn();
     const s = makeState({
@@ -1562,12 +1550,12 @@ describe("the link mark has one reader", () => {
   // `getAttributes` can disagree about: `openLinkForm` read the href inside a
   // `try` whose catch also covered an unrelated `isActive` probe, so a throw
   // there discarded the `isActive` answer too; the `editLink` reseed used its
-  // own `try`; and `ContextBubble.closeEditForm` used a third that set both
+  // own `try`; and the bubble form's own close used a third that set both
   // fields to a hard-coded empty pair. So an editor torn down mid-read was
   // handled three ways.
   //
-  // `markHref` is the one reader now, and it is EXPORTED because the bubble is
-  // not in this module. So the rule cannot be "only this file may read it" —
+  // `markHref` is the one reader now, and it is EXPORTED because the bubble store
+  // is not in this module. So the rule cannot be "only this file may read it" —
   // it has to be "nobody may spell the call", which is what this checks. See
   // docs/details/editor-bubbles.md § "`link.href` has TWO SOURCES".
   it("is spelled at no other call site", () => {

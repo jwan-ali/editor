@@ -197,7 +197,7 @@ a gate that the store does not know about.
 
 **`sameContextTarget` is IDENTITY: same type and same element.** Four call sites
 depend on it being ONE rule with opposite polarity — `setMenu`'s `replacesTarget`,
-`runMenuAction`'s `finish`, the `editLink` reseed, and `ContextBubble`'s flash
+`runMenuAction`'s `finish`, the `editLink` reseed, and `bubble-view.svelte.ts`'s flash
 guard — and they gate the two halves of a single invariant (reset the subordinate
 forms / keep the bubble open). Dropping the `type` half fails nothing today,
 because a DOM element is either an `<a>` or an `<img>` and never both; that is not
@@ -379,12 +379,12 @@ show what the document currently holds, and the seed is the fallback for a selec
 yet.
 
 **The mirror field beside it is written through ONE verb, and that claim was false for
-three of its four writers.** `adoptLinkMirror(href, hasLink)` exists because `link.href` and
+three of its four writers.** `writeMirror(href, hasLink)` exists because `link.href` and
 `link.hasLink` are one datum — "the URL this link has" and "the mark is actually
 there" — and a caller holding the href has to set both or it has answered half a question.
 `setMenu` reached around it with a bare `link.hasLink = false` on its `!menu` arm,
 while 76 lines later the same function called `closeSubordinateForms()`, whose `!menu`
-predicate it already satisfies, and that verb routes the pair through `adoptLinkMirror('', false)`.
+predicate it already satisfies, and that verb routes the pair through `writeMirror('', false)`.
 `openLinkForm` and `panelHooks.onClose` each had their own spelling too. Both docstrings
 claimed a single writer, so **the code was the bug**; all three sites now go through the verb,
 and `openLinkForm`'s is the one that had both halves at once.
@@ -435,9 +435,9 @@ by an empty read.
 
 What they did not share was the read: three readers, spelled `?.getAttributes('link').href
 || ''`, `typeof href === 'string' && href` and `?.href`, each in its own `try`/`catch`,
-so a torn-down editor is handled three ways — and `ContextBubble.closeEditForm`'s version
+so a torn-down editor is handled three ways — and the form close's version
 needs a `catch` whose catch clause discards the `isActive` result along with the href.
-`markHref` is exported (the bubble is not in this module) and `context-menu.dom.test.ts`
+`markHref` is exported (the bubble store is not in this module) and `context-menu.dom.test.ts`
 fences the call, because with more than one consumer the rule cannot be "only this file
 may read it" — it has to be "nobody may spell the call", which is what the fence checks: it
 walks the module and fails on any other `getAttributes('link')` spelling, with the comments
@@ -453,7 +453,7 @@ was seeded from is at least visible rather than merely different.
 
 **Three writers, three policies, all latch-guarded.** `syncHrefFromAnchor` (the anchor
 side) does not clear when it cannot read; `writeMirror` (reached from outside through
-`adoptLinkMirror`) writes the href/has-link PAIR and wants the mark's `''` to land;
+`closeToCard`, the bubble form's own close) writes the href/has-link PAIR and wants the mark's `''` to land;
 `setMirrorHref` clears or re-seeds the href alone for the funnel. A fourth spelling is
 the bug this section records, not a style preference. All three refuse after the link
 store's teardown, like every other exported writer, so a late call cannot leave a
@@ -463,10 +463,10 @@ mirror `resolveDisplayHref` will still serve.
 
 **The counter exists because two of the bubble's `$derived`s read the EDITOR, and
 nothing in Svelte's graph changes when the caret does.** `inCodeBlock` asks
-`editor.isActive('codeBlock')`, and `rowStates` asks the marks (and the merge/split probe) for every
+`editor.isActive('codeBlock')`, and `rows` asks the marks (and the merge/split probe) for every
 action in the row. None is a reactive read, so neither recomputes when the caret moves.
 
-**`rowStates` gates its read on the ROWS, not on the target type.** A bubble has to read the tick
+**`rows` gates its read on the ROWS, not on the target type.** A bubble has to read the tick
 only when some row's answer can move with the caret, and that is a property of the ACTION rather
 than of what the bubble is anchored to: `isEditorReadingAction` (`bubble-actions.ts`) is the one
 definition — a header toggle, a mark toggle, or `mergeOrSplit`. The earlier gate tested
@@ -524,7 +524,7 @@ bubble's editor-reading deriveds and `state/more-below.svelte.ts`'s content-edge
 was created inside `context-menu.svelte.ts`, so its lifetime ended with a surface it is not about
 and every consumer had to reach through `bubble` to find it. `shell.ts` now creates it beside
 `panel`/`toolbar` and passes it in; `mount-editor.ts` still bumps through `bubble.bumpCaretTick()`
-and `ContextBubble` still reads `bubble.caretTick`, because both hold that handle.
+and `bubble-view.svelte.ts` still reads `bubble.caretTick`, because both hold that handle.
 
 **`destroy()` latches and writes nothing.** It used to reset `tick` to 0, which was a reactive
 WRITE during teardown: it invalidated every consumer (the bubble's two editor-reading deriveds,
@@ -561,11 +561,11 @@ export is the "exposed, unfenced entry" shape `viewport-watch.svelte.ts` removed
 its own `readNow()` for. A named one with a reason is not.
 
 `valueFor` puts the key test and the null test here once and takes the surface-specific part as a
-callback: `ContextBubble` passes its anchor element plus that anchor's "extra" identity, so a
+callback: `bubble-view.svelte.ts` passes its anchor element plus that anchor's "extra" identity, so a
 callback-less caller passes nothing — which is why the callback is optional rather than a field
 every payload must carry. The split is the second half of a reversal worth recording, because it
 inverts the reasoning. The ownership test was first ruled deliberately NOT shared, on the grounds
-that folding it in would mean a field only one caller reads — while `ContextBubble.copiedFor`
+that folding it in would mean a field only one caller reads — while `ContextBubble`
 re-spelled it as three checks, `Editor.svelte` read the value and compared nothing, and the store's
 own structurally drift-proof copy (`is()`) had zero production callers. So the drift-proof version
 was the unused one, and folding it in is what removed the second spelling.
@@ -591,27 +591,22 @@ Check icon plus the label's styling — flipping the visible label to bare "Copi
 lose which action confirmed.
 
 Which actions get a confirmation is the action's `copies` flag, because two sites have to agree:
-the state store's `runMenuAction` keeps the bubble OPEN for exactly those, and the component's
+the state store's `runMenuAction` keeps the bubble OPEN for exactly those, and the view's
 flash predicate is what draws the Check icon. As two separate id tests, a third copy action added
 to one only closed the bubble with no visual confirmation while `announce('Copied')` still spoke.
 
 ## The bubble's action predicates (`bubble-actions.ts`)
 
-Four per-action predicates — `pressed` (which rows carry `aria-pressed` at all, and from
-the band axis or the caret's marks), `disabled` (the href gate plus `mergeOrSplit`),
-`disabledReason` (WHY it is unavailable), and `anchorExtra` (the identity a copy flash is
-keyed on) — as pure functions of an editor accessor and four values, plus `state(id)`, which
-answers the first three in ONE pass.
+The per-action predicates — `pressed` (which rows carry `aria-pressed` at all, and from the band
+axis or the caret's marks), `disabled` (the href gate plus `mergeOrSplit`) and `anchorExtra` (the
+identity a copy flash is keyed on) — as pure functions of an editor accessor and four values, plus
+`state(action)`, which answers `pressed`, `disabled` and the reason for a disabled one in ONE pass.
 
-**`state` exists because the row asked three times.** The row read `disabled`, the shared
-button snippet read it again, and `disabledReason` re-read it internally — and each call runs
-`isSafeHref` over the target's URL, so a six-row bubble parsed that URL up to eighteen times per
-caret tick while open. `rowStates` (`ContextBubble`) is one `state(id)` per row per render, and
-the palette branch, the button branch and the tip all read from it. The individual predicates
-stay for the preview card and the click guard, which ask about a single id. Cut on the same
-boundary as `table-handle-actions.ts`: what moved is what has no browser in it, and
-what stayed is what does. The component keeps every `$derived` (`actions`, `tableActions`,
-`headerState`, `liveTargetUrl`) and passes them as GETTERS.
+**`state` exists because the row asked three times.** Each question ran `isRenderableHref` over the
+target's URL, so a six-row bubble parsed it up to eighteen times per caret tick. A surface renders
+from one `state(action)` per row; `disabled` stays public for the click guard, which asks about a
+single action. What is here has no browser and no runes in it: the `$derived`s that call it are
+`bubble-view.svelte.ts`'s, and arrive as GETTERS.
 
 The tell that the split was in the right place is that the component got SHORTER by the
 logic and the new file needs no DOM: `bubble-actions.test.ts` asks
@@ -623,7 +618,7 @@ logic and the new file needs no DOM: `bubble-actions.test.ts` asks
 and the comment that claimed the template read them was wrong — which is how two copies of
 one pair survived an extraction nobody noticed.
 
-`ContextBubble`'s `anchorExtra` had its parameter default to `opts.getAnchor().menu` and
+`anchorExtra` had its parameter default to `opts.getAnchor().menu` and
 then read `opts.getAnchor().linkHref` on the next line: **two reads of a pair the
 getter's own docstring says must be read once**, because the flash compares them as a pair
 and two reads let the href come from a different frame than the menu. It was invisible
@@ -633,11 +628,11 @@ a COUNT can see it. The fence counts.
 **The identity is the TARGET's own `selFrom`/`selTo`, not the live selection.** A click can
 land in the coalesced window between a caret move and the refresh that replaces
 `contextMenu`, and reading `editor.state.selection` there gave ONE target two keys: the
-click stored one and `copiedFor` compared the other, so a successful copy drew no Check.
+click stored one and the row compared the other, so a successful copy drew no Check.
 The recorded range is already what `sameContextMenu` compares, so the flash keys on the same
 identity the bubble does rather than on a second, later read of the caret.
 
-### `disabledReason` — the sentence that says WHY
+### `reason` — the sentence that says WHY
 
 `disabled` answers "is this control unavailable"; it does not answer "what would make it
 available", and a disabled control with no reason is a dead end for a screen-reader user.
@@ -646,20 +641,36 @@ accessible NAME stays the action's own label (WCAG 2.5.3) — and the bubble's A
 did not, so a disabled `Open` on an unsafe target announced _"Open, unavailable"_ with no
 explanation while the card a few pixels away said exactly why.
 
-So the reason is a PREDICATE rather than a per-surface sentence: `disabledReason(id)`
-answers it, and both surfaces read it. `messages.unsafeLink` and `messages.mergeSplitUnavailable` are
+So the reason is part of `state(action)` rather than a per-surface sentence, and both surfaces
+render it from the same `BubbleRow`. `messages.unsafeLink` and `messages.mergeSplitUnavailable` are
 the module's own constants, so the two surfaces cannot drift — which is the point, since
 the drift WAS the defect.
 
-The reason rides in the TIP and never in the accessible NAME. The visible label stays the
+The reason rides in the TIP and the proxy's description, and never in the accessible NAME. The visible label stays the
 action's own, so voice control still matches it and AT announces a label with a visible
 counterpart.
 
+## The bubble's view state (`state/bubble-view.svelte.ts`)
+
+`context-menu.svelte.ts` owns the TARGET and the forms. `createBubbleView` turns them into what is
+on screen: which surface, its rows, its clamped position, the copy flash, and what a press does.
+`ContextBubble.svelte` is markup over it, which is the rule every other surface already followed
+(`TableHandles` over `table-band.svelte.ts`).
+
+**Both surfaces that show actions render the same `BubbleRow`s.** The action row used to read a
+per-id map while the link card asked four predicate props and subscribed to the caret by itself, so
+one action had two implementations of "pressed, disabled, why, copied". A row now carries all four
+answers and its label.
+
+It takes the component's props through a getter, as `createTableBand` does, and it is created at
+component init because it registers effects. `destroy()` releases the viewport watch and the flash
+timer; Svelte releases the effects.
+
 ## The action row is one list
 
-`ContextBubble.svelte` renders the bubble's action row as ONE list (`rowActions`, a single
-`{#each}` keyed on `action.id`): the selection-driven actions (`actions`) for the automatic
-bubble, or the table group (`tableActions`) ALONE for the on-request table bubble — `mergeOrSplit`
+`ContextBubble.svelte` renders the bubble's action row as ONE list (`view.rows`, a single
+`{#each}` keyed on `action.id`): the selection-driven actions for the automatic
+bubble, or the table group ALONE for the on-request table bubble — `mergeOrSplit`
 and nothing else, the one table action that acts on the SELECTION rather than on a band. The two
 are never mixed, so there is no group boundary and no group separator: the old `groupSeparatorAt`
 went with the mix, and the only divider left is the one before the first danger action.
@@ -685,17 +696,17 @@ mechanism rather than a matter of taste.
 quietly NARROWER by omission — it drops the palette branch and the copy-confirmation
 hoist — so the two loops would answer "what does this row render" differently.
 
-**`justCopied` is deliberately NOT folded into the merged list.** It re-reads the editor
-selection on every evaluation, so it stays a `{const}` in the loop body and is read per
-action rather than once per list. The component-level `copied` flash state IS hoisted —
-a loop body asking for it twice per action is what that hoist avoids.
+**One wrapper, not one per kind of row.** The palette trigger and the ordinary button sit inside
+the same `TipWrap`, fed from the same row, so a disabled palette row and a disabled button say the
+same thing the same way. `copied` is a field of the row and is computed only for an action whose
+`copies` flag is set.
 
 **The row and the open gate read one list.** `bubbleRowActions(type, menus, readonly, inCodeBlock,
-tableMenu)` in `state/context-menu.svelte.ts` returns the actions: `ContextBubble` renders them, and
-an empty list means the store refuses to open and `surface.visible` closes a bubble whose config
+tableMenu)` in `state/context-menu.svelte.ts` returns the actions: `bubble-view.svelte.ts` builds the rows from them, and
+an empty list means the store refuses to open and `view.visible` closes a bubble whose config
 just emptied. A host can empty `menus.text.edit` between opens or while a bubble is up.
 
-The two booleans are the CALLER's because only the component can subscribe to `caretTick`
+The two booleans are the CALLER's because only the view state can subscribe to `caretTick`
 (`isActive('codeBlock')` is a read, not a reactive edge). The store reads `inCodeBlock`
 imperatively through `isNodeActive`, which also absorbs the throw a destroyed instance raises.
 
@@ -711,18 +722,15 @@ is the ONE filtered list, which `bubbleRowActions` returns there.
 ## The bubble's role is a KEY, not an attribute rewrite
 
 The shared shell's role is the SURFACE's: an action row is a `toolbar`, a form is a
-`dialog`. `ContextBubble` used to pass `role={isFormSurface ? 'dialog' : 'toolbar'}` to a
-persistent element, which meant opening the link form from an action row rewrote the
-role of a node already in the accessibility tree — something browsers are free to ignore
-until the node is replaced — while `aria-orientation` and the keydown axis (both derived
-from the same value) moved under it. The shell is now wrapped in `{#key isFormSurface}`:
-the element is re-created when the role changes, so role, orientation and the axis are
-never out of step. Switching between two surfaces of the SAME role (a card and an action
-row) does not re-mount, because nothing about the widget changed.
+`dialog`, and so is the link card. A `role` rewritten in place on an element already in the
+accessibility tree is one browsers are free to ignore, while `aria-orientation` and the keydown
+axis (both derived from it) would move at once. So the shell is wrapped in `{#key view.isDialog}`:
+the element is re-created when the role changes, and the three are never out of step. Switching
+between two surfaces of the SAME role (the card and the link form) does not remount.
 
 ## The focus latch is the store's verb
 
-`ContextBubble`'s teardown is the one place that sees a bubble going away WITHOUT a
+The bubble view's teardown is the one place that sees a bubble going away WITHOUT a
 close — `menus` is a live host prop, so `enabled = false` while the link form is open
 unmounts the component with the latch still `true`, and the next close then takes
 `refocusIfSlotFree`'s reclaim and yanks the caret into a host control the user just
@@ -794,16 +802,15 @@ deliberately registers no keydown handler of its own — see
 
 ## The focus latch is released where the shell is rebuilt
 
-`ContextBubble` wraps `BubbleShell` in `{#key isDialogSurface}`, because a `role`
+`ContextBubble` wraps `BubbleShell` in `{#key view.isDialog}`, because a `role`
 swapped in place on a node already in the a11y tree is one browsers may ignore.
 That remount replaces the subtree that may hold focus, and a removed focused node
 does not reliably fire `focusout` — so the latch is released at the same boundary,
-in an `$effect` keyed on `isDialogSurface` whose cleanup calls
+in an `$effect` of `bubble-view.svelte.ts` keyed on `isDialog` whose cleanup calls
 `releaseFocusLatch()`. Without it, a surface swap with focus on a row button left
 `bubbleFocused` set, and the next close took `refocusIfSlotFree` and pulled the
-caret out of whatever the user had clicked. The component's teardown releases the
-same latch for the same reason; `releaseFocusLatch` is idempotent so the two
-owners cannot disagree.
+caret out of whatever the user had clicked. The same cleanup runs
+at teardown, so the latch has one release and not two.
 
 ## The bubble is mounted per OPEN, and that is a decision
 
@@ -813,6 +820,6 @@ visual-viewport pair), a rAF
 coalescer and the copy-flash timer. Teardown releases all three, so nothing leaks; the cost is a
 handful of listener add/removes per open, paid against the tiptap transaction that opened the
 bubble in the first place. Rendering the component unconditionally was considered and rejected:
-its `{#key isDialogSurface}` remount, focus latch, `observeSize` and the `contextMenuEl` adoption
+its `{#key view.isDialog}` remount, focus latch, `observeSize` and the `contextMenuEl` adoption
 all assume a live surface, and a permanently mounted, permanently surface-less shell is a new
 state for each of them. Accepted, not overlooked.

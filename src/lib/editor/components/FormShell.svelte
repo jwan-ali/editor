@@ -1,63 +1,45 @@
 <script lang="ts">
+	import { Button } from '@ja/ui';
 	import type { Snippet } from 'svelte';
 	import { on } from 'svelte/events';
+	import { BUTTON_PROPS } from '../constants';
 	import { escapeToClose } from '../panel-focus';
 
 	/**
-	 * The form skeleton both of the module's inline forms share: a `novalidate`
-	 * form, a `role="alert"` error paragraph mounted with its message, and two
-	 * snippets (fields, action row). Escape on any control closes the form.
+	 * The skeleton of the module's two inline forms: the fields, the error paragraphs and the action
+	 * row, which starts with Cancel. Escape on any control closes the form.
 	 *
-	 * The submit handler, the labels and the action row's contents stay with each
-	 * form; `errId` comes from the caller's `$props.id()`, so `aria-describedby`
-	 * and the paragraph's `id` cannot come from two calls.
-	 *
-	 * The error paragraph mounts WITH its message — the always-mounted rule is
-	 * about text on someone ELSE's schedule. See docs/details/editor-accessibility.md.
+	 * An error paragraph mounts WITH its message: the always-mounted rule is about text on someone
+	 * ELSE's schedule. See docs/details/editor-accessibility.md.
 	 */
 	let {
-		/** The id of the error paragraph, from the CALLER's `$props.id()` — the
-		 * same call that produced the field ids its `aria-describedby` names. */
 		errId,
-		/** The id of the SECOND error paragraph, for an error that belongs to no
-		 * field — a failed ACTION rather than an invalid value. Optional, and
-		 * absent when the caller has no such error. */
 		actionErrId,
-		/** Extra classes: the layouts differ (`.ed-form--link` is the two-field
-		 * dialog's column modifier, `--compact` the single-field one). */
 		class: className = '',
-		/** Escape, and the cancel button. Closes the form — distinct from a FAILED
-		 * submit, which keeps the form open and focuses the field to fix. */
+		cancelLabel,
 		onclose,
-		/** Submit handler, called from the form's own `onsubmit`. */
 		onsubmit,
-		/** The inline error message, or null. Mounts and unmounts with it. */
 		error = null,
-		/** An error about the ACTION rather than the field, or null. It gets its
-		 * own paragraph beside the action row and is attached to no field, so a
-		 * failed action is never announced as an invalid value. */
 		actionError = null,
-		/** The form's fields. */
 		children,
-		/** The form's action row — cancel, extra controls, submit. */
 		actions
 	}: {
-		errId: string | undefined;
-		/** The id of the action-error paragraph, from the caller's `$props.id()`. */
-		actionErrId?: string | undefined;
+		/** From the CALLER's `$props.id()`, the call that made the ids its fields point here with. */
+		errId: string;
+		actionErrId?: string;
+		/** The layout modifier: `ed-form--link` or `ed-form--compact`. */
 		class?: string;
+		cancelLabel: string;
+		/** Escape and Cancel. A FAILED submit keeps the form open instead. */
 		onclose: () => void;
 		onsubmit: () => void;
+		/** About the field, which points at it with `aria-describedby`. */
 		error?: string | null;
-		/**
-		 * An error about the ACTION rather than the field, or null.
-		 *
-		 * Its own channel, because the field error is the URL's: `aria-invalid`
-		 * and `aria-describedby` point at THAT one, and a failed action
-		 * announced through it told the user the URL was what needed fixing.
-		 */
+		/** About the ACTION, and attached to no field: a failed write announced as an invalid value
+		 * told the user the URL was what needed fixing. */
 		actionError?: string | null;
 		children: Snippet;
+		/** What follows Cancel: extra controls, then submit. */
 		actions: Snippet;
 	} = $props();
 
@@ -74,14 +56,8 @@
 	{@attach closeOnEscape}
 	onsubmit={(e) => {
 		e.preventDefault();
-		// …and the event must not LEAVE this element. The form lives inside the
-		// host's own `<form>` (WebLARS wraps the editor in one), so a nested
-		// form's submit bubbles into the host's handler: `use:enhance`'s fires
-		// with an inner submitter and `new FormData(hostForm, submitter)` throws,
-		// and a hand-written handler would run the host's save on a dialog
-		// press. The module's own boundary, stated once here and once in
-		// `TableGrid.svelte`; see docs/details/editor-shell.md §"The form
-		// boundary".
+		// The editor sits inside the host's own `<form>`, whose submit handler must not run for
+		// this one. See docs/details/editor-shell.md §"The form boundary".
 		e.stopPropagation();
 		onsubmit();
 	}}
@@ -90,15 +66,12 @@
 	{#if error}
 		<p id={errId} class="ed-form-err" role="alert">{error}</p>
 	{/if}
-	<!-- The ACTION error, beside the action row it belongs to. It is a separate
-	     paragraph and a separate channel: the field error is the URL's, and
-	     `aria-describedby`/`aria-invalid` point at THAT one. A failed action
-	     announced as an invalid field told the user the URL was wrong when
-	     nothing about the URL was. -->
 	{#if actionError}
 		<p id={actionErrId} class="ed-form-err" role="alert">{actionError}</p>
 	{/if}
 	<div class="ed-form-row">
+		<!-- In every form: a floating surface needs one dismissal that can be SEEN. -->
+		<Button {...BUTTON_PROPS.secondary} type="button" onclick={onclose}>{cancelLabel}</Button>
 		{@render actions()}
 	</div>
 </form>

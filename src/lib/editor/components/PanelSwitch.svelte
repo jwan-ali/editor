@@ -132,7 +132,7 @@
 		<!-- `href={bubble.link.href}`, read HERE rather than defaulted inside
 		     `LinkForm`: a prop default is evaluated once at init, so the form
 		     would carry the link the document had when the panel opened rather than
-		     the one it has now. `ContextBubble` passes its `liveHref` derived for the
+		     the one it has now. `ContextBubble` passes its view's `href` for the
 		     same reason — see `LinkForm`'s prop. -->
 		<LinkForm
 			link={bubble.link}

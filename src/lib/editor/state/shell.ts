@@ -200,7 +200,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
       panel.closeMenu();
       // The ticket this pick was made on. The failure is announced by a
       // continuation, and a continuation must not speak for a surface the user
-      // has since opened — the gate `ContextBubble.runBubbleAction` applies with
+      // has since opened — the gate `bubble-view.svelte.ts` applies with
       // `stillOnTarget`. `openEpoch` moves only on an OPEN, so the common
       // close-then-settle path still speaks.
       const epoch = panel.openEpoch;

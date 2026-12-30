@@ -18,6 +18,7 @@
 
 import { tick } from "svelte";
 import type { Editor } from "@tiptap/core";
+import type { BubbleTargetType } from "../editor-menus";
 import { selectImageElement } from "../menu-dom";
 import { createLatch, fireAndForget } from "./defer";
 
@@ -27,7 +28,7 @@ import { createLatch, fireAndForget } from "./defer";
  * this store's parent, and a runtime import back would be a cycle. The shape is
  * honest about what the opener asks — "is this an image, and on which element". */
 type ImageAltTarget = {
-  type: "text" | "link" | "image";
+  type: BubbleTargetType;
   el: HTMLElement;
 };
 

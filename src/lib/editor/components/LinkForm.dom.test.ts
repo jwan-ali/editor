@@ -270,7 +270,8 @@ describe("LinkForm", () => {
       closeOrphanPalettes: () => {},
     });
     unsubscribes.push(() => bubble.destroy());
-    bubble.link.adoptLinkMirror(url, hasLink);
+    bubble.link.setMirrorHref(url);
+    vi.spyOn(bubble.link, "hasLink", "get").mockReturnValue(hasLink);
     bubble.link.url = url;
     bubble.link.text = "Page";
     return bubble;

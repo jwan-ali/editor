@@ -2,12 +2,10 @@
 // whether it is disabled, and the identity a copy flash is keyed on.
 //
 // The boundary is the one `table-handle-actions.ts` was cut on: **what
-// moves is what has no browser in it.** `rowActions`, `actions` and
-// `tableActions` stay in the component — they are `$derived`s over state the
-// component owns, and a `$derived` that reads state it does not own does not
-// belong in another module. The band's header state arrives the other way, as
-// the `getHeaderState` GETTER: `ContextBubble` answers `null` (its table section
-// holds no band action), and `TableHandles` supplies its own derived.
+// is here has no browser and no runes in it.** The `$derived`s that call it are
+// `state/bubble-view.svelte.ts`'s, and what they own arrives as GETTERS: the
+// bubble answers `null` for `getHeaderState` (its table section holds no band
+// action), and the table band supplies its own derived.
 //
 // Plain `.ts`, not `.svelte.ts`: nothing here uses runes. See `hover.ts`'s header
 // for why that is a valid distinction rather than a naming inconsistency.
@@ -167,37 +165,16 @@ export function createBubbleActionPredicates(opts: {
   }
 
   /**
-   * WHY a DISABLED action is disabled — split out of `disabledReason` so
-   * {@link state} can answer both halves from one `disabled()` call.
+   * WHY a DISABLED action is disabled, or `null` when there is no sentence worth saying.
    *
-   * `url === ''` answers `null` on purpose: a gated id with no url at all was
-   * never gated, so there is nothing to explain.
-   */
-  function reasonWhenDisabled(action: ActionFacts): string | null {
-    const url = opts.getTargetUrl();
-    if (action.needsSafeHref) return url === "" ? null : opts.messages.unsafeLink;
-    if (action.id === "mergeOrSplit") return opts.messages.mergeSplitUnavailable;
-    // A disabled action with no named reason: the state alone is the
-    // information, and inventing a sentence for it would be noise.
-    return null;
-  }
-
-  /**
-   * WHY an action is disabled — the tip that explains it, or `null` when the
-   * action is live (or when it is disabled for a reason worth no sentence).
-   *
-   * A disabled control with no reason is a dead end for a screen-reader user:
-   * the accessible name says what the control is and the state says it is
-   * unavailable; nothing says what would make it available.
-   *
-   * The reason rides in the TIP and never in the accessible NAME (WCAG 2.5.3,
-   * Label in Name): naming a button "Open — unsafe link" breaks voice control
-   * ("click Open" no longer matches) and leaves AT announcing a label with no
-   * visible counterpart. The visible label stays the action's own. See
-   * docs/details/editor-accessibility.md.
+   * Rides in the TIP and the description, never in the accessible NAME (WCAG 2.5.3): naming a
+   * button "Open — unsafe link" breaks voice control. See docs/details/editor-accessibility.md.
    */
   function disabledReason(action: ActionFacts): string | null {
-    return disabled(action) ? reasonWhenDisabled(action) : null;
+    // No url at all was never gated, so there is nothing to explain.
+    if (action.needsSafeHref) return opts.getTargetUrl() === "" ? null : opts.messages.unsafeLink;
+    if (action.id === "mergeOrSplit") return opts.messages.mergeSplitUnavailable;
+    return null;
   }
 
   /**
@@ -232,7 +209,7 @@ export function createBubbleActionPredicates(opts: {
     // be the identity the flash uses too: a click can land in the coalesced
     // window between a caret move and the refresh that replaces `contextMenu`,
     // and reading the live selection there gave ONE target two keys — the
-    // click stored one, `copiedFor` compared the other, and a successful copy
+    // click stored one, the row compared the other, and a successful copy
     // flashed nothing. Falls through for a target with no recorded range.
     if (target.selFrom !== undefined && target.selTo !== undefined)
       return `${target.selFrom}:${target.selTo}`;
@@ -250,25 +227,16 @@ export function createBubbleActionPredicates(opts: {
     }
   }
 
-  /**
-   * Every per-action answer at once, from ONE pass.
-   *
-   * A row needs `pressed`, `disabled` and the reason for the tip, and the tip
-   * predicate used to re-ask `disabled` — so a six-row bubble parsed the
-   * target's href (`isRenderableHref`) up to eighteen times per caret tick, while
-   * open, because the row, the shared button snippet and the reason each
-   * spelled the question separately. The row builds this map once per render
-   * instead; the individual predicates stay for the card and the click guard,
-   * which ask about a single id.
-   */
+  /** Every per-action answer at once, from ONE `disabled` call: a surface renders a row from this,
+   * and the click guard asks `disabled` alone. */
   function state(action: ActionFacts) {
     const off = disabled(action);
     return {
       pressed: pressed(action),
       disabled: off,
-      reason: off ? reasonWhenDisabled(action) : null,
+      reason: off ? disabledReason(action) : null,
     };
   }
 
-  return { pressed, disabled, disabledReason, state, anchorExtra };
+  return { pressed, disabled, state, anchorExtra };
 }

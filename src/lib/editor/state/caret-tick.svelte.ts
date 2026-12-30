@@ -1,6 +1,6 @@
 // The transaction counter the floating surfaces depend on.
 //
-// `ContextBubble`'s `rowStates` reads the EDITOR, which is not
+// `bubble-view.svelte.ts`'s `rows` reads the EDITOR, which is not
 // Svelte state, so nothing recomputes when the caret moves. It needs to be
 // INVALIDATED, not handed a value — a `$state` number read inside a `$derived`
 // is that, and it is bumped from the same rAF-coalesced per-transaction refresh

@@ -272,13 +272,13 @@ than "no invariant sits behind them" makes it sound. `link.open` and
 `imageAlt.open` are also settable from outside, and they are exactly the flags
 the subordination rule above is about: a stale one gates `refreshContextMenu` and arms
 the hover tracker's `isFormOpen`. `link.hasLink` and `link.href` are driven from
-`ContextBubble` for the same reason, but through the exported verb `adoptLinkMirror`
+the bubble for the same reason, but through the store's own verb `closeToCard`
 rather than through setters — so the policy for resolving them stays in one place and
 a third writer cannot spell a different one.
 
 **BOTH mirror fields are reset by the FUNNEL, and this file said otherwise for long
 enough to be believed.** `setMenu` routes through `closeSubordinateForms`, which calls
-`adoptLinkMirror('', false)` — so it clears `link.href` too, on every close and on
+`writeMirror('', false)` — so it clears `link.href` too, on every close and on
 every target replacement. The claim that it "never touches `link.href`" appeared here and
 on the field's own docstring, and sites hand-wrote a `link.href = …` while citing it. Those
 clears were answering a hole rather than making a second home: the reset above reaches only
@@ -287,7 +287,7 @@ bubble and no live form is none of them — so a text or table bubble could carr
 link's URL into its Open/Copy gate. **The clear therefore lives in the funnel too, for any
 target that is not a link** (`setMirrorHref('')`), and no opener writes it. What is left in
 the field's own file are WRITERS, not clears: the mirror verb (`writeMirror`, reached by
-`adoptLinkMirror` and `setMirrorHref`), the anchor read (`syncHrefFromAnchor`), the form seed
+`closeToCard` and `setMirrorHref`), the anchor read (`syncHrefFromAnchor`), the form seed
 (`openLinkForm`) and the `editLink` mark re-seed.
 
 The distinction worth keeping straight is still _last-writer-wins_ (`link.href`, re-seeded
@@ -518,7 +518,7 @@ teardown writes makes the omission visible without reading the destroy order.
 had exactly that shape: the four `bind:this` setters carried `if (!latch.guard()) return`,
 and `link.open`, `link.url`, `link.text`, `imageAlt.open`,
 `imageAlt.alt`, `bubbleFocused`, `blockSelectionMenu`, `clearSelectionBlock` and
-`adoptLinkMirror` did not. The omission was invisible _precisely because_ its siblings
+the link mirror's public writer did not. The omission was invisible _precisely because_ its siblings
 refused — which is the whole argument, and it cuts both ways: a uniform invariant is what
 makes the odd one out readable.
 
@@ -635,6 +635,9 @@ portalled to the editor's `.tiptap-wrap` (or the shadow root, or
 `document.body`), and it carries its own keyboard contract rather than the
 panel's: Escape refocuses its trigger and Tab dismisses WITHOUT refocusing,
 because the trigger is a button inside the ProseMirror document.
+
+It stays on its trigger through `state/follow-anchor.ts`, which re-places a surface once a frame
+while the page scrolls or resizes. The Markdown offer uses the same helper.
 
 It therefore registers no panel hooks, never appears in `panel.openMenu`, and is
 never closed by the panel's close path. The rest of the code-block subsystem —
@@ -837,7 +840,7 @@ live-region identity mid-announcement.
 
 `components/LinkPreviewCard.svelte` is the link card: the URL first, then the labeled
 actions. It carries two policies that must not be re-derived — the WCAG 2.5.3 split
-and the stable name across the copy flash. See
+and the stable name across the copy flash — and renders the action row's own `BubbleRow`s. See
 [editor-accessibility.md](editor-accessibility.md).
 
 `components/BubbleButton.svelte` is the `.ed-cmb` button CHROME; the `TipWrap`

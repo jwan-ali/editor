@@ -5,11 +5,10 @@
 	import { ensureExtraGrammars, languageCatalog } from '../code-grammars';
 	import { languageName, type CodeBlockNames, type GroupedLanguageRow } from '../code-languages';
 	import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR } from '../constants';
+	import { fadeOnClose } from '../fade-on-close';
 	import {
-		asNode,
 		composedActiveElement,
 		composedElementFromEvent,
-		listenOnVisualViewport,
 		setAriaControls,
 		syncPortalTheme
 	} from '../menu-dom';
@@ -22,8 +21,8 @@
 	} from '../placement';
 	import { handleMenuKeys } from '../roving';
 	import { fireAndForget } from '../state/defer';
+	import { followAnchor } from '../state/follow-anchor';
 	import { layoutSize } from '../state/follow-size';
-	import { createRafCoalescer } from '../state/raf-coalesce';
 	import { track } from '../state/track';
 
 	/**
@@ -80,14 +79,6 @@
 		};
 	}
 
-	const frame = createRafCoalescer();
-	function follow(e: Event) {
-		// The list's own scrolling moves nothing.
-		const target = asNode(e.target);
-		if (target && panel?.contains(target)) return;
-		frame.schedule(place);
-	}
-
 	$effect(() => {
 		track(rows);
 		place();
@@ -113,11 +104,10 @@
 			})
 		);
 
-		const releaseViewport = listenOnVisualViewport(follow);
+		const release = followAnchor(place, () => panel);
 		return () => {
 			closed = true;
-			releaseViewport();
-			frame.destroy();
+			release();
 		};
 	});
 
@@ -142,7 +132,6 @@
 </script>
 
 <svelte:document onpointerdowncapture={onPressAnywhere} />
-<svelte:window onscrollcapture={follow} onresize={follow} />
 
 <!-- The listbox is the scrolling list, not the panel around it. -->
 <div
@@ -155,6 +144,7 @@
 	}}
 	{@attach (node) => syncPortalTheme(trigger, node)}
 	{@attach keys}
+	{@attach fadeOnClose}
 >
 	<div
 		bind:this={list}

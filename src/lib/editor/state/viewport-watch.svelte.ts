@@ -11,7 +11,7 @@
 // What this module deliberately does NOT own:
 //
 //   - **The measurement.** Each surface measures itself for a different reason
-//     and on a different trigger: `ContextBubble` re-measures on a content key
+//     and on a different trigger: `bubble-view.svelte.ts` re-measures on a content key
 //     (card ↔ form ↔ action row) and on a ResizeObserver, `TableHandles`
 //     re-measures when a bubble opens, and the tooltip re-clamps from
 //     `TooltipOverlay`'s own effect. A shared trigger would be a shared

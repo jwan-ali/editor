@@ -86,7 +86,7 @@ editor still holds focus, so `focus` is a no-op. A keyboard press does not.
 
 **A bubble action gets the text focused before it runs.** By keyboard the pressed button holds
 focus, and the bubble unmounts under it. An action may open a dialog, and a reclaim made after it
-lands a frame late, behind that dialog. So `runBubbleAction` (`ContextBubble.svelte`) calls
+lands a frame late, behind that dialog. So `runBubbleAction` (`state/bubble-view.svelte.ts`) calls
 `view.focus()`, which is synchronous and is none of the three policies above, and only when the
 bubble holds focus. The dialog then returns focus to the text when it closes. A `copies` action
 and a `hook` are left alone. A failed action keeps the bubble and hands focus back to its button,
@@ -300,8 +300,8 @@ every caret move that could change the answer also rewrites `contextMenu`: an ac
 of the dependency set, and the whole argument of the seam above is that "it happens to
 work" is not a contract.
 
-`ContextBubble` therefore takes the same optional `editor` prop and folds it into one
-`activeEditor()` accessor, so the two surfaces cannot drift on either half.
+`ContextBubble` therefore takes the same optional `editor` prop, and `bubble-view.svelte.ts` folds it
+into one `activeEditor()` accessor, so the two surfaces cannot drift on either half.
 `panel-focus.dom.test.ts` needed no change: it already recognised `activeEditor` as a seam
 that applies the check itself, so naming a second one was free.
 
@@ -323,7 +323,7 @@ addressing the instance that existed before the mount resolved. The **prop** is 
 reactive edge (`$derived` cannot track a plain closure) and the getter is how the seam
 reads it; both halves are load-bearing and neither is redundant.
 
-**The seam is ONE call because the two bindings are one thing.** `ContextBubble` and the table
+**The seam is ONE call because the two bindings are one thing.** `bubble-view.svelte.ts` and the table
 surfaces (now once, in `createTableSurface`) each built the same pair — an `activeEditor()` accessor, and the
 `focusDocument` reclaim built on it — and a pair built twice is a pair that can drift.
 It is a RECORD rather than a tuple because both names are meaningful at every call
@@ -409,12 +409,13 @@ is the shipped one.
 
 ### `listenOnVisualViewport(handler, events)` (`menu-dom.ts`)
 
-Three sites attach a `visualViewport` listener pair, and the discipline that makes the
+Three sites (`doc-listeners.ts`, `state/viewport-watch.svelte.ts` and `state/follow-anchor.ts`) attach a
+`visualViewport` listener pair, and the discipline that makes the
 pair safe is that add and remove must hit the SAME object. Mobile engines **replace**
 the `VisualViewport` when the on-screen keyboard opens or the URL bar collapses, so a
 teardown that re-reads `window.visualViewport` targets a different object and leaks
 both listeners plus every handler they hold: a retired editor keeps repositioning
-panels on every scroll, a retired code-block node view keeps two live `scroll`
+panels on every scroll, a retired code-block language menu keeps two live `scroll`
 listeners per open→close cycle.
 `captureVisualViewport()` was the first answer and all three sites kept hand-writing
 the add and the remove as separate statements — which is exactly what lets them drift.
@@ -618,18 +619,18 @@ collapsed-caret case that every keystroke actually is.
 
 `refreshContextMenu` has the mirror-image problem, and the fix is a trap. It replaced
 `contextMenu` unconditionally per keystroke, invalidating the bubble's
-`actions`/`tableActions` deriveds, `contentKey`, and a re-render that re-probes
+row deriveds, `contentKey`, and a re-render that re-probes
 `isActive` per mark toggle. The obvious fix — reuse the epsilon guard
 `repositionContextMenu` already has — is **wrong here and must not be applied**. That
 guard is safe on the reposition path because it only suppresses a sub-pixel MOVE: the
 anchor shifted and the content did not. On the per-keystroke path the content is the
-selection, and `ContextBubble.bubblePressed` re-probes `editor.isActive(…)` on every
+selection, and `bubble-view.svelte.ts#rows` re-probes `editor.isActive(…)` on every
 render — which happens _because_ the identity changed. Staleness in a toggle is worse
 than a redundant re-render. The guard is `sameContextMenu`, which compares the FULL
 observable identity — type, anchor element, `x`, `y`, `below`, `href`, `src`, and the
 selection range — and skips only a genuinely identical replacement. Making the selection
 range part of the target is what makes the skip safe, and it is not bookkeeping:
-`ContextBubble.anchorExtra` already keys the copy confirmation on it, so a stale timer
+`bubble-actions.ts#anchorExtra` already keys the copy confirmation on it, so a stale timer
 could not confirm a different range's copy.
 
 **The SCROLL frame is the third per-frame read, and the keystroke argument does not
@@ -668,8 +669,8 @@ edges, which is why the getter stays a fallback rather than becoming an error.
 `editor.state.selection` read ProseMirror, not Svelte, so no amount of prop plumbing makes a
 `$derived` containing one re-run when the selection moves. `state/caret-tick.svelte.ts` closes
 that gap: a `$state` counter bumped from the editor's own rAF-coalesced per-transaction
-refresh (`mount-editor.ts#scheduleUiRefresh`), read inside `ContextBubble`'s `tableActions`
-and `headerState`. Those two deriveds previously leaned on an accident — every caret move
+refresh (`mount-editor.ts#scheduleUiRefresh`), read inside the bubble's
+editor-reading deriveds (`inCodeBlock` and `rows`). They previously leaned on an accident — every caret move
 that could change the answer also rewrote `bubble.contextMenu` — which stopped being true in
 one reachable way:
 
@@ -682,8 +683,8 @@ and that bullet was false. `sameContextMenu` compares `selFrom`/`selTo`, and a c
 changes them, so **every** caret move through a text bubble rewrites `contextMenu`; that is
 precisely why the mark toggles used to work by accident. Leaving it in was not harmless: a
 reader who believed the write was skipped would reasonably treat the counter as redundant for
-text bubbles and remove it, which is the one edge that carries them. `ContextBubble`'s comment
-and `state/caret-tick.svelte.ts` both record the correction.
+text bubbles and remove it, which is the one edge that carries them. `state/caret-tick.svelte.ts`
+records the correction.
 
 The visible consequence was a table section that appeared or disappeared wrongly, and header
 toggles carrying an `aria-pressed` describing a row the caret had left. The bump is inside the

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
 	import { panelIsDialog, type PanelState } from '../state/panel.svelte';
+	import { fadeOnClose } from '../fade-on-close';
 	import { asNode, isContainingShadowHost, setAriaControls } from '../menu-dom';
 	import { focusPanelOnOpen } from '../panel-focus';
 	import { track } from '../state/track';
@@ -152,6 +153,7 @@
 	{id}
 	tabindex="-1"
 	{@attach panel.panelAttachment}
+	{@attach fadeOnClose}
 	onkeydown={onkeydown ?? panelKeys}
 	onfocusout={onFocusOut}
 >

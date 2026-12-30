@@ -67,7 +67,7 @@ describe("caretTick", () => {
 
   it("survives its own consumer reading it twice in one derivation", () => {
     // A consumer reading it more than once per derivation is the real shape —
-    // `rowStates` asks once per row — so a single bump must stay a single
+    // `rows` asks once per row — so a single bump must stay a single
     // increment no matter how many reads it invalidates.
     const tick = createCaretTick();
     tick.bump();
@@ -85,15 +85,15 @@ describe("the per-transaction refresh bumps it", () => {
     expect(refresh).toMatch(/bumpCaretTick\(\)/);
   });
 
-  it("every editor-reading derived in ContextBubble reads it", () => {
+  it("every editor-reading derived in the bubble view reads it", () => {
     // The RULE, not a count: a `$derived` body that reads the editor without
     // reading the tick is a control that lies about its state until the next
     // unrelated render. The set of such deriveds grows with what the bubble
     // renders, so a pinned total would check the list this file once knew.
-    const src = readSource(resolve(import.meta.dirname, "../components/ContextBubble.svelte"));
-    const bodies = [...src.matchAll(/\$derived\.by\(\(\) => \{([\s\S]*?)\n\t\}\);/g)].map(
-      (m) => m[1],
-    );
+    const src = readSource(resolve(import.meta.dirname, "./bubble-view.svelte.ts"));
+    const bodies = [
+      ...src.matchAll(/\$derived\.by\(\(\)(?:: [\w[\]]+)? => \{([\s\S]*?)\n\t\}\);/g),
+    ].map((m) => m[1]);
     const readers = bodies.filter((body) =>
       /(isNodeActive|activeEditor\(|getAttributes\(|isEditorReadingAction|\.isActive\()/.test(
         body!,
@@ -106,15 +106,15 @@ describe("the per-transaction refresh bumps it", () => {
     expect(src).not.toMatch(/^\ttrack\(bubble\.caretTick\);$/m);
   });
 
-  it("gates the rowStates read on the ROWS, not on the target type", () => {
+  it("gates the rows read on the ROWS, not on the target type", () => {
     // THE MUTATION THIS GUARDS: `if (isText) void bubble.caretTick;` in
-    // `rowStates`. The reasoning was that an anchor bubble carries no
+    // `rows`. The reasoning was that an anchor bubble carries no
     // selection — true of the built-in sections, false of a host's, because
     // `pressed` answers for any id in the toggle actions and both the
     // registry and that list are extension points. A toggle registered in
     // `menus.link.edit` then kept the `aria-pressed` it had when the editor
     // was last in a text block, for as long as the bubble was open.
-    const src = readSource(resolve(import.meta.dirname, "../components/ContextBubble.svelte"));
+    const src = readSource(resolve(import.meta.dirname, "./bubble-view.svelte.ts"));
     expect(src).toMatch(/rowActions\.some\(isEditorReadingAction\)/);
     expect(src).not.toMatch(/if \(isText\) void bubble\.caretTick;/);
   });

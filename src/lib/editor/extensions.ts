@@ -524,6 +524,24 @@ function safeColor(value: unknown): string | null {
   return isSafeCssColor(value) ? value.trim() : null;
 }
 
+/** The `color` attribute of a text-colour or highlight mark: checked on the way in and out, and
+ * written as `dataName` beside its inline style. `readOther` is the fallback for foreign HTML. */
+function colorAttribute(
+  dataName: string,
+  readOther: (element: HTMLElement) => string | null | undefined,
+  style: (color: string) => string,
+) {
+  return {
+    default: null,
+    parseHTML: (element: HTMLElement) =>
+      safeColor(element.getAttribute(dataName) || readOther(element)),
+    renderHTML: (attributes: { color?: string | null }) => {
+      const color = safeColor(attributes.color);
+      return color ? { [dataName]: color, style: style(color) } : {};
+    },
+  };
+}
+
 /** JSON-only text styling (color / highlight / align) as an ordered delta. */
 function stylingExtensions(
   parts: {
@@ -540,24 +558,12 @@ function stylingExtensions(
         {
           types: this.options.types,
           attributes: {
-            color: {
-              default: null,
-              parseHTML: (element: HTMLElement) =>
-                safeColor(
-                  element.getAttribute("data-ed-color") ||
-                    element.style.getPropertyValue("--ed-authored-color") ||
-                    element.style.color,
-                ),
-              renderHTML: (attributes: { color?: string | null }) => {
-                const color = safeColor(attributes.color);
-                return color
-                  ? {
-                      "data-ed-color": color,
-                      style: `--ed-authored-color: ${color}`,
-                    }
-                  : {};
-              },
-            },
+            color: colorAttribute(
+              "data-ed-color",
+              (element) =>
+                element.style.getPropertyValue("--ed-authored-color") || element.style.color,
+              (color) => `--ed-authored-color: ${color}`,
+            ),
           },
         },
       ];
@@ -566,40 +572,17 @@ function stylingExtensions(
   const highlight = parts.Highlight.configure({ multicolor: true }).extend({
     addAttributes() {
       return {
-        color: {
-          default: null,
-          parseHTML: (element: HTMLElement) =>
-            safeColor(
-              element.getAttribute("data-ed-highlight") ||
-                element.getAttribute("data-color") ||
-                readStyleProperty(element, "background-color"),
-            ),
-          renderHTML: (attributes: { color?: string | null }) => {
-            const color = safeColor(attributes.color);
-            return color
-              ? {
-                  "data-ed-highlight": color,
-                  // `var(--ed-on-tint)`, NOT a literal: the ink over an
-                  // authored highlight is a token (tokens.css), and the
-                  // stylesheet's own `[data-ed-highlight]` rule is DEAD
-                  // for these nodes — an inline `color` beats any
-                  // stylesheet rule, so a bare `#171717` here silently
-                  // overrode the token AND the host's re-skin of it.
-                  //
-                  // The FALLBACK is load-bearing: `--ed-on-tint` is
-                  // declared only on `.tiptap-wrap`/`.sc-*`/the code-lang
-                  // menu, and this inline style also travels to
-                  // `generateHTML()` output, which reaches the server DOCX
-                  // export and any host rendering a bare fragment with no
-                  // stylesheet. There the var() is invalid-at-computed-
-                  // value-time and `color` would resolve to `inherit`
-                  // (light-on-pastel, unreadable) instead of the value it
-                  // quotes.
-                  style: `background-color: ${color}; color: var(--ed-on-tint, #171717)`,
-                }
-              : {};
-          },
-        },
+        // `var(--ed-on-tint)`, NOT a literal: an inline `color` beats any
+        // stylesheet rule, so a bare `#171717` would override the token and the
+        // host's re-skin of it. The FALLBACK is load-bearing: this style also
+        // travels to `generateHTML()` output (the DOCX export, a bare fragment
+        // with no stylesheet), where an undeclared token resolves to `inherit`.
+        color: colorAttribute(
+          "data-ed-highlight",
+          (element) =>
+            element.getAttribute("data-color") || readStyleProperty(element, "background-color"),
+          (color) => `background-color: ${color}; color: var(--ed-on-tint, #171717)`,
+        ),
       };
     },
   });

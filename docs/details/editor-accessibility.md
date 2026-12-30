@@ -154,8 +154,8 @@ itself, so one added to a form later is covered, and so is `TipWrap`'s proxy for
 
 `FormShell.svelte` is the skeleton both of the module's inline forms share: a `novalidate` form
 with a `preventDefault` submit, one `escapeToClose` listener, a `role="alert"` error paragraph
-wired to an id the invalid control points `aria-describedby` at, a `.ed-form-row` holding the
-action row, and an `ed-sr-only` label per field.
+wired to an id the invalid control points `aria-describedby` at, and a `.ed-form-row` that starts
+with the Cancel button both forms need (`cancelLabel`), followed by the form's own controls.
 
 **Three things stay with the form that owns them, and the submit handler is the one that
 genuinely differs.** `LinkForm` may fail to apply and must keep the form open with an inline
@@ -698,8 +698,8 @@ control's tip is a TooltipOverlay node, and the tooltip's `aria-describedby` is 
 while that node is SHOWING — after the hover/focus delay. So a keyboard user tabbing through a
 disabled control heard the name and "unavailable" and could reach the next control before the
 reason arrived, if it arrived at all. `TipWrap` takes `description`, renders it on the proxy in
-the disabled state only, and drops a value that would merely restate the name; `IconToggle`
-forwards its `reason` to it as well as into the tip. Both can be present without double
+the disabled state only, and drops a value that would merely restate the name; `IconToggle`,
+the bubble's action row and the link card all forward their `reason` to it as well as into the tip. Both can be present without double
 announcement: `aria-describedby` takes precedence over `aria-description`.
 
 **The sentence is ALSO referenced by id, because `aria-description` is not enough on its own.** It
@@ -875,7 +875,7 @@ was saying exactly why. One surface learned a rule and the other was left to rem
 is the module's recurring shape.
 
 The repair is a shared PREDICATE rather than a second copy of the sentence:
-`bubble-actions.ts#disabledReason` answers "why is this action unavailable", and both the row
+`bubble-actions.ts#state` answers "why is this action unavailable", and both the row
 and the card read it. The reason still rides in the TIP and never in the accessible NAME — so
 the name stays the action's own label, and voice control still matches it.
 

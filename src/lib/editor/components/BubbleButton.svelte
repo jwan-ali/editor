@@ -41,7 +41,7 @@
 		 * Accessible name. Both callers pass `action.label`, but it stays a
 		 * separate prop because the copy-confirmation contract needs the name to
 		 * stay STABLE across the flash while the label styling changes — see
-		 * `ContextBubble`'s `bubbleButton`.
+		 * `BubbleRow`'s `label`.
 		 */
 		label: string;
 		/** `undefined` means "not a toggle" and renders no `aria-pressed`. */

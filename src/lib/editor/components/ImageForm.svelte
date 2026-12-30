@@ -22,41 +22,18 @@
 		onclose: () => void;
 	} = $props();
 
-
 	let error = $state<string | null>(null);
 	const uid = $props.id();
 	const inputId = `ed-image-alt-${uid}-input`;
 	const errorId = `ed-image-alt-${uid}-err`;
-	/**
-	 * Whether saving an EMPTY alt is worth a second look.
-	 *
-	 * An image with no alt text is invisible to a screen reader, and this editor
-	 * is a knowledge-base authoring tool: an un-alt'd screenshot is a real defect
-	 * in a published article, and the form is the one moment the author is looking
-	 * at the image. `alt=""` is also legitimate — it marks a DECORATIVE image —
-	 * so this is a hint and not a gate: it never blocks the save, and the copy
-	 * says what to do instead of only what is wrong.
-	 *
-	 * It is a hint rather than a warning-with-a-dialog because the bubble's form
-	 * is a floating surface with no room for a confirmation step, and a modal
-	 * would be a worse answer than a line of text the author can read and ignore.
-	 */
+	/** A hint and never a gate: an un-alt'd image is invisible to a screen reader, but an empty alt
+	 * is also how a DECORATIVE one is marked. */
 	const altIsEmpty = $derived(alt.trim().length === 0);
 	const hintId = `ed-image-alt-${uid}-hint`;
-	// ONE `aria-describedby` for both, space-joined. Written as a derived rather
-	// than two attributes because an element can carry the attribute only once —
-	// a second `aria-describedby` would silently replace the first, so whichever
-	// branch came last would win and the other message would be unreachable.
+	// Joined, because an element carries the attribute once and a second would replace the first.
 	const describedBy = $derived(
 		[error ? errorId : null, altIsEmpty ? hintId : null].filter(Boolean).join(' ') || undefined
 	);
-
-	/** The SAME clamp every insert path uses (`upload.ts#clampImageAlt`); the
-	 * `maxlength` beside it is only the typing-side pre-emption (UTF-16 units,
-	 * always stricter than the code-point ceiling). */
-	function clampedAlt(): string {
-		return clampImageAlt(alt);
-	}
 
 	function apply() {
 		const result = withEditor(
@@ -64,14 +41,15 @@
 				// `updateAttributes` writes to the CURRENT selection (the store parks
 				// it on the image at open), so a moved selection must be refused.
 				if (!editor.isActive('image')) return false;
-				return editor.commands.updateAttributes('image', { alt: clampedAlt() });
+				return editor.commands.updateAttributes('image', {
+					// The clamp every insert path uses; `maxlength` only stops the typing earlier.
+					alt: clampImageAlt(alt)
+				});
 			},
 			{ mutating: true }
 		);
 		if (result === false) {
-			// A FAILED apply keeps the form open — same policy as LinkForm's, and
-			// the reason `FormShell` separates `onsubmit` from `onclose`: closing a
-			// dialog whose write did not land loses the user's draft silently.
+			// Closing on a write that did not land would lose the draft silently.
 			error = messages.altSaveFailed;
 			input?.focus();
 			return;
@@ -80,14 +58,14 @@
 	}
 </script>
 
-<!-- `ed-form--compact` alone. This form is a SINGLE field: it has no link, no
-     second input and no `.ed-form-open` anchor, so it carries no `ed-form--link`
-     — that class is the two-field link dialog's layout modifier (column
-     direction, and the action-row normalization in `editor-floating.css`).
-     The compact width rules are keyed on `--compact`, the axis the width
-     actually depends on; writing them `.ed-form--link.ed-form--compact`
-     forces this form to wear the link modifier for no reason. -->
-<FormShell errId={errorId} class="ed-form--compact" {onclose} onsubmit={apply} {error}>
+<FormShell
+	errId={errorId}
+	class="ed-form--compact"
+	cancelLabel={controls.cancel}
+	{onclose}
+	onsubmit={apply}
+	{error}
+>
 	{#snippet children()}
 		<TextField
 			id={inputId}
@@ -104,24 +82,13 @@
 				error = null;
 			}}
 		/>
-		<!-- `aria-describedby` joins the error id, so the hint and the failure are
-		     read as one description rather than the hint replacing it.
-
-		     Deliberately NO role, and the reasoning is what that buys: this is the state
-		     of a field the user is already editing, not an event. A `<p>` reached
-		     through `aria-describedby` on the input is announced when focus lands and
-		     re-read on demand; an `aria-live` region here would re-announce the hint on
-		     every keystroke as the field empties and refills. -->
+		<!-- No role: it is the state of a field already being edited, and a live region would repeat it
+		     on every keystroke. `aria-describedby` reads it out on focus. -->
 		{#if altIsEmpty}
 			<p id={hintId} class="ed-form-hint">{controls.emptyAltHint}</p>
 		{/if}
 	{/snippet}
 	{#snippet actions()}
-		<!-- A TEXT Cancel, the same control `LinkForm` renders inside this same bubble:
-		     one dismissive action in two forms must not be two different controls. -->
-		<Button {...BUTTON_PROPS.secondary} type="button" onclick={onclose}>
-			{controls.cancel}
-		</Button>
 		<Button {...BUTTON_PROPS.primary} type="submit">
 			<Check class="ed-ic" aria-hidden="true"></Check>
 			{controls.save}

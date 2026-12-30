@@ -60,7 +60,14 @@ describe("the module’s forms are a boundary", () => {
     mounted.push(
       mount(FormShell, {
         target: host,
-        props: { errId: "err", onclose: vi.fn(), onsubmit, children, actions } as never,
+        props: {
+          errId: "err",
+          cancelLabel: "Cancel",
+          onclose: vi.fn(),
+          onsubmit,
+          children,
+          actions,
+        } as never,
       }),
     );
     flushSync();

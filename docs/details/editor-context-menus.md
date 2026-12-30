@@ -192,7 +192,7 @@ DECLINING. A host's own action has `run` only.
 
 It used to dispatch such an action as a **success**: `action.run?.()` yields `undefined`, and
 `settleActionResult` folds that as `raw !== false`, so the bubble closed as if the command had
-run and `ContextBubble.runBubbleAction` took its `ok` arm. There was no decline path and no
+run and the bubble's `runBubbleAction` took its `ok` arm. There was no decline path and no
 log. The gate lives in the store because that is where the two validators meet — §21: move the
 answer rather than re-spell it. It `warnOnce`s, since the shape is a config fault and a per-press
 warning would be a flood on the render path this module already documents as the only one that

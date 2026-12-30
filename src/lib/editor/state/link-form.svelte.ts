@@ -15,14 +15,14 @@
 // The mirror, and the one thing worth reading before changing anything here:
 // TWO SOURCES (the anchor element and the document's link mark, which can
 // disagree) and THREE writers with three policies: `syncHrefFromAnchor` writes
-// the anchor side and does not clear when it cannot read, `writeMirror` (via the
-// guarded `adoptLinkMirror`) WANTS the mark's `''`, and `setMirrorHref` is the
-// funnel's href-only clear. The lifecycle has an EPOCH, not a latch, so a
+// the anchor side and does not clear when it cannot read, `writeMirror` WANTS the
+// mark's `''`, and `setMirrorHref` is the funnel's href-only clear. The lifecycle has an EPOCH, not a latch, so a
 // close → reopen race cannot focus the new form. `docs/details/editor-bubbles.md`
 // §linkHref has the reasoning.
 
 import { tick } from "svelte";
 import type { Editor } from "@tiptap/core";
+import type { BubbleTargetType } from "../editor-menus";
 import { isNodeActive } from "../node-active";
 import { isSameLiveEditor, liveEditor } from "../panel-focus";
 import { createLatch, fireAndForget, reportDegradation } from "./defer";
@@ -36,7 +36,7 @@ import { boundedSelectionText } from "../selection-text";
  * erased and harmless, but the structural shape is honest about what the form
  * actually asks for — "is the current bubble a LINK, and on which element". */
 type LinkFormContextTarget = {
-  type: "text" | "link" | "image";
+  type: BubbleTargetType;
   el: HTMLElement;
 };
 
@@ -104,21 +104,6 @@ export function createLinkFormState(opts: {
   function writeMirror(href: string, hasLink: boolean): void {
     linkHref = href;
     linkExists = hasLink;
-  }
-
-  /**
-   * The mirror write, GUARDED — the verb the outside world calls.
-   *
-   * Two verbs and not one, because the guard is the difference between them:
-   * the internal `writeMirror` runs inside the store's own teardown, where the
-   * latch may already be closed and the write must STILL land, and the public
-   * one refuses after the teardown. The original shape in the bubble store was
-   * the same pair — a file-local unguarded function and a public guarded
-   * wrapper — and the guard is what the surface fence reads.
-   */
-  function adoptLinkMirror(href: string, hasLink: boolean): void {
-    if (!latch.guard()) return;
-    writeMirror(href, hasLink);
   }
 
   /** The mark's `href` behind an anchor rendered without one, or `''`. */
@@ -371,13 +356,27 @@ export function createLinkFormState(opts: {
   }
 
   /**
+   * The bubble form's own close: back to the link card, on what the MARK now holds.
+   *
+   * Not `closeSubordinateForms`, which clears the mirror the card is about to show. The pair is
+   * written even when the mark is empty, because Apply may just have removed the link.
+   */
+  function closeToCard(): void {
+    if (!latch.guard()) return;
+    const editor = liveEditor(opts.getEditor());
+    const href = markHref(editor);
+    writeMirror(href, Boolean(href) || isNodeActive(editor, "link"));
+    linkOpen = false;
+  }
+
+  /**
    * The href a LINK SURFACE should SHOW: the mirror, then the target's own copy,
    * then the empty string.
    *
    * A verb here rather than `bubble.link.href || menu.href` at the rendering
    * component, because the precedence is part of the MIRROR's contract and the
    * store is where that contract lives. The two sources are the documented
-   * pair (`syncHrefFromAnchor` writes the anchor side, `adoptLinkMirror` the
+   * pair (`syncHrefFromAnchor` writes the anchor side, `writeMirror` the
    * mark side); the second argument is the one the CALLER holds — the current
    * target's own `href`, which covers the frame between a target being
    * installed and the funnel seeding the mirror for it.
@@ -405,7 +404,7 @@ export function createLinkFormState(opts: {
    * find.panelHooks so the shell can wire both uniformly via
    * panel.setPanelHooks(...). Open seeds the href and focuses the input
    * exactly like the bubble form; close hands focus back to the document
-   * (the bubble form keeps its own closeEditForm path, which refocuses with
+   * (the bubble form keeps its own `closeToCard` path, which refocuses with
    * the selection it acts on still alive). Keeping choreography in hooks
    * (not $effects) is the load-bearing pattern in docs/editor.md.
    */
@@ -548,7 +547,7 @@ export function createLinkFormState(opts: {
       if (!latch.guard()) return;
       linkTextInput = v;
     },
-    adoptLinkMirror,
+    closeToCard,
     markHref,
     syncHrefFromAnchor,
     setMirrorHref,

@@ -12,17 +12,23 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
+import type { ComponentProps } from "svelte";
+import type { BubbleRow } from "../state/bubble-view.svelte";
 import LinkPreviewCard from "./LinkPreviewCard.svelte";
 
-type Props = {
-  href: string;
-  actions: { id: string; label: string }[];
-  disabled: (action: { id: string }) => boolean;
-  disabledReason: (action: { id: string }) => string | null;
-  pressed: (action: { id: string }) => boolean | undefined;
-  copied: (id: string) => boolean;
-  onaction: (action: { id: string; label: string }) => void;
-};
+type Props = ComponentProps<typeof LinkPreviewCard>;
+
+function row(id: string, label: string, state: Partial<BubbleRow> = {}): BubbleRow {
+  return {
+    action: { id, label },
+    label,
+    pressed: undefined,
+    disabled: false,
+    reason: null,
+    copied: false,
+    ...state,
+  };
+}
 
 // Each render gets its own target, so a case that mounts two cards cannot read
 // the first one's anchor out of the second's subtree.
@@ -40,11 +46,7 @@ function render(overrides: Partial<Props> = {}) {
     href: "https://example.com/page",
     // One action, so the row is not vacuously empty: the card renders the URL
     // whether or not a menu lists anything.
-    actions: [{ id: "open", label: "Open" }],
-    disabled: () => false,
-    disabledReason: () => null,
-    pressed: () => undefined,
-    copied: () => false,
+    rows: [row("open", "Open")],
     onaction: vi.fn(),
     ...overrides,
   };
@@ -94,26 +96,38 @@ describe("LinkPreviewCard", () => {
     }
   });
 
-  it("renders one action button per action, honouring the per-action predicate", () => {
+  it("renders one action button per action, honouring the per-action state", () => {
     // Non-vacuity for the rows: the card is not only a URL, and `disabled` is per
     // action — one unsafe href must not disable every action. See
     // docs/details/editor-audit-lessons.md §3.
     const { target } = render({
-      actions: [
-        { id: "open", label: "Open" },
-        { id: "editLink", label: "Edit" },
+      rows: [
+        row("open", "Open", { disabled: true, reason: "Unsafe link" }),
+        row("editLink", "Edit"),
       ],
-      disabled: (action) => action.id === "open",
     });
     const buttons = [...target.querySelectorAll<HTMLButtonElement>(".ed-linkcard-act")];
     expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Open", "Edit"]);
     expect(buttons[0]!.disabled, "the refused one is disabled").toBe(true);
     expect(buttons[1]!.disabled, "its neighbour is not").toBe(false);
+    // The reason describes the control and never renames it (WCAG 2.5.3).
+    const proxy = target.querySelector(".ed-tbc[aria-disabled]")!;
+    expect(proxy.getAttribute("aria-label")).toBe("Open");
+    expect(proxy.getAttribute("aria-description")).toBe("Unsafe link");
+  });
+
+  it("shows the copy check without renaming the button", () => {
+    const { target } = render({ rows: [row("copy", "Copy URL", { copied: true })] });
+    const button = target.querySelector("button.ed-linkcard-act")!;
+    expect(button.querySelector(".ed-copy-check")).toBeTruthy();
+    expect(button.getAttribute("aria-label")).toBe("Copy URL");
   });
 
   it("shows a toggle's state, and none for a plain button", () => {
     const button = (on: boolean | undefined) =>
-      render({ pressed: () => on }).target.querySelector("button.ed-linkcard-act")!;
+      render({ rows: [row("bold", "Bold", { pressed: on })] }).target.querySelector(
+        "button.ed-linkcard-act",
+      )!;
     expect(button(true).getAttribute("aria-pressed")).toBe("true");
     expect(button(true).classList.contains("is-on")).toBe(true);
     expect(button(undefined).hasAttribute("aria-pressed")).toBe(false);

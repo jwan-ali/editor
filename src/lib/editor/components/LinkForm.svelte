@@ -28,30 +28,13 @@
 		/** Owns the drafts, the two bound inputs and "does the target already carry a
 		 * link" (which shows Remove). */
 		link: ContextMenuState['link'];
-		/**
-		 * The current href, shown as a clickable "test before applying" link. Only
-		 * the `panel` variant renders it.
-		 *
-		 * REQUIRED, and not defaulted: a prop default is read once, at component
-		 * init, so a form that defaulted it would keep the link the document had when
-		 * it mounted. A required prop makes each caller name its own tracked
-		 * expression.
-		 */
+		/** The current href, shown by the `panel` variant as a "test before applying" link. REQUIRED:
+		 * a prop default is read once, so it would keep the link the document had at mount. */
 		href: string;
 		withEditor: WithEditor;
-		/**
-		 * WHICH surface this form is on — it selects BEHAVIOUR, not layout, hence a
-		 * string union rather than `compact: boolean`: only `panel` renders the
-		 * "open the current link" anchor, and the `{:else if currentHref}` arm that
-		 * guard makes unreachable is the visibility the name buys. Cancel is not one
-		 * of the branches — `ImageForm` shows the same control in the same bubble.
-		 */
+		/** WHICH surface this form is on: it picks which "open" control the row gets. */
 		variant: 'panel' | 'bubble';
-		/**
-		 * REQUIRED, and there is no `panel.closeMenu()` fallback: a bubble collapses
-		 * its edit form, a panel closes the slot, and each caller already holds its
-		 * own close.
-		 */
+		/** The caller's own close: a bubble collapses its form, a panel closes the slot. */
 		onclose: () => void;
 	} = $props();
 
@@ -59,14 +42,7 @@
 	// non-allowlisted schemes (javascript:/data:/…), so validate up front and
 	// keep the form open with an inline error instead of closing as if applied.
 	let linkError = $state<string | null>(null);
-	// The ACTION failures — Remove's and Apply's — on their OWN channel, never
-	// `linkError`: a refusal from `withEditor` (readonly, dead chain, throw) is
-	// not a bad URL, so reporting it there marked the field `aria-invalid`,
-	// described it as the failure and moved focus to it.
-	//
-	// ONE field for both verbs: each action clears the channel before it runs, so
-	// the two outcomes are mutually exclusive, and `FormShell` renders one action
-	// error at a time. A field per verb was two homes for one message.
+	// Remove's and Apply's failures, on ONE channel of their own: a refused write is not a bad URL.
 	// See docs/details/editor-bubbles.md §"The link form has one action-error channel".
 	let actionError = $state<string | null>(null);
 	const uid = $props.id();
@@ -74,13 +50,9 @@
 	const textId = `ed-link-${uid}-text`;
 	const errId = `ed-link-${uid}-err`;
 	const actionErrId = `ed-link-${uid}-actionerr`;
-	// Two answers, not two spellings of one: `typed` asks whether ANYTHING was
-	// typed (empty and blocked get different copy and opposite behaviour, so it
-	// must not normalize), `openHref` is `safeRenderableHrefOrNull`, the module's
-	// scheme-then-normalize gate at the RENDER end of the pipe. Apply keeps the
-	// STORE gate (`applyLink` → `safeHrefOrNull`), so a `file:` destination can
-	// still be saved while the open action refuses it. See
-	// docs/details/editor-urls-and-content.md.
+	// `typed` asks whether ANYTHING was typed: empty and blocked get different copy. `openHref` is the
+	// RENDER gate, while Apply keeps the STORE gate (`applyLink`), so a `file:` destination can be
+	// saved but not opened. See docs/details/editor-urls-and-content.md.
 	const typed = $derived(link.url.trim() !== '');
 	const openHref = $derived(safeRenderableHrefOrNull(link.url));
 	const canOpen = $derived(openHref !== null);
@@ -88,36 +60,23 @@
 	// action and the field cannot show two spellings of one link.
 	const currentHref = $derived(safeRenderableHrefOrNull(href));
 
-
-	/** Retire the ACTION errors: the form reports one outcome at a time, and the
-	 * next thing the user does supersedes the last. Both fields clear these (a
-	 * keystroke cannot invalidate a dispatch refusal), while only the URL
-	 * field's retires `linkError`. The `_value` is `TextField`'s signature. */
+	/** The form reports one outcome at a time. Both fields clear this one, only the URL's field
+	 * clears `linkError`. */
 	const clearActionError = () => {
 		actionError = null;
 	};
-	const clearUrlError = (_value: string) => {
+	const clearUrlError = () => {
 		linkError = null;
 		clearActionError();
 	};
 
-	/** Remove the link from the selection. Named rather than an inline `onclick`
-	 * because its failure branch is a POLICY: keep the form open rather than
-	 * close on a write that did not land. */
+	/** A failure keeps the form open, and focus on the button, which is where the retry is. */
 	function removeLink() {
-		// This action supersedes the previous one, so the FIELD error goes with it
-		// — the mirror of `apply` clearing the ACTION errors. Without this, a
-		// blocked scheme followed by a failed Remove rendered both paragraphs at
-		// once and left the URL announced as the invalid field.
-		linkError = null;
-		actionError = null;
+		clearUrlError();
 		const result = withEditor((e) => focusedChain(e).extendMarkRange('link').unsetLink().run(), {
 			mutating: true
 		});
 		if (result === false) {
-			// The ACTION's error, not the URL's — and the focus STAYS on the
-			// Remove button, which is where the user is and where the retry is.
-			// Moving it to the URL field said the URL was what needed fixing.
 			actionError = messages.linkRemoveFailed;
 			return;
 		}
@@ -155,8 +114,6 @@
 			{ mutating: true }
 		);
 		if (result === false || result === 'failed') {
-			// The ACTION's error, not the URL's. Focus stays on the submit button
-			// the user pressed, which is where the retry is.
 			actionError = messages.linkApplyFailed;
 			return;
 		}
@@ -185,6 +142,7 @@
 	{errId}
 	{actionErrId}
 	class={variant === 'bubble' ? 'ed-form--compact' : 'ed-form--link'}
+	cancelLabel={controls.cancel}
 	{onclose}
 	onsubmit={apply}
 	error={linkError}
@@ -216,20 +174,12 @@
 			attrs={PLAIN_TEXT_INPUT_ATTRS}
 			oninput={(value) => {
 				link.url = value;
-				clearUrlError(value);
+				clearUrlError();
 			}}
 		/>
 	{/snippet}
 
 	{#snippet actions()}
-		<!-- BOTH variants, and it used to be panel-only. Escape and a press outside
-		     stay the quick paths; this is the DISCOVERABLE one, and the bubble is a
-		     floating surface where a keyboard user has neither. `ImageForm` renders
-		     a Cancel beside its Save in this same bubble, so suppressing this one
-		     made one dismissive action two different controls. -->
-		<Button {...BUTTON_PROPS.secondary} type="button" onclick={onclose}>
-			{controls.cancel}
-		</Button>
 		{#if variant === 'bubble'}
 			<!-- Shared wrapper (see TipWrap) so the disabled open-link stays keyboard-reachable. -->
 			<!-- WCAG 2.5.3 (Label in Name): the name stays the plain "Open link", the
@@ -276,7 +226,6 @@
 				<Unlink class="ed-ic" aria-hidden="true"></Unlink>
 			</Button>
 		{/if}
-		<Button {...BUTTON_PROPS.primary} type="submit"
-			>{controls.apply}</Button>
+		<Button {...BUTTON_PROPS.primary} type="submit">{controls.apply}</Button>
 	{/snippet}
 </FormShell>

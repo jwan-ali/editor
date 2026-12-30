@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { Button } from '@ja/ui';
 	import { X } from '@lucide/svelte';
-	import { onDestroy, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { BUTTON_PROPS } from '../constants';
+	import { fadeOnClose } from '../fade-on-close';
 	import { composedElementFromEvent } from '../menu-dom';
 	import { clampLeft, getViewport } from '../placement';
+	import { followAnchor } from '../state/follow-anchor';
 	import type { MarkdownOfferState } from '../state/markdown-offer.svelte';
-	import { createRafCoalescer } from '../state/raf-coalesce';
 
 	// "Looks like Markdown · Convert · ✕", over the top right corner of the text, under the
 	// toolbar: one place however long the paste is, and no row that would push the text
@@ -25,8 +26,6 @@
 	let el = $state<HTMLDivElement | null>(null);
 	/** `null` while the editor itself is scrolled out of view. */
 	let position = $state.raw<{ x: number; y: number } | null>(null);
-	const frame = createRafCoalescer();
-	onDestroy(() => frame.destroy());
 
 	const GAP = 4;
 	/** Below this editor width the box would hide much of a line, so it drops its label. */
@@ -60,12 +59,10 @@
 
 	$effect(() => {
 		offer.setElement(el);
-		if (offer.current && el) untrack(place);
+		if (!offer.current || !el) return;
+		untrack(place);
+		return followAnchor(place);
 	});
-
-	function reposition() {
-		if (offer.current) frame.schedule(place);
-	}
 
 	/** A press or a focus move anywhere else withdraws the offer. */
 	function onClickElsewhere(event: Event) {
@@ -106,7 +103,6 @@
 	onclickcapture={onClickElsewhere}
 	onfocusincapture={onFocusElsewhere}
 />
-<svelte:window onscrollcapture={reposition} onresize={reposition} />
 
 {#if offer.current}
 	{const message = $derived(offer.name(offer.current.failed ? 'failed' : 'message'))}
@@ -118,6 +114,7 @@
 		data-failed={offer.current.failed || undefined}
 		style:left={`${position?.x ?? 0}px`}
 		style:top={`${position?.y ?? 0}px`}
+		{@attach fadeOnClose}
 	>
 		<span class="ed-mdoffer-text">{message}</span>
 		{#if !offer.current.failed}

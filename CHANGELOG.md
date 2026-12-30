@@ -350,6 +350,11 @@ Fixed:
 
 ### Changed
 
+- Panels and bubbles fade out when they close. The surface still leaves the page at once, and an
+  inert copy with the class `ed-leaving` stays for the fade. A test that looks for `.ed-panel` or
+  `.ed-bubble` right after a close in a real browser adds `:not(.ed-leaving)`.
+- The reason a bubble button is disabled is also read out as its description, not only shown in
+  its tip.
 - With neither `uploadUrl` nor `uploadImage`, there is no Image button or `/image` command, and a
   pasted or dropped image is refused with "Images can't be uploaded here." Picking a file used
   to end in a message meant for developers.

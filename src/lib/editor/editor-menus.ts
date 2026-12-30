@@ -302,6 +302,9 @@ deepFreeze(editorMenus);
 
 export type MenuTargetType = "link" | "image" | "table" | "text";
 
+/** What the bubble opens on. A table is reached through its handles, never through the bubble. */
+export type BubbleTargetType = Exclude<MenuTargetType, "table">;
+
 // An action either runs itself against the editor (`run`), needs component
 // state to act (`hook` — implemented by the editor component), or renders as
 // a swatch palette (`palette`) instead of a button.
@@ -326,7 +329,7 @@ export type ContextMenuAction = {
   label: string;
   icon?: Component;
   /** The menu it joins, after the built-in buttons. Table menus take no host actions. */
-  menu: "text" | "link" | "image";
+  menu: BubbleTargetType;
   /** `false` means it failed. */
   run: (ctx: ContextMenuActionCtx) => void | boolean | Promise<void | boolean>;
   /** Makes it a toggle button. */

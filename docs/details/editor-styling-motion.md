@@ -177,6 +177,25 @@ carries a value.
 The skeleton's bars are the kit's `<Skeleton>`, which carries its own forced-colors and
 reduced-motion handling. The card around them (`.ed-skel`) is the module's.
 
+## Closing
+
+Panels and bubbles fade out the way they fade in (`ed-pop-out`, `--ed-dur-pop`). `fade-on-close.ts`
+is an attachment on each root: `PanelShell`, `BubbleShell`, `CodeLanguageMenu` and `MarkdownOffer`.
+
+**What fades is a copy, not the surface.** Svelte's `out:` keeps the real element mounted until it
+ends. For that time focus could not be handed back, the trigger would keep its `aria-controls`, and
+the focus latch and every "is it still open" check would answer for a surface the user has closed.
+So the surface unmounts at once, as it always did, and an inert, `aria-hidden` copy without ids or
+field names takes its place until the animation ends.
+
+- **A surface that is replaced does not fade.** Card to form, or one panel to the next, would show
+  two at once. One that opens during a fade ends it.
+- **No animation means no copy.** Forced colors sets `animation: none`, and so does a host without
+  the stylesheet. Reduced motion collapses it to a frame, through the block below.
+- A query for `.ed-panel` or `.ed-bubble` can match the copy: `:not(.ed-leaving)` leaves it out.
+
+The slash popup and the tooltip still close at once.
+
 ## The reduced-motion block
 
 **The reduced-motion block's `0.01ms` blanket is a strobe on an `infinite` animation.**

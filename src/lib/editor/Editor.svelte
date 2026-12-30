@@ -464,8 +464,8 @@
 
 	{#if bubbleOpen}
 		<!-- `editor` is the same reactive edge `TableHandles` gets below, and it is
-		     the bubble's ONLY editor input: the `tableActions` / `rowStates`
-		     deriveds read the instance, and a plain accessor closure over
+		     the bubble's ONLY editor input: its view's deriveds read the
+		     instance, and a plain accessor closure over
 		     `$state.raw` is not the tracked edge they need. See
 		     docs/details/editor-focus.md. -->
 		<ContextBubble
