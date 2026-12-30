@@ -3,17 +3,8 @@ import { codeFence } from "./markdown-code.js";
 import { safeCodeLanguage } from "./safe-content.js";
 
 /**
- * Upstream's own attribute merge, as an INJECTED value.
- *
- * The same type `extensions.ts` declares for its own injected reads
- * (`CoreMergeAttributes`), duplicated here because the two files must not import
- * each other: `extensions.ts` imports THIS one, so a type import the other way
- * would be a cycle.
- *
- * Re-implementing the merge here would be a second spelling of how an
- * extension's `HTMLAttributes` combine with its declared ones — so it is PASSED
- * IN rather than re-spelled, and the caller is the one that already resolves
- * `@tiptap/core` (dynamically, through `loadCore()`).
+ * Tiptap's own merge of attributes, passed in because tiptap loads late. `extensions.ts` has the
+ * same type, and importing it would be a cycle.
  */
 // NOT exported: it names a parameter of this module's own `createLanguageMenu`
 // options and nothing outside this file writes one. Export it the day a host has
@@ -44,18 +35,9 @@ function gatedPaste(event: ClipboardRead): ClipboardRead {
 }
 
 /**
- * The RENDER-side re-gate for `codeBlock.language`, wrapped around any code-block
- * extension.
- *
- * The attribute reaches THREE sinks — the node view's `code.className`,
- * `renderHTML`'s class attribute, and the markdown fence delimiter — and
- * upstream declares `language` with no `validate`, so one home all three can
- * import is the only shape that gates all three. A rejected value becomes `''`:
- * "no language", never a mangled one and never a sanitised guess.
- *
- * `mergeAttributes` is INJECTED rather than imported, so this file stays off
- * the eager host barrel. See docs/details/editor-code-blocks.md §The language
- * render-gate.
+ * Check a code block's language where it renders: in the node view's class, in the HTML and in the
+ * Markdown fence. One that is refused becomes `''`, no language. See
+ * docs/details/editor-code-blocks.md §The language render-gate.
  */
 export function withGatedCodeLanguage<T extends AnyExtension>(
   extension: T,
@@ -107,13 +89,7 @@ export function withGatedCodeLanguage<T extends AnyExtension>(
   }) as T;
 }
 
-/**
- * The `language-<id>` class a code block's node view paints, or `''`.
- *
- * The node view's class comes from the same `safeCodeLanguage` the other two
- * sinks use: two constructions of one class name is two places to change when
- * the prefix moves.
- */
+/** The class for a language, or `''`. */
 export function codeLanguageClass(language: string): string {
   const safe = safeCodeLanguage(language);
   return safe ? `language-${safe}` : "";

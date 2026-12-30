@@ -31,45 +31,17 @@ import { retryable } from "./retryable.js";
 import { repairTableAround } from "./table-repair.js";
 
 /**
- * `@tiptap/pm/tables`, loaded ON DEMAND, and the one reason the four move
- * commands are `async`.
- *
- * tiptap's table extension has no move-row/column command; prosemirror-tables
- * does (re-exported by `@tiptap/pm`, so this is not a new dependency). But this
- * file is statically reachable from the EAGER barrel — `index.ts` →
- * `editor-menus.ts` → here — and a static VALUE import of a `@tiptap/*` package
- * there would pull the whole tiptap graph into the chunk every host page loads,
- * which is precisely what the module defers behind `mount-editor`'s loader.
- * `surface.dom.test.ts` fences that graph, so the import is dynamic: the first move
- * pays one `import()`, and the band bubble already settles a promise result
- * (`settleActionResult`).
+ * Loaded ON DEMAND, which is why the four moves are `async`: tiptap has no command for them, and a
+ * static import would put tiptap into every page. `surface.dom.test.ts` checks it.
  */
 const loadMoveCommands = retryable(() => import("@tiptap/pm/tables"));
 
-// Band-aware when the handle supplies its index/table (focus the band
-// first so the command hits the handle's row/column, not the caret's);
-// caret-scoped when called without a band (keyboard table section).
-// Every command returns whether it dispatched (false = stale band).
+// On the band it is given, else on the caret's row or column. Every command returns whether it ran;
+// `false` is a band that is gone.
 
 /**
- * WHERE a band command parks the caret before it runs — one axis, not two.
- *
- * A ROW command needs a cell in the target ROW; a COLUMN command needs a cell
- * in the target COLUMN. The other coordinate is the command's business, not
- * the focus's: the old shape asked for both and every caller hardcoded the
- * other one to `1`.
- *
- * **That hardcoded `1` was a bug, and it was silent.** A row whose FIRST
- * logical column is covered by a `rowspan` from an earlier row has no cell at
- * that coordinate — the covering cell lives in the row it starts in, so it is
- * not in this row's own cell list — and `cellAtLogicalColumn` correctly
- * answers "no such cell". `focusCellAt` then returned `false` and the command
- * DECLINED: "Action could not be completed", with the band bubble torn down.
- * The shape is one action away, because the module's own `mergeOrSplit`
- * produces exactly that `rowspan`.
- *
- * So the focus now names the AXIS, and the resolver below finds a cell that
- * actually exists on it. See `focusTargetCell`.
+ * The row or the column a command acts on. Only one of the two: a cell at a fixed place in it may
+ * not exist, when one from another row covers it. See `focusTargetCell`.
  */
 type BandFocus = { side: HandleSide; index: number; exact?: boolean };
 
@@ -91,11 +63,8 @@ function columnCell(
 }
 
 /**
- * An addressable cell for `focus`: one of the row's OWN cells (or the column's),
- * preferring one that does not span the axis, because `prosemirror-tables` acts
- * on the selected cell's whole rectangle. `exact` refuses a spanning cell; a row
- * with no cell of its own has none to give. See docs/details/editor-tables.md
- * §Band focus.
+ * A cell of that row or column, best one that does not span it, because the command acts on the
+ * whole of the cell. `exact` refuses a spanning one. See docs/details/editor-tables.md §Band focus.
  */
 function focusTargetCell(tableEl: HTMLTableElement, focus: BandFocus): HTMLTableCellElement | null {
   if (focus.side === "row") {
@@ -110,28 +79,14 @@ function focusTargetCell(tableEl: HTMLTableElement, focus: BandFocus): HTMLTable
 }
 
 function focusCellAt(editor: Editor, focus: BandFocus, tableEl: HTMLTableElement): boolean {
-  // The table element is required: a document-wide querySelector('table')
-  // fallback would silently target the wrong table when the page hosts more
-  // than one editor or table. Callers get it from caretCellInfo().
+  // The table is the caller's: looking one up could find another editor's.
   const cell = focusTargetCell(tableEl, focus);
   if (!cell || isDetached(cell)) return false;
-  // `selectElement` owns the posAtDOM + doc-size-bounds + chain tail, so this
-  // is one line rather than a second spelling of it; `warn: false` because a
-  // band deleted under an open bubble is a normal outcome here, not a broken
-  // anchor.
+  // `warn: false`: a band that was deleted under an open bubble is normal.
   return selectElement(editor, cell, false);
 }
 
-/**
- * Run `run` band-aware when the caller supplies `index` + `tableEl`, else
- * caret-scoped. `focus` is read ONLY on the band path, and the six
- * row/column commands pass their own optional index straight through rather
- * than duplicating this function's caret-scoped branch.
- *
- * `focus` names the AXIS the command acts on — see {@link BandFocus} — and
- * the resolver finds the cell. It is a value no caller can leave unfilled: a
- * parameter with no meaning is dead code, which this module rejects.
- */
+/** Run a command on the band, or on the caret when there is none. */
 function bandCommand(
   editor: Editor,
   index: number | undefined,
@@ -153,29 +108,16 @@ function bandCommand(
 }
 
 /**
- * Move the band at 1-based `from` to 1-based `to`, CLAMPED to the grid.
+ * Move the row or column at `from` to `to`, both from 1. A destination past the edge does nothing
+ * and SUCCEEDS: the band is there, it just cannot go further.
  *
- * A destination outside the grid is the one "cannot move further" case, and it
- * is deliberately a NO-OP SUCCESS rather than a decline: the band exists and
- * the action is live, so announcing "Action could not be completed" for the
- * first row's Move up would be a lie about a stale band — and it would tear
- * the bubble down for a user who merely found an edge.
- *
- * The table comes from `tableEl` when the caller has it (the drag and the band
- * actions both do) and from the caret otherwise. Dispatch goes through
- * `moveTableRow`/`moveTableColumn` with an explicit `pos` — the document
- * position of a cell in the SOURCE band — rather than focusing first: the
- * prosemirror command resolves the table from that pos, so there is no focus
- * side-effect to undo, and the selection it leaves is the moved band.
- *
- * **A refused move is `false`; only the chunk load rejects.** The two are
- * different faults for the caller: `false` is a decline (stale band, detached
- * cell) and the callers announce it as one, while a rejection is the one fault
- * worth a diagnostic and a host `onEditorError` report. See `planBandMove`.
+ * `false` is a refusal, such as a band that is gone. Only a failed load of the commands rejects.
+ * See `planBandMove`.
  */
-/** The geometry half of {@link moveBandTo}: `null` for every refusal, `'noop'`
- * for a clamped destination on the source, else the 1-based pair and the
- * pre-move position. Split out so the CHUNK LOAD can sit outside the guard. */
+/**
+ * What {@link moveBandTo} will do: `null` for a refusal, `'noop'` for a move that ends where it
+ * starts.
+ */
 function planBandMove(
   editor: Editor,
   side: HandleSide,
@@ -212,10 +154,7 @@ export async function moveBandTo(
   const plan = planBandMove(editor, side, from, to, tableEl);
   if (plan === "noop") return true;
   if (!plan) return false;
-  // The chunk load is OUTSIDE the guard: it is the one failure a caller can NAME,
-  // so it REJECTS and `commitDrop`'s catch reports it, while every geometry
-  // answer stays the documented `false`. A blanket `try` here made that catch
-  // unreachable and left a failed reorder with no diagnostic.
+  // Not caught: `commitDrop` reports it.
   const { moveTableRow, moveTableColumn } = await loadMoveCommands();
   try {
     // The move reads the grid, so an irregular table is repaired first.
@@ -284,12 +223,9 @@ function deleteTable(editor: Editor, _index?: number, tableEl?: HTMLTableElement
 }
 
 /**
- * Every table action: its name, its icon, the band it belongs to and its command. A command acts
- * on the band it is given, or on the caret's when it is given none. `contextMenuRegistry` builds
- * its table rows from this record.
+ * Every table action: its name, its icon, its band and its command.
  *
- * **KEY ORDER IS THE MENU ORDER.** `editorMenus.table.edit` is `Object.keys(TABLE_BAND)`, and the
- * bubble renders that list top to bottom. `editor-menus.test.ts` pins the order.
+ * **KEY ORDER IS THE MENU ORDER.** `menu-config.test.ts` pins it.
  */
 export const TABLE_BAND = {
   addRowBefore: edit("row", "Insert row above", ChevronUp, (c) => c.addRowBefore()),
@@ -327,11 +263,8 @@ export const TABLE_BAND = {
 } satisfies Record<string, TableAction>;
 
 /**
- * The ONE band-less action the band bubble gives its own button slot. `TABLE_BAND`
- * has two `side: null` entries, and `mergeOrSplit` acts on the caret's table —
- * so "the first band-less id in key order" is not an answer.
- *
- * Typed as `keyof typeof TABLE_BAND`, so a rename fails to COMPILE here.
+ * The one action without a band that the band's bubble shows. Typed, so that a rename does not
+ * compile.
  */
 export const DELETE_TABLE_BAND_ID: keyof typeof TABLE_BAND = "deleteTable";
 
@@ -354,33 +287,14 @@ export function bandSideOf(id: string): HandleSide | null {
   return (TABLE_BAND as Record<string, { side: HandleSide | null } | undefined>)[id]?.side ?? null;
 }
 
-/**
- * The band COMMAND for an id, or `undefined` for a band-less or unknown one.
- *
- * The narrowing `TABLE_BAND` cannot express on its own: the id arrives from the
- * registry as a plain string, so the lookup needs one cast — and a cast at the
- * call site is a cast per caller. Here it sits beside {@link bandSideOf}, which
- * makes the same trade for the same reason. */
+/** The command of an action, or `undefined` for one without a band. The cast is here, once. */
 export function bandCommandOf(id: string): BandCommand | undefined {
   return (TABLE_BAND as Record<string, { command: BandCommand } | undefined>)[id]?.command;
 }
 
 /**
- * Which table axis a header action toggles, or `null` for any other id.
- *
- * DERIVED from {@link TABLE_BAND}'s own `side`, so it cannot name an id the band
- * record does not, and the two answers — "which bubble does this action belong
- * on" and "which axis is its pressed state" — are the same field read two ways.
- *
- * SINGLE home, beside `headerPressedState` (the thing it feeds) and `TABLE_BAND`
- * (the thing it reads): answering the axis question per surface lets a rename
- * or a third header-ish action land `aria-pressed` on the wrong axis, or drop
- * it, in ONE surface — no compile error, no test, and precisely the state
- * `headerPressedState` exists to prevent.
- *
- * Narrower than {@link bandSideOf} on purpose: `deleteRow` is a row-band action
- * but it has no `aria-pressed` axis, so this returns `null` for it and the caller
- * renders no attribute. That is why it is not simply `bandSideOf`.
+ * The axis whose `aria-pressed` this action shows, for the two header toggles; `null` for every
+ * other. From {@link TABLE_BAND}, so that it cannot name an action the menu does not have.
  */
 export function headerAxisFor(id: string): HandleSide | null {
   const side = bandSideOf(id);
@@ -388,22 +302,13 @@ export function headerAxisFor(id: string): HandleSide | null {
 }
 
 /**
- * Which of the two actions the current selection supports: `'merge'` for a
- * multi-cell `CellSelection`, `'split'` for any other selection inside a
- * spanning cell, `null` for neither. ONE probe, shared by
- * {@link mergeOrSplitEnabled} and {@link mergeOrSplit}, so the button's state
- * cannot drift from its dispatch.
- *
- * The ORDER of the checks, and the absent "selection must be collapsed" gate,
- * are both deliberate — see docs/details/editor-tables.md §Merge and split.
+ * What merge-or-split would do now: merge several selected cells, split a spanning one, or nothing.
+ * The button and the command both ask here. See docs/details/editor-tables.md §Merge and split.
  */
 function mergeOrSplitArm(editor: Editor): "merge" | "split" | null {
   if (!editor.isActive("table")) return null;
   const { selection } = editor.state;
-  // `unknown`, not `number`: the fields hold `ResolvedPos`es, and only their
-  // IDENTITY is compared. A missing pair compares `undefined !== undefined`,
-  // which is false — so a renamed field degrades to "no merge" rather than
-  // claiming every selection merges.
+  // Compared by identity only. Without these fields it answers "no merge".
   const cellSelection = selection as unknown as {
     $anchorCell?: unknown;
     $headCell?: unknown;
@@ -411,9 +316,6 @@ function mergeOrSplitArm(editor: Editor): "merge" | "split" | null {
   if ("$anchorCell" in cellSelection && cellSelection.$anchorCell !== cellSelection.$headCell)
     return "merge";
   const info = caretCellInfo(editor);
-  // Any non-multi-cell selection reaches here — a caret, a text range, or a
-  // single-cell CellSelection — so a missing cell just means "not a
-  // splittable cell".
   if (!info) return null;
   // `info.cell` is the element `caretCellInfo` already resolved and
   // index-matched — no second walk of the row to find it again.
@@ -421,12 +323,7 @@ function mergeOrSplitArm(editor: Editor): "merge" | "split" | null {
   return colSpan > 1 || rowSpan > 1 ? "split" : null;
 }
 
-/**
- * Whether the smart merge/split action can do anything right now; the bubble
- * disables it where it is a no-op instead of swallowing the click.
- * {@link mergeOrSplitArm} answers it, so the probe cannot drift from the
- * dispatch.
- */
+/** Whether merge-or-split can do anything here. */
 export function mergeOrSplitEnabled(editor: Editor): boolean {
   return mergeOrSplitArm(editor) !== null;
 }

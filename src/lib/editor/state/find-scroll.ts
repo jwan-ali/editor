@@ -1,24 +1,11 @@
-// Scroll the find bar's CURRENT match into view.
-//
-// Extracted from `find.svelte.ts` because it is a self-contained VIEW concern:
-// it reads the extension's result set and ProseMirror's coordinates, and it
-// writes nothing the store reports. The state module keeps the search itself;
-// this keeps the geometry, the reduced-motion read and the one pending frame.
-//
-// Everything here is reachable through `createFindState`, which supplies the
-// editor/container getters; this module owns no lifecycle of its own beyond the
-// coalescer. See docs/details/editor-find-replace.md.
+// Scrolls the find bar's current match into view. See docs/details/editor-find-replace.md.
 
 import type { Editor } from "@tiptap/core";
 import { chromeHeightPx, getViewport, rectMidY } from "../placement";
 import { isSameLiveEditor, liveEditor } from "../panel-focus";
 import { createRafCoalescer } from "./raf-coalesce";
 
-/** The part of the extension's storage this module reads.
- *
- * NOT exported: it names this module's own `getStorage` option, and the store
- * that supplies one reads the storage through `state/find.svelte.ts` rather than
- * by naming the shape. */
+/** What this reads of the extension's storage. */
 type FindScrollStorage = {
   currentIndex?: number | null;
   results: Array<{ from: number; to: number }>;
@@ -50,16 +37,7 @@ export function createFindScroller(opts: {
     return s.results[index] ?? null;
   }
 
-  /**
-   * Reduced motion AT THE MOMENT OF THE SCROLL.
-   *
-   * Read here rather than captured when the scroller was created, because it
-   * is a setting the user can change without a reload and the scroller lives
-   * as long as the editor does — a construction-time read froze the answer
-   * for the surface's whole lifetime. What it is NOT is a per-frame read: the
-   * coalescer already guarantees one frame, and a find navigation is a
-   * user-initiated press, so `matchMedia` allocates once per navigation.
-   */
+  /** Read at each scroll, because the user can change the setting at any time. */
   function scrollBehavior(): ScrollBehavior {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return "smooth";
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";

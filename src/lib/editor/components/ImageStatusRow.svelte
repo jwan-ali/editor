@@ -54,12 +54,10 @@
 	// The row itself, for the containment test in `onStatusFocusOut`.
 	let rowEl: HTMLDivElement | null = $state(null);
 
-	// A removed row fires no `pointerleave`/`focusout`, so its holds would outlive it
-	// and the NEXT row would never fade. Keyed on the row's PRESENCE, not on
-	// `onDestroy` (`Editor.svelte` mounts this component for the editor's whole life),
-	// and on presence rather than the message so a REPLACED message keeps them.
-	// See docs/details/editor-upload.md §Status holds.
-	// An upload with nothing to report still gets the row: its bar and Cancel live there.
+	// A row that goes fires no `pointerleave`, so its holds are released here, or the NEXT row
+	// would never fade. By its presence, so that a changed message keeps them. See
+	// docs/details/editor-upload.md §Status holds. An upload without a message shows the row too,
+	// for its bar and Cancel.
 	const message = $derived(
 		upload.imageStatus ?? (upload.imageUploading ? messages.uploadingImage : null)
 	);
@@ -81,16 +79,9 @@
 		}));
 	});
 
-	/** Focus moving BETWEEN the row's own buttons is not the row losing focus.
-	 *
-	 * `focusout` fires on the button being LEFT, so resuming on every one of
-	 * them re-armed the expiry timer between each pair of tabs and could let the
-	 * row fade while a keyboard user was still tabbing through its controls.
-	 * `relatedTarget` is where
-	 * focus moved TO — the one thing that tells the two apart, and the same
-	 * read `bubbleFocusLatch` makes. `asNode`, not `instanceof Node`: a
-	 * `relatedTarget` from another document fails the instanceof test and would
-	 * resume for a focus move that stayed inside the row.
+	/**
+	 * Moving between the row's buttons is not leaving it. `asNode` also accepts a node of another
+	 * document.
 	 */
 	function onStatusFocusOut(e: FocusEvent) {
 		const next = asNode(e.relatedTarget);
@@ -99,10 +90,8 @@
 	}
 
 	/**
-	 * A pointer parked on the row holds it too (the expiry is a READING timer, and a
-	 * mouse user studying a failure had it vanish at `IMAGE_STATUS_MS`, WCAG 2.2.1).
-	 * Released UNCONDITIONALLY: the reason set is the containment test, so the
-	 * `'focus'` reason still holds it — an early return here orphaned `'pointer'`.
+	 * A pointer on the row keeps it from fading while it is read. Always released: the focus has a
+	 * hold of its own.
 	 */
 	function onStatusPointerLeave() {
 		upload.resumeStatusExpiry('pointer');
@@ -125,11 +114,8 @@
 	describedBy?: string;
 	cancel?: boolean;
 })}
-	<!-- `tip` is ABSENT for the two labels that need no explanation: a tip that
-	     restates the accessible name is not a description. Dismiss is the one
-	     button with something to add, and it adds it here rather than in the
-	     NAME — WCAG 2.5.3 keeps the name the visible word, so voice control's
-	     "click Dismiss" matches in both states. -->
+	<!-- Only Dismiss has more to say than its name, and says it in the tip, because voice control
+	     matches the name. -->
 	<Button
 		{...BUTTON_PROPS.compact}
 		type="button"

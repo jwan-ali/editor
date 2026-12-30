@@ -3,39 +3,18 @@
 	import type { HTMLInputAttributes } from 'svelte/elements';
 
 	/**
-	 * One labelled text field, and the reason it is its own component.
-	 *
-	 * `FormShell` covers the error row and the action row and says, in its own
-	 * docstring, that the FIELD LABELS stay with each form because "the labels and
-	 * the field ids belong to the form that knows what its fields are MEANT to
-	 * be". That is right about the STRINGS and wrong about the SHAPE: what the
-	 * forms share is not the label text but four facts about how a field is
-	 * built, and they were each re-spelled:
-	 *
-	 *  - a visually-hidden `<label for>`, plus
-	 *  - the `{...PLAIN_TEXT_INPUT_ATTRS} / {...PROSE_INPUT_ATTRS}` spread beside
-	 *    `class="ed-in"`, which is the module's rule for a text field (see
-	 *    `constants.ts`), applied or forgotten per site — spread FIRST, so an
-	 *    `inputmode` added to those sets cannot out-rank the caller's prop.
-	 *
-	 * So the component takes the label AS the name and derives the fallback from
-	 * it, rather than taking a name and a label that can disagree. The strings
-	 * stay with the caller — `label` is a prop — which is the part `FormShell`'s
-	 * reasoning was actually about.
+	 * A text field with a hidden label, set up for what is typed into it. The attribute set is
+	 * spread FIRST, so that a prop wins over it.
 	 */
 	let {
 		/** The field's id, from the caller's `$props.id()`. */
 		id,
 		/** The visible-to-AT label, and the placeholder's default. */
 		label,
-		/** The field's text. ONE-WAY: the caller owns the value and `oninput` is the
-		 * ONLY channel that reports an edit.
-		 *
-		 * Do not add `bind:value` to the input below. It writes this prop straight
-		 * from the DOM, so the field keeps a string the caller never accepted
-		 * whenever the caller's `oninput` does more than assign — the find bar's
-		 * replace field goes through `setReplaceTerm`, which is latch-guarded and
-		 * pushes the term into the extension, and a binding beside it bypasses both. */
+		/**
+		 * The text, ONE-WAY: `oninput` reports an edit. No `bind:value` below: it would go past
+		 * what the caller does with one.
+		 */
 		value = '',
 		/** Bound element, for the focus targets (`apply`, cancel-on-abort). */
 		input = $bindable(null),
@@ -50,13 +29,7 @@
 		invalid = false,
 		/** `aria-describedby`, derived from the same uid as `id`. */
 		describedBy = undefined,
-		/** Forwarded to the `<input>`'s `maxlength`.
-		 *
-		 * Exists so a field with a CEILING can express it at the input rather than
-		 * only in its submit handler. `ImageForm`'s alt text is the case: every
-		 * INSERT path clamps it through `sanitizeImageAlt`/`MAX_ALT_LENGTH`, and the
-		 * one write path that does not — a human typing into this field — could not,
-		 * because the attribute had nowhere to be written. */
+		/** The input's `maxlength`. */
 		maxlength = undefined,
 		/** Reports an edit. Not optional in spirit: a caller that ignores it gets a
 		 * read-only field, which is what a one-way `value` means. */

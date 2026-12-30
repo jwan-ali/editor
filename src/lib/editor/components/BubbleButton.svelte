@@ -3,46 +3,21 @@
 	import type { Component } from 'svelte';
 	import type { MenuAction } from '../menu-actions';
 
-	// The `.ed-cmb` toggle button shared by BOTH floating surfaces — the
-	// selection/link/image bubble (`ContextBubble`) and the table handle bubble
-	// (`TableBubble`). The state attributes and the icon branch are the part
-	// that has to agree, so they live here once.
-	//
-	// Deliberately ONLY the button. The two callers differ in their WRAPPER and
-	// that difference is not accidental: `ContextBubble` wraps every button in
-	// `TipWrap` because it can render a disabled action, and `TableBubble`
-	// deliberately does not (it never disables, and `.ed-tbc` is an `inline-flex`
-	// box that would sit between the bubble's flex row and the button).
-	// `editor-chrome.css` states that decision at the `.ed-tbc` rule, so the
-	// wrapper stays with the caller and only the chrome is shared.
+	// The button of the text bubble and of the table bubbles. Without its wrapper: the text bubble
+	// puts each in a `TipWrap`, because it can be disabled, and the table's cannot.
 	let {
 		action,
 		label,
 		pressed = undefined,
 		disabled = false,
-		/**
-		 * An alias, and it is the reason these buttons render a glyph at all.
-		 *
-		 * Svelte treats a lowercase tag as an HTML ELEMENT, so a bare `<icon>`
-		 * produced an unknown empty element rather than the
-		 * component the prop holds — a blank button that still carried its
-		 * `aria-label` and its tooltip, so every existing fence passed while the
-		 * icon was invisible. Capitalising the binding is what makes Svelte compile
-		 * it as a component; the PROP names are unchanged, so no caller changes.
-		 * `action.icon` in the next arm is written dotted and was always correct.
-		 */
+		/** Bound to a capital letter, because Svelte takes a lowercase tag for an HTML element. */
 		icon: Icon = undefined,
 		iconClass = '',
 		dataTip = undefined,
 		onclick
 	}: {
 		action: Pick<MenuAction, 'id' | 'label' | 'danger' | 'icon'>;
-		/**
-		 * Accessible name. Both callers pass `action.label`, but it stays a
-		 * separate prop because the copy-confirmation contract needs the name to
-		 * stay STABLE across the flash while the label styling changes — see
-		 * `BubbleRow`'s `label`.
-		 */
+		/** The name. It stays the same while the button shows "Copied". */
 		label: string;
 		/** `undefined` means "not a toggle" and renders no `aria-pressed`. */
 		pressed?: boolean;
@@ -50,13 +25,7 @@
 		/** Rendered INSTEAD of `action.icon` — the copy confirmation's check. */
 		icon?: Component;
 		iconClass?: string;
-		/**
-		 * `data-tip` for the delegated tooltip overlay, when this surface owns
-		 * the tooltip. `ContextBubble` leaves it unset because its `TipWrap`
-		 * wrapper carries the tip — setting it here as well would render the
-		 * tooltip twice, once per hovered element. `TableBubble` has no wrapper
-		 * and passes it, which is also why it is allowed to skip `TipWrap`.
-		 */
+		/** The tip, for a button without a `TipWrap`, which brings its own. */
 		dataTip?: string;
 		onclick: () => void;
 	} = $props();

@@ -6,10 +6,8 @@ import { bubbleFlipFor, rectMidX, rectMidY, TABLE_BUBBLE_HEIGHT_PX } from "./pla
 
 import { canHitTestFromPoint, elementFromPointFor } from "./menu-dom.js";
 
-// Re-exported for TableHandles.svelte: the bubble's flip decision lives with
-// the other placement math. Measured height wins when the caller has it —
-// taller bubbles from custom menus mis-flip against the constant — and the
-// constant is the fallback before the first render.
+// Does the table bubble go below its handle? By its measured height, or before the first render by
+// a constant.
 export const tableBubbleFlipsBelow = (
   openRect: { bottom: number; top?: number },
   measuredHeight: number | null = null,
@@ -34,27 +32,14 @@ type CellGeometry = {
   rect: DOMRect;
   /** The named COLUMN's bounds when the cell spans; otherwise `rect` is them. */
   colRect?: { left: number; right: number };
-  /** The named ROW's bounds when the cell spans rows; otherwise `rect` is them.
-   * The row-axis twin of `colRect`: a `rowspan` cell must resolve to the row
-   * under the pointer, not to the row it starts in. */
+  /** The named row's bounds when the cell spans several; otherwise `rect` has them. */
   rowRect?: { top: number; bottom: number };
 };
 
-/** Viewport rect of a row/column band, as `targetBandRect` returns it.
- *
- * Named so the component's single preview writer does not restate the shape at
- * its own declaration — a second spelling of the four-field literal is what
- * lets the writer and the producer drift apart. */
+/** The place of a row or a column on screen. */
 export type BandRect = { x: number; y: number; w: number; h: number };
 
-/** The handle that carries `side`, or `null` when the set does not have one.
- *
- * **Ask by SIDE, never by array index.** `computeHandles` returns the row handle
- * first and the column handle second, but `HandlePosition[]` does not carry that
- * order — so a consumer reading `handles[0]` to mean "the row band" is one
- * reordering away from painting the column band behind a row handle, with no
- * type error and no test.
- */
+/** The handle of one side. Never by index: the array's order is not part of its type. */
 export function handleFor(
   handles: readonly HandlePosition[],
   side: HandleSide,
@@ -62,13 +47,9 @@ export function handleFor(
   return handles.find((handle) => handle.side === side) ?? null;
 }
 
-/** Whether two band rects describe the same band.
- *
- * The writer of the preview overlay needs this because `targetBandRect` builds
- * a fresh object per call and the overlay is `$state.raw` — a blind assignment
- * re-renders the whole overlay subtree on every `pointermove`. Beside the type,
- * so a fifth field on `BandRect` is compared in one place rather than in a
- * hand-written chain that silently does not mention it.
+/**
+ * The same place? `targetBandRect` returns a new object every time, and writing one unchanged would
+ * render the overlay on every move.
  */
 export function sameBandRect(a: BandRect | null, b: BandRect | null): boolean {
   if (a === b) return true;
@@ -83,11 +64,10 @@ const EMPTY_OCCUPIED: ReadonlySet<number> = new Set<number>();
  * of `headerPressedState`, which reads no set at all. */
 const EMPTY_OCCUPIED_ROWS: readonly ReadonlySet<number>[] = [];
 
-/** Whether any cell in the table spans, i.e. whether the logical-column walk
- * can differ from the DOM index at all. Deliberately NOT cached — a merge flips
- * the answer with no change to the table element's identity, so an
- * identity-keyed cache would feed wrong logical columns into `cellIndices`: a
- * wrong handle, not a slow one. See docs/details/editor-tables.md. */
+/**
+ * Does any cell span? Not cached: a merge changes the answer and keeps the element. See
+ * docs/details/editor-tables.md.
+ */
 function hasSpans(tableEl: HTMLTableElement): boolean {
   for (let i = 0; i < tableEl.rows.length; i++) {
     const cells = tableEl.rows[i]!.cells;
@@ -99,12 +79,7 @@ function hasSpans(tableEl: HTMLTableElement): boolean {
   return false;
 }
 
-/** Narrow an unknown node to a table cell. `HTMLTableCellElement` is
- * referenced through `typeof` so the check is a plain `false` outside a DOM
- * realm (a server import, a worker) rather than a `ReferenceError`; the
- * `nodeName` fallback is what a cross-realm cell (an iframe document, or
- * jsdom's separate window) actually needs, and it is the only thing that
- * justifies the assertion of the full cell interface. */
+/** `dom` as a table cell, also one of another document, and without a DOM. */
 export function asTableCell(dom: unknown): HTMLTableCellElement | null {
   if (typeof HTMLTableCellElement !== "undefined" && dom instanceof HTMLTableCellElement) {
     return dom;
@@ -114,25 +89,10 @@ export function asTableCell(dom: unknown): HTMLTableCellElement | null {
 }
 
 /**
- * EVERY row's occupied-column set, in one walk.
+ * The columns of each row that are taken by cells reaching down from rows above it: the ONE
+ * implementation. A cell in row `i` with `rowspan: r` covers the rows `i … i + r - 1`.
  *
- * **The ONE implementation of this answer.** There used to be a second one —
- * a per-row replay that walked the rows above the one asked about — and the
- * two disagreed: the replay advanced its cursor against the TARGET row's
- * occupied set rather than the current row's, so a row whose predecessor's
- * rowspan shifted it sideways was placed at the wrong grid column. The
- * staircase that exposed it is `row0: A(rowspan 2) | row1: B(rowspan 2) |
- * row2: C`, whose row-2 occupied set is `{1}` (B claims column 1 there) and
- * not `{0}`. A second spelling of an answer is a shared definition not yet
- * written, and this one was written twice and drifted.
- *
- * The walk carries each contributing row as a `{ columns, lastRow }` pair and
- * expires the ones whose `lastRow` has passed. A cell in row `i` with
- * `rowspan: r` covers rows `i … i + r - 1`, so it reaches row `index` exactly
- * while `lastRow >= index` — which is the expiry test below.
- *
- * `lastRow` bounds the walk to the rows up to and including it, so the
- * single-row reader does not pay for the whole table.
+ * `lastRow` ends the walk early, for a reader of a single row.
  */
 function walkOccupiedColumns(
   table: HTMLTableElement | null,
@@ -165,31 +125,16 @@ function walkOccupiedColumns(
 }
 
 /**
- * EVERY row's occupied-column set, in one walk.
- *
- * Exported for its truth-table test, not for a host: `table-handles.dom.test.ts`
- * walks real rowspan/colspan tables through this and asserts the HAND-COMPUTED
- * occupied set for every row. See docs/details/editor-tables.md.
+ * The same for every row. Exported for its table of hand-computed cases in
+ * `table-handles.dom.test.ts`.
  */
 export function occupiedColumnsByRow(table: HTMLTableElement | null): Set<number>[] {
   return walkOccupiedColumns(table);
 }
 
 /**
- * Logical columns already claimed by `rowSpan` cells in rows BEFORE `row`.
- *
- * A THIN VIEW of {@link walkOccupiedColumns}, not a second walk: it reads the
- * one implementation's answer for the row asked about. A caller that needs
- * several rows' sets pays for one walk and threads them (see
- * `pointerToCellByScan`), because calling this per row was O(rows² × cells).
- *
- * `rowIndex` is a parameter, not something to look up: every caller already
- * has it, and deriving it here meant an `[...table.rows]` spread plus an
- * `indexOf` on every call.
- *
- * `table` is the CALLER's table, not `row.closest('table')` — a re-derived
- * table is a second, independent answer to "which table are we resolving
- * columns against", and nothing forced the two to agree.
+ * The same for one row. For several rows, walk once and pass the sets on. `table` is the caller's:
+ * a second lookup could answer with another one.
  */
 function occupiedColumnsBeforeRow(table: HTMLTableElement | null, rowIndex: number): Set<number> {
   if (rowIndex < 0) return new Set<number>();
@@ -210,15 +155,7 @@ function logicalColumnIndexWith(
   return -1;
 }
 
-/**
- * The cell's 1-based logical column, resolved against the ONE occupied-column
- * walk.
- *
- * `occupied` is the row's occupied set, threaded in by the caller that already
- * has it — `pointerToCellByScan` walks every row of a table in one pass and
- * pays for the sets once, and `cellIndices` asks the same question per cell.
- * A caller with no set in hand reads it from the walk.
- */
+/** The cell's logical column, from 1. `occupied` is its row's set, when the caller has it. */
 function logicalColumnIndex(
   table: HTMLTableElement | null,
   row: HTMLTableRowElement,
@@ -230,14 +167,8 @@ function logicalColumnIndex(
 }
 
 /**
- * `(rowIndex, logicalColumnIndex)` for a cell, taking the `hasSpans` answer
- * ONCE for the whole table.
- *
- * The span walk costs a `Set` plus a rows×cells walk, and without merged cells
- * it can only ever produce the identity mapping — so one `hasSpans` walk
- * replaces it, and a caller that needs several cells from the same table
- * (`headerPressedState` asks one question per row) gets O(rows) instead of
- * O(rows² × cells). See docs/details/editor-tables.md.
+ * Row and logical column of a cell. Without spans the column is the DOM index, and one `hasSpans`
+ * answer covers the whole table.
  */
 function cellIndices(
   tableEl: HTMLTableElement,
@@ -261,14 +192,9 @@ export function cellAtLogicalColumn(
   row: HTMLTableRowElement,
   column: number,
   rowIndex?: number,
-  /** Pre-built by {@link occupiedColumnsByRow}. A caller looping over a
-   * table's rows pays for the sets once rather than once per lookup — the
-   * difference between O(rows × cells) and O(rows² × cells). */
+  /** From {@link occupiedColumnsByRow}, for a caller that loops over the rows. */
   occupied?: ReadonlySet<number>,
 ): HTMLTableCellElement | null {
-  // ONE `closest('table')`, and one "no table" answer: a re-derived table is a
-  // second, independent answer to which table we resolve columns against, and
-  // nothing forced the two to agree.
   const table = row.closest("table");
   const index = rowIndex ?? Array.prototype.indexOf.call(table?.rows ?? [], row);
   const occupiedColumns = occupied ?? occupiedColumnsBeforeRow(table, index);
@@ -282,11 +208,7 @@ export function cellAtLogicalColumn(
   return null;
 }
 
-/** The table's logical column count: the widest row once colspans are summed,
- * so a merged cell does not make the grid read narrower than it renders.
- *
- * A full rows×cells walk, which is why `caretCellInfo` below exposes it as a
- * LAZY getter: no hot-path caller reads it. */
+/** The table's logical column count: its widest row, with colspans. Walks every cell. */
 function tableLogicalCols(tableEl: HTMLTableElement): number {
   let cols = 0;
   for (let r = 0; r < tableEl.rows.length; r++) {
@@ -298,15 +220,10 @@ function tableLogicalCols(tableEl: HTMLTableElement): number {
   return cols;
 }
 
-/** The caret's cell / row / table, resolved from the selection — the part
- * `caretCellInfo` and `caretTableEl` share. One `$from` walk, one `nodeDOM`
- * read, two `closest` calls; no index work and no `hasSpans`.
- *
- * Every read of `editor.state.selection` is guarded, because each caller
- * treats a null return as "no caret in a table" rather than an error: a
- * partially-stubbed editor must get that same null, not a TypeError through a
- * `$derived` — which Svelte reports as a swallowed console error and which
- * would blank the whole bubble. */
+/**
+ * The caret's cell, row and table. Null also for an editor that cannot be read: an error thrown
+ * here, inside a `$derived`, would blank the bubble.
+ */
 function caretContext(editor: Editor): {
   cellEl: HTMLTableCellElement;
   rowEl: HTMLTableRowElement;
@@ -345,22 +262,14 @@ function caretContext(editor: Editor): {
 }
 
 /**
- * The table element the caret is in, or `null` — the CHEAP half of
- * {@link caretCellInfo}, at O(selection depth) instead of O(rows × cells).
- *
- * The pointer path needs exactly this on every `pointermove`, and it may NOT
- * cache the answer: "the caret left the table" is the one signal that owns the
- * handle reset, so a cached element would let the handles survive the caret.
- * The answer had to get cheaper rather than cached. See
- * docs/details/editor-tables.md.
+ * The caret's table, at the cost of the selection's depth. The pointer path asks on every move and
+ * must not cache it. See docs/details/editor-tables.md.
  */
 export function caretTableEl(editor: Editor): HTMLTableElement | null {
   return caretContext(editor)?.tableEl ?? null;
 }
 
-/** Find the table node + the cell the caret sits in. Returns null outside tables.
- * Note: geometry uses logical column spans for merged cells; a nonuniform
- * grid can still have ambiguous DOM geometry until the merge is split. */
+/** The caret's cell and its logical position, or null outside a table. */
 export function caretCellInfo(editor: Editor): {
   tableEl: HTMLTableElement;
   /** The cell the caret is in — the element every caller actually wanted,
@@ -395,18 +304,10 @@ export function caretCellInfo(editor: Editor): {
     },
   };
 }
-/** Whether the given 1-based row / logical column are header rows/columns —
- * i.e. the `aria-pressed` state of `toggleHeaderRow` / `toggleHeaderColumn`.
- *
- * SINGLE home for the rule: `TableHandles` reads it for a band handle and
- * `ContextBubble` for the keyboard table section, and both need the same
- * answer.
- *
- * `row` and `col` are 1-based; `col` is a LOGICAL column, so a merged cell
- * resolves the same way `cellAtLogicalColumn` does everywhere else. A missing
- * entry means "don't render the attribute" — the row/column is not addressable
- * (empty table, detached DOM), which is deliberately distinct from `false`.
- * See docs/details/editor-tables.md.
+/**
+ * The pressed state of the header toggles for a row and a LOGICAL column, both from 1. A missing
+ * entry means there is no such row or column, which is not `false`. See
+ * docs/details/editor-tables.md.
  */
 export function headerPressedState(
   tableEl: HTMLTableElement,
@@ -429,20 +330,10 @@ export function headerPressedState(
       none.row = allHeader;
     }
     if (col > 0 && tableEl.rows.length > 0) {
-      // ONE `hasSpans` walk decides the whole column — supplied by the
-      // caller, which has already walked the table. Without spans, logical
-      // column `col` IS `cells[col - 1]`, so the question is one `tagName`
-      // read per row: O(rows), no allocation.
+      // Without spans the column is `cells[col - 1]`, one read per row.
       let allHeader = true;
-      // "Unaddressable" is a third answer, not `false` — see the docstring.
-      // A `col` past the grid width resolves no cell on ANY row, and
-      // treating that as "this column is not a header" announces the
-      // opposite of the truth to a screen reader. And "resolves no cell" is
-      // not evidence of that on its own: `cellAtLogicalColumn` also returns
-      // null when a row is FULLY COVERED by rowspans from above, and that
-      // row says nothing about whether the column exists. So the
-      // discriminator is "did ANY row resolve a cell", counted from the
-      // SAME walk rather than from a second one.
+      // No cell on ANY row means there is no such column. A single row without one may just be
+      // covered from above.
       let resolved = 0;
       // The SPANNED branch's per-row `occupied` sets, built ONCE for the whole
       // column rather than one lookup at a time.
@@ -468,31 +359,19 @@ export function headerPressedState(
 }
 
 /**
- * Notion's rule: the handle set follows the cell the pointer is over, with
- * hysteresis — the previous set survives until the pointer crosses into a
- * different row or column. `prev` keeps handle-flip flops from killing the
- * button while it is being aimed at.
+ * The handles follow the cell under the pointer. `prev` is kept while row and column stay the same,
+ * so a handle does not move while the user aims at it.
  */
 export function computeHandles(
   prev: HandlePosition[],
   cell: CellGeometry,
   tableRect: DOMRect,
 ): HandlePosition[] {
-  // Destructured, not indexed: naming the two halves answers "is a third
-  // handle possible?" by construction — the row handle and the column handle
-  // are the two, and the type says so.
   const rowHandle: HandlePosition = {
     side: "row",
     index: cell.row,
     x: tableRect.left,
-    // `rectMidY`, not `cell.rect.top + cell.rect.height / 2` inlined: the
-    // module-wide fence for "what is this rect's midpoint" bans three
-    // spellings, and `rectMidY` takes the EDGE pair — a `CellGeometry.rect`
-    // is a full `DOMRect`, so `top`/`bottom` are both present.
-    //
-    // The ROW's bounds when the cell spans rows (`rowRect`), for the reason the
-    // column handle uses `colRect`: a tall merged cell's midpoint is the border
-    // between two of the rows it covers, so the handle sat on neither.
+    // The row's own middle: that of a tall merged cell is the border between two rows.
     y: rectMidY((cell.rowRect ?? cell.rect).top, (cell.rowRect ?? cell.rect).bottom),
   };
   const colHandle: HandlePosition = {
@@ -507,19 +386,8 @@ export function computeHandles(
   // hits the hysteresis fast path instead of thrashing.
   const prevRow = prev.find((h) => h.side === "row");
   const prevCol = prev.find((h) => h.side === "column");
-  // **Geometry is part of the identity test, not just the indices.** This array
-  // positions the `.tbl-handle` buttons, while `targetBandRect` — which the
-  // component calls on the very next line, with the SAME rects — positions the
-  // `.tbl-preview` band. A row that MOVED or RESIZED with the cell's index
-  // unchanged would leave the band tracking it and the handles frozen at their
-  // old `position: fixed` coordinates: the handle no longer sits on the row it
-  // names, and `onHandleClick` reads `openRect` off that stale button.
-  //
-  // `!==` rather than an epsilon, deliberately: this is exact-rect comparison,
-  // not a reposition decision. `REPOSITION_EPSILON_PX` is a per-FRAME scroll
-  // threshold and this is a correctness invariant — a half-pixel drift still
-  // puts the button a half-pixel off its row, and the caller only pays for the
-  // array when something actually moved. See docs/details/editor-tables.md.
+  // The places too, not only the indices: a row that moved or grew must take its handle along.
+  // Exact, because a handle half a pixel off is off.
   if (
     prevRow?.index === cell.row &&
     prevCol?.index === cell.col &&
@@ -534,11 +402,9 @@ export function computeHandles(
 }
 
 /**
- * Row/column under the pointer — elementFromPoint reads the hit cell's rect;
- * the rect scan runs ONLY when no hit test exists at all (jsdom). A spanning
- * cell resolves to the column under the pointer and carries its bounds as
- * `colRect`. `tableRect` is an optional pre-read rect, to avoid a second layout.
- * See docs/details/editor-tables.md §Hit testing.
+ * The cell under the pointer. A spanning cell answers with the column and the row under the
+ * pointer, whose bounds are `colRect` and `rowRect`. `tableRect` saves a second layout read. See
+ * docs/details/editor-tables.md §Hit testing.
  */
 export function pointerToCell(
   tableEl: HTMLTableElement,
@@ -553,10 +419,6 @@ export function pointerToCell(
     (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom)
   )
     return null;
-  // Shadow-DOM-safe hit test via the shared seam — `document.elementFromPoint`
-  // retargets to the host for shadow content, so the table's own root is
-  // preferred. The seam is the single home and is what `menu-dom.dom.test.ts`
-  // stubs; an inline copy here is how the two would drift.
   const el = elementFromPointFor(tableEl, clientX, clientY);
   const cell = asTableCell(el?.closest("td,th"));
   if (cell && tableEl.contains(cell)) {
@@ -584,19 +446,8 @@ export function pointerToCell(
       }
     }
   }
-  // Scan fallback — for jsdom, which has no `elementFromPoint` at all, and so
-  // is genuinely the "no hit test available" case. Gated on AVAILABILITY, not
-  // on the hit test having missed: a working hit test that misses means the
-  // pointer is on the table's own chrome (a `border-spacing` gap, a
-  // `<caption>`, the `.tableWrapper` tiptap wraps tables in) or inside a
-  // NESTED table (where `rowEl` is the inner row and `indexOf` is -1), and
-  // scanning every cell for that is a forced layout plus rows×cells rect
-  // reads on a per-`pointermove` path — to return "no cell", which is the
-  // honest answer anyway.
-  //
-  // Availability comes from the SEAM, resolved the same way the hit test
-  // above resolves one: `document.elementFromPoint` is the one root the seam
-  // does not prefer.
+  // A hit test that MISSES is an answer: the pointer is over a gap, a caption or a nested table.
+  // The scan is for where there is none (jsdom).
   if (canHitTestFromPoint(tableEl)) return null;
   return pointerToCellByScan(tableEl, clientX, clientY);
 }
@@ -663,13 +514,7 @@ function rowAtY(
   return { index: nearest, bounds };
 }
 
-/** Rect-scan hit test — the `pointerToCell` fallback for an environment with no
- * `elementFromPoint` (jsdom, where tests stub per-cell rects rather than
- * layout; internal, use `pointerToCell`).
- *
- * Both quadratic factors are out: the per-row `occupied` set is computed ONCE
- * per row and threaded through every cell in it, and the logical column is
- * accumulated in the same walk rather than re-derived per candidate cell. */
+/** {@link pointerToCell} from the cells' rects. */
 function pointerToCellByScan(
   tableEl: HTMLTableElement,
   clientX: number,
@@ -678,9 +523,7 @@ function pointerToCellByScan(
   // Hoisted out of the row loop, not just the cell loop: `hasSpans` is a
   // full-table walk of every cell's colspan/rowspan. One call, one answer.
   const spanned = hasSpans(tableEl);
-  // The occupied sets for EVERY row, read once. Asking per row replayed the
-  // rows above it — O(rows² × cells) on a table with merged cells, on a
-  // pointermove.
+  // Once for all rows.
   const occupiedByRow = spanned ? occupiedColumnsByRow(tableEl) : EMPTY_OCCUPIED_ROWS;
   for (let rowIdx = 0; rowIdx < tableEl.rows.length; rowIdx++) {
     const tr = tableEl.rows[rowIdx]!;
@@ -688,9 +531,7 @@ function pointerToCellByScan(
     if (clientY < r.top || clientY > r.bottom) continue;
     // Also out of the cell loop — the expensive part of the span math.
     const occupied = occupiedByRow[rowIdx] ?? EMPTY_OCCUPIED;
-    // The logical column is ACCUMULATED as the loop goes, not asked for per
-    // hit: asking per hit would re-walk `row.cells` from index 0 to find the
-    // cell the loop already has.
+    // Counted along the way.
     let column = 0;
     for (const cell of tr.cells) {
       while (occupied.has(column)) column++;
@@ -714,19 +555,12 @@ function pointerToCellByScan(
   return null;
 }
 
-/** Rect of the whole row/column band the handle targets (for hover preview).
- *
- * `null` is a real answer, not a failure: a handle whose row was deleted, or a
- * column index past the grid, has no rect. Every caller must treat it as
- * "clear the preview" — see `TableHandles.svelte`'s `setPreview`.
- *
- * The COLUMN half measures the COLUMN (`columnBounds`), not a cell: a ragged
- * table has no cell at that index in the first row, and a merged cell would
- * report its whole span as one band. See §Hit testing. */
+/**
+ * The place of the whole row or column of a handle. `null` when it no longer exists: clear the
+ * preview. A column is measured as a column, because a cell may span or be missing. See
+ * docs/details/editor-tables.md §Hit testing.
+ */
 export function targetBandRect(
-  // `Pick`, not the whole handle: this reads the axis and the index and nothing
-  // else, and the DRAG path has no anchor point to give — it paints a drop band
-  // from a bare target index.
   handle: Pick<HandlePosition, "side" | "index">,
   tableEl: HTMLTableElement,
   tableRect: DOMRect,
@@ -754,21 +588,11 @@ export function bandCount(tableEl: HTMLTableElement, side: HandleSide): number {
 }
 
 /**
- * The 1-based row/column a DRAG over `tableEl` at `(clientX, clientY)` is
- * dropping on — clamped to the table, so a pointer above/beside it names the
- * first band and one past the end names the last.
+ * The row or column, from 1, that a drag at this point drops on. Outside the table it is the first
+ * or the last. `null`, for a column only, means "keep the one you had": the pointer is over a gap
+ * or a caption.
  *
- * `null` is a real answer for the column axis only: the pointer is inside the
- * table horizontally but over no cell (a `border-spacing` gap, a `<caption>`),
- * where the honest reply is "keep the target you had" rather than snapping to
- * an edge. The row axis always answers, because it scans the row RECTS instead
- * of asking a cell: a row covered by a `rowspan` from above owns no cell of its
- * own, and `pointerToCell` would report the row the covering cell STARTS in —
- * the wrong drop target for a pointer over the row's middle.
- *
- * The row scan reads every row's rect per move. A drag is user-paced and the
- * row set is exactly what the answer is computed against, so this is not the
- * per-frame hot path the hover band is.
+ * Rows are found by their rects, because a row covered from above has no cell of its own to ask.
  */
 export function dropTargetIndex(
   side: HandleSide,

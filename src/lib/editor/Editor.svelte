@@ -33,26 +33,15 @@
 	import TooltipOverlay from './components/TooltipOverlay.svelte';
 	import PanelSwitch from './components/PanelSwitch.svelte';
 	import LiveRegion from './components/LiveRegion.svelte';
-	// `tokens.css` is imported HERE, as a JS-side import, and BEFORE the
-	// barrel — so a module can never win a cascade against a token it reads.
-	//
-	// **Not from inside `editor.css`.** A CSS-native `@import` is INLINED by
-	// the CSS pipeline, while `SlashCommandList.svelte`'s `import '../tokens.css'`
-	// is a JS-side import — and the two cannot be deduplicated, so the built
-	// client carried the whole token block TWICE: once in the editor's CSS chunk
-	// and once in the slash chunk's, and the slash chunk's copy landed AFTER
-	// chrome/prose/floating in the document — which breaks the "tokens first"
-	// order `editor.css` exists to establish, and ships ~6.5 kB for nothing.
-	//
-	// Two JS-side imports of the SAME file DO deduplicate, so the token block is
-	// emitted once and stays first.
+	// First, so that no rule wins against a token it reads. Imported from JS and not from
+	// `editor.css`: `SlashCommandList.svelte` needs it too, and only two JS imports are emitted
+	// once.
 	import './tokens.css';
 	import './editor.css';
 	import type { EditorProps } from './types';
 
-	// Read as `props.x`, so each read is live and no prop is listed twice. The two
-	// aliases are the ones read all over. There is deliberately no `<script module>`
-	// re-exporting the types: see docs/details/editor-public-surface.md.
+	// Read as `props.x`, so that every read is live. No type exports from here: see
+	// docs/details/editor-public-surface.md.
 	const props: EditorProps = $props();
 	const readonly = $derived(props.readonly ?? false);
 	const labels = $derived(props.labels);
@@ -64,19 +53,7 @@
 		Object.fromEntries(Object.entries(props).filter(([key]) => key.startsWith('data-')))
 	);
 
-	// Typed optional so the mount wiring's null path (`!containerEl`) is honest
-	// instead of hidden; `bind:this` fills them.
-	//
-	// `$state`, and that is load-bearing rather than stylistic. A `bind:this`
-	// assignment WRITES the variable, and behind `$state` that write is a signal
-	// write — which is what makes the binding itself the dependency. On a plain
-	// `let` there is no signal for the write to invalidate: the compiler emits
-	// `non_reactive_update`, and an `$effect` that reads one of these is
-	// subscribed to nothing the binding changes, so it runs once on mount and
-	// never again. That is
-	// currently correct by accident: the two divs are unconditional, so the
-	// bindings never change. Making either div conditional must not become a
-	// silent re-measure bug.
+	// `$state`, so that an effect reading one runs again when `bind:this` writes it.
 	let wrapEl = $state<HTMLDivElement | undefined>();
 	let containerEl = $state<HTMLDivElement | undefined>();
 	let tableHandles = $state<ReturnType<typeof TableHandles> | undefined>();
@@ -86,16 +63,8 @@
 	const { names, messages } = wording;
 	provideLabels(wording);
 
-	// Portable upload: no baked-in endpoint. A host supplies `uploadUrl` or
-	// `uploadImage`, and passing `onProgress` selects the XHR transport (fetch
-	// cannot report progress). With neither, `canUploadImage` below takes the
-	// Image controls away and refuses pasted files. The session signal aborts the
-	// built-in fetch on teardown. See docs/details/editor-upload.md.
-	// ONE call: `uploadImageFile` already owns the abort sentinel, the
-	// not-configured message and every refusal gate, so restating them here was a
-	// second copy of the same contract (and the copy is the one that would rot).
-	// `uploadUrl` is read at CALL time, so a live swap is honored by uploads
-	// started after it.
+	// `uploadUrl` or `uploadImage`; without either there are no image controls. The session's
+	// signal ends an upload with the editor. See docs/details/editor-upload.md.
 	const doUpload = $derived(
 		props.uploadImage ??
 			((file: File, signal?: AbortSignal, onProgress?: (p: UploadProgress) => void) =>
@@ -166,20 +135,10 @@
 	});
 	let toolbarEl: HTMLDivElement | null = $state(null);
 	let toolbarHeight = $state(0);
-	// The `--ed-header-h` CSS var's value, clamped once here. The shell is handed
-	// the RAW prop instead (see `getHeaderHeight` below): it applies the same
-	// `chromeHeightPx` clamp to whatever it receives, so passing this derivation
-	// would clamp one number twice and give the clamp two enforcement points.
-	//
-	// Declared before the shell for the CSS var; an eager read of the prop in the
-	// shell options would be the `state_referenced_locally` shape.
+	// For the CSS variable. The shell gets the raw prop and clamps it itself.
 	const chromeHeight = $derived(chromeHeightPx(props.headerHeight));
 
-	// One shell holds panel + toolbar + find + bubble + caretTick + tooltip +
-	// tableGrid, the palette map and the shared editor actions. Only the DOM
-	// bindings and the mount lifecycle stay here. Stable getters (not inline
-	// per-render closures) for the template + mount wiring so child props don't
-	// churn every render.
+	// The shell holds every store. The DOM bindings and the mount stay here.
 	const getEditor = () => mount.instance?.editor ?? null;
 	const getContainerEl = () => containerEl;
 	const getWrapEl = () => wrapEl;
@@ -187,9 +146,6 @@
 		getEditor,
 		getReadonly: () => readonly,
 		getMenus: () => activeMenus,
-		// The RAW prop: `chromeHeightPx` runs once, in the panel's `headerH`.
-		// `?? 0` only satisfies the getter's number type — an invalid value still
-		// reaches the clamp, which is what refuses it.
 		getHeaderHeight: () => props.headerHeight ?? 0,
 		getContainerEl,
 		getWrapEl,
@@ -198,23 +154,13 @@
 		messages
 	});
 
-	// Keep short local names used by the mount wiring + template (no API change).
-	// (`bubble` — the selection/link/image bubble store — avoids colliding with
-	// the dispatch-target `ctx` vocabulary in actions.ts.)
 	const { panel, toolbar, find, bubble, caretTick, tooltip, tableGrid, actions, palettes } = shell;
 	const withEditor = actions.withEditor;
 	const runContextAction = actions.runContextAction;
 
-	// Upload glue (status line, spinner, picker→insert flow) lives in its own
-	// state module — the shell stays props + template + mount. The status
-	// timer is owned there; teardown clears it so a late-resolving upload
-	// cannot re-arm a timer against the destroyed component.
 	const uploadState = createUploadState({
 		getEditor,
-		// Read the derived at call time (not creation) so a live `uploadUrl`
-		// swap is honored by uploads started after the change — and so a swap
-		// AFTER an upload started does not retarget the in-flight one, because the
-		// progress closure is bound per attempt inside the state.
+		// Read at the call, so that a changed `uploadUrl` counts for the next upload.
 		doUpload: (file, signal, onProgress) => doUpload(file, signal, onProgress),
 		canUpload: () => canUploadImage,
 		onUploadingChange: (uploading) =>
@@ -293,26 +239,13 @@
 		getEditor
 	});
 
-	// ONE normalization of the size cap, so the template and the DEV guard below
-	// read the same decision. `resolveContentCap` owns the interpretation: a
-	// NUMBER becomes pixels (`style:max-height={12}` emits `max-height: 12`,
-	// which the browser drops SILENTLY), and a value this property cannot use —
-	// a non-finite number, a negative one, a bare `-12px` — comes back as
-	// `undefined` so the stylesheet's clamp stays in force. Emitting it instead
-	// was worse than a no-op: the negative value also collapses the
-	// `min(var(--ed-doc-min-h), …)` floor, so one bad prop removed both limits.
-	// The resolution carries `invalid`, which is what the guard below reports;
-	// reading only the cap could not tell "not passed" from "refused".
-	//
-	// ABOVE ITS READERS: both effects below guard on it (`null` disables the
-	// scroll observers), and a derived read before its declaration is a TDZ error
-	// the moment an effect flushes synchronously during init.
+	// A cap the browser could not use is refused here and reported below: passed on, it would
+	// remove the minimum height too. Declared ABOVE its readers, because an effect may run during
+	// init.
 	const contentCapResolution = $derived(resolveContentCap(props.contentMaxHeight));
 	const contentCap = $derived(contentCapResolution.cap);
 
-	// The `.ed-scrollmore` hint. Created AFTER `contentCap` (above), the one value its
-	// effects read that is declared late: a derived read before its declaration is a TDZ
-	// error the moment an effect flushes synchronously during init.
+	// The "more below" hint. After `contentCap`, which its effects read.
 	const moreBelow = createMoreBelow({
 		// Read inside the store's effect, so it re-arms when the element changes — which
 		// only works because the binding is `$state`.
@@ -325,15 +258,8 @@
 		getDoc: () => instance?.editor.state.doc ?? null
 	});
 
-	// The STORE owns "a bubble is open", so the render gate below reads it alone.
-	// `menus.enabled` is an EVENT-time question (the funnel, `refreshContextMenu`,
-	// `hover.ts`), and this close is its only render-driving writer.
+	// Whether it is open, and not on what: the target is replaced on every keystroke. See
 	// docs/details/editor-bubbles.md §"One gate for the bubble's surface".
-	// OPEN-NESS, not the target: `contextMenu` is one `$state.raw` the caret
-	// replaces on every transaction, so reading it here subscribed this effect to
-	// every keystroke for an answer that only changes on open/close — and the
-	// template gate below to the same. A `$derived` boolean re-runs its readers
-	// only when the boolean moves. `ContextBubble`'s `hasMenu` is the same seam.
 	const bubbleOpen = $derived(bubble.current !== null);
 
 	$effect(() => {
@@ -346,23 +272,17 @@
 
 	$effect(() => uploadState.reportUploading());
 
-	// Floated here, not dropped: `pickImage` is `async`, and `Toolbar` takes it
-	// as a `() => void` action. The store guards its own insert call, but the
-	// picker/lease half runs outside that guard — so this is the one press whose
-	// rejection had no handler at all.
+	// Floated: the picker can reject, and the toolbar expects no promise.
 	const pickImage = () => fireAndForget(uploadState.pickImage());
 
 	function retryEditorLoad() {
 		fireAndForget(mount.start());
-		// Floated with its handler, like `reclaim`: `focus` awaits `tick()`, which rejects
-		// when any `$effect` throws, and Retry on the `role="alert"` row is exactly when
-		// effects churn. There is no status row to report a failed reclaim.
+		// Floated: `tick()` rejects when an effect throws, which is likely right after a failed
+		// load.
 		fireAndForget(focusReclaim.focus(true));
 	}
 
-	// The DEV guard for the one mount-read prop. In production a change stays a
-	// silent no-op, documented on `EditorProps`. The latch and the unconditional
-	// read are in `state/mount-props.ts`.
+	// Warns in DEV when a prop changes that is only read at the mount.
 	const mountOnlyGuard = createMountOnlyGuard({
 		initialValue: {
 			snapshot: mountInitialValue,
@@ -397,10 +317,6 @@
 	});
 
 	onMount(() => {
-		// Per-INSTANCE: `platformReady` is this editor's own `$state`, so mounting a
-		// second editor does not invalidate this one's toolbar. It also sets the
-		// module-level browser-wide flag the `kbShortcut`/`ariaShortcut` defaults
-		// read, in the same call.
 		toolbar.markPlatformReady();
 		// Synchronous part first: the pointer handlers must be live even while
 		// the editor's dynamic imports are still loading (teardown unmounts them).
@@ -421,11 +337,7 @@
 	});
 </script>
 
-<!-- `aria-busy` rides on the CONTENT HOST below, not on this wrapper. The
-     wrapper also contains the always-mounted `role="status"` region, and a live
-     region inside an `aria-busy="true"` subtree has its announcement deferred —
-     which is the one thing that region exists to deliver. The host is also the
-     honest subject: it is the element whose content is loading. -->
+<!-- `aria-busy` is on the content below: a live region inside a busy element is not announced. -->
 <div
 	{...dataAttributes}
 	bind:this={wrapEl}
@@ -440,14 +352,7 @@
 	style:--ed-toolbar-h={toolbarHeight && !viewOnly ? `${toolbarHeight}px` : undefined}
 >
 	{#if !viewOnly}
-		<!--
-			Sits above the editor's internal scroll area, so the formatting
-			controls stay visible while the document scrolls beneath them. `top`
-			comes from --ed-header-h (the host's stacked sticky chrome; portable
-			default 0). Needs an opaque background to cover content scrolling
-			beneath, and self-rounded top corners because the editor card drops
-			`overflow-clip` (it would break the stickiness).
-		-->
+		<!-- Above the part that scrolls, below the host's own sticky header (`--ed-header-h`). -->
 		<Toolbar
 			{panel}
 			{toolbar}
@@ -464,10 +369,7 @@
 	{/if}
 
 	{#if bubbleOpen}
-		<!-- `editor` is the same reactive edge `TableHandles` gets below, and it is
-		     the bubble's ONLY editor input: its view's deriveds read the
-		     instance, and a plain accessor closure over
-		     `$state.raw` is not the tracked edge they need. See
+		<!-- The instance itself, because the bubble has to follow it. See
 		     docs/details/editor-focus.md. -->
 		<ContextBubble
 			{bubble}
@@ -480,11 +382,7 @@
 		/>
 	{/if}
 
-	<!-- Dropdown panels. Fixed-position at the component root: outside the
-	     toolbar's horizontal scroller and the card's `overflow-clip`, anchored
-	     to their trigger by `panelAttachment`. One slot (`panel.openMenu`) — opening one
-	     closes any other, and the `MenuId` → component map lives in
-	     `PanelSwitch`, so a missing panel is a compile error. -->
+	<!-- The toolbar's panels, at the root so that nothing clips them. -->
 	<PanelSwitch
 		{panel}
 		{toolbar}
@@ -496,29 +394,16 @@
 		readonly={viewOnly}
 	/>
 
-	<!-- Hidden (not just transparent) while the editor JS loads: the editor is
-	     the `.tiptap-editor` scroll container with a `min-height`, so a
-	     transparent-but-present host left a dead gap above the skeleton.
-	     `is-loading` is a CLASS, not the `hidden` attribute; the rule lives in
-	     editor-chrome.css beside the `min-height` it is protecting. Hidden
-	     nodes are still bound via `bind:this`, so `containerEl` is ready when
-	     the async imports resolve in `onMount`. -->
-	<!-- contentMaxHeight: undefined keeps the CSS viewport clamp; null uncaps
-	     the scroller (max-height:none) for hosts without docked chrome; a
-	     string sets an explicit cap. Readonly has no scroller and ignores it,
-	     so the style stays unset there even when a host passes an edit-mode
-	     cap. See docs/details/editor-placement.md. -->
+	<!-- Hidden while loading, or its minimum height would leave a gap over the skeleton. By a class,
+	     and still bound, so the mount finds it. -->
+	<!-- `undefined` keeps the stylesheet's cap, `null` removes it. A read-only editor does not scroll
+	     and ignores both. See docs/details/editor-placement.md. -->
 	<div
 		bind:this={containerEl}
 		class={['tiptap-editor', !ready && !readonly && 'is-loading']}
 		aria-busy={mount.state === 'loading'}
 		style:--ed-editor-min-height={contentCap && contentCap !== 'none'
 			? // No `, 400px` fallback. This inline style lands on a node INSIDE
-				// `.tiptap-wrap`, and `tokens.css` declares `--ed-doc-min-h` on that
-				// class — so the token is always in scope and the fallback can only
-				// ever disagree with it. It was the third copy of the same fallback
-				// in the module (the other two are the `min-height` rules), which is
-				// how changing the token's default starts requiring a find.
 				`min(var(--ed-doc-min-h), ${contentCap})`
 			: undefined}
 		style:max-height={readonly || contentCap === undefined
@@ -535,12 +420,7 @@
 		/>
 	{/if}
 
-	<!-- Table handles, deliberately AFTER the document host: the band's buttons
-	     are the last thing in TAB and reading order instead of the first. It is
-	     free visually — each handle is `position: fixed`, so a fixed box takes no
-	     space and is not painted by DOM order among z-indexed siblings — and it
-	     fixes the one thing the group label could not: a keyboard user no longer
-	     meets eight "Row N actions" buttons before the article. -->
+	<!-- After the document, so that the keyboard reaches the text before eight row handles. -->
 	{#if !viewOnly && menusEnableTableHandles(activeMenus)}
 		<TableHandles
 			bind:this={tableHandles}
@@ -563,13 +443,7 @@
 	<!-- Inside `.tiptap-wrap`, so that the design tokens reach it. -->
 	<LoadStatus {mount} onretry={retryEditorLoad} />
 
-	<!-- The "there is more below" hint. A sibling of the scroller rather than a
-	     sticky element inside the wrap, and `aria-hidden` because it is a VISUAL
-	     affordance: the same fact is available to a screen reader through the
-	     document itself, and announcing "scroll for more" from a region the user
-	     did not ask about is noise. It is not focusable either — it is an
-	     indicator, not a control, and it renders only while the scroller HAS
-	     more below, which is what makes it informative rather than decorative. -->
+	<!-- Hidden from a screen reader, which reads the document itself. -->
 	{#if moreBelow.visible}
 		<div class="ed-scrollmore" aria-hidden="true">
 			<span class="ed-scrollmore-label">{names.moreBelow}</span>
@@ -579,10 +453,8 @@
 	<TooltipOverlay {tooltip} />
 	<!-- `LiveRegion`, the module's one always-mounted polite region. -->
 	<LiveRegion message={bubble.liveMessage} />
-	<!-- The PANEL and BAND channels, each separate from the bubble's: the speeches
-	     differ, and one shared region would let either surface retire the other's.
-	     The band's carries a drag's drop target (a painted div cannot); the panel's
-	     reaches a menu that OPENED empty, which a region inside it could never do. -->
+	<!-- One region per speaker, so that none cuts another off. Not inside the panels: a region that
+	     mounts with its text says nothing. -->
 	<LiveRegion message={panel.liveMessage} />
 	<LiveRegion message={shell.bandLiveMessage} />
 	<LiveRegion message={markdownOffer.liveMessage} />

@@ -139,8 +139,8 @@ client-import graph, which is genuinely browser-shaped and correctly excludes th
 that is the value its `MODULE_WALKER_USERS` entry records. Its relative-specifier fence is a
 PORTABILITY rule rather than a browser-shaped one — the Word converter reaching out of the tree is
 exactly as much a break as a component doing it — and it passes `includeServer: true` at its own
-call site, where the reason is recorded. The table field is therefore "the policy the DOMINANT
-fence in this file passes", and `MODULE_WALKER_USERS`'s own docstring says so.
+call site, where the reason is recorded. The table field is therefore the policy the DOMINANT
+fence in the file passes.
 
 ## A fence's READER is a fence
 

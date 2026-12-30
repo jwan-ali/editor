@@ -1,11 +1,9 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	// Tooltip wrapper shared by every disabled-action affordance. `disabled`
-	// suppresses pointer events, so the wrapper IS the control in that state
-	// (`tabindex`/`role`/name/state), with the inner button `aria-hidden`. ONE DOM
-	// tree for both states, so flipping `disabled` never destroys focus.
-	// See docs/details/editor-accessibility.md §"TipWrap's proxy contract".
+	// A tip around a control, also a disabled one. That one gets no pointer events, so the wrapper
+	// stands in for it: name, role, state and tab stop. ONE tree for both, so that the focus
+	// survives the change. See docs/details/editor-accessibility.md §"TipWrap's proxy contract".
 	let {
 		tip,
 		kbd = null,
@@ -19,26 +17,15 @@
 		pressed,
 		/** A disclosure's state, mirrored with `ariaControls` for the same reason. */
 		expanded,
-		/**
-		 * `aria-keyshortcuts`, mirrored for the same reason `pressed` is: in the
-		 * disabled state the inner control is `aria-hidden`, so a shortcut left on
-		 * it is announced for a control nothing can reach — and the disabled
-		 * controls are exactly the ones whose shortcut a user needs to know.
-		 */
+		/** Mirrored, because the control inside is hidden while it is disabled. */
 		ariaKeyShortcuts,
 		/** The region a disclosure owns. `undefined` renders no attribute. */
 		ariaControls,
 		/**
-		 * `aria-busy` for a control disabled by work IN PROGRESS. Must be
-		 * `undefined`, never `false`: the attribute renders verbatim, so a `false`
-		 * default would put `aria-busy="false"` on every proxy in the module.
+		 * Work in progress. `undefined` and never `false`, which would render `aria-busy="false"`.
 		 */
 		busy,
-		/**
-		 * Bound to the WRAPPER, not the inner control: the two states have
-		 * different controls, and a handler on the button would not fire in the
-		 * disabled state — the one where the proxy is still a tab stop.
-		 */
+		/** On the WRAPPER, so that it also works while the control is disabled. */
 		children
 	}: {
 		/** Optional: a caller with a DESCRIPTION and no separate tip text passes
@@ -112,15 +99,9 @@
 	{#if proxyDescription}
 		<span id={proxyDescriptionId} class="ed-sr-only">{proxyDescription}</span>
 	{/if}
-	<!-- The inner wrapper is `display: contents` (editor-chrome.css), so it
-	     contributes no box: the enabled markup is unchanged apart from the
-	     element. `aria-hidden` only in the DISABLED state: `disabled` is a STATE,
-	     not `display:none`, so leaving the button exposed meant the control was
-	     announced twice and Voice Control had two matching targets. It goes on
-	     THIS wrapper, not the proxy — hiding the proxy would take the role, the
-	     name and the mirrored state out of the tree with it. `role` is computed
-	     because `role="none"` does not support `aria-hidden`; in the disabled
-	     state the subtree is excluded either way. -->
+	<!-- No box of its own (`display: contents`). Hidden from a screen reader while the control is
+	     disabled, or it would be announced twice; the wrapper outside is not, since it speaks for it.
+	     `role` is computed, because `none` does not go with `aria-hidden`. -->
 	<span
 		class="ed-tbc-inner"
 		role={disabled ? undefined : 'none'}

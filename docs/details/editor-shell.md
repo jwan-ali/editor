@@ -672,9 +672,8 @@ how a button with no pressed state says so. **`busy` defaults to `undefined`, no
 `components/TextField.svelte` is one labelled text field: the sr-only `<label for>`
 and the `PLAIN_TEXT_INPUT_ATTRS` / `PROSE_INPUT_ATTRS` spread beside
 `class="ed-in"`. `FormShell` deliberately does NOT own this: it covers the error row
-and the action row, and its docstring's claim that "the labels and the field ids
-belong to the form that knows what its fields are MEANT to be" is right about the
-strings and wrong about the shape. The strings stay as a `label` prop; the shape is
+and the action row. The label texts belong to the form that knows what its fields are for,
+while how a field is built is the same for all of them. The strings stay as a `label` prop; the shape is
 shared.
 
 Its `value` is deliberately ONE-WAY: the caller owns the text and `oninput` is the only

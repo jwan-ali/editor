@@ -11,62 +11,23 @@ import { liveEditor } from "../panel-focus";
 
 import { focusedChain } from "../menu-dom";
 import type { AlignKey, EditorLabels } from "../types";
-// Platform sniff, evaluated lazily and memoized per module lifetime (not
-// once at module load): shortcut labels render on every rAF-coalesced
-// toolbar refresh, and a module-load sniff bakes the SSR host's platform into
-// the labels for Mac clients (hydration mismatch). The memoized value avoids
-// re-running the regex on every label read; the platform cannot change without
-// a page reload, so no invalidation path is needed (tests accept either
-// branch). `userAgentData.platform` is preferred (`navigator.platform` is
-// deprecated but still the fallback — jsdom and older browsers lack the newer
-// API).
+// Read when it is first needed and kept: at module load it would be the SERVER's platform.
+// `userAgentData` first, because `navigator.platform` is deprecated.
 let isMacMemo: boolean | null = null;
 
 /**
- * Whether `navigator` is readable YET — i.e. whether a platform-specific label
- * is safe to emit. A PLAIN boolean, deliberately not `$state`.
- *
- * A module-scope `$state` in a library that hosts N editors is a cross-instance
- * write: mounting editor B would invalidate editor A's toolbar, so "ready" would
- * be a property of the PAGE rather than of an instance. `markPlatformKnown`
- * would then flip the labels of
- * every editor on the page mid-hydration — the exact mismatch this flag exists
- * to prevent.
- *
- * The REACTIVE edge is per-instance: `createToolbarState` owns a `$state` for the
- * readiness edge, and its `markPlatformReady` calls `markPlatformKnown` while
- * setting that edge — one call site, so the two views cannot drift. The value
- * below is what the module-level `kbShortcut` / `ariaShortcut` defaults read —
- * the non-reactive view of a browser-wide fact, which is what it is.
- * `MenuPanel` is the only caller that does not thread an instance formatter,
- * and it is sound: a dropdown panel cannot be OPEN before the editor mounts,
- * because opening one needs a toolbar press or a keyboard shortcut.
+ * May a platform-specific label be shown yet? Plain, because module state is shared by every editor
+ * on the page: a signal here would re-render them all. Each toolbar has a signal of its own, set
+ * together with this one.
  */
 let platformKnown = false;
 
-/** The BROWSER-WIDE half: reset the memoized sniff so the next read
- * re-evaluates, and record that `navigator` is readable.
- *
- * Prefer a store's own `markPlatformReady`, which sets this AND the instance's reactive
- * edge in one call; this alone leaves the instance flag false, so that toolbar
- * keeps rendering the neutral label.
- *
- * NAMED FOR WHAT IT SETS, not for the store's verb, and that is the whole point:
- * this function and `ToolbarState#markPlatformReady` used to share a name while
- * differing in what they marked, so a reader (and a host importing the wrong
- * one) had two ways to spell "the platform is ready" and only one of them was
- * complete.
- *
- * Calling it early is a host contract violation and defeats the hydration gate
- * this flag exists for — but the worst case is wrong labels rather than a
- * page-wide render invalidation. */
+/** The page-wide half. A toolbar uses its own `markPlatformReady`, which sets both. */
 export function markPlatformKnown(): void {
   isMacMemo = null;
   platformKnown = true;
 }
-/** Test seam: drop the memoized platform so a test can re-sniff after
- * mocking `navigator`. Production never calls this (the platform cannot
- * change without a reload). */
+/** For tests that change `navigator`. */
 export function resetPlatformMemo(): void {
   isMacMemo = null;
   platformKnown = false;
@@ -92,9 +53,7 @@ function defaultShortcutFormatter(keys: readonly string[]): string {
 
 type ShortcutFormatter = (keys: readonly string[]) => string;
 
-/** Format a shortcut list as a platform-aware label (tooltips, menus).
- * The `formatter` parameter is the override/test seam — the default reads
- * the lazy platform sniff, so repeated calls stay cheap. */
+/** A shortcut as the user reads it: `⌘B` or `Ctrl+B`. */
 export function kbShortcut(
   keys: readonly string[],
   formatter: ShortcutFormatter = defaultShortcutFormatter,
@@ -103,21 +62,8 @@ export function kbShortcut(
 }
 
 /**
- * One row per toolbar shortcut. `shortcuts.dom.test.ts` imports this record rather
- * than retyping it, so the fence presses the SAME binding the button shows:
- * a copy would assert against a literal the test typed, and a rename that moved
- * a row would leave it green while the button announced a stale chord.
- *
- * Both halves of a shortcut — the memoized display label and the
- * `aria-keyshortcuts` value the button announces — derive from the same `keys`
- * array (`toolButton`/`toolDropdown`), so a binding cannot drift from the label
- * shown for it.
- *
- * `keys` lists what comes AFTER the implied platform modifier: `kbShortcut` /
- * `ariaShortcut` prepend ⌘ or Ctrl, so `['Shift', 'S']` means Cmd/Ctrl+Shift+S.
- * Do not mirror `BLOCK_TYPES[].keys` here: those rows advertised `Alt+0..4`,
- * which nothing bound, so a row may carry `keys` only once the keymap actually
- * registers it.
+ * What the buttons show and announce, and what `shortcuts.dom.test.ts` presses. `keys` comes after
+ * the platform's modifier. A row belongs here only once the keymap binds it.
  */
 export const SHORTCUTS = {
   UNDO: ["Z"],
@@ -136,27 +82,14 @@ export const SHORTCUTS = {
   FIND: ["F"],
 } as const satisfies Record<string, readonly string[]>;
 
-/**
- * Machine-readable twin of `kbShortcut` for `aria-keyshortcuts`
- * (e.g. `Meta+b`, `Control+Shift+z`): display labels (`⌘B`, `Ctrl+B`) are
- * not valid `aria-keyshortcuts` values. The first entry is the implied
- * modifier (Meta on Apple platforms, Control elsewhere); `Shift`/`Alt`
- * entries pass through, anything else lowercases to the key name.
- */
+/** A shortcut for `aria-keyshortcuts`: `Meta+b` or `Control+b`. */
 export function ariaShortcut(keys: readonly string[]): string {
   const mod = !platformKnown || !isMac() ? "Control" : "Meta";
   const parts = keys.map((k) => (k === "Shift" || k === "Alt" ? k : k.toLowerCase()));
   return [mod, ...parts].join("+");
 }
 
-// NO `keys` here, unlike the toolbar's own `SHORTCUTS` rows. `MenuPanel` renders
-// a row's `keys` as BOTH a visible `<kbd>` chip and `aria-keyshortcuts`, so a
-// declared `['Alt','0'..'4']` makes all five rows announce a binding the keymap
-// never registered (and `Alt+1..9` is the browser's own tab switch on
-// Windows/Linux). Advertising is the whole contract: a row may carry `keys` only
-// once `mount-editor.ts` / `extensions.ts` actually binds it.
-//
-// Exported for their tests only: a host that re-skins the menu wants its own entries.
+// No `keys`: a row would show and announce a shortcut, and nothing binds one.
 type MenuOption<Key> = {
   key: Key;
   label: string;
@@ -197,80 +130,27 @@ export const ALIGN_OPTIONS: readonly MenuOption<AlignKey>[] = [
   alignOption("justify", "Align justify", AlignJustify),
 ];
 
-// Align probe order (justify → left): hoisted so the per-frame refresh does
-// not allocate. Only consulted for MEMBERSHIP in the set `activeAligns`
-// collects, so the order is a priority, not a search.
+// By priority.
 const ALIGN_PROBE_ORDER: AlignKey[] = ["justify", "right", "center", "left"];
 
-// Key → entry lookups for the two reactive getters that ran a linear scan per
-// caret move. Module-level, so they are built once per app rather than once per
-// editor mount.
 const BLOCK_TYPE_BY_KEY = new Map(BLOCK_TYPES.map((b) => [b.key, b]));
 const ALIGN_BY_KEY = new Map(ALIGN_OPTIONS.map((a) => [a.key, a]));
 
 /**
- * The `textAlign` values that are *in effect* for the current selection, or
- * null when none is — which the caller reads as the `left` default.
- *
- * **This replaces four `editor.isActive({ textAlign })` calls, and it is
- * deliberately the same question.** * `isActive(state, { textAlign: a })` with a
- * truthy-but-unknown name falls through to `isNodeActive(state, null, { textAlign:
- * a }) || isMarkActive(state, null, { textAlign: a })`, so each of the four
- * candidates cost two full `nodesBetween` walks over the selection — eight for
- * one question, and 1.06 ms of a 3.14 ms `readToolbar` on a whole-document
- * selection (measured, same editor both sides). The mark half is provably dead
- * weight: `type` is null there, so it keeps every mark range and then requires
- * `objectIncludes(mark.attrs, { textAlign })` — and `TextAlign` is configured for
- * `['heading', 'paragraph']`, two NODE types, so no mark in the schema declares
- * the attribute. `toolbar.align.dom.test.ts` pins that schema invariant alongside the
- * behavioural equivalence against `editor.isActive`, so if a future extension
- * ever adds a `textAlign` mark the test says so instead of this quietly
- * changing an answer.
- *
- * The node half is reproduced verbatim: the same `range >= to - from` coverage
- * rule, the same `empty`-selection short-circuit, the same
- * `Math.max(from, pos)` / `Math.min(to, pos + node.nodeSize)` arithmetic, and
- * tiptap's own non-block guard (see the body).
+ * The alignments in effect for the selection. The same question as `editor.isActive({ textAlign })`
+ * for each of the four, in one walk of the selection in place of eight, and with tiptap's own rules
+ * for coverage. `toolbar.align.dom.test.ts` holds the two together.
  */
 function activeAligns(editor: Editor): Set<string> {
   const { from, to, empty } = editor.state.selection;
-  // A PLAIN `Set`/`Map`, deliberately not Svelte's reactive collections (hence
-  // the disable) — the same reasoning as `panel.svelte.ts`'s `triggerEls`. These
-  // are function-local scratch state, built and discarded inside one call: they
-  // are read by no template, no `$derived` and no effect, so a `SvelteMap`
-  // would build sources and fire version notifications into a void. `readToolbar`
-  // writes `tb.align` explicitly, which is what the template reacts to.
+  // Scratch, read by nothing reactive.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const present = new Set<string>();
-  // LAZY, and that is the point: every collapsed-caret keystroke — which is
-  // every keystroke, since that is what a caret is — took the `empty` path,
-  // built this `Map`, filled it in, and returned `present` without ever
-  // reading it. Allocating it inside the walk keeps ONE traversal (a second
-  // `nodesBetween` for the caret case would duplicate the guard above and
-  // create two spellings of the same filter) while dropping the second
-  // container from the hot path.
-  //
-  // The HOLDER, not the map: TypeScript narrows a `let` assigned only inside
-  // the `nodesBetween` callback to `null` at the read, because a closure
-  // assignment is not part of its control-flow graph — so a bare
-  // `let covered: Map | null` made `for (const … of covered)` after the
-  // `if (!covered) return` a `never`. Property reads are not narrowed the same
-  // way, and one object literal costs nothing next to the `Map` it defers.
+  // Built only for a range: a caret, which is every keystroke, does not need it. In an object,
+  // because TypeScript would narrow a `let` that only a callback assigns to `null`.
   const coverage: { map: Map<string, number> | null } = { map: null };
   editor.state.doc.nodesBetween(from, to, (node, pos) => {
-    // `!node.isText` AND `node.isBlock`. The node half of the equivalence is
-    // "reproduced verbatim" above, and verbatim includes tiptap's own
-    // `if (!type && !node.isBlock) return` — the mark branch is keyed on a
-    // null type, so it never took that guard, but the NODE branch reads
-    // straight off `node.attrs` for any non-text node. Skipping only text
-    // nodes therefore admits a non-BLOCK node carrying `textAlign`, which
-    // `isNodeActive` would not, and the two would disagree.
-    //
-    // The second clause is currently unreachable: `TextAlign` is configured
-    // for `['heading', 'paragraph']` and both are blocks, and
-    // `toolbar.align.dom.test.ts` pins the mark half of that premise. It is
-    // cheap, and it makes the reproduction claim true rather than
-    // approximately true.
+    // As tiptap does: only blocks.
     if (node.isText || !node.isBlock) return;
     const value = node.attrs.textAlign;
     if (typeof value !== "string" || !value) return;
@@ -280,11 +160,7 @@ function activeAligns(editor: Editor): Set<string> {
     coverage.map ??= new Map();
     coverage.map.set(value, (coverage.map.get(value) ?? 0) + length);
   });
-  // A collapsed caret: any node carrying the attribute is "active" (tiptap's
-  // `!!matchedNodeRanges.length`). A range: only a value covering ALL of it.
-  // `covered` is null on the caret path, which is how that first answer is
-  // reached — there is no separate `if (empty)` to keep in step with the
-  // walk's own.
+  // A caret: any block with the attribute counts. A range: only a value that covers ALL of it.
   if (!coverage.map) return present;
   const total = to - from;
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
@@ -326,29 +202,10 @@ const EMPTY_SNAPSHOT: ToolbarSnapshot = {
   align: "left",
 };
 
+/** The same values? The toolbar is read on every transaction, and most change nothing in it. */
 /**
- * Whether two snapshots are the same ANSWER, field for field.
- *
- * `tb` is `$state.raw`, so a replacement invalidates every reader even when all
- * seventeen values are identical — and `readToolbar` runs on every coalesced
- * transaction, including metadata-only dispatches, selection moves and the find
- * bar's own scroll transaction, where nothing about the toolbar changed. The
- * compare is the same discipline the module's other hot writes keep
- * (`setPreview`'s field compare, `movedTo`'s epsilon, `createCopyFlash`'s key):
- * read once, write only on a difference. It costs seventeen comparisons against
- * the listener invalidations it avoids.
- */
-/**
- * The snapshot's fields, read off the constant that already has to list every
- * one of them.
- *
- * `EMPTY_SNAPSHOT` is typed `ToolbarSnapshot`, so a field the type gains and the
- * constant lacks is a compile error — which makes the constant exhaustive, and
- * therefore a sound field list. The hand-written seventeen-way `&&` chain this
- * replaces was a THIRD list: a field added to the type and the `readToolbar`
- * literal but not to the compare compiled, ran, and left that one button
- * permanently stale — which is precisely the failure the compare exists to
- * prevent, arriving through the compare itself.
+ * From the constant, which the compiler keeps complete. A field missing here would leave its button
+ * stale.
  */
 const SNAPSHOT_FIELDS = Object.keys(EMPTY_SNAPSHOT) as readonly (keyof ToolbarSnapshot)[];
 
@@ -373,31 +230,12 @@ export function createToolbarState(
     const label = names?.[option.key as T["key"]];
     return label ? { ...option, label } : option;
   };
-  // `$state.raw`: the snapshot is only ever REPLACED wholesale by `readToolbar`
-  // and never mutated field-wise — the module's own rule, and the write path
-  // is the hottest in the module. One replacement also makes the SNAPSHOT
-  // atomic in a way field writes are not: nothing can read a half-updated
-  // toolbar.
+  // Replaced as a whole, so nothing reads a half-updated toolbar.
   let tb = $state.raw<ToolbarSnapshot>({ ...EMPTY_SNAPSHOT });
 
-  // Declared here rather than beside the refresh helpers below, because
-  // `markPlatformReady` reads the latch and a TDZ-looking reference above its
-  // own declaration reads as one — the same reason
-  // `context-menu.svelte.ts` puts its latch next to the module state.
   const latch = createLatch();
 
-  // The PER-INSTANCE half of the platform gate. The reactive edge that decides
-  // when `Toolbar.svelte` may show `⌘` instead of `Ctrl+` belongs to one editor,
-  // so it is one editor's `$state`: a module-scope flag would make mounting a
-  // second editor invalidate the first one's toolbar, and `markPlatformKnown`
-  // would flip every editor on the page.
-  //
-  // Set in ONE function together with the module-level browser-wide flag, so the
-  // two views of "is the platform knowable yet" are written from a single call.
-  // The latch refuses the INSTANCE half only — `markPlatformKnown` belongs to
-  // every editor on the page, so one destroyed toolbar must not veto what the
-  // others still need — and what is left is the benign asymmetry the SSR path
-  // already has by design: the module flag known, this instance not mounted.
+  // Whether THIS toolbar may show the platform's own keys. See `platformKnown`.
   let platformReady = $state(false);
   function markPlatformReady(): void {
     markPlatformKnown();
@@ -410,16 +248,8 @@ export function createToolbarState(
     // must not probe a dead view (same guard as refreshContextMenu).
     const editor = liveEditor(getEditor());
     if (!editor) return;
-    // Direct probes (no focus chain): the full can().chain().focus() machinery
-    // ran on every keystroke's refresh for the same answer.
-    //
-    // ONE `can()` for both, not one each. `CommandManager.createCan()`
-    // rebuilds the whole chainable command table per call — a fresh
-    // transaction, a `createChainableState`, then a map + `Object.fromEntries`
-    // + a spread over every registered command. Two calls per keystroke
-    // measured 53.5 us against 20.7 us for one reused instance. The chain is
-    // stateless with respect to the undo/redo probes, so reuse is the same
-    // answer; `toolbar.align.dom.test.ts` pins that there is exactly one call.
+    // Without the focus chain, and ONE `can()` for both: building it is the costliest part of a
+    // keystroke here.
     const can = editor.can();
     const textStyle = editor.getAttributes("textStyle");
     const hl = editor.getAttributes("highlight");
@@ -438,18 +268,6 @@ export function createToolbarState(
         break;
       }
     }
-    // ONE replacement, not seventeen assignments. The `getAttributes` pair
-    // and the align probe are read ABOVE it rather than in the middle of the
-    // assignments they interrupt: reads before writes, the ordering
-    // `panel.svelte.ts` calls out by name for its own layout batch.
-    //
-    // Every one of the seventeen fields is set by the literal below, so
-    // there is no spread here: `{ ...EMPTY_SNAPSHOT }` (or `{ ...tb }`)
-    // allocated an object and read seventeen proxied values to produce
-    // seventeen values that were about to be discarded — on the module's
-    // hottest write. The literal IS the snapshot; `EMPTY_SNAPSHOT` is the
-    // pre-mount value, and `destroy()`'s `{ ...EMPTY_SNAPSHOT }` is the
-    // copy that avoids aliasing the constant.
     const next: ToolbarSnapshot = {
       undo: can.undo(),
       redo: can.redo(),
@@ -469,18 +287,7 @@ export function createToolbarState(
       highlight: typeof hl.color === "string" && hl.color ? hl.color : null,
       align,
     };
-    // The WRITE is the guarded half: an identical snapshot new object would
-    // invalidate every template reader for no change. See
-    // `sameToolbarSnapshot`.
     if (!sameToolbarSnapshot(tb, next)) tb = next;
-
-    // The two `getAttributes` reads stay as they are: they resolve a MARK
-    // across the range, and cost ~0.2 us for the pair even on a
-    // whole-document selection. The mark probes stay too — they carry
-    // tiptap's `range >= selectionRange` coverage semantics, and cost ~0.6 us
-    // each on the collapsed-caret case that every keystroke actually is.
-    // Measured, same editor both sides: collapsed caret 99 → 60 us,
-    // whole-document selection 3.14 ms → 1.55 ms.
   }
 
   /** Immediate — for blur/selectionUpdate and tests. */
@@ -491,24 +298,9 @@ export function createToolbarState(
 
   function destroy() {
     latch.close();
-    // The reported snapshot goes back to the pre-mount shape, and this store is
-    // the one in the family that NEEDS the line: `tb` IS this store's output —
-    // the seventeen fields `Toolbar.svelte` renders and
-    // `state/shell.ts` reads (`current: () => toolbar.tb.color` is what
-    // marks the palette's active swatch). The latch closed FIRST, so no
-    // refresh can ever republish it, and without this the last live read
-    // stayed frozen for the life of the store: a destroyed shell still
-    // reported a colour as current, still reported undo as available, and
-    // still reported the caret's block type.
-    //
-    // The siblings that need no equivalent are the ones whose reported state is
-    // already empty when nothing can write it again (`panel`, `hover`,
-    // `copy-flash`), not a family-wide exemption — `find.svelte.ts`,
-    // `upload.svelte.ts` and `context-menu.svelte.ts` all release theirs.
+    // Back to the state before the mount. The snapshot is what this store reports, and a destroyed
+    // editor has no colour and nothing to undo.
     tb = { ...EMPTY_SNAPSHOT };
-    // `platformReady` for the same reason: it answers "has THIS store's
-    // toolbar mounted", and there is no toolbar left. Leaving it `true` is the
-    // frozen-read bug with a boolean instead of seventeen fields.
     platformReady = false;
   }
 
@@ -523,10 +315,6 @@ export function createToolbarState(
     refreshToolbar,
     destroy,
     get currentBlock() {
-      // The Map, not `BLOCK_TYPES.find(...)`: this getter is read by the
-      // template on every caret move, so a linear scan of five entries ran
-      // per keystroke per read site. A lookup table next to the array it
-      // indexes, built once at module load.
       const option = BLOCK_TYPE_BY_KEY.get(tb.blockType) ?? PARAGRAPH;
       return named(option, getLabels?.()?.blockTypes);
     },

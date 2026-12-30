@@ -316,7 +316,7 @@ describe("the toolbar wrap in editor-chrome.css", () => {
  * Derived rather than pinned to a literal, because the invariant is "the header
  * token", not "the value `var(--ed-header-h, 0px)`" — a host that stacks three
  * bars still wants the row to start below all of them. See
- * docs/details/editor-styling.md § "`.ed-tb` is the module's only sticky row".
+ * docs/details/editor-styling-chrome.md § "The sticky row".
  */
 describe("the sticky chrome row starts below the host chrome", () => {
   function stickyTop(selector: string): string | null {
@@ -867,7 +867,7 @@ describe("dynamic viewport units", () => {
   // is unchanged and still load-bearing: a surface sized in `vw` can exceed the
   // VISUAL viewport on a phone with collapsed browser chrome, which is exactly
   // where the floating surfaces live. See docs/details/editor-styling.md §
-  // "That tokenization shipped a fallback that did not work".
+  // "The viewport clamp and its `@supports` gates".
   const TOKENS_SRC = TOKENS;
 
   /**
@@ -882,8 +882,8 @@ describe("dynamic viewport units", () => {
    * makes the DECLARATION invalid at computed-value time, which resolves to
    * `unset` → `initial` → `none`. A browser that cannot parse the block never
    * sees a `dvw` value at all. The full argument is in
-   * docs/details/editor-styling.md § "That tokenization shipped a fallback
-   * that did not work".
+   * docs/details/editor-styling.md § "The viewport clamp and its
+   * `@supports` gates".
    */
   it("the -dvw value is gated on @supports, which is the only mechanism that works", () => {
     // The tokens exist unconditionally, holding `vw`.

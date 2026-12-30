@@ -1,17 +1,6 @@
-// ---------------------------------------------------------------------------
-// Markdown → ProseMirror JSON, server-side (Word and WordPress imports).
-//
-// The import pipeline converts source HTML to markdown (turndown), then must
-// produce the JSON document the KB stores (see docs/frontend-conventions.md).
-// The editor's own markdown parser (`@tiptap/markdown`'s MarkdownManager) runs
-// headless — no DOM, no editor instance — so the conversion here uses the
-// SAME extensions as the editor (via ../extensions.ts) to guarantee the
-// produced node types and attrs match the editor's schema. Everything is
-// dynamically imported so the ~200 KB of tiptap packages only load when an
-// import actually runs, not at startup.
-//
-// See docs/details/editor-docx.md.
-// ---------------------------------------------------------------------------
+// Markdown to the editor's stored JSON, on the server, for the imports. With the editor's own
+// parser and extensions, so that the result fits its schema. Loaded with the first import. See
+// docs/details/editor-docx.md.
 
 import { createNodeFromContent, getSchema } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
@@ -33,19 +22,8 @@ const getManager = retryable(async () => {
   return new MarkdownManager({ extensions });
 });
 
-/**
- * Cap for markdown imports (bytes): the .docx import rejects inputs over
- * 50 MB, and the markdown path needs the same backstop so a pathological
- * input cannot OOM the parse. 10 MB of markdown is orders of magnitude
- * beyond a real document. Deep-import from
- * `$lib/editor/server/to-json` — `server/` has no barrel by intent (server
- * code must never leak into the client barrel).
- */
-// Exported so `to-json.test.ts` can build a payload one byte over the cap
-// without re-deriving it. `server/` has no barrel by design, so no
-// host reaches it — see the budget-block note in
-// `server/word/convert.ts`. The alias itself is the point: it is what makes the
-// markdown route and the .docx route quote the same number.
+/** The largest Markdown accepted, in bytes, so that an import cannot use up the memory. */
+// Shared with the .docx import, so that both name the same limit. Exported for its test.
 export const MAX_MARKDOWN_BYTES = MAX_IMPORT_CONTENT_BYTES;
 
 /** The address of a linked image, as the text link written under it. */
@@ -77,8 +55,7 @@ function captionLinkedImages(node: JSONContent): JSONContent {
 }
 
 /**
- * Convert imported markdown to the stored JSON document. Empty documents
- * serialize to '' to match the editor's `getValue()` convention.
+ * Convert imported Markdown to the stored JSON. `''` for an empty document, as `getValue()` gives.
  */
 export async function markdownToPageContent(markdown: string): Promise<string> {
   const bytes =
@@ -88,41 +65,14 @@ export async function markdownToPageContent(markdown: string): Promise<string> {
   }
   const manager = await getManager();
   const schema = await getImportSchema();
-  // Normalise BEFORE validating, and always — not only on a failure — so the
-  // STORED shape is the repaired one and a re-import of the same input produces
-  // the same document.
-  // `marked`'s own nesting limit, and the reason this try exists. It is a
-  // RECURSIVE-descent lexer: `'>'.repeat(3114)` is 3,119 bytes — about 3,300x under
-  // `MAX_MARKDOWN_BYTES` — and overflows the stack inside `marked.lexer` with a raw
-  // `RangeError`. Measured against the pinned `marked@17.0.6`, which is what
-  // `@tiptap/markdown` resolves to. Two reasons the catch is here and not only
-  // around `normaliseForSchema`:
-  //
-  //  - `marked` trips FIRST (fails around depth 3,114 where the walker below
-  //    survives to 3,281), so a cap on the walker alone would never be reached by
-  //    this input.
-  //  - a `RangeError` is not one of this module's own import failures, so it
-  //    escapes as an unclassified throw: the WordPress importer catches per-post and
-  //    logs, the .docx route returns a 400, and neither can say why.
-  //
-  // It is a `catch` on a THIRD-PARTY parse rather than a swallowed error: the
-  // cause is named (`RangeError` from a stack overflow), the message is this
-  // module's own import-failure dialect, and the `cause` is preserved for the log.
+  // `marked` is recursive: about 3 KB of nested quotes overflow the stack, far below the size cap.
+  // Caught here, so that both imports can say why.
   let parsed: JSONContent;
   try {
     parsed = manager.parse(markdown) as JSONContent;
   } catch (error) {
-    // **The message names the cause only when it knows it.** `marked`'s
-    // recursion is one of several things that throws out of `manager.parse` —
-    // a `@tiptap/markdown` parser fault, an extension's `parseMarkdown`
-    // throwing, a plain `TypeError` — and both callers (the WordPress
-    // importer's per-post log and the `.docx` route's 400) would otherwise
-    // report a false root cause.
-    //
-    // `RangeError` is the signature of a stack overflow and is what the note
-    // above measured, so it keeps its specific message; anything else keeps its
-    // OWN, because relabelling it would be the guess this arm exists to stop.
-    // `cause` is preserved either way, so the original is never lost.
+    // Named only when it is known: a `RangeError` is the overflow. Any other error keeps its own
+    // message, and the original is always the `cause`.
     throw new Error(
       error instanceof RangeError
         ? "Imported markdown could not be parsed — it is nested too deeply."
@@ -130,15 +80,7 @@ export async function markdownToPageContent(markdown: string): Promise<string> {
       { cause: error },
     );
   }
-  // The shape gate on the PARSED tree, BEFORE the repair and before the audit.
-  // `hasSafeContentAttributes` eight lines below opens with the same
-  // `isContentShape` guard, but by then `normaliseForSchema` has already run
-  // `for (const raw of node.content)` — and this line, `parsed.content?.length`,
-  // is itself a dereference, which is why the ROOT is gated too rather than
-  // relying on the children's. Same dialect as the parse arm above, for the same
-  // reason it has one: a third-party fault must leave as an import failure both
-  // callers can report, not as `TypeError: n.content is not iterable` from
-  // somewhere they have no message for.
+  // Before anything reads the tree, its root included.
   if (!isContentShape(parsed)) throw malformedImport(parsed);
   const doc = captionLinkedImages(
     (parsed.content?.length

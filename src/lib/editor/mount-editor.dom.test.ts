@@ -313,7 +313,7 @@ describe("wireEditorInstance", () => {
   // had its Escape silently tear down this editor's find bar, link bubble and
   // panel slot. The non-vacuity half follows: an Escape from INSIDE the editor
   // must still work, or the guard would be "Escape does nothing". See
-  // docs/details/editor-keyboard.md § "`mount-editor.ts` keydown".
+  // docs/details/editor-keyboard.md § "`mount-keyboard.ts` keydown".
   it("a composing keystroke does not reach any of the editor keydown arms", async () => {
     // `editorKeydown` is bound to `document` (readonly) or the wrapper — NOT to
     // the ProseMirror view — so the `inOrNearComposition` early return upstream

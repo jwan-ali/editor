@@ -1,20 +1,8 @@
-// Slash ("/") command extension for the KB Tiptap editor.
+// The "/" command palette, on top of `@tiptap/suggestion`: typing "/" at the start of a line opens
+// it. `SlashCommandList.svelte` is mounted by hand and reads one `$state` object, so a keystroke
+// filters the list without mounting it again.
 //
-// A custom Tiptap extension built on the `@tiptap/suggestion` utility: typing
-// "/" at the start of a line opens a filtered command palette (arrow keys +
-// Enter to pick, Esc to dismiss, click to run). The popup itself is a Svelte
-// component mounted imperatively via `mount()` from 'svelte'; the suggestion
-// plugin manages its floating position through `SuggestionProps.mount`.
-//
-// The reactive popup state is a `$state` object (this is a `.svelte.ts` module
-// on purpose — plain `.ts` files do not get the runes transform), and the
-// `SlashCommandList.svelte` component reads it as a prop, so every keystroke
-// filters the list without re-mounting the popup.
-//
-// The extension is imported dynamically (with the rest of the editor) so the
-// TipTap graph never enters the initial or SSR bundle.
-//
-// See docs/details/editor-slash-commands.md.
+// Imported with the editor, never by the page. See docs/details/editor-slash-commands.md.
 
 import { labelsContextMap, type LabelsContext } from "./labels-context.js";
 import type { CommandLabelId, EditorLabels } from "./types.js";
@@ -55,9 +43,7 @@ export type SlashCommandItem = {
 
 const slashCommandKey = new PluginKey("slashCommand");
 
-/** Delete the slash query, tolerating a stale range (popup outlived an edit).
- * Returns false when the range cannot be applied — callers must not run
- * their block command on the wrong text. */
+/** Delete the typed query. False when its range is no longer valid: do not run the command then. */
 function deleteSlashQuery(editor: Editor, range: Range): boolean {
   try {
     return focusedChain(editor).deleteRange(range).run();
@@ -67,22 +53,9 @@ function deleteSlashQuery(editor: Editor, range: Range): boolean {
 }
 
 /**
- * The one shape every non-toggling block command shares: delete the `/query`
- * text, and only run the block command if that actually happened.
- *
- * The guard is load-bearing — a stale range means the document moved under the
- * popup, and running the block command anyway edits whatever text now occupies
- * those coordinates. Paragraph, Table and Divider each spelled the same four
- * lines inline while `ensureHeading`/`ensureToggle` encapsulated them, so a
- * change to the rule would have reached three of the five block commands and
- * missed the other two with no compile error and no test.
- *
- * The `try`/`catch` is part of the same unit: "the command threw because the doc
- * is stale" and "the query delete failed because the doc is stale" are one
- * recoverable condition, and the popup is already closing by then, so there is
- * nowhere to report either.
- *
- * See docs/details/editor-slash-commands.md §"The block commands".
+ * Delete the query, and run the command only if that worked. A stale range means the document moved
+ * under the popup, and the command would change other text. See
+ * docs/details/editor-slash-commands.md §"The block commands".
  */
 function runBlockCommand(editor: Editor, range: Range, run: () => void): void {
   if (!deleteSlashQuery(editor, range)) return;
@@ -93,10 +66,7 @@ function runBlockCommand(editor: Editor, range: Range, run: () => void): void {
   }
 }
 
-/** Explicit block insert (not a toggle): re-invoking the same slash item
- * must ensure the block, never remove it. Headings use `setHeading`;
- * list/quote/code have toggle-only APIs, so an already-active node keeps
- * its type (query deleted only). */
+/** Sets the block and never removes it, also when it is chosen twice. */
 function ensureHeading(editor: Editor, range: Range, level: 1 | 2 | 3 | 4): void {
   if (!deleteSlashQuery(editor, range)) return;
   try {
@@ -126,9 +96,7 @@ function ensureToggle(editor: Editor, range: Range, format: FormatId): void {
   }
 }
 
-/** Rows × columns for the slash palette's Table row. A constant because the
- * row's visible description and the command it runs must agree; they were the
- * same number written twice. */
+/** Rows and columns of the table this inserts, and what its description says. */
 const SLASH_TABLE_SIZE = 3;
 
 /** What the palette adds to each heading: its description and search words. */
@@ -180,9 +148,6 @@ export const slashCommands: SlashCommandItem[] = [
   {
     name: "table",
     title: "Table",
-    // The size is named once and used for BOTH the label and the command, so
-    // changing what the command inserts cannot leave the row promising a
-    // different table.
     description: `Insert a ${SLASH_TABLE_SIZE}×${SLASH_TABLE_SIZE} table`,
     keywords: ["grid", "cells"],
     icon: Table2,
@@ -241,8 +206,8 @@ function renamed(item: SlashCommandItem, names: EditorLabels["commands"]): Slash
 }
 
 /**
- * A host's `slashCommands` as catalog rows. A plain-JS host can pass anything, and one bad entry
- * must not take the menu down, so an unusable one is dropped with a warning.
+ * A host's `slashCommands` as rows. An entry that cannot be used is dropped with a warning, so it
+ * does not take the menu down.
  */
 function hostCommandRows(
   list: readonly SlashCommandAction[],
@@ -272,10 +237,9 @@ function hostCommandRows(
 }
 
 /**
- * The rows that match `query`, best first: a title that starts with it, then a title that
- * contains it, then a description or keyword. Catalog order within a rank, and for a blank
- * query. A repeated object is one row: the list is keyed by object, and Svelte throws on a
- * repeated key. See docs/details/editor-slash-commands.md §The filter.
+ * The rows that match `query`: a title that starts with it, then one that contains it, then a
+ * description or keyword. A repeated object is one row, because Svelte throws on a repeated key.
+ * See docs/details/editor-slash-commands.md §The filter.
  */
 export function filterCommands(items: SlashCommandItem[], query: string): SlashCommandItem[] {
   const q = searchable(query);
@@ -306,31 +270,24 @@ const searchable = (text: string): string =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
 
-/** Live popup state shared by the suggestion renderer and the list component.
- * `uploading` flips while the Image pick+upload is in flight (see
- * `isImageUploadingRow`); `announcedIndex` tracks the keyboard selection for
- * the live region while `selectedIndex` also follows hover. */
+/** What the popup shows, shared by the plugin and the list. */
 export type SlashCommandPopupState = {
   items: SlashCommandItem[];
   selectedIndex: number;
   onSelect: (index: number) => void;
-  /** True while the Image pick+upload is in flight — the list disables the
-   * Image row so a second press cannot spam the picker. Optional so
-   * test-constructed states without it keep working. */
+  /** While an image is being picked and uploaded: its row cannot be chosen again. */
   uploading?: boolean;
-  /** Keyboard-driven selection announced via the live region. Hover updates
-   * `selectedIndex` (visual highlight) only — otherwise mouse browsing
-   * would spam screen-reader announcements on every row. Optional so
-   * test-constructed states keep working; readers fall back to
-   * `selectedIndex` when absent. */
+  /**
+   * The row the KEYBOARD is on, which the live region announces. A hover moves only
+   * `selectedIndex`.
+   */
   announcedIndex?: number;
 };
 
 /**
- * Whether the row is the built-in Image command while an upload runs: it is shown, but
- * cannot be chosen. Matched by `name`, which a host's rows do not have; the rows come out of
- * `$state` as proxies, so comparing objects would never match.
- * See docs/details/editor-slash-commands.md §"The unavailable row".
+ * Is this the built-in Image row, during an upload? By `name`, which a host's rows do not have:
+ * they come out of `$state` as proxies and never compare equal. See
+ * docs/details/editor-slash-commands.md §"The unavailable row".
  */
 export function isImageUploadingRow(
   state: Pick<SlashCommandPopupState, "items" | "uploading">,
@@ -346,21 +303,11 @@ export function setSelectedIndex(state: SlashCommandPopupState, index: number): 
   state.announcedIndex = index;
 }
 
-/** Advance the keyboard selection, skipping the uploading row.
- *
- *  **The final `setSelectedIndex` is inside the loop, not after it.** A loop that
- *  sets unconditionally parks the highlight on whatever index the last iteration
- *  landed on — which, when EVERY row is unavailable, is an uploading row that
- *  `Enter`/`Tab` then refuse. Reachable from a host that narrows the catalog to
- *  the image command alone (`addOptions` takes any list), with the popup open across the upload: the palette
- *  would be keyboard-dead with the highlight visibly resting on the one row it
- *  could not run.
- *
- *  `selectedIndex` starts on a selectable row (`onStart`/`onUpdate` both clamp to
- *  `firstSelectable`), so leaving it untouched is a real answer — "nowhere to go"
- *  — rather than a silent reset to something unusable.
- *
- *  See docs/details/editor-slash-commands.md §"The unavailable row". */
+/**
+ * Move the keyboard's row, past the one that is uploading. When no row can be chosen it stays: the
+ * index is written only for a row that can. See docs/details/editor-slash-commands.md §"The
+ * unavailable row".
+ */
 function stepSelectable(state: SlashCommandPopupState, dir: 1 | -1): void {
   if (!state.items.length) return;
   let next = state.selectedIndex;
@@ -388,17 +335,8 @@ function lastSelectable(state: SlashCommandPopupState): number {
   return Math.max(0, state.items.length - 1);
 }
 
-// Latest live popup per editor so the module-level Image command can flip
-// the list's uploading flag without threading popup state through the
-// suggestion plugin's command args. Set in onStart, cleared in onExit;
-// WeakMap so a leaked popup never pins a dead editor.
-//
-// Two structures coexist on purpose, and their lifetimes differ. `upload-lock`
-// (`isUploadInFlight`) is the source of truth and spans popup open/close,
-// because the upload outlives the popup: pick → select → popup closes → upload
-// lands. `state.uploading` is only this popup's while-open mirror, seeded from
-// the lock in onStart so a reopen mid-upload shows the spinner rather than a
-// live Image row that would hit the single-flight guard.
+// The open popup of each editor, for the Image command to mark its row. `upload-lock` knows whether
+// an upload runs, also while the popup is closed; `uploading` only shows it.
 const popupStates = new WeakMap<Editor, SlashCommandPopupState>();
 
 function setPopupUploading(
@@ -474,12 +412,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
         items: ({ query }) => filterCommands(currentCatalog(), query),
         render: () => {
           const getLabelsContext = this.options.getLabelsContext;
-          // Rendered once per editor; the object below runs per popup
-          // open/close, so the mounted component and props must reset in
-          // onStart/onExit while the `$state` survives across opens. The popup ELEMENT
-          // is not retained: `mountPopup` creates it, hands it to the plugin's own
-          // `mount` (which appends it) and to `mount()`, and `removeFloating` plus
-          // `component` are what `onExit` needs to put it back.
+          // `$state` survives from one open to the next; the component and its props do not.
           let props: SuggestionProps<SlashCommandItem> | undefined;
           let component: ReturnType<typeof mount> | undefined;
           let removeFloating: (() => void) | undefined;
@@ -499,34 +432,15 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
           });
 
           /**
-           * Create the floating element and mount the list — ONCE, and only once there
-           * is something to show.
-           *
-           * The mount is DEFERRED until the item list has settled: `@tiptap/suggestion`
-           * fills `items` only after its own `await items(...)`, and mounting on the
-           * first call painted `.sc-empty` for a palette with thirteen matches and fed
-           * that false sentence to the always-mounted live region — two announcements
-           * per keystroke, the first one wrong. Gating on `loading` is the EXACT
-           * question: `!loading` is true exactly when the list has settled. See
-           * docs/details/editor-slash-commands.md.
+           * Mount the list, once, and only when its items are there: an empty first render would
+           * announce "no results". See docs/details/editor-slash-commands.md.
            */
           function mountPopup(): void {
             if (component || !props) return;
-            // The plugin appends the element to document.body and floats it at
-            // the caret — mount the Svelte component after so its effects run
-            // against a connected element.
+            // The plugin attaches the element, and the component is mounted into it afterwards.
             const el = document.createElement("div");
-            // The class is what puts the popup INSIDE the
-            // `tokens.css` custom-property scope: the z-index
-            // below is a `var(--ed-z-slash)`, and the token is
-            // declared on `.tiptap-wrap, .sc-pop, …` —
-            // the unclassed wrapper was the popup's PARENT of
-            // `.sc-pop`, so the var() never resolved and every
-            // host's own `--ed-z-slash` was silently ignored
-            // (the fallback 50 always won). A class beats an
-            // inline fallback here because the z-index stays
-            // inline: the wrapper is created before the Svelte
-            // component's scoped CSS is attached to the document.
+            // Puts the element in the scope of `tokens.css`, which declares the `--ed-z-slash` used
+            // below.
             el.className = "sc-portal";
             el.style.zIndex = SLASH_POPUP_Z_INDEX;
             // Per-instance dark theme: the popup sits on body,
@@ -550,17 +464,9 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
               state.items = suggestionProps.items;
               state.uploading = isUploadInFlight(suggestionProps.editor);
               setSelectedIndex(state, firstSelectable(state));
-              // Sync (not reset): a pick+upload outlives the popup —
-              // reopening mid-upload must show the spinner instead
-              // of a live Image row that hits the single-flight
-              // guard. The lock (`isUploadInFlight`) stays the
-              // source of truth; this flag is only its UI mirror,
-              // which is why the two structures coexist.
+              // An upload outlives the popup: opened again, it has to show it.
               popupStates.set(suggestionProps.editor, state);
               lastQuery = suggestionProps.query;
-              // Deferred while the item list is still resolving — see
-              // `mountPopup`. Nothing is rendered in the meantime, so
-              // there is no frame in which the popup exists empty.
               if (!suggestionProps.loading) mountPopup();
             },
             onUpdate: (suggestionProps) => {
@@ -569,11 +475,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
               // announced "no matching commands" before every result.
               if (suggestionProps.loading) return;
               state.items = suggestionProps.items;
-              // Reset on query change: a narrowed list must not
-              // keep a stale mid-list index. Clamp otherwise.
-              // Both indices move together here (the query change
-              // is keyboard-driven); hover never touches
-              // announcedIndex.
+              // A new query starts at the top.
               if (suggestionProps.query !== lastQuery) {
                 lastQuery = suggestionProps.query;
                 setSelectedIndex(state, firstSelectable(state));
@@ -583,11 +485,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
               ) {
                 setSelectedIndex(state, firstSelectable(state));
               }
-              // The settling edge: `onStart` deferred the mount, and
-              // this is where the list becomes paintable. `items` is
-              // written ABOVE, so the first painted frame already
-              // holds the settled list rather than an empty one
-              // repainted a tick later.
+              // Here the items have arrived.
               if (!suggestionProps.loading) mountPopup();
             },
             onExit: () => {
@@ -606,9 +504,8 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
               props = undefined;
             },
             onKeyDown: ({ event, view }) => {
-              // Explicit dismiss: the suggestion plugin leaves Escape to
-              // the renderer — without this the palette stays open while
-              // the editor's own Escape handler closes bubbles/panels.
+              // The plugin leaves Escape to us, and the editor's own handler would only close
+              // bubbles.
               if (event.key === "Escape") {
                 event.preventDefault();
                 event.stopPropagation();
@@ -617,31 +514,10 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
                 return true;
               }
               if (!state.items.length) return false;
-              // Modified Tab/Enter belong to the browser/host:
-              // Cmd+Tab (background tab / app switcher) and
-              // Shift+Enter (soft line break) must not be swallowed.
-              // Same rule the arrow/Home/End branches below apply —
-              // `shiftKey` is EXCLUDED here on purpose (it selects the
-              // Tab branch's Shift+Tab dismissal and nothing else), so
-              // the Enter branch tests it separately.
+              // Cmd+Tab and the like are the browser's. Shift is tested where it matters.
               const modified = event.ctrlKey || event.metaKey || event.altKey;
-              // Tab and Enter COMMIT the active row, and the commit is ONE rule,
-              // so it is written once: this arm and the Enter arm below are the
-              // same consequence behind two KEY TESTS, and two byte-identical
-              // bodies are two places for the rule to change.
-              //
-              // Dismiss rather than consume when there is nothing to select.
-              // `firstSelectable`/`lastSelectable` answer `0`/`length - 1`
-              // when EVERY row is uploading, so `selectedIndex` can rest on a
-              // row this rule refuses to run. Consuming the key there is worse
-              // than the arrow case `stepSelectable` handles: Tab is what MOVES
-              // FOCUS, so `preventDefault` with no selection traps the
-              // keyboard in the palette — and for Enter it is a silent no-op,
-              // because `@tiptap/suggestion` forwards the key and does nothing
-              // with a `false`, so returning true would select nothing.
-              // No `event` parameter: both committing arms run on the SAME
-              // keydown, so closing over it is what makes this body literally
-              // the body the two arms used to spell out.
+              // Tab and Enter choose the row. With nothing to choose the popup closes and the key
+              // goes on: a Tab swallowed for nothing would trap the keyboard.
               const commitSelection = () => {
                 if (isImageUploadingRow(state, state.selectedIndex)) {
                   exitSuggestion(view, slashCommandKey);
@@ -651,11 +527,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
                 state.onSelect(state.selectedIndex);
                 return true;
               };
-              // Plain Tab selects the active item (like Enter):
-              // without this the key falls through to the editor
-              // (focus jump) with the palette still open. Shift+Tab
-              // is left to the browser (reverse tab-out) — hijacking
-              // it would trap keyboard users in the palette.
+              // Shift+Tab stays the browser's.
               if (event.key === "Tab" && !event.shiftKey && !modified) {
                 return commitSelection();
               }
@@ -663,34 +535,11 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
                 exitSuggestion(view, slashCommandKey);
                 return true;
               }
-              // Enter selects, and it is handled BEFORE the roving gate
-              // below rather than after it. `isRovingNavKey` is `Home` /
-              // `End` / `Arrow*` with no modifier (`roving.ts`), so an
-              // Enter that reached that guard returned false and this
-              // arm was unreachable: the palette closed and
-              // ProseMirror's `baseKeymap` split the block instead.
-              // `@tiptap/suggestion` has no Enter fallback (it forwards
-              // every non-Escape key here and does nothing with a
-              // `false`), so nothing else ran the command. Order is the
-              // whole fix; the key set below is unchanged.
-              //
-              // Shift+Enter stays out: a soft line break is not a
-              // selection, so it falls through to the editor as a plain
-              // newline.
-              //
-              // See docs/details/editor-slash-commands.md §"The keyboard
-              // contract".
+              // BEFORE the roving test, which does not know Enter. Shift+Enter is a line break. See
+              // docs/details/editor-slash-commands.md §"The keyboard contract".
               if (event.key === "Enter" && !modified && !event.shiftKey) {
                 return commitSelection();
               }
-              // `isRovingNavKey`, the SHARED modifier exemption, not a local
-              // three-way test. The module-wide rule is that a modified
-              // navigation key belongs to the browser or the OS —
-              // Shift+Arrow extends a text selection, Ctrl+Arrow moves by
-              // word, Alt+Arrow by line. Both halves are shared so this
-              // module's one answer to "is this a navigation key we own?"
-              // cannot drift from the toolbar's, the table grid's, or a
-              // future panel's.
               if (!isRovingNavKey(event)) return false;
               if (event.key === "ArrowDown") {
                 event.preventDefault();

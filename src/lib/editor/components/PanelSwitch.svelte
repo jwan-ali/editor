@@ -19,14 +19,8 @@
 	const { names } = useLabels();
 
 	/**
-	 * The single-slot panel dispatcher: one snippet per `MenuId`, in place of an
-	 * `{#if panel.openMenu === '…'}` chain in `Editor.svelte`. `PANELS` is
-	 * `satisfies`-checked against `MenuId`, so an id with no panel is a compile
-	 * error. It does not decide WHEN a panel opens: the slot, the triggers and
-	 * the panel hooks do.
-	 *
-	 * Ids that share a component share a snippet, so the panel stays mounted
-	 * when the slot moves between them.
+	 * Shows the panel that is open: one snippet per `MenuId`, checked by the compiler. Ids that
+	 * share a component share a snippet, so that it stays mounted when one follows the other.
 	 */
 	let {
 		panel,
@@ -129,11 +123,7 @@
 		     inside `LinkForm`: the panel's close is a fact about THIS caller, not a
 		     fallback the form should know about, and stating it here is what lets
 		     `LinkForm` drop the `panel` prop entirely. -->
-		<!-- `href={bubble.link.href}`, read HERE rather than defaulted inside
-		     `LinkForm`: a prop default is evaluated once at init, so the form
-		     would carry the link the document had when the panel opened rather than
-		     the one it has now. `ContextBubble` passes its view's `href` for the
-		     same reason — see `LinkForm`'s prop. -->
+		<!-- Read HERE: a default inside `LinkForm` would keep the link of the moment it opened. -->
 		<LinkForm
 			link={bubble.link}
 			{withEditor}

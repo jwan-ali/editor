@@ -1,19 +1,12 @@
-// DOM→caret helpers for the context-menu registry actions. `editor-menus.ts`
-// stays data-only; the logic sits here beside its Svelte renderer (the same
-// split `table-handles.ts` makes).
+// The DOM side of the menus: from an element to the caret, to its editor, and to a place to mount.
 //
-// The link/image actions act on the hovered element, not the caret — the
-// caret is wherever the user last clicked, so place it on the element first.
-// `posAtDOM(el, 0)` lands at the element's start; for a link that is the mark
-// boundary, which `marksAt` includes, so extending the mark range covers it.
+// An action on a link or an image means the element under the bubble, not the caret, so the caret
+// is placed on it first.
 
 import type { Editor } from "@tiptap/core";
 import { reportDegradation } from "./state/defer.js";
 
-/** Anchor → document position, or null when detached. Shared by both helpers so
- * the `posAtDOM` try/catch lives once. Any throw maps to null: a stale anchor
- * must degrade to the same silent no-op (the call sites already DEV-warn)
- * rather than crash the click. */
+/** The position of `el` in the document, or null when it is detached. */
 function posOfElement(editor: Editor, el: HTMLElement): number | null {
   try {
     return editor.view.posAtDOM(el, 0);
@@ -22,20 +15,12 @@ function posOfElement(editor: Editor, el: HTMLElement): number | null {
   }
 }
 
-/** The `.tiptap-wrap` that owns `el`, or null when `el` is on page chrome
- * outside every editor. Deliberately NOT `mountFromElement`: that one answers
- * "where do I mount a transient node" and falls back to `document.body`,
- * whereas this one answers "which editor instance does this press belong to"
- * and must report null for a body/chrome press so the owning instance can
- * claim it. One home, so the readonly Ctrl+F owner check and the
- * pointerdown/focusin owner latch cannot drift. */
+/**
+ * The editor that owns `el`, or null on page chrome. Not {@link mountFromElement}, which falls back
+ * to the body: a press outside every editor has to say so.
+ */
 export function closestEditorWrap(el: Element | null | undefined): HTMLElement | null {
-  // The catch stays (an event target can be a non-Element
-  // cast, and `closest` is then a `TypeError`), but the failure is NOT a
-  // degradation: it is the same "not inside any editor" answer this returns for
-  // page chrome, and `reportDegradation` reaches the host's `onEditorError` in
-  // production. Reporting a recoverable null through the error channel is the
-  // over-reporting `state/defer.ts` names.
+  // Not reported: a target without `closest` is simply outside every editor.
   try {
     return el?.closest<HTMLElement>(".tiptap-wrap") ?? null;
   } catch {
@@ -63,11 +48,10 @@ export function enclosingModal(el: Element | null | undefined): Element | null {
   }
 }
 
-/** Shadow-root-safe mount for transient nodes owned by a plain element
- * (LinkForm's open-link anchor, which owns no editor accessor by design):
- * the editor's `.tiptap-wrap` when present, else the shadow root, else body.
- * Single home so element-owned mounts share the rule with `editorMount`
- * below. Null on the server. */
+/**
+ * Where to mount something short-lived that belongs to `el`: its editor, else its shadow root, else
+ * the body.
+ */
 export function mountFromElement(
   el: Element | null | undefined,
 ): HTMLElement | DocumentFragment | null {
@@ -80,28 +64,12 @@ export function mountFromElement(
   } catch {
     // Detached element — fall through to the last-resort ladder.
   }
-  // `lastResortMount`, not a bare `document.body`: the ladder's one rule is that
-  // the ABSENCE of a body is a give-up (`null`), not a fallback. See
-  // docs/details/editor-focus.md §The transient-mount ladder.
   return lastResortMount(null);
 }
 
 /**
- * The last-resort mount, and the one rule about what happens when there is none.
- *
- * The document body is the last resort, and its ABSENCE is a give-up, not a
- * fallback: `document.body` is `null` before the parser reaches it and
- * `undefined` when there is no document at all (SSR), so `?? document.body`
- * does not by itself produce a usable node. One function owns the whole ladder,
- * so a caller passes what it has and gets `null` — meaning "cannot mount" — or
- * a real target.
- *
- * The `DocumentFragment` arm is load-bearing for the shadow-root case: inside a
- * shadow root `document.body` is the WRONG answer (the node would render
- * outside the tree the host owns), so `mountFromElement` returns the
- * `ShadowRoot` and this must pass it through untouched rather than prefer
- * body.
- *
+ * The last resort of the mount ladder: `mount` as it is, else the body, else null, which means
+ * "cannot mount". A shadow root passes through, because the body is outside the tree the host owns.
  * See docs/details/editor-focus.md §The transient-mount ladder.
  */
 export function lastResortMount(
@@ -109,16 +77,11 @@ export function lastResortMount(
 ): HTMLElement | DocumentFragment | null {
   if (preferred) return preferred;
   if (typeof document === "undefined") return null;
-  // The `?? null` is what the type needs: `document.body` is typed
-  // `HTMLElement`, and the null case has to be reachable from the
-  // `document === undefined` branch above.
+  // Typed as always there, and null until the parser reaches it.
   return document.body ?? null;
 }
 
-/** Shadow-root-safe mount for transient nodes (clipboard textarea, picker
- * input, new-tab anchor): the editor's `.tiptap-wrap` when present, else the
- * shadow root, else body. Single home so `editor-menus.ts` and
- * `slash-command.svelte.ts` cannot drift. Null on the server. */
+/** {@link mountFromElement} for an editor. */
 export function editorMount(editor: Editor): HTMLElement | DocumentFragment | null {
   if (typeof document === "undefined") return null;
   try {
@@ -131,24 +94,11 @@ export function editorMount(editor: Editor): HTMLElement | DocumentFragment | nu
 }
 
 /**
- * Mount `anchor` in `container`, click it, and ALWAYS take it back out.
+ * Mount `anchor`, click it and take it out again, even when the click throws. Attached, because
+ * older WebKit ignores a click on a node outside the document. Inside a shadow root, pass the
+ * container.
  *
- * The anchor is ATTACHED rather than detached because older Safari/WebKit
- * ignores clicks on nodes outside the document, so the two halves cannot be
- * separated — and the removal goes in `finally`, because a `click()` that
- * throws before the release line leaves a live `<a target="_blank">` in the
- * caller's container with nothing to clean it up. Actions are documented as
- * throwable (`runContextAction` catches and logs them), so that is reachable
- * rather than theoretical.
- *
- * A null/undefined `container` DEFAULTS TO `document.body`, which is what both
- * callers' own docstrings say; pass the container explicitly from inside a
- * shadow root, or the anchor lands in the light document instead of the root
- * that asked for it. `false` is returned only when there is no body at all —
- * the head-phase SSR case, where there is nowhere to mount to.
- *
- * Returns whether the click was dispatched. See
- * docs/details/editor-focus.md §clickTransientAnchor.
+ * Returns whether it was clicked: `false` only when there is no body yet.
  */
 export function clickTransientAnchor(
   anchor: HTMLAnchorElement,
@@ -166,25 +116,8 @@ export function clickTransientAnchor(
 }
 
 /**
- * `value` as an `Element`, or `null` — ACROSS REALMS.
- *
- * `instanceof` compares against a specific realm's constructor, so for a node
- * owned by another document (an `<iframe>`, or a second `window` in a test) it
- * is `false` even though the node is a perfectly ordinary element. This module
- * supports that topology — a realm is a supported kind of boundary, not a
- * theoretical one — and three sites answered a cross-realm node with a
- * silently-wrong VALUE rather than an exception, which is what makes it worth
- * one helper: `eventInsideContainer` returned false for a move genuinely inside
- * the container, `bubbleFocusLatch` always cleared on `focusout`, and
- * `composedElementFromEvent` found nothing.
- *
- * `instanceof` is kept as the FIRST test: it is the cheap one, and it is what
- * narrows the type for the checker. The duck-type is the fallback, and it tests
- * for a capability rather than a constructor — `nodeType === 1` is ELEMENT_NODE
- * per the DOM spec, and it holds in every realm because it is a number on the
- * node, not an identity comparison.
- *
- * See docs/details/editor-focus.md §Every focus read has a home.
+ * `value` as an `Element`, also one from another document, for which `instanceof` is false. See
+ * docs/details/editor-focus.md §Ambient-DOM seams.
  */
 export function asElement(value: unknown): Element | null {
   if (typeof Element !== "undefined" && value instanceof Element) return value;
@@ -198,15 +131,7 @@ export function asNode(value: unknown): Node | null {
   return isDomNode(value) ? (value as Node) : null;
 }
 
-/**
- * A realm-independent "is this a DOM node" test.
- *
- * Deliberately NOT a constructor check, and deliberately narrow: `nodeType` is
- * the one property every DOM implementation exposes on `Node`, it is a NUMBER
- * (so it survives a cross-realm boundary, where `instanceof` does not), and
- * checking for it cannot be satisfied by a plain object that merely looks like
- * an element in some other way.
- */
+/** `nodeType` is a number on every node, so it holds across documents. */
 function isDomNode(value: unknown): value is Node {
   return (
     typeof value === "object" &&
@@ -228,52 +153,20 @@ export function composedElementFromEvent(event: Event): Element | null {
 }
 
 /**
- * Is this event's target inside `container`? The cheap gate for a pointer
- * listener bound to `window` (or `<svelte:window>`), which sees every move on
- * the page and must not pay `composedPath()` plus a `closest` walk to reject one.
- *
- * **`e.target` alone is not enough, and that is the whole reason this exists.**
- * A composed `pointermove` from inside a shadow root is RETARGETED to the shadow
- * HOST by the time a `window` listener sees it — `target` resolves against the
- * tree the listener is attached to — so `container.contains(e.target)` is false
- * for every in-editor move when the editor itself lives in that root, which is a
- * topology this module supports. It cannot be wrong in the other direction: a
- * node in a different tree is genuinely not inside `container`.
- *
- * The argument is not the same at a listener INSIDE the tree, so this is not
- * "always use the composed path": there `e.target` is the real node and
- * `contains` answers correctly. It is "on a window-bound listener, accept
- * `e.target` and fall back" — one `contains` for the common same-document move,
- * and an allocation only when the cheap test says no. See
- * docs/details/editor-focus.md §eventInsideContainer.
+ * Is this event's target inside `container`? For a listener on `window`, which sees a shadow HOST
+ * in place of the node inside it: `e.target` first, since it is free, and the composed path when
+ * that says no. See docs/details/editor-focus.md §eventInsideContainer.
  */
 export function eventInsideContainer(container: Element, event: Event): boolean {
-  // `asNode`, not `instanceof Node`: the realm check that tells the checker the
-  // target is a node is the same test that is false for a node from another
-  // document — a silently-wrong value, not an exception. "A DOM event's target
-  // is always a Node or null" is true and silent about realm.
   const raw = asNode(event.target);
   if (raw && container.contains(raw)) return true;
   return container.contains(composedElementFromEvent(event));
 }
 
 /**
- * Does this `scroll` event move `container`'s client rect — i.e. is a geometry
- * measured against it now stale?
- *
- * NOT every scroll: a capturing `window` listener sees every scroller in the
- * document, and closing on the palette's list or the toolbar's overflow
- * unmounted a table band while the table had not moved a pixel. Only the page
- * and the container's own subtree can move it.
- *
- * A scroll event's target is the scrolling ELEMENT, or the document for a
- * viewport scroll — nothing else fires one — so a non-element target is the
- * page itself. That is the identity-free test on purpose: `window` is not
- * reliably the same object in a test runner, and `scroll` is also dispatched at
- * it synthetically.
- *
- * `container` absent answers "only the page", which is the conservative half:
- * an unknown container cannot be claimed to hold the scroller.
+ * Does this `scroll` move `container`? Only the page and the scrollers around it do: a scroll of
+ * the toolbar or of a list must not close a surface whose anchor stayed put. A target that is no
+ * element is the page.
  */
 export function scrollMovesContainer(event: Event, container: Element | null | undefined): boolean {
   if (!asElement(event.target)) return true;
@@ -285,12 +178,8 @@ export function scrollMovesContainer(event: Event, container: Element | null | u
 }
 
 /**
- * Is `node` the shadow HOST of the tree that contains `container`? The
- * `relatedTarget` half of {@link eventInsideContainer}'s rule: a delegated focus
- * handler sees the retargeted host, so `contains` reads "focus left" for a move
- * between a surface's own controls. `container` may be the event's own target.
- *
- * It cannot say WHICH node in the root focus went to — the recoverable direction.
+ * Is `node` the shadow HOST of the tree that holds `container`? A focus handler outside that tree
+ * sees the host for a move between a surface's own controls.
  */
 export function isContainingShadowHost(
   node: Node | null | undefined,
@@ -311,22 +200,8 @@ export function isContainingShadowHost(
 export type BubbleTarget = { type: "link" | "image"; el: HTMLElement };
 
 /**
- * Which link/image does this target resolve to, and does it belong to
- * `container`?
- *
- * ONE home because four call sites each answered it themselves, two ways, and
- * the two ways disagree. The `a`-then-`img` order is the answer three of them
- * already gave (`hover.ts`, `handleClick`, and the touch guard): for a link
- * mark spanning an image — `<a href><img></a>`, which `extendMarkRange` can
- * produce and `applyLink` on an image selection will — the press activates the
- * LINK, so the link bubble is the one that belongs to it. The sites that used
- * a combined `closest('a, img')` got the NEARER match instead, so the same
- * linked image opened the image bubble on touch and via the ContextMenu key, and
- * the link bubble on a mouse click.
- *
- * `container` scopes the answer: a press on page chrome resolves to that
- * chrome's own links, which this editor must not open a bubble for. Pass null
- * to skip the scoping.
+ * The link or the image a target belongs to, within `container` (null: anywhere). The link wins for
+ * a linked image: a press activates it.
  */
 export function resolveBubbleTarget(
   target: Element | null | undefined,
@@ -350,30 +225,9 @@ export function resolveBubbleTarget(
 }
 
 /**
- * The deepest focused element, descending through open shadow roots.
- *
- * `document.activeElement` is only ever the shadow HOST once focus crosses into
- * a shadow tree, so every `contains(activeElement)` test in that topology is
- * false. That breaks two things this module owns: `focusPanelOnOpen` (a
- * keyboard-opened panel never receives focus, so arrows/Home/End are dead) and
- * `deferDocumentRefocus` (it always early-returns, so the caret is never
- * reclaimed). Roving is NOT a third casualty — `handleMenuKeys` reads
- * `e.target` first and only falls back here, and `roveFocus` takes its origin
- * as a PARAMETER, so neither needs a document read of its own — do not add one
- * here on the theory that this file already has one.
- *
- * The seam exists for the same reason `composedElementFromEvent` above does:
- * the module's portability contract is shadow-root-aware throughout, and this is
- * the one place every ambient focus read goes through. The loops are bounded by
- * nesting depth, and each hop has to be guarded — a closed root stops
- * reporting.
- *
- * The bound is a SAFETY net, not a policy: a real document nests a handful of
- * shadow roots deep, and each hop strictly descends (`shadowRoot.activeElement`
- * is inside `el`), so 32 is far past anything legitimate while still bounding
- * the loop against a synthetic `shadowRoot` that reports itself forever.
- *
- * See docs/details/editor-focus.md §composedActiveElement.
+ * The focused element, down through open shadow roots, where `document.activeElement` is only the
+ * outermost HOST. Every read of the focus goes through here. The bound guards against a synthetic
+ * root that reports itself. See docs/details/editor-focus.md §composedActiveElement.
  */
 const MAX_SHADOW_HOPS = 32;
 
@@ -388,11 +242,7 @@ export function composedActiveElement(): Element | null {
   return el;
 }
 
-/** Shadow-root-safe `elementFromPoint`. `container` narrows the root the
- * lookup runs against (a link in a shadow root must be hit-tested through that
- * root, not the outer document); omit or pass null to use the ambient document.
- * `null` is also the answer when there is no layout at all (SSR/jsdom) — every
- * caller must have a null-tolerant branch, which both current ones do. */
+/** `elementFromPoint` in the tree that holds `container`. Null also when there is no layout. */
 export function elementFromPointFor(
   container: Element | null | undefined,
   clientX: number,
@@ -409,21 +259,8 @@ export function elementFromPointFor(
 }
 
 /**
- * Whether a hit test is AVAILABLE at all, resolved exactly the way
- * `elementFromPointFor` resolves one.
- *
- * A caller needs this to tell "no hit test exists" (jsdom, SSR — fall back to a
- * rect scan) apart from "the hit test ran and missed" (the honest answer is
- * "no cell"). `table-handles.pointerToCell` is the caller, and a bare
- * `typeof document.elementFromPoint === 'function'` is the one root
- * `elementFromPointFor` does NOT prefer, so a host that polyfills
- * `ShadowRoot.prototype.elementFromPoint` alone gets a working hit test from
- * `elementFromPointFor` and still pays a forced layout plus rows×cells rect
- * reads, per `pointermove`, to return the same answer.
- *
- * Kept as a separate export rather than a sentinel from `elementFromPointFor`,
- * because "null because nothing was there" and "null because nothing could look"
- * are different answers and the caller acts on them differently.
+ * Whether {@link elementFromPointFor} can look at all, which tells "nothing there" from "no hit
+ * test here": only the second is worth a scan of every cell.
  */
 export function canHitTestFromPoint(container: Element | null | undefined): boolean {
   if (typeof document === "undefined") return false;
@@ -441,10 +278,7 @@ export function canHitTestFromPoint(container: Element | null | undefined): bool
 function hitTestRoot(
   container: Element | null | undefined,
 ): (Document & { elementFromPoint?: typeof document.elementFromPoint }) | null {
-  // Called as a METHOD by the caller, never `.bind(root)`: both
-  // `elementFromPoint` implementations need their receiver (`document` throws
-  // "Illegal invocation" without it), and `.bind` also allocated two closures
-  // per hit test on a per-`pointermove` path.
+  // Call it as a method: `elementFromPoint` needs its receiver.
   const root = container?.getRootNode?.() as Document | ShadowRoot | null | undefined;
   const host = root as
     | (Document & { elementFromPoint?: typeof document.elementFromPoint })
@@ -455,36 +289,17 @@ function hitTestRoot(
   return null;
 }
 
-/** Whether `el` is no longer in the document. One home for the check,
-because the two spellings differ on the case that matters: a missing
-`isConnected` (a test double, a partial host polyfill). Treat it as
-"attached" — the safe default, since every caller uses this to *skip* work. */
+/**
+ * No longer in the document. A double without `isConnected` counts as attached, because callers use
+ * this to SKIP work.
+ */
 export function isDetached(el: { isConnected?: boolean } | null | undefined): boolean {
   return typeof el?.isConnected === "boolean" && !el.isConnected;
 }
 
 /**
- * Watch `el`'s size, and hand back the release. The one ResizeObserver idiom.
- *
- * Guard and release are one: an observer that outlives its binding measures a node nothing reads.
- *
- * `observe` returns a no-op when `ResizeObserver` is absent rather than
- * throwing, so a caller in an environment without one (jsdom, an old webview)
- * needs no guard of its own.
- *
- * **It watches ONE element, and there is no extra-target list.** There was: a
- * second `observe` argument existed so `Editor.svelte` could watch the scroll
- * container AND its first child, for the "content grew, box did not" case. That
- * case is real, but a `ResizeObserver` on a child only sees the child's own box —
- * it is not a content observer — and the scroll-more hint it served is now fed by
- * a `MutationObserver` on the container instead. The parameter outlived its
- * caller, and a seam with no caller is a second way to spell the same thing.
- *
- * GENERIC over the element type, and that is load-bearing rather than decorative:
- * both callers need the concrete subtype inside the callback, and a callback
- * typed `(el: Element)` would make every one of them cast at the call site.
- *
- * See docs/details/editor-focus.md §observeSize.
+ * Watch the size of `el`; returns the release. Without a `ResizeObserver` it does nothing. It sees
+ * the box of `el` only, not what is in it. See docs/details/editor-focus.md §observeSize.
  */
 export function observeSize<T extends Element>(
   el: T | null | undefined,
@@ -493,10 +308,6 @@ export function observeSize<T extends Element>(
   if (!el || typeof ResizeObserver === "undefined") return () => {};
   const ro = new ResizeObserver(() => callback(el));
   ro.observe(el);
-  // Idempotent: an `$effect` cleanup can run after the teardown already
-  // disconnected, and `disconnect` on an already-disconnected observer is a
-  // no-op in every engine — but the latch makes the double-release harmless by
-  // construction rather than by specification.
   let released = false;
   return () => {
     if (released) return;
@@ -506,45 +317,17 @@ export function observeSize<T extends Element>(
 }
 
 /**
- * `focusedChain(editor)` — the module's ONE spelling of the focus command, and
- * the seam that makes the focus policy greppable.
- *
- * tiptap's `focus` command defaults to `scrollIntoView: true`, so a bare
- * `chain().focus()` scrolls the caret back into view. That is right for a command
- * the user just asked for and wrong for a reclaim: `focusEditor` is the single
- * site that passes `false`, on the policy this module states at length — that
- * returning the caret is not the same request as showing the user where it is.
- *
- * **A policy stated once and spelled out at every call site is not a policy:**
- * exactly one of them said `false`, and no reader can tell which was the
- * intentional scroll and which are the default nobody thought about.
- * `focusedChain(editor, false)` is the reclaim and `focusedChain(editor)` is the
- * command, so the difference is an argument at the call site rather than a
- * comment somebody has to go and find.
- *
- * Returns tiptap's chain, so the rest of the command sequence composes as it
- * always did; the focus command's options are the only thing no longer
- * implicit. See docs/details/editor-focus.md §The three focus policies.
+ * The focus command, and the one place that says whether it scrolls: a command the user asked for
+ * shows them the caret, and handing the caret back (`false`) does not. See
+ * docs/details/editor-focus.md §The three focus policies.
  */
 export function focusedChain(editor: Editor, scrollIntoView = true): ReturnType<Editor["chain"]> {
   return editor.chain().focus(undefined, { scrollIntoView });
 }
 
 /**
- * `focusedChainIfFocused(editor)` — the module's THIRD focus policy, beside the
- * two above: it differs about whether to take focus AT ALL. An upload that
- * finishes after the user has clicked away must not yank the caret back into the
- * document they left. So the chain is focused only when the editor still holds
- * focus, and returned unfocused otherwise.
- *
- * **A third policy written inline is invisible to a fence that greps for the
- * first two:** `editor.isFocused !== false ? chain.focus() : chain`, hand-written
- * against a local `chain`, reads as nothing to `focusedChain`. Modelling it as a
- * NAMED policy is the only repair.
- *
- * The `!== false` is deliberate and is `upload.ts`'s: a test double with no
- * `isFocused` must be treated as focused, so the default (`true`) is the side
- * that preserves the SHIPPED behaviour. See docs/details/editor-focus.md.
+ * A chain that focuses only an editor that still has the focus: an upload that finishes late must
+ * not pull the user back. A double without `isFocused` counts as focused.
  */
 export function focusedChainIfFocused(editor: Editor): ReturnType<Editor["chain"]> {
   if (editor.isFocused === false) return editor.chain();
@@ -552,21 +335,8 @@ export function focusedChainIfFocused(editor: Editor): ReturnType<Editor["chain"
 }
 
 /**
- * Point `trigger`'s `aria-controls` at `id`, and hand back the release.
- *
- * The pair every popup trigger in the module needs, in one home, because four
- * sites across three files each wrote the same two lines and the RELEASE half
- * is the one that carries the rule: it is ownership-checked, so it only
- * removes the token when this surface is still the one holding it. Without the
- * check, a surface tearing down asynchronously strips the value its
- * replacement just wrote — and in the table handles that strands the row
- * handle's token forever, pointing at an id no longer in the DOM (clicking the
- * row handle and then the column handle never closes the bubble in between).
- *
- * A no-op (returning a no-op) for a missing trigger or id, so callers do not
- * each re-derive the two guards. Detached elements make `getAttribute` throw in
- * some engines, so both directions are guarded; a trigger that detached is
- * unwireable anyway.
+ * Point `trigger`'s `aria-controls` at `id`; returns the release, which removes the value only
+ * while it is still this one: the surface that replaced this one may have written its own.
  */
 export function setAriaControls(
   trigger: HTMLElement | null | undefined,
@@ -589,12 +359,10 @@ export function setAriaControls(
   return release;
 }
 
-/** Per-instance dark theme for body-portalled surfaces (slash popup,
- * code-language menu): they mount on `document.body`, outside the
- * `.tiptap-wrap[data-theme='dark']` subtree, so copy the attribute onto
- * the portal itself (tokens.css themes `.sc-pop[data-theme='dark']` /
- * `.code-lang-menu[data-theme='dark']` directly). `html.dark` needs no
- * copy (ancestor selector covers it). No-op on the server. */
+/**
+ * Copy the editor's dark theme onto a surface that is mounted on the body, outside
+ * `.tiptap-wrap[data-theme='dark']`. `html.dark` covers itself.
+ */
 export function syncPortalTheme(
   sourceEl: Element | null | undefined,
   portalEl: HTMLElement | null | undefined,
@@ -610,12 +378,7 @@ export function syncPortalTheme(
   }
 }
 
-/** The document's end position, or `undefined` when it cannot be read — the
- * upper bound a resolved `pos` is checked against before it is handed to
- * `setTextSelection`/`setNodeSelection`. One home for the read AND for its
- * `as { content?: { size?: number } }` hole, since a minimal editor double in a
- * test has no `doc.content` — and each select helper below spelling its own copy
- * of the read is three chances to leave one behind. */
+/** The end of the document, or `undefined` when it cannot be read. */
 function docSize(editor: Editor): number | undefined {
   try {
     const size = (editor.state.doc as { content?: { size?: number } }).content?.size;
@@ -628,25 +391,14 @@ function docSize(editor: Editor): number | undefined {
   }
 }
 
-/**
- * "Is `pos` inside the document?", as one predicate.
- *
- * `undefined` is `true` and that is the point, not an oversight: `docSize`
- * returns `undefined` when it cannot read a bound (a test double, an editor
- * mid-teardown), and every caller has always treated that as "no check" rather
- * than "refuse". Spelling the expression at each site lets each site
- * re-decide that, and they agree only by hand.
- */
+/** Is `pos` inside the document? An unknown size is no reason to refuse. */
 function positionInDoc(size: number | undefined, pos: number): boolean {
   return size === undefined || (pos >= 0 && pos <= size);
 }
 
 /**
- * `pos`, moved into the first text block after it when it sits between blocks.
- *
- * `posAtDOM` of a table cell is the spot BEFORE the cell's paragraph, which is no place for a
- * text cursor, and ProseMirror warns about one there. A cell may start with a list or an image, hence the search. A position already in text, as a
- * link's is, stays.
+ * `pos`, or the first text position after it. `posAtDOM` of a table cell is BEFORE its paragraph,
+ * where a text cursor cannot stand.
  */
 function textPosition(editor: Editor, pos: number): number {
   // Optional for the reason `docSize` gives: a test double may have no document.
@@ -663,12 +415,8 @@ function textPosition(editor: Editor, pos: number): number {
 }
 
 export const selectElement = (editor: Editor, el: HTMLElement, warn = true): boolean => {
-  // The bubble's anchor can detach between open and click (scroll-away,
-  // re-render): `posAtDOM` throws on detached nodes, so a stale anchor is a
-  // no-op rather than a crash (DEV-warned so a broken anchor is findable).
-  // `warn: false` for callers where a detached anchor is a NORMAL outcome
-  // (`table-handles`' `focusCellAt`, where the band was just deleted) and
-  // the warning would be noise.
+  // The anchor can detach between the bubble opening and the click. `warn: false` for a caller that
+  // expects it.
   const pos = posOfElement(editor, el);
   if (pos === null) {
     if (warn) reportDegradation("context-menu anchor detached — action skipped.");
@@ -684,16 +432,8 @@ export const selectElement = (editor: Editor, el: HTMLElement, warn = true): boo
 };
 
 /**
- * Select the image at `el`, or `false`.
- *
- * The twin of `selectElement` above, and it carries the same `warn` flag for
- * the same reason: `context-menu.svelte.ts` returns `false` on this function's
- * answer with no breadcrumb of its own, so a detached image anchor was a dead
- * click with nothing anywhere.
- *
- * The bounds check is `positionInDoc` below rather than a re-typed
- * expression: same expression, same `undefined`-means-no-check semantics, two
- * functions, only the name differs. See docs/details/editor-focus.md.
+ * Select the image at `el`. A leaf node reports its position one step after its start, hence the
+ * second try.
  */
 export const selectImageElement = (
   editor: Editor,
@@ -723,15 +463,9 @@ export const selectImageElement = (
   }
 };
 
-// Deletes the image node at `el`. Named for what it does to the document —
-// the caret is placed on the node first (leaf nodes report their position one
-// step after their start, hence the +1 retry), then the selection is removed.
-// Returns whether a node was deleted — stale anchors no-op.
+// Delete the image at `el`. Returns whether one was deleted.
 export const deleteImageAtElement = (editor: Editor, el: HTMLElement): boolean => {
-  // `warn: false` so ONE fault produces ONE line: the default logs "context-menu
-  // image anchor detached" and this site added a second, vaguer line for the
-  // same event. The `warn` flag exists precisely because this caller wanted
-  // its own wording; the specific one is the better of the two.
+  // `warn: false`: one fault, one line.
   if (!selectImageElement(editor, el, false)) {
     reportDegradation("image anchor unavailable — action skipped.");
     return false;
@@ -739,12 +473,6 @@ export const deleteImageAtElement = (editor: Editor, el: HTMLElement): boolean =
   try {
     return editor.chain().deleteSelection().run() !== false;
   } catch (error) {
-    // The delete THREW after the selection was placed. Named cause: a command
-    // chain can fault on a schema or mark problem, which DEGRADES-SILENTLY-
-    // AND-FOREVER — the node stays selected, nothing is deleted, and the user
-    // has no breadcrumb. A torn-down editor between the select and the delete
-    // is the other cause, cannot be told apart here, and logging for it is the
-    // cheaper mistake.
     reportDegradation("image deletion failed.", error);
     return false;
   }

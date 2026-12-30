@@ -24,31 +24,16 @@
 		grid: TableGridState;
 	} = $props();
 
-	// TWO cursors, and neither is the live-region announcement: the cell's own
-	// `aria-label` carries that — see the module block. `roving` is focus-only,
-	// written from `onfocus`; `tableGrid.hover` is a replace-only pointer preview.
-	// The template reads `tableGrid.hover` for the preview and for the tab stop's
-	// base value only.
-	//
-	// `$state.raw`, not `$state`: a plain object literal that is REPLACED
-	// wholesale and never mutated, and this panel renders 100 cells. `raw` keeps
-	// the two cursor objects out of a deep proxy; the cell count is handled
-	// below (the template reads the store through two per-ROW `{const}`s
-	// instead of once per cell).
+	// The cell the keyboard is on. The pointer's preview is `tableGrid.hover`, and neither is
+	// announced: each cell has its own label.
 	let roving = $state.raw<{ rows: number; cols: number } | null>(null);
 
-	/** The tab stop as ONE flat cell index: each cell compares two numbers rather
-	 * than re-deriving a cursor. `roving` wins over the hover; a hover seeds the
-	 * stop only before a cell has focus. `0` is the initial value (and the
-	 * keyboard-open target). */
+	/** The tab stop as one number. A focused cell wins over a hovered one. */
 	const activeCellIndex = $derived.by(() => {
 		const cursor = roving ?? grid.hover;
 		return cursor ? (cursor.rows - 1) * TABLE_GRID_SIZE + (cursor.cols - 1) : 0;
 	});
-	// The tab stop as a coordinate PAIR, derived once per change rather than
-	// twice per ROW: the ten row blocks below compare these against plain
-	// numbers, so a pointer move re-reads one signal and does one division
-	// instead of ten of each.
+	// Once per change rather than once per row.
 	const activeRow = $derived(Math.floor(activeCellIndex / TABLE_GRID_SIZE));
 	const activeCol = $derived(activeCellIndex % TABLE_GRID_SIZE);
 
@@ -61,15 +46,9 @@
 	/** Read live, because a hybrid device can gain or lose its fine pointer. */
 	const finePointer = new MediaQuery('(hover: hover) and (pointer: fine)', true);
 
-	/**
-	 * The cell the region has ANNOUNCED — a memo of what has been spoken, not a
-	 * third cursor: pointer-only, compared in `announceHover` so a sentence is
-	 * never repeated, cleared where what was said stops being true.
-	 */
+	/** What the region last said, so that nothing is said twice. */
 	let spokenHover = $state.raw<{ rows: number; cols: number } | null>(null);
-	/** The sentence is DERIVED from that cell, so a `labels` swap re-renders it:
-	 * a stored string kept the previous language while every `aria-label` above had
-	 * already moved. */
+	/** Derived, so that it follows a change of language. */
 	const hoverMessage = $derived(
 		spokenHover && finePointer.current ? cellLabels[spokenHover.rows - 1]![spokenHover.cols - 1]! : ''
 	);
@@ -90,27 +69,9 @@
 	}
 
 	/**
-	 * The three cell handlers, HOISTED and reading `data-row`/`data-col`.
-	 *
-	 * `mouseenter` is **not** in Svelte 5's `DELEGATED_EVENTS` (it is excluded
-	 * alongside `mouseleave`), so it is a real listener rather than a delegated
-	 * one.
-	 *
-	 * Hoisting is for the READER, not for the render: Svelte attaches a handler
-	 * once, when the cell is created, and calls the current function at dispatch
-	 * (`$.event`/`$.delegated` sit outside any render effect), so an inline arrow
-	 * per cell would not have re-bound or re-run anything on a pointer move. What
-	 * made these three worth naming is their docstrings and the shared
-	 * `data-row`/`data-col` read in `cellCoords`.
-	 *
-	 * The cell's coordinates are already on the element as `data-row`/`data-col`
-	 * for the CSS grid's own hit-testing, so reading them back is not a new
-	 * channel — it is the one already in the DOM.
+	 * The cell an event came from. `null`, not a default, when it cannot be read: a guess would
+	 * insert the wrong table.
 	 */
-	/** The cell an event came from, or `null` when its coordinates are unusable.
-	 * `null` rather than a `1,1` fallback: a missing `data-row`/`data-col` is
-	 * markup drift, and defaulting it would produce a silently wrong insert or tab
-	 * stop. `clampCell` owns "a bad number becomes 1". */
 	function cellCoords(e: Event): { rows: number; cols: number } | null {
 		const el = (e.currentTarget ?? e.target) as HTMLElement | null;
 		const rows = Number(el?.dataset.row);
@@ -138,10 +99,7 @@
 		announceHover(rows, cols);
 	}
 
-	/** The pointer left the GRID, so both pointer-owned pieces of state go with
-	 * it: the region's sentence (a re-entry to the same cell writes an equal
-	 * string the compare would drop) and the lit cells / strip / roving stop.
-	 * `mouseleave` does not bubble, so this is exit from the grid only. */
+	/** Only leaving the GRID clears the preview, because `mouseleave` does not bubble. */
 	function onGridLeave() {
 		clearHoverMessage();
 		grid.clearHover();
@@ -172,41 +130,18 @@
 	}
 
 	/**
-	 * The TYPED alternative the grid does not give: two fields and a button.
-	 *
-	 * The grid is a pointer/arrow affordance — every cell is a real button, so
-	 * choosing 9×3 from the keyboard is up to six arrow presses with the full
-	 * "Insert 4 by 3 table" sentence spoken at each stop. These fields make the
-	 * same choice two tabs and a number. Both paths end at
-	 * `insertTableFromGrid`'s cursor argument, so the clamp, the command, the
-	 * close and the preview reset stay ONE path rather than a second insert.
-	 *
-	 * `null` is the EMPTY field, not `undefined`: `bind:value` on an
-	 * `<input type="number">` yields `null` for an empty value, and typing it as
-	 * `number | undefined` made the declared type disagree with the runtime one
-	 * (the clamp only happened to handle both).
+	 * The size as numbers: 9 × 3 takes six arrow presses in the grid. Both ways end in
+	 * `insertTableFromGrid`. `null` is what Svelte gives for an empty number field.
 	 */
 	// 3×3 while the GRID's cursor starts at 1×1 (keyboard ENTRY begins there;
 	// these fields are a size to INSERT). The clamp below must not differ.
 	type SizeField = 'rows' | 'cols';
 	let typed = $state<Record<SizeField, number | null>>({ rows: 3, cols: 3 });
 
-	/**
-	 * The store's clamp, with the FIELD's coercion in front of it.
-	 *
-	 * `Number(null)` is 0 and `Number(undefined)` is NaN, and `clampCell` answers
-	 * `1` for both — a field's empty value is a size of 1, not an error. This used
-	 * to be a second implementation of the same 1..`TABLE_GRID_SIZE` clamp, which
-	 * is the shape that drifts: the cursor and the typed form must not disagree
-	 * about what a usable size is.
-	 */
+	/** An empty field is 1. */
 	const clampSize = (value: number | null): number => clampCell(Number(value));
 
-	/**
-	 * What the button inserts, and what its LABEL says — one value for both. A
-	 * button that names its own size cannot contradict the strip above the grid:
-	 * the strip describes the grid, this describes the form.
-	 */
+	/** For the button's label and for what it inserts. */
 	const typedSize = $derived({ rows: clampSize(typed.rows), cols: clampSize(typed.cols) });
 
 	/** Normalize one field IN PLACE: the form is `novalidate`, so the clamp has to
@@ -221,17 +156,7 @@
 		announceInsert(grid.insertTableFromGrid(typedSize));
 	}
 
-	// Autofocus 1×1 on a KEYBOARD open so keyboard users can arrow immediately
-	// (roving tabindex takes it from there) — the shared conditional contract
-	// via focusPanelOnOpen: a mouse open keeps focus on the trigger. Stated as
-	// "on open" would read as an unconditional promise the helper does not
-	// keep.
-	//
-	// It is `PanelShell`'s `focusSelector` now, and the `onMount` it replaces is
-	// the reason this component could not behave like its two siblings: an
-	// `onMount` cannot re-run, so this panel — the one whose slot swap keeps the
-	// element mounted — is the odd one out by mechanism rather than by policy.
-	// No `focusKey` here, because the grid has no contents identity to swap.
+	// The first cell, for a panel opened from the keyboard.
 	const FOCUS_SELECTOR = gridCellSelector(1, 1);
 </script>
 
@@ -271,46 +196,24 @@
 		aria-label={names.tableSize}
 		onmouseleave={onGridLeave}
 		onfocusoutcapture={(e) => {
-			// `roving` is focus-ONLY (the two-cursor rule), so it needs an
-			// `onblur` counterpart or it outlives focus. Without this, arrowing to
-			// 3×3 and then clicking the label strip would leave the visible
-			// highlight and the "Insert N × M" label on 7×1 while the roving
-			// `tabindex="0"` stayed on 3×3 — so Shift+Tab re-enters the grid on a
-			// cell nothing points at. Capture phase so intra-grid moves (which
-			// also fire `blur` on the cell being left) do not clear it.
-			//
-			// `asNode`, not a cast: `relatedTarget` is not guaranteed to BE a node
-			// (a focus lost to another browsing context arrives as a `Window`), and
-			// `contains` on anything that is not one THROWS out of the handler,
-			// leaving `roving` set with the grid blurred — the exact state this
-			// guard exists to prevent. `asNode` answers `null` for it, and for a
-			// node from another realm, which is the read every other focus site in
-			// the module makes. See `menu-dom.ts`.
+			// Cleared when the focus leaves the grid, or the tab stop would stay on a cell nothing
+			// points at. Captured, because a move between two cells blurs one too. `asNode`: a lost
+			// focus can report a window, and `contains` would throw.
 			const next = asNode(e.relatedTarget);
 			const grid = asNode(e.currentTarget);
 			// The shadow-root half: a delegated focusout retargets `relatedTarget`.
 			if (next && (grid?.contains(next) || isContainingShadowHost(next, grid))) return;
 			roving = null;
-			// The announcement goes with the keyboard cursor: it describes a cell
-			// the keyboard has left, and a pointer re-entry to that same cell would
-			// be dropped by `announceHover`'s compare. `grid.clearHover()` is
-			// deliberately NOT called — the pointer may still be over the grid, and
-			// its preview is then still true.
+			// Not the preview, since the pointer may still be over the grid.
 			clearHoverMessage();
 		}}
 	>
 		{#each TABLE_GRID_CELLS as r (r)}
 			{const rowLabels = $derived(cellLabels[r]!)}
-			<!-- The two per-ROW reads of the preview. Hoisting them is the whole
-			     difference between ~30 raw-signal reads per pointer move and ~600:
-			     the cells below compare against these plain numbers, so only the
-			     ten row blocks re-read `tableHover`. -->
+			<!-- Read once per ROW: a cell comparing for itself would cost 600 reads per move. -->
 			{const rowInPreview = $derived(grid.hover !== null && r < grid.hover.rows)}
 			{const previewCols = $derived(grid.hover?.cols ?? 0)}
-			<!-- Plain layout row (not role="row"): the cells are buttons, not
-			     gridcells — a gridcell role on a <button> hides its button
-			     semantics from AT, and display:contents rows (needed for the
-			     flat 10-column CSS grid) are dropped from some AT trees. -->
+			<!-- No `role="row"`: the cells are buttons, and a grid's roles would hide that. -->
 			<div class="ed-tgrid-row">
 				{#each TABLE_GRID_CELLS as c (c)}
 					{const rows = $derived(r + 1)}
@@ -333,20 +236,9 @@
 	<div class="ed-tgrid-label" aria-hidden="true">
 		{previewText}
 	</div>
-	<!-- A FORM, so Enter in either field submits on its own. The wrapper's
-	     `onkeydown` defers to fields (`grid.keys`), which is what keeps an
-	     arrow inside a number input moving the caret instead of the grid cursor.
-
-     `stopPropagation` for the same reason `FormShell` states: the editor is
-     rendered inside the host's own `<form>`, so a nested form's submit
-     bubbles into the host's handler. See docs/details/editor-shell.md §"The
-     form boundary".
-
-     `novalidate` because the CLAMP is this form's answer, not the browser's: a
-     native `rangeOverflow` blocked the submit and popped a UA bubble on a custom
-     floating panel, so pressing Insert with 25 in the field did nothing while the
-     button's own label said "Insert 10 × 10". The `min`/`max` attributes stay
-     as an affordance (spinners, AT range); `clampTyped` is what makes them true. -->
+	<!-- A FORM, so that Enter submits. It stops the event, because the editor may sit in the host's
+	     own form: see docs/details/editor-shell.md §"The form boundary". `novalidate`, because a
+	     number that is too large is reduced and not refused. -->
 	<form
 		class="ed-tsize"
 		role="group"
@@ -366,18 +258,7 @@
 			{names.tableInsert(typedSize.rows, typedSize.cols)}
 		</Button>
 	</form>
-	<!-- The pointer-only announcement, sibling of the label strip and always
-	     mounted. `aria-live="polite"` + `aria-atomic` because the whole string is
-	     the fact — a reader that announced only the changed word would say "4 by
-	     4" with no subject, which is worse than saying nothing.
-
-	     SIBLING of `.ed-tgrid` rather than a child: the grid is `role="group"`
-	     and a live region inside it would be announced as part of the group on
-	     every traversal, not only on change.
-
-	     `aria-hidden` is NOT used — that is the visible label strip's job, and
-	     this one is the accessible copy. The visible strip carries the same
-	     sentence for the same pointer, so the two agree by construction: both
-	     read the same hover, and this one adds nothing of its own. -->
+	<!-- For the pointer, outside the grid's group so that it is read only when it changes. It says
+	     what the strip above shows. -->
 	<LiveRegion message={hoverMessage} />
 </PanelShell>

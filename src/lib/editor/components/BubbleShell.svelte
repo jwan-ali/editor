@@ -1,10 +1,7 @@
 <script lang="ts">
 	/**
-	 * The floating-bubble CONTAINER, shared by the two surfaces that paint one:
-	 * `ContextBubble` (the selection / link / image bubble) and `TableHandles` (the
-	 * table action bubble). One element, one keyboard contract, one focus latch.
-	 *
-	 * The POSITION MATH and the BODY stay with the caller: neither is shared.
+	 * The frame of a bubble: its element, keys and focus. For the text bubble and the table
+	 * bubbles, which place it and fill it.
 	 */
 	import type { Snippet } from 'svelte';
 	import {
@@ -22,12 +19,7 @@
 		element = $bindable<HTMLElement | null>(null),
 		/** Extra classes alongside `ed-bubble`. */
 		extraClass = '',
-		/**
-		 * The table bubble needs an `id` for `aria-controls` on its trigger; the
-		 * selection bubble has no trigger relationship to express. Optional because
-		 * "one surface has it and one does not" is the real shape here, not an
-		 * oversight to be tidied away.
-		 */
+		/** For the `aria-controls` of a trigger; the text bubble has none. */
 		id,
 		/** `-1` for a surface that is focusable only programmatically. */
 		tabindex = undefined as number | undefined,
@@ -40,21 +32,12 @@
 		/** Hide until measured: the table bubble's first paint has no width to clamp against. */
 		unmeasured = false,
 		/**
-		 * `prevent` keeps editor focus when a control is pressed (the action rows);
-		 * `stop` only keeps the press off the module's WINDOW-level pointer gates
-		 * (the hover tracker's and `TableHandles`' own).
-		 *
-		 * Svelte delegates `pointerdown`, so `stop` acts at the framework's root listener: the press
-		 * still reaches `document.body`, and not `document` or `window`, which is where both gates
-		 * are. `BubbleShell.dom.test.ts` pins that boundary.
+		 * `prevent` keeps the focus in the text when a button is pressed. `stop` only keeps the
+		 * press from the listeners on the document and the window. `BubbleShell.dom.test.ts` pins
+		 * how far it gets.
 		 */
 		pointer = 'prevent' as 'prevent' | 'stop',
-		/**
-		 * The focus latch, BOTH halves as callbacks.
-		 *
-		 * This component only ever WROTE the latch, so a callback is what it
-		 * wanted: the caller keeps the state and the two functions it owns.
-		 */
+		/** The focus went into the bubble, and out of it. The state is the caller's. */
 		onfocus,
 		onfocusout,
 		/** Passed straight to `handleBubbleKeys`. */
@@ -78,28 +61,11 @@
 		children?: Snippet;
 	} = $props();
 
-	/**
-	 * `'horizontal'` for an action row, `undefined` for a `dialog` — which has
-	 * no orientation. DERIVED from `role` rather than passed: the two are one
-	 * fact, and as two props a caller could state `role="dialog"` with
-	 * `orientation="horizontal"`, which is a false claim about the widget that
-	 * no test of the real call sites would ever catch. The axis the surface
-	 * CONSUMES is derived from the same value, so markup and handler cannot
-	 * disagree either.
-	 */
+	/** From `role`, so that the two cannot contradict each other. */
 	const orientation = $derived(role === 'dialog' ? undefined : 'horizontal');
 
 	/**
-	 * The roving axis, DERIVED from the same `orientation` the markup renders.
-	 *
-	 * `docs/details/editor-keyboard.md`'s rule is that the axis a surface consumes
-	 * is the axis it declares, and both halves live in different files — so nothing
-	 * in a single-file fence can assert the pair. Deriving is what closes it: with
-	 * `orientation` as the only input, a bubble cannot declare `horizontal` and
-	 * consume all four arrows.
-	 *
-	 * `undefined` orientation is the FORM surface (`role="dialog"`), where the row
-	 * wraps and the buttons genuinely stack, so all four arrows are its own.
+	 * What the arrows do, from the same `orientation`. A form's buttons wrap, so it takes all four.
 	 */
 	const roveArrows = $derived<BubbleKeysOptions['arrows']>(
 		orientation === undefined ? 'both' : 'horizontal'
@@ -132,17 +98,8 @@
 	}
 </script>
 
-<!-- `aria-hidden` + `inert` rather than `visibility` alone: `inert` is what
-     actually removes the controls from the focus order and the a11y tree, and
-     `aria-hidden` alone does not stop a Tab from landing on a child.
-
-     The `a11y_no_noninteractive_tabindex` ignore is a FALSE POSITIVE: the value
-     is always `-1` (the table bubble's only case), which is what makes a floating
-     container programmatically focusable without adding a tab stop. Svelte's rule
-     fires because `{tabindex}` is an expression and it cannot see the value, so
-     it assumes "nonnegative". Suppressing it here rather than dropping the
-     attribute, because the attribute is the behaviour: `closeBubble`'s reclaim
-     and the roving focus both address this element directly. -->
+<!-- `inert` while it is not measured, so that Tab cannot reach it. The ignored warning is wrong:
+     `tabindex` is only ever `-1`. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
 	bind:this={element}
@@ -163,16 +120,7 @@
 	inert={unmeasured ? true : undefined}
 	{@attach fadeOnClose}
 	onpointerdown={(e) => {
-		// Buttons preventDefault to keep editor focus; links/inputs keep
-		// native behaviour (drag, selection, AT focus).
-		//
-		// The editable half is NOT `isTypingTarget`: it uses the SHARED selector
-		// list (`roving.ts`) rather than a bare `[contenteditable]`, which would
-		// also match `[contenteditable="false"]` and any flavor the list does not
-		// know about. Being too WIDE here only means one more press keeps its
-		// native behaviour, so there is no failure either way — but the list is
-		// single-sourced, and `roving.dom.test.ts` derives its allowance from these very
-		// lists, so hand-restating the field half inline is how it drifts.
+		// A button must not take the focus from the text. A link or a field keeps what it does.
 		if (pointer === 'stop') {
 			e.stopPropagation();
 			return;

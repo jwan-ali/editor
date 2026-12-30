@@ -39,9 +39,7 @@
 	import { useLabels } from '../labels-context';
 	const { names, messages } = useLabels();
 
-	// The bar's axis, named once so `toolbarKeys` and the container's
-	// `aria-orientation` below are visibly the same decision rather than two that
-	// happen to agree today.
+	// For the arrow keys and for `aria-orientation`.
 	const TOOLBAR_ARROWS = 'horizontal' as const;
 	let {
 		panel,
@@ -70,32 +68,14 @@
 	} = $props();
 
 	/**
-	 * A toolbar button's action, as a bare tiptap command.
-	 *
-	 * Four policies are welded into that one expression: `withEditor` (drops the
-	 * press before the editor mounts), its `{ mutating: true }` (refuses the
-	 * press on a non-editable document), `focusedChain` (the focus policy), and
-	 * `.run()` (the only place the chain is committed). Any of the four can be
-	 * dropped at one site and the button still compiles and fails silently, so
-	 * the set is stated once here rather than per call site — which is how the
-	 * readonly half was missing from all twenty-two commands at once, inert only
-	 * because the bar is not rendered in view mode.
-	 *
-	 * `cmd` takes the chain STEP rather than a finished closure, so a call site
-	 * cannot smuggle in its own `.run()`. See docs/details/editor-accessibility.md.
+	 * A toolbar button's action, given only the chain step: the mounted editor, the refusal of a
+	 * read-only document, the focus and `.run()` are all here, because a button that forgets one
+	 * fails without a word. See docs/details/editor-accessibility.md.
 	 */
 	type ToolbarChain = ReturnType<Editor['chain']>;
 	/**
-	 * The callback returns the chain, and the TYPE says so.
-	 *
-	 * With an `unknown` return the compiler accepted anything, and the `as
-	 * ToolbarChain` cast laundered it: a call site that returned a non-chain
-	 * (`cmd((c) => { c.toggleBold(); })`, or any command whose return type
-	 * changed) type-checked, passed `svelte-check` and `lint`, and then threw
-	 * `… .run is not a function` INSIDE the click handler — with no status row,
-	 * so the button silently did nothing and the only trace was a console line.
-	 * Typing the return removes the cast and makes a bad call site a compile
-	 * error.
+	 * Typed to return the chain, so that a step which does not is a compile error and no dead
+	 * button.
 	 */
 	function cmd(command: (chain: ToolbarChain) => ToolbarChain) {
 		return () => withEditor((editor) => command(focusedChain(editor)).run(), { mutating: true });
@@ -138,19 +118,10 @@
 	const deleteAction = cmd((c) => c.deleteSelection());
 	const clearMarksAction = cmd((c) => c.unsetAllMarks().clearNodes());
 
-	// The Image button's NAME is `'Image'` and stays that way while it uploads.
-	//
-	// A transient STATE is not the control's identity (voice control's "click
-	// Image" would stop matching), the state is already carried by `aria-busy` and
-	// the tip, and "the reason rides in the TIP, never in the name" is the rule.
+	// The tip only. The button's NAME stays `Image`, so that "click Image" keeps working.
 	const imageTip = $derived(imageUploading ? messages.uploadingImage : undefined);
 
-	// Shortcut text, formatted ONCE per platform state rather than per render.
-	// The toolbar re-renders on every caret tick, and a per-render `kbShortcut`
-	// call allocated three times over for a value that cannot change until the
-	// platform does. One `$derived` over THIS editor's `platformReady` flag is the
-	// whole memo; the formatter itself still answers the neutral (`Ctrl+…`) form
-	// for the pre-mount window, so a label is spelled in exactly one place.
+	// Formatted once: the toolbar renders on every caret move, and the platform does not change.
 	type ShortcutId = keyof typeof SHORTCUTS;
 	const shortcutText = $derived.by(() => {
 		// The only dependency, read explicitly: it flips once, at mount.
@@ -175,14 +146,6 @@
 		return id ? (shortcutText.aria[id] ?? null) : null;
 	}
 
-	/**
-	 * `toolButton`'s arguments as ONE named object rather than nine positional
-	 * parameters — see the snippet's header for the call site that motivated it.
-	 *
-	 * Defaulted fields are documented as such here, next to the type, so the
-	 * snippet below is destructuring only. A defaulted field is one the plain
-	 * commands used to spell as `active: false` at nine sites to prove it.
-	 */
 	type ToolButtonArgs = {
 		Icon: Component;
 		/** Replaces the glyph's own class. */
@@ -197,33 +160,17 @@
 		action: () => void;
 		shortcut?: ShortcutId;
 		toggle?: boolean;
-		/** The tip when it says more than the name — the Image button's upload
-		 * state. Omitted (not passed as `undefined`) everywhere else, so the tip
-		 * still defaults to the label in `IconToggle`. */
+		/** When it says more than the name. */
 		tip?: string;
 		/**
-		 * `aria-busy` on the disabled proxy, for a control that is disabled because
-		 * work is IN PROGRESS rather than because it is unavailable. The Image button
-		 * is the only one that sets it, and it is a parameter rather than something
-		 * `toolButton` infers: the proxy is the only element AT can see once the
-		 * inner button leaves the tab order, so a busy state announced on the inner
-		 * button describes an element nothing can reach.
+		 * Disabled because work is in progress. Announced on the proxy, the only element a screen
+		 * reader can reach then.
 		 */
 		busy?: boolean;
 	};
 
-	// APG toolbar contract: the bar is one Tab stop (`toolbarTabStop`) and arrows move
-	// among the buttons. Disabled actions are reached via their TipWrap proxy spans
-	// (ROVE_BUTTON_SELECTOR) so their tips stay discoverable.
-	// Home/End jump to first/last; other keys (Enter /
-	// Space activate natively) pass through.
-	//
-	// LEFT/RIGHT only, matching the `aria-orientation="horizontal"` the container
-	// declares: ArrowUp/ArrowDown must not move HORIZONTALLY, and consuming them
-	// would take page scrolling away from a keyboard user with focus in the bar.
-	// That matters here because the editor sits inside a tall scrollable card.
-	// The axis is not spelled here: `arrowAxis` is the one mapping, so the axis
-	// this consumes and the axis the container declares cannot drift apart.
+	// One tab stop for the whole bar, and the arrows inside it. LEFT and RIGHT only, as its
+	// orientation says: up and down scroll the page.
 	function toolbarKeys(e: KeyboardEvent) {
 		if (!ready || disabled) {
 			if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
@@ -232,11 +179,6 @@
 			}
 			return;
 		}
-		// `isRovingNavKey`, the shared key-set + modifier exemption from
-		// `roving.ts` — this file already delegates the roving math itself
-		// (`focusEdge` + `roveFocus`), and hand-rolling the key list next to
-		// that is how the two drift. An enumeration naming the arrows
-		// and both Home/End explicitly.
 		if (!isRovingNavKey(e)) return;
 		const root = e.currentTarget as HTMLElement | null;
 		if (!root) return;
@@ -252,80 +194,29 @@
 		// its own response.
 		if (dir === null) return;
 		e.preventDefault();
-		// `roveButtonsFromEvent`, which owns BOTH the item filter and the origin
-		// rule. Spelling the origin here —
-		// `(e.target as Element | null) ?? composedActiveElement()` — is
-		// byte-identical to `handleMenuKeys` in `roving.ts`, and a comment citing
-		// that file does not make them one. Two copies of the origin rule, and the
-		// comment described behaviour the operator did not have: at a shadow
-		// boundary `e.target` is the retargeted HOST (non-null), so the composed
-		// fallback never ran and every arrow press landed first/last instead of
-		// advancing. One call, one rule.
 		roveButtonsFromEvent(root, ROVE_BUTTON_SELECTOR, e, dir);
 	}
 
-	/**
-	 * Horizontal scroller: a keyboard-focused trigger can hide under overflow —
-	 * keep it in view without scrolling the page.
-	 *
-	 * A named function because the body carries the reason for its selector, and
-	 * because `toolbarKeys` above is the same shape — NOT for listener churn:
-	 * Svelte attaches a handler once, when the element is created, and calls the
-	 * current function at dispatch time, so an inline arrow here would not have
-	 * been re-wrapped on each caret tick.
-	 */
+	/** Bring a button that the keyboard reached into view: the bar scrolls sideways. */
 	function toolbarScrollFocusedIntoView(e: FocusEvent) {
-		// The imported selector, not a literal copy: a change to TipWrap's class
-		// or tabindex would otherwise keep the arrow roving working while the
-		// scroll-into-view silently stopped matching — the two halves of one
-		// contract drifting, which this file refuses to allow everywhere else (one
-		// `SHORTCUTS` row feeds both the kbd chip and `aria-keyshortcuts`).
-		//
-		// It must include the TipWrap disabled proxy
-		// (`span.ed-tbc[tabindex="0"]`), not just buttons: disabled
-		// Undo/Redo/Remove-image are exactly the controls that overflow, and they
-		// are the ones Tab lands on.
-		// COMPOSED: a delegated `focusin` sees the shadow HOST, so the trigger Tab
-		// had just reached was never found.
+		// Also a disabled button's proxy. Composed: from inside a shadow root the target is the
+		// HOST.
 		const target = composedElementFromEvent(e)?.closest?.(ROVE_BUTTON_SELECTOR);
 		if (!target || !element) return;
-		// Container scroll MATH, not `scrollIntoView`: that scrolls every scrollable
-		// ancestor, including the host page's viewport — forbidden for every
-		// floating surface (`placement.ts#scrollItemIntoContainer`). This is the
-		// horizontal form of the same three comparisons.
+		// Never `scrollIntoView`, which would scroll the page.
 		const box = element.getBoundingClientRect();
 		const rect = target.getBoundingClientRect();
 		if (rect.left < box.left) element.scrollLeft -= box.left - rect.left;
 		else if (rect.right > box.right)
-			// The `min` is the oversized-item rule: a trigger wider than the bar is
-			// aligned to the bar's LEFT (where the user reads from) rather than
-			// scrolled past its own start — the same choice `scrollItemIntoContainer`
-			// makes vertically.
+			// A button wider than the bar shows its start.
 			element.scrollLeft += Math.min(rect.right - box.right, rect.left - box.left);
 	}
 </script>
 
-<!--
-	NINE POSITIONAL PARAMETERS became one named object, for the same reason
-	`IconToggle` takes its class as a parameter: the Image button's call site was
-	`toolButton(undefined, imageLabel, false, imageUploading, pickImage, undefined,
-	false, imageUploading, imageIcon)` — two `undefined` placeholders to reach
-	slots 7 and 8, which are BOTH booleans sitting next to each other. Swapping
-	`toggle` and `busy` compiles, reads plausibly, and the failure is "the spinner
-	proxy stops mirroring its busy state" with nothing to catch it.
-
-	An object does not make that mistake impossible — a reader can still put
-	`toggle` where `busy` belongs — but it makes the INTENT legible at the call
-	site, and it is the only form where skipping an optional (`shortcut`) does not
-	mean writing `undefined` in its place.
--->
+<!-- One named object: two booleans side by side are easily swapped. -->
 {#snippet toolButton({
 	Icon,
 	label,
-	// Defaulted, not required: only a `toggle` or a trigger can BE active, and
-	// the plain commands said `active: false` at nine call sites to prove it.
-	// `disabled` is the same shape — the eight always-live commands spelled
-	// `disabled: false`, which is the default they wanted anyway.
 	active = false,
 	disabled = false,
 	reason = null,
@@ -333,21 +224,9 @@
 	shortcut,
 	toggle,
 	busy,
-	/** The tip when it says more than the name — the Image button's upload
-	 * state. Omitted (not passed as `undefined`) everywhere else, so the tip
-	 * still defaults to the label in `IconToggle`. */
 	tip,
 	iconClass
 }: ToolButtonArgs)}
-	<!-- `IconToggle`, not a hand-written `TipWrap` + button: the part a
-	     hand-written block re-spells is the MIRROR — `is-on` beside
-	     `aria-pressed`, written by hand at every site, which is the one thing
-	     that has to agree BY CONSTRUCTION. `IconToggle` is that one place now.
-
-	     `busy` is the Image button's `aria-busy` on the disabled PROXY — it is a
-	     `TipWrap` prop, so it forwards through `IconToggle` rather than becoming
-	     a tenth thing this component has to know about: it is the same proxy
-	     contract, one level down. -->
 	<IconToggle
 		class="ed-tbb"
 		{label}
@@ -377,10 +256,6 @@
 	{/each}
 {/snippet}
 
-<!-- Same reason as `toolButton`: an object, so the three ADJACENT optionals
-     (`extraClass`, `shortcut`, `accessibleLabel`) are named at the call site
-     rather than reached by position: positionally, reaching `shortcut` means spelling
-     an empty string, which is not obviously "no modifier class" at a glance. -->
 {#snippet toolDropdown({
 	name,
 	label,
@@ -406,32 +281,15 @@
 	shortcut?: ShortcutId;
 	accessibleLabel?: string;
 	/**
-	 * The `aria-haspopup` this trigger promises, which must be the role the panel
-	 * it opens actually renders. A PARAMETER rather than a name list inside: the
-	 * panel derives its own role from its DATA (see `menuPanelRole`), and a name
-	 * list here could not know an item count — so the two would agree only while
-	 * both catalogs are constants. Defaults to `dialog`, the role every
-	 * non-MenuPanel popup renders.
+	 * The role of the panel it opens. A parameter, because a list with no items is no menu
+	 * (`menuPanelRole`).
 	 */
 	haspopup?: 'dialog' | 'menu';
 })}
-	<!-- The "(active)" convention, ONCE. Three triggers appended it by hand
-	     (`Text color (active)`, `Highlight (active)`, `Link (active)`) while the
-	     two MenuPanel triggers instead name their CURRENT value (`Align text:
-	     center`) — so a fourth toggling trigger could miss it, and a translated
-	     label would have had to reproduce the suffix. A caller that needs the
-	     value-name form still passes `accessibleLabel` explicitly. -->
+	<!-- Says "(active)" for a trigger that toggles. One that shows a value names it instead, through
+	     `accessibleLabel`. -->
 	{const ariaLabel = $derived(accessibleLabel ?? (active ? messages.activeControl(label) : label))}
-	<!-- `PanelTrigger` owns the `triggerAttachment` / `aria-expanded` / `toggleMenu`
-	     quadruple and the `haspopup` promise; this snippet supplies the name, the
-	     class, the shortcut pair and the glyph. -->
-	<!-- Only blockType/align render role="menu" (MenuPanel); color/highlight
-	     (PalettePanel), link (LinkForm wrapper), find (FindPanel) and table
-	     (TableGrid root) all render role="dialog" — the table's inner grid is
-	     a group, but the popup root carrying the label is the dialog. Those two
-	     pass the default, and the two `MenuPanel` triggers below pass
-	     `menuPanelRole(<its own item count>)`, so the promise and the panel
-	     cannot disagree. -->
+	<!-- Only the two lists are menus; every other panel is a dialog, the default. -->
 	<PanelTrigger
 		{panel}
 		menuId={name}
@@ -447,19 +305,8 @@
 	</PanelTrigger>
 {/snippet}
 
-<!-- Inert until the editor mounts (see `ready`): every action routes
-     through withEditor, which is a silent no-op without an instance, so an
-     enabled-looking bar would swallow clicks. `inert` (not per-button
-     disabled) keeps this to one attribute and drops the bar from tab order
-     and the a11y tree while loading.
-
-     `aria-disabled` is the FALLBACK for the engines where `inert` is ignored
-     (it is a comparatively new attribute, and this module still supports older
-     webviews — see `pickImageFile`'s ceiling timer). There, the bar stayed
-     fully live: enabled-looking controls whose presses reached `withEditor` and
-     vanished. A disabled CONTAINER is the honest announcement: the stylesheet's
-     `.ed-tb[aria-disabled='true'] > *` rule sends POINTER presses to the bar, and
-     `toolbarKeys` swallows Enter/Space for the keyboard path `inert` cannot cover. -->
+<!-- Inert until the editor is there, because every action would do nothing. `aria-disabled` is for an
+     engine without `inert`: the stylesheet then stops the pointer, and `toolbarKeys` the keyboard. -->
 <div
 	bind:this={element}
 	class="ed-tb"

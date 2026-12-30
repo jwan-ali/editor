@@ -1,11 +1,5 @@
-// ---------------------------------------------------------------------------
-// Stored KB content → .docx, server-side (Word export only).
-//
-// This file reads the stored JSON, gates image sources and inlines local uploads;
-// `build-docx.ts` writes the Word document from that tree.
-//
-// See docs/details/editor-docx.md.
-// ---------------------------------------------------------------------------
+// Stored content to a Word file, on the server. This file reads the JSON, checks its images and
+// inlines the local ones; `build-docx.ts` writes the document. See docs/details/editor-docx.md.
 
 import type { JSONContent } from "@tiptap/core";
 import { readFile, stat } from "node:fs/promises";
@@ -55,21 +49,11 @@ async function inlineLocalExportImages(
   uploadPrefix: string,
   budget: ExportImageBudget,
 ): Promise<JSONContent> {
-  // **There is no depth cap in this function, and that is not an oversight.**
-  // The cap that DOES hold is the caller's, and it holds under the shared
-  // number rather than a second one: `sanitizeExportImages` is the outer walker
-  // and it runs first at depth 0, so the tree handed over is at most
-  // `MAX_CONTENT_WALK_DEPTH + 1` levels deep. That is why the `depth` parameter
-  // is gone — carrying a counter whose only use would be an unreachable
-  // comparison would be the second spelling of the same invariant. If a second
-  // caller ever appears, it inherits this bound by composing after
-  // `sanitizeExportImages`, and that is the requirement this records.
+  // No depth cap of its own: `sanitizeExportImages` runs first and cuts the tree. A second caller
+  // has to go through it too.
   const source = isRecord(node) ? node : emptyDoc();
   const attrs = isRecord(source.attrs) ? { ...source.attrs } : {};
-  // Did anything about THIS node change? Only nodes on the spine to a
-  // rewritten image need a fresh object — rebuilding the whole tree would
-  // double peak memory on a 10 MB document and await once per node for no
-  // reason.
+  // Only what leads to a changed image is copied; the document can be 10 MB.
   let changed = false;
   if (
     source.type === "image" &&
@@ -81,53 +65,24 @@ async function inlineLocalExportImages(
     if (!name) {
       attrs.src = "";
     } else {
-      // `undefined` means "not looked at yet"; `null` is a CACHED negative
-      // (missing, wrong magic bytes, or over the per-image cap). One `get`
-      // distinguishes the two by identity — the `has()` + `get()` pair it
-      // replaces could only ever agree.
+      // `undefined` is "not looked at", `null` is "looked at, and unusable".
       let cached = budget.cache.get(name);
       if (cached === undefined) {
-        // The probe budget, NOT `budget.count`. `count` counts EMBEDDED
-        // images, so it only advances on success: a document whose local
-        // uploads are all missing — exactly the "host rewires `uploadsDir`"
-        // case `uploads.ts` documents — advanced it zero times, and this
-        // guard degenerated to one sequential `open()` per distinct name.
-        // Against `MAX_PAGE_CONTENT_BYTES` that is ~125k syscalls for one
-        // export, and `cache` grew one entry per name besides.
-        //
-        // Past the cap the name is not cached at all: caching a negative we
-        // will never read is the unbounded half of the same bug, and a
-        // second reference to the name re-takes this branch and returns
-        // `null` without touching the disk.
+        // Counts ATTEMPTS: with a wrong `uploadsDir` every image is missing, and a count of
+        // successes would never stop. A name past the limit is not remembered either, or the cache
+        // would grow without one.
         if (budget.probes >= MAX_DOCX_IMAGES || budget.bytes >= MAX_DOCX_IMAGE_BYTES) {
           cached = null;
         } else {
           budget.probes++;
           try {
-            // `stat` BEFORE the read, for the same reason the probe
-            // budget above counts ATTEMPTS rather than embeddings (§19:
-            // when the property is "how much work did you do", count the
-            // work). `readFile` buffers the WHOLE file, so a size check
-            // after it means a multi-GB file in `static/uploads` — an
-            // operator-planted one, or one left over from before the
-            // upload endpoint capped writes — is fully resident before
-            // it can be rejected. It also gives the CACHE its bound,
-            // below.
+            // The size before the content, which would be read into memory whole.
             const path = resolve(uploadsDir, name);
             const { size } = await stat(path);
             if (size > MAX_IMAGE_BYTES) {
               cached = null;
             } else if (budget.cacheBytes + size > MAX_DOCX_IMAGE_BYTES) {
-              // The cache is bounded in BYTES, not only in entries.
-              // `budget.bytes` advances only when an image is
-              // EMBEDDED, so it cannot bound what the cache HOLDS:
-              // a document that references 100 distinct names embeds
-              // at most 50 MB of them while all 100 stayed resident as
-              // base64 — about 667 MB with the current constants, and
-              // reachable from ~3 KB of JSON. Past the cap the name is
-              // not cached, which is the "caching a negative we will
-              // never read is the unbounded half" rule above applied
-              // to the POSITIVE half.
+              // The cache has a limit in BYTES, because what it holds need not be embedded.
               cached = null;
             } else {
               const bytes = await readFile(path);
@@ -142,9 +97,7 @@ async function inlineLocalExportImages(
               if (cached) budget.cacheBytes += cached.bytes;
             }
           } catch {
-            // `stat`/`readFile` failing — a missing upload, a permission
-            // error, or a directory in place of a file. The image is
-            // dropped and the export continues.
+            // Missing or unreadable: the image is left out.
             cached = null;
           }
           budget.cache.set(name, cached);
@@ -185,16 +138,8 @@ async function inlineLocalExportImages(
 }
 
 /**
- * The walk-depth cap, shared with `safe-content.ts` (and so with the markdown
- * importer and the KB save validator). Single-sourced rather than redeclared so
- * the number cannot drift, even though the policies differ: these walkers
- * truncate so a pathological document renders instead of vanishing.
- *
- * Past the cap this returns TRUE — returning `false` is the whole bug, because
- * `safeParseContent` turns that into `emptyDoc()` and the truncation arms could
- * never run for the one case they exist for. The structural lines are the
- * SHARED shape check and this function CALLS `isContentShape`. See
- * docs/details/editor-docx.md.
+ * Can this tree be exported? One that nests too deep counts as fine and is cut later: `false` would
+ * export an empty document in its place. See docs/details/editor-docx.md.
  */
 function isContentNode(value: unknown, depth = 0): value is JSONContent {
   if (depth > MAX_CONTENT_WALK_DEPTH) return true;
@@ -212,9 +157,7 @@ export function sanitizeExportImages(
   if (source.type === "image" && typeof attrs.src === "string") {
     const src = attrs.src.trim();
     attrs.src = src;
-    // Local uploads (embedded below) or an inert `data:` image. Narrower
-    // than the render gate on purpose: a remote src is not fetched, it is
-    // dropped, because this exporter can only inline bytes it can read.
+    // An upload of ours or inline data. Anything remote is left out: nothing is fetched here.
     if (!(src.startsWith(uploadPrefix) || SAFE_DATA_IMAGE_RE.test(src))) attrs.src = "";
   }
   if (depth > MAX_CONTENT_WALK_DEPTH) {
@@ -235,8 +178,8 @@ export function sanitizeExportImages(
 }
 
 /**
- * The stored string as a tree, or a throw: a `.docx` made from something that could not be
- * read would be blank and look like a successful export. `''` is the blank document.
+ * The stored string as a tree. It throws for one that cannot be read: a blank Word file would look
+ * like a success. `''` is the empty document.
  */
 function parseContent(content: string): JSONContent {
   if (!content) return emptyDoc();
@@ -253,42 +196,23 @@ function parseContent(content: string): JSONContent {
 }
 
 /**
- * Convert stored KB content (ProseMirror JSON, '' for empty) to a .docx
- * buffer. `title` becomes the document's core-properties title (truncated —
- * core-properties carries no length limit, but an uncapped heading would
- * bloat every export). Cap shared with the import path (`WORD_TITLE_MAX`,
- * counted in UNICODE CODE POINTS — `Array.from(title).slice(0, max)`, as
- * `truncateWordTitle` in `convert.ts` documents. It is not UTF-16 length, and
- * the two disagree for any astral-plane title (an emoji in a heading is not
- * exotic), so a host budgeting a filename from the cap would be off by one
- * unit per surrogate pair).
+ * Convert stored content (JSON, `''` for empty) to a .docx file. `title` goes into its properties,
+ * cut at `WORD_TITLE_MAX` code points.
  *
- * `uploadsDir` and `uploadsBase` default to the WebLARS mounts and must be the
- * pair the IMPORTER was given. A local `src` is matched against
- * `${uploadsBase}/` to decide what this function can open, so a mismatched base
- * yields a valid, 200-OK `.docx` with every image blanked and nothing thrown.
+ * `uploadsDir` and `uploadsBase` must be the pair the IMPORT was given. With another base every
+ * image is left out, and nothing says so.
  */
-// Exported for `convert.test.ts`, which cross-checks it against the IMPORT
-// caps (the export ceiling must exceed the import HTML ceiling). `server/` has
-// no barrel by design, so no host reaches it — see
-// the budget-block note in `convert.ts`.
+// Exported for `convert.test.ts`, which compares it with the import's limits.
 export const MAX_DOCX_EXPORT_BYTES = 100 * 1024 * 1024;
 
 type CachedExportImage = { src: string; bytes: number };
 
 type ExportImageBudget = {
-  /** Resolved or known-unavailable, keyed by upload name. Bounded TWICE — by
-   * `MAX_DOCX_IMAGES` entries and by `MAX_DOCX_IMAGE_BYTES` of resident bytes.
-   * The entry bound alone is not a bound: the values are base64 strings, so
-   * 100 of them at the per-image ceiling is several times the export's own
-   * byte budget, held for the whole export. `cacheBytes` is the second half,
-   * because `bytes` counts only what was EMBEDDED. */
+  /** By upload name, limited in entries and in bytes. */
   cache: Map<string, CachedExportImage | null>;
   /** Bytes of base64 held by `cache`, charged when an entry is added. */
   cacheBytes: number;
-  /** Distinct names READ from disk this export. Advances on ATTEMPT, which is
-   * what bounds the I/O; `count` below advances on SUCCESS, which is what
-   * bounds the embedded bytes. Two counters because those are two questions. */
+  /** Files tried, which limits the reads. `count` is what was embedded. */
   probes: number;
   count: number;
   bytes: number;
@@ -300,9 +224,8 @@ export async function pageContentToDocx(
   uploadsDir = DEFAULT_UPLOADS_DIR,
   uploadsBase = DEFAULT_UPLOADS_BASE,
 ): Promise<Buffer> {
-  // `hasSafeContentAttributes`, the STORE gate, is deliberately not run: it refuses the
-  // `data:` URLs this path makes itself. The writer gates links and colours where it
-  // writes them. See docs/details/editor-docx.md.
+  // Not checked with `hasSafeContentAttributes`, which refuses the `data:` URLs made here. The
+  // writer checks links and colours itself.
   const parsed = parseContent(content);
   clampTableSpans(parsed);
   // The SAME base the importer wrote with, or every local `src` fails the

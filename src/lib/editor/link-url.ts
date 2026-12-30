@@ -1,8 +1,5 @@
-// Link URL normalization shared by every link apply path (toolbar panel,
-// hover-bubble edit form). Keeps the page's own relative URLs intact while
-// making bare domains usable.
-//
-// See docs/details/editor-urls-and-content.md.
+// What a typed or stored URL becomes, and whether it is safe. See
+// docs/details/editor-urls-and-content.md.
 
 import { FILE_PROTOCOL, SAFE_PROTOCOLS } from "./constants.js";
 import { clickTransientAnchor } from "./menu-dom.js";
@@ -20,39 +17,20 @@ const ALLOWED_URL_RE = new RegExp(
   "i",
 );
 
-/** Root-relative, dot-relative or a same-page anchor — the shapes a browser
- * resolves against the current document. Tested on the parser view so
- * `/\n//evil.com/x` is recognized as the protocol-relative URL it actually
- * becomes. Hoisted because `normalizeUrl`, `isSafeHref` and the image-src gate
- * must agree on the set: a copy-pasted prefix list is exactly how that parity
- * silently breaks. */
+/**
+ * What the browser resolves against the current page. Tested on the parser view, where
+ * `/\n//evil.com` is the protocol-relative URL it really is.
+ */
 function isRelativeRef(view: string): boolean {
   return (
     view.startsWith("#") || view.startsWith("/") || view.startsWith("./") || view.startsWith("../")
   );
 }
 
-// Loopback hostnames with an optional port/path. Defined once because
-// `normalizeUrl` and `isSafeHref` MUST agree on this set — the whole point of
-// the loopback carve-out is that a pasted dev link behaves the same on both
-// sides, and a copy-pasted regex is exactly how that parity silently breaks.
+// This machine, with an optional port and path. `normalizeUrl` and `isSafeHref` must agree on it.
 const LOOPBACK_RE = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/i;
 
-// `user@host`, tested on the parser view. The local part may not contain `@` or
-// `/`; the host may not contain whitespace, `@` or `/`. A dot is NOT required,
-// which is the point: dotless hosts (`user@localhost`, `user@intranet`) are the
-// reason this branch exists — without it they fall through as relative paths.
-//
-// **Linear, and the accept set is IDENTICAL to the pattern it replaced.**
-// It used to read `/^[^\s/@]+@[^\s@/]+(?:\.[^.\s@/]+)*$/`. That trailing group
-// was inert: `[^\s@/]+` already admits `.`, so it could always swallow the
-// whole host and leave the group matching zero times. The group contributed no
-// acceptance — only BACKTRACKING, because every dot became an extra
-// decomposition of the same run. Dropping it is an identity on the accept set
-// (fenced exhaustively in `link-url.dom.test.ts`) and leaves one character-class
-// run per side, so the test cannot backtrack at all.
-//
-// See docs/details/editor-urls-and-content.md.
+// `user@host`, on the parser view. No dot is needed: `user@localhost` is an address too. Linear.
 const MAILTO_SHAPE_RE = /^[^\s/@]+@[^\s@/]+$/;
 
 /** A leading `scheme:` as written: what tells an absolute URL from a relative one. */
@@ -63,30 +41,9 @@ const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 const REFERENCE_AMP_RE = /&(?=#\d|#x[\da-f]|[a-z][a-z\d]*;)/gi;
 
 /**
- * The bare-domain shape, tested on a PARSER VIEW: `something-dot-something`
- * TLD-ish at the start, with an optional path/query/fragment tail.
- *
- * **Linear, and the accept set is IDENTICAL to the pattern it replaced.**
- * The pattern was `/^[^\s/]+\.[^\s/]{2,}([/?#].*)?$/`, which is quadratic in
- * its raw form because `[^\s/]+` and `[^\s/]{2,}` overlap across the literal
- * `.`: every dot is a split candidate and a failure re-explores each one. On a
- * VIEW the overlap is harmless to reason about, because `parserView` strips the
- * whole ignored class — a strict superset of `\s` — so no whitespace reaches
- * here at all and the two classes both mean "no `/`". The pattern then accepts
- * `S` iff some split point `j` satisfies:
- *   - `S[0..j)` has no `/`, a dot at index >= 1 (a non-empty label before it),
- *     and >= 2 characters after that dot;
- *   - `S[j..]` is empty or starts with `/`, `?`, or `#` (the tail).
- *
- * The token therefore ends at the FIRST `/`; `?` and `#` are ordinary token
- * characters, and the tail may begin at one too. That makes the no-split path
- * (up to the first `/`, or the end) the most permissive one, so the test
- * reduces to: a dot at index >= 1 with two characters between it and the token
- * end. The witness is the FIRST such dot — if it is closer to the end than the
- * floor, every later dot is closer still.
- *
- * `link-url.dom.test.ts` fences this against the pattern over a whitespace-free
- * corpus, which is every input this module can pass it.
+ * `name.tld` at the start, with an optional path, query or fragment: a dot after at least one
+ * character, and at least two characters between it and the first `/`. Written out because the
+ * pattern for it is quadratic; `link-url.dom.test.ts` holds the two together.
  */
 function isBareDomainShape(view: string): boolean {
   const slash = view.indexOf("/");
@@ -95,9 +52,7 @@ function isBareDomainShape(view: string): boolean {
   return dot !== -1 && dot <= tokenEnd - 3;
 }
 
-// File-ish suffixes that share the bare-domain shape (`notes.md` vs
-// `example.com`). Matched only when the value carries no path/query/fragment
-// — `docs/report.pdf` never reaches the domain branch (it contains a slash).
+// Endings that look like a domain and are a file: `notes.md`.
 const FILE_LIKE_EXTENSIONS = new Set([
   "md",
   "markdown",
@@ -157,76 +112,36 @@ const FILE_LIKE_EXTENSIONS = new Set([
 ]);
 
 /**
- * Every code point stripped before the scheme test, as ONE class.
- *
- * A STRICT SUPERSET of tiptap's own `UNICODE_WHITESPACE_PATTERN`, because this
- * module decides what gets STORED and tiptap's decides what gets RENDERED — a
- * narrower store gate means two answers to "is this URL safe".
- *
- * `\s` is NOT the answer: JavaScript's `\s` excludes U+200B, U+200C and U+180E.
- * See docs/details/editor-urls-and-content.md.
+ * What is stripped before the scheme test. A superset of what tiptap strips, and `\s` is not
+ * enough: it leaves U+200B, U+200C and U+180E. See docs/details/editor-urls-and-content.md.
  */
 const URL_IGNORED_RE = /[\0- \x7F\u00A0\u1680\u180E\u2000-\u202F\u205F\u3000\uFEFF]/g;
 
 /**
- * What the URL parser actually sees for `raw`: {@link URL_IGNORED_RE} removed
- * everywhere (the parser drops tab/LF/CR mid-string and trims leading and
- * trailing C0+space), then `\` folded to `/` — the parser treats a
- * backslash as a path separator for every *special* scheme, which is every
- * scheme a relative value here can resolve against.
- *
- * Every prefix branch in this module decides on this view, never on the raw
- * string. Otherwise `/\n//evil.com/x` and `/\/evil.com/x` both read as
- * "root-relative" and the browser resolves them to `//evil.com/x` —
- * cross-origin. Not an XSS vector (a `\` can never *start* a scheme, so
- * `javascript:` still cannot execute) but it breaks the contract this module
- * documents, and it lets `normalizeUrl` return a value that *looks* local
- * while navigating off-origin.
+ * `raw` as the URL parser sees it: the ignored code points gone, `\` as `/`. Every decision here
+ * runs on it, because `/\n//evil.com` and `/\/evil.com` only LOOK local.
  */
 function parserView(raw: string): string {
   return raw.replace(URL_IGNORED_RE, "").replace(/\\/g, "/");
 }
 
 /**
- * The value to STORE for a URL whose SHAPE IS KNOWN: the trimmed raw, minus
- * the ignored code points, EXCEPT the plain space.
+ * What to STORE for a URL of a known shape: without the ignored code points, but with its plain
+ * spaces, which the parser encodes. Dropping them would link to another file.
  *
- * The VIEW is the right thing to DECIDE on — over-stripping is safe there —
- * but it is the WRONG thing to store, because it drops the plain space from
- * the MIDDLE of the URL. `https://example.com/my doc.pdf` became
- * `https://example.com/mydoc.pdf`: a link to a DIFFERENT resource, stored
- * without an error anywhere. The file-like branch already had this repaired by
- * returning the raw value; the other branches did not, so the two answers
- * disagreed.
- *
- * The plain space is the one ignored code point the URL parser does not DROP:
- * it percent-encodes it (`my%20doc.pdf`), so the browser resolves the value
- * the user typed. Every OTHER ignored code point — the C0 controls, DEL and
- * the Unicode spaces — is either removed by the parser (tab, LF, CR) or
- * percent-encoded in the path.
- *
- * **Only for a KNOWN shape.** Where the shape is NOT known — a value that
- * matched no branch — the RAW value is returned instead, because stripping it
- * would RESOLVE an obfuscated scheme: `java\tscript:alert(1)` would come back
- * as `javascript:alert(1)`, an executable scheme in plain sight. The gate
- * rejects both, but a normalizer that hands back an executable scheme string
- * is one refactor away from storing one.
+ * Only for a KNOWN shape: stripping an unknown one would turn `java\tscript:` into a working
+ * scheme.
  */
 function storedValue(raw: string): string {
   return raw.replace(URL_IGNORED_RE, (ch) => (ch === " " ? ch : ""));
 }
 
 /**
- * Normalize a user-typed URL for the `link` mark: trims whitespace, prepends
- * `https://` for a bare domain and `mailto:` for a `user@host` shape, and leaves
- * an absolute URL, an anchor and a site-relative path untouched (`''` if empty).
+ * A typed URL for the `link` mark: `https://` in front of a bare domain, `mailto:` in front of an
+ * address, anything else as it was. `''` when empty.
  *
- * Every prefix branch decides on the PARSER VIEW (the ignored-code-point class
- * removed, `\` folded to `/`), and only a branch that REWRITES returns the
- * stripped value — a value passed through keeps its internal spaces.
- *
- * NOT a safety gate: always pair it with `isSafeHref`, or use `safeHrefOrNull`.
- * See docs/details/editor-urls-and-content.md.
+ * NOT a safety gate: pair it with `isSafeHref`, or use `safeHrefOrNull`. See
+ * docs/details/editor-urls-and-content.md.
  */
 export function normalizeUrl(raw: string | null | undefined): string {
   const value = raw?.trim() ?? "";
@@ -238,79 +153,33 @@ export function normalizeUrl(raw: string | null | undefined): string {
   const stored = storedValue(value);
   if (ALLOWED_URL_RE.test(view)) return stored;
   if (isRelativeRef(view)) return stored;
-  // Dotless hosts (`user@localhost`, `user@intranet`) count too — without
-  // this they fall through as relative paths and resolve to a 404. The regex
-  // requires the literal `@` itself, so no second `includes('@')` guard is
-  // needed. Tested against the parser view, like every other prefix branch:
-  // `\s` does not match the C0 range below `\x0e` or DEL, so the raw value
-  // would carry a `\x00` through into the stored href and into a `mailto:`
-  // the browser reads as a different local part.
   if (MAILTO_SHAPE_RE.test(view)) return `mailto:${stored}`;
-  // Dev-server/loopback shapes without a scheme (`localhost:3000/x`,
-  // `127.0.0.1:4000`, `[::1]:4000`): the bare-domain branch below needs a
-  // dot, so without this they stay scheme-less and resolve as relative
-  // paths (404) even though `isSafeHref` accepts them. Normalize to http.
+  // Without a dot or a scheme it would be read as a path on this page.
   if (LOOPBACK_RE.test(view)) return `http://${stored}`;
-  // The `{2,}` floor rejects single-char suffixes (`a.b`, `notes.c`) so only
-  // plausible TLDs gain `https://`; a filename (`notes.md`, `report.pdf`)
-  // matches the same shape and is left verbatim rather than pointed at a
-  // bogus https host.
-  //
-  // An unschemed `host:port` (`intranet:3000`) falls through verbatim HERE and
-  // fails `isSafeHref` — it is indistinguishable from an executable scheme, so
-  // the safe default is reject. Loopback is the deliberate exception.
-  //
-  // Linear since `isBareDomainShape` replaced the quadratic pattern, so this
-  // branch is no longer length-gated — a long destination is scanned once,
-  // not skipped. The gate's aggregate argument (a 10 MB import is thousands
-  // of destinations) is why that mattered; see
-  // docs/details/editor-urls-and-content.md.
-  //
-  // Only the DECISION runs on the view; the STORED value is returned, because
-  // the view has every space removed and would rename the file. See
-  // docs/details/editor-urls-and-content.md §Which view a branch TESTS with.
+  // A single letter after the dot is no domain (`a.b`), and a file name is left as typed.
+  // `intranet:3000` is left too and refused later: it cannot be told from a scheme.
   if (isBareDomainShape(view)) {
     const bare = /^([^\s/?#]+)$/.exec(view);
     if (bare) {
       const suffix = view.slice(view.lastIndexOf(".") + 1).toLowerCase();
-      // The RAW value, not the stored one — and the reason is the shape
-      // test's own looseness: `java\tscript:alert(1) notes.md` has a
-      // `.md` suffix, so the file-like branch matched it, and stripping
-      // the tab would have handed back `javascript:alert(1) notes.md` —
-      // an executable scheme in plain sight. The gate rejects it either
-      // way, but a normalizer must not RESOLVE an obfuscation. The
-      // interior space survives because the raw value keeps it.
+      // As typed: `java\tscript:alert(1) notes.md` ends like a file, and must not be cleaned into a
+      // scheme.
       if (FILE_LIKE_EXTENSIONS.has(suffix)) return value;
     }
     return `https://${stored}`;
   }
-  // The shape is UNKNOWN, so the RAW value: stripping it would resolve an
-  // obfuscated scheme (`java\tscript:` → `javascript:`), and the whole point
-  // of this function is that the gate — not the normalizer — decides whether
-  // a URL is safe. See `storedValue`.
+  // An unknown shape: as typed. See `storedValue`.
   return value;
 }
 
 /**
- * Whether `url` is safe to STORE as a link destination: an allowlisted absolute
- * protocol (`SAFE_PROTOCOLS` + explicit `file:`), a same-page anchor, a
- * site-relative path, or a protocol-less value the browser resolves without a
- * scheme. Anything else (`javascript:`, `data:`, `vbscript:`, `blob:`, …) is
- * rejected.
- *
- * The STORE answer: {@link isRenderableHref} is the narrower render/open gate.
- *
- * C0 controls, DEL and whitespace are stripped everywhere before the scheme
- * test, so `java\tscript:` cannot pass as "relative", and the relative-prefix
- * branch tests the same parser view. See
+ * Safe to STORE as a link: an allowed scheme, an anchor, a path, or a value without a scheme.
+ * {@link isRenderableHref} is the narrower gate for showing one. See
  * docs/details/editor-urls-and-content.md.
  */
 export function isSafeHref(raw: string | null | undefined): boolean {
   if (!raw) return false;
-  // `normalizeUrl` trims before it decides, so a value that trims away to
-  // nothing (`'\uFEFF'`, a bare non-breaking space) would clear every test
-  // below and still normalize to an empty destination. Reject it up front so
-  // the two agree — `safeHrefOrNull` depends on that agreement.
+  // `normalizeUrl` trims, so a value that is only spaces has to be refused here.
   const value = raw.trim();
   if (!value) return false;
   const view = parserView(value);
@@ -319,12 +188,7 @@ export function isSafeHref(raw: string | null | undefined): boolean {
   // Scheme test runs against the fully-stripped view so interior
   // obfuscation cannot hide an executable protocol.
   if (ALLOWED_URL_RE.test(view)) return true;
-  // Dev-server/loopback shapes (`localhost`, `127.0.0.1`, `[::1]`, each
-  // with optional port/path): no dot, so they never reach the bare-domain
-  // branch — and the generic scheme test below would read `localhost:` as
-  // an unknown scheme and reject them. Allowlisted explicitly: none can
-  // execute script (the browser treats them as hostnames that simply fail
-  // to resolve off-host), and blocking them breaks pasted dev links.
+  // The scheme test below would read `localhost:` as an unknown scheme.
   if (LOOPBACK_RE.test(view)) return true;
   // No scheme at all → browser-resolved relative, never executable.
   if (!SCHEME_RE.test(view)) return true;
@@ -350,24 +214,9 @@ export function actionHref(href: string | undefined): string | undefined {
 }
 
 /**
- * The normalised parser VIEW of an absolute `http(s)` URL or a document-relative
- * path, or `null` for anything else — including a protocol-relative one.
- *
- * Deliberately stricter than `isSafeHref`, which allows `//host/…` for links —
- * a navigation the user can see and back out of. An image `src` is a silent
- * subresource fetch, so a protocol-relative one hands the reader's IP and
- * Referer to a third party with no visible destination.
- *
- * "Document-relative" includes `#anchor`, `./x` and `../x`, because the prefix
- * set is `isRelativeRef`, shared with the link gate. {@link isFetchableImageUrl}
- * takes `#anchor` back off.
- *
- * It judges the *shape*, not the origin: any `https` host passes, because the
- * server answers for a CDN and rejecting off-origin images would break every
- * hosted asset.
- *
- * Returns the view rather than a boolean so its caller does not normalise the
- * same string twice.
+ * The parser view of an `http(s)` URL or a path on this site, else `null`. Stricter than a link: a
+ * `//host` image is fetched without a click and would hand the reader's address to a third party.
+ * Any `https` host passes, because assets live on CDNs.
  */
 function relativeUrlView(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -380,18 +229,8 @@ function relativeUrlView(raw: string | null | undefined): string | null {
 }
 
 /**
- * The two-step href gate every markdown parse path needs: reject an
- * unallowlisted protocol, then normalize. `null` means "render this as plain
- * text" — which covers both an unsafe scheme and a value that normalizes to
- * nothing, so callers cannot forget the second check (the image renderer in
- * `extensions.ts` did, and emitted `![](<>)` for it).
- *
- * **No coercion.** The gate takes `unknown` and answers `null` for a
- * non-string, so a non-string can never become a destination.
- * `typeof raw !== 'string'` is the same answer `safe-content.ts#isSafeStringAttr`
- * already gives, from one shared rule.
- *
- * See docs/details/editor-urls-and-content.md.
+ * The gate every write path needs: refuse an unsafe scheme, then normalize. `null` means "write it
+ * as plain text", and is also the answer for a value that is no string.
  */
 export function safeHrefOrNull(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
@@ -407,23 +246,12 @@ export function safeRenderableHrefOrNull(raw: unknown): string | null {
   return normalizeUrl(raw) || null;
 }
 
-/** Collapse the line terminators a markdown consumer may treat as a break.
- * `destination` collapses all `\\s` (any of them terminates a `<…>`
- * destination); title/alt collapse the line-end set only, so interior
- * spaces survive. U+2028/U+2029 are in the set — they are line terminators
- * to several markdown readers and were passing through verbatim. */
+/** U+2028 and U+2029 end a line for several Markdown readers. */
 const LINE_END_RE = /[\r\n\u2028\u2029]+/g;
 
 /**
- * Markdown serialization escapers, shared by every renderer in the module
- * (`safe-link.ts` and `extensions.ts` each carried a copy, and they
- * had already drifted). `destination` wraps in `<…>` and percent-encodes the
- * characters that would otherwise terminate or restructure the destination —
- * including `(` and `)`, without which `![a](x/a)b)` parses as a different
- * src, and whitespace, which terminates the destination outright.
- *
- * Without a written scheme, a character reference's `&` becomes `%26`: a markdown
- * reader decodes it, and `javascript&colon;x` would come out a `javascript:` link.
+ * A Markdown destination: in `<…>`, with everything encoded that would end or restructure it.
+ * Without a written scheme `&` becomes `%26`, because a reader decodes `javascript&colon;x`.
  */
 export function markdownDestination(value: string): string {
   const encoded = value
@@ -456,10 +284,7 @@ export function readMarkdownTitle(value: string): string {
   return value.replace(TITLE_REFERENCE_RE, (_match, name: string) => TITLE_REFERENCES[name]!);
 }
 
-/**
- * Escape markdown LINK TEXT: backslashes, both brackets and line ends. An unescaped `[` starts a
- * label and an unescaped `]` closes it. Backticks, `<` and `&` are left alone.
- */
+/** Markdown LINK TEXT: escapes the backslash, both brackets and line ends. */
 export function markdownLinkText(value: string): string {
   return value
     .replace(/\\/g, "\\\\")
@@ -468,12 +293,9 @@ export function markdownLinkText(value: string): string {
 }
 
 /**
- * Escape image ALT text, which nothing upstream has encoded: the link text's set,
- * plus backticks, `&`, `<` and `>`.
- *
- * `marked` does not read `![…]` as an image when it holds a backtick with no
- * partner, which leaves any HTML in the alt or title live. {@link readMarkdownAlt}
- * is the other end.
+ * Markdown ALT text: the link text's set, and backticks, `&`, `<` and `>`. `marked` reads no image
+ * where a backtick has no partner, which would leave HTML in the alt live. {@link readMarkdownAlt}
+ * reads it back.
  */
 export function markdownAlt(value: string): string {
   const encoded = value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -493,19 +315,10 @@ export function readMarkdownAlt(value: string): string {
   );
 }
 
-/** Open `url` in a new tab via a transient anchor (noopener+noreferrer). No-op when
- * `url` is empty or uses a non-allowlisted protocol (e.g. `javascript:` from
- * a typed draft or legacy stored content) — see `isSafeHref`. Shared by the
- * context-menu Open action and the link form's "open draft" button. `container`
- * is where the transient anchor mounts — pass the host's container when the
- * page runs inside a shadow root (defaults to body, same seam as
- * `pickImageFile`/`downloadMarkdownFile`).
- *
- * The mount/click/remove triple is `clickTransientAnchor`'s, shared with
- * `downloadMarkdownFile`: the anchor has to be ATTACHED (older Safari/WebKit
- * ignores clicks on nodes outside the document) and it has to be REMOVED even
- * when the click throws, which is what a trailing `a.remove()` after the
- * throwing statement did not do. */
+/**
+ * Open `url` in a new tab, unless it is unsafe. Inside a shadow root, pass the container for the
+ * anchor.
+ */
 export function openInNewTab(
   url: string | null | undefined,
   container?: HTMLElement | DocumentFragment | null,
@@ -519,51 +332,28 @@ export function openInNewTab(
   clickTransientAnchor(a, container);
 }
 
-/**
- * Collapse runs of whitespace (spaces, tabs, newlines from pasted
- * selections) so a display-text comparison is not defeated by layout
- * whitespace. Internal single spaces survive — only the comparison
- * normalizes, never the stored text.
- */
+/** For comparing display texts, never for storing one. */
 function collapseWS(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
 
 /**
- * Apply a link from the two-field (Text + URL) dialog. The single entry
- * point for the toolbar form and the bubble edit form, so both surfaces
- * share the collapsed-caret fix:
+ * Apply the link dialog's text and URL:
  *
- * - Empty URL → remove the link (`extendMarkRange` + `unsetLink`), matching
- *   the single-field "clear to remove" behavior.
- * - Collapsed caret outside a link → INSERT a new linked text node at the
- *   caret (`display text || url`). Never `setLink` on a collapsed
- *   selection: that sets a stored mark, so everything typed afterwards
- *   stayed linked with no visible feedback (the bug this replaces).
- * - Range selection (or caret inside a link) with edited text → replace the
- *   target range with the new text carrying the link. The range is expanded
- *   with `extendMarkRange('link')` first so editing a collapsed link's text
- *   replaces the whole link, not just the caret.
- * - Otherwise (text unchanged / empty meaning "keep") → `extendMarkRange` +
- *   `setLink`.
+ * - no URL: remove the link;
+ * - a caret outside a link: INSERT linked text. `setLink` there would link everything typed next;
+ * - a changed text: replace the selection, or the whole link the caret is in;
+ * - otherwise: set the link on what is there.
  */
 export function applyLink(
   editor: Editor,
   rawUrl: string | null | undefined,
   rawText: string | null | undefined,
 ): "applied" | "removed" | "failed" {
-  // Both "no URL given" and "URL rejected" land here: an empty field is the
-  // documented way to clear a link, and an unallowlisted scheme must not
-  // leave a live mark behind either.
+  // An empty field and a refused URL alike.
   const removeLink = (): "removed" | "failed" =>
     focusedChain(editor).extendMarkRange("link").unsetLink().run() === false ? "failed" : "removed";
-  // `safeHrefOrNull`, not a hand-rolled pair: this is the path that WRITES an
-  // `href` into the document, and the ORDER matters as much as the check —
-  // the module's stated contract is reject-then-normalize, and normalizing
-  // first inverts it. (Both orders reject the same values today, so the
-  // difference is structural rather than live.) The reason the gate exists at
-  // all: `insertContent` with link marks bypasses tiptap's `setLink` protocol
-  // filter, so an executable scheme must never be inserted verbatim.
+  // `insertContent` bypasses tiptap's own filter, so this is the gate.
   const url = safeHrefOrNull(rawUrl);
   if (!url) return removeLink();
   const text = rawText?.trim() ?? "";
@@ -581,10 +371,8 @@ export function applyLink(
       ? "failed"
       : "applied";
   }
-  // The target range is expanded to the whole link when the caret sits inside
-  // one. Compared whitespace-insensitively: `textBetween` joins block gaps with
-  // spaces while the dialog holds raw newlines, so an exact compare
-  // mis-detected unchanged multi-line text as edited.
+  // Compared without regard to whitespace: `textBetween` joins blocks with spaces, and the dialog
+  // holds line breaks.
   if (text) {
     // A caret in a link targets ALL of it. Compared as "", the label lost its formatting.
     if (sel.empty && focusedChain(editor).extendMarkRange("link").run() === false) return "failed";
@@ -594,12 +382,8 @@ export function applyLink(
       try {
         current = editor.state.doc.textBetween(target.from, target.to, " ");
       } catch (error) {
-        // Selection out of range after unmount/schema change — treat as
-        // empty. Reported rather than swallowed: unlike the other
-        // catches in this module (which no-op), this one changes the
-        // SHAPE of the document, because "text looks unchanged" routes
-        // to `setLink` (a stored mark on the existing range) instead
-        // of replacing the range.
+        // Reported, because it changes what is written: "text unchanged" sets the link instead of
+        // replacing the text.
         reportDegradation("could not read the selection text while applying a link.", error);
         current = "";
       }
@@ -627,26 +411,10 @@ export function applyLink(
 }
 
 /**
- * Whether `url` is safe to use as an `<img src>`: `relativeUrlView`'s shapes,
- * MINUS the same-page anchor.
- *
- * The prefix set is shared with the link gate on purpose — one list, so the two
- * cannot drift — but `#anchor` has to come back off for an image.
- *
- * `<img src="#x">` resolves against the document URL exactly as `<img src="">`
- * does: the browser fetches the current page and tries to decode it as an
- * image. On the store side, `safe-content.ts#isStorableImageSource` inherits
- * this predicate, so a stored `{"type":"image","attrs":{"src":"#x"}}` is
- * rejected at validation rather than reaching a reader as a silent re-fetch of
- * the page they are already on.
- *
- * `isSafeHref` KEEPS the `#` allowance: a fragment is the correct href for a
- * jump link, which is a navigation the reader can see and back out of.
+ * Safe as an `<img src>`: `relativeUrlView` without the anchors. `<img src="#x">` fetches the
+ * current page and tries to read it as an image. A link keeps them.
  */
 export function isFetchableImageUrl(raw: string | null | undefined): boolean {
-  // ONE pass: `relativeUrlView` is the function that builds the parser view, and
-  // this is the only place that needs it — a second normalisation of untrusted
-  // input on a path the stored-content audit walks once per image.
   const view = relativeUrlView(raw);
   if (view === null) return false;
   return !view.startsWith("#");

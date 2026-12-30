@@ -1,11 +1,5 @@
-// Clipboard write with a shadow-root-safe fallback. Tiptap-free and DOM-free at
-// import time, so it lives on the `pure.ts` path alongside the filename and
-// markdown-download helpers.
-//
-// The guards a call site inherits HERE — the shadow container seam, the SSR
-// guard, the `readonly`/`aria-hidden`/`tabIndex` trio and the `execCommand`
-// result check — are the reason the copy helper is ONE helper.
-// See docs/details/editor-upload.md §Clipboard.
+// Copying text, also inside a shadow root and without the Clipboard API. No tiptap, and no DOM at
+// import. See docs/details/editor-upload.md §Clipboard.
 
 import { composedActiveElement, isDetached, lastResortMount } from "./menu-dom.js";
 
@@ -14,18 +8,11 @@ import { composedActiveElement, isDetached, lastResortMount } from "./menu-dom.j
 export const COPY_FLASH_MS = 1500;
 
 /**
- * Copy `text` to the clipboard, falling back to a transient off-screen
- * textarea when the async Clipboard API is unavailable or rejects (older
- * WebKitGTK in Tauri, a non-secure context, a denied permission).
+ * Copy `text`, through a hidden text area when the Clipboard API is missing or refuses. `container`
+ * is for a page inside a shadow root.
  *
- * `container` is where the fallback textarea mounts — pass the host's container
- * when the page runs inside a shadow root, since the body fallback would sit
- * outside it (same seam as `pickImageFile` / `openInNewTab` / the
- * markdown-download helper).
- *
- * Returns whether the text reached the clipboard: `false` for an empty string,
- * on the server, or when both paths fail.
- * See docs/details/editor-upload.md §Clipboard.
+ * Returns whether it was copied: `false` for an empty string, on the server, or when both ways
+ * fail.
  */
 export async function copyText(
   text: string | null | undefined,
@@ -51,16 +38,8 @@ export async function copyText(
     ta.tabIndex = -1;
     const target = lastResortMount(container);
     if (!target) return false;
-    // The fallback steals focus: `select()` moves `activeElement` onto the
-    // transient field and removing it drops focus to `<body>`, so the caret
-    // the user was editing with is gone until they click back in. Captured
-    // and restored in the `finally`.
-    //
-    // Composed, NOT `document.activeElement`: inside a shadow root the
-    // ambient read is the shadow HOST, so the capture would take the host as
-    // "previous" and the `finally` would restore focus to it. `menu-dom`'s
-    // only import is `import type`, so taking the seam keeps this module
-    // tiptap-free and DOM-free at import time.
+    // The text area takes the focus, so it is put back afterwards. Composed: inside a shadow root
+    // `document.activeElement` is the HOST.
     const previous = composedActiveElement() as HTMLElement | null;
     target.appendChild(ta);
     try {

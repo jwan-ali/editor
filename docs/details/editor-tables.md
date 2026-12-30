@@ -800,8 +800,7 @@ The row/column bubbles list the band's actions from `edit`, filtered by
 **A band with no actions cannot be OPENED, and that is a question the click guard asks
 directly.** `resolveBubbleButtons` answers `null` for a band whose config resolves to no
 buttons, which a host reaches legitimately — `menus.table.edit` narrowed to a band-LESS
-action (`mergeOrSplit`) leaves both bands empty, and the resolver's own docstring names
-that config. The template already gated the bubble on the answer, but `onHandleClick` set
+action (`mergeOrSplit`) leaves both bands empty. The template already gated the bubble on the answer, but `onHandleClick` set
 `openHandle` unconditionally, so the handle announced `aria-expanded="true"` with nothing
 for `aria-controls` to name and — because `onPointerMove` returns early on `openHandle` —
 the whole overlay froze until an outside press or a scroll. The guard therefore calls

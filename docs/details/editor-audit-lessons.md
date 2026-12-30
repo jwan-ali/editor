@@ -740,9 +740,8 @@ state's guard compared each element's OWN `aria-label` with its OWN `data-tip` â
 button, whose `data-tip` is `null`, the comparison never fired, and every ENABLED toolbar
 button got an `aria-describedby` pointing at a tooltip whose text was exactly its own name.
 
-The state file's own docstring names the defect ("a description identical to the accessible
-name adds nothing while costing a screen-reader user a second reading of the same words") â€”
-and the repair it records was for the DISABLED proxy, where both attributes sit on the SAME
+The defect was known (a description identical to the accessible name adds nothing and costs a
+screen-reader user a second reading of the same words), and its first repair was for the DISABLED proxy, where both attributes sit on the SAME
 element. The enabled case, the common one, was invisible to it. The fix threads the tip's
 TEXT through, so the comparison is between the name and what the reader actually hears; and it
 refuses to attach a global `aria-*` to an element that is not in the accessibility tree

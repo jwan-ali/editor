@@ -1,17 +1,6 @@
-// The selection bubble's per-action PREDICATES — what a row's pressed state is,
-// whether it is disabled, and the identity a copy flash is keyed on.
-//
-// The boundary is the one `table-handle-actions.ts` was cut on: **what
-// is here has no browser and no runes in it.** The `$derived`s that call it are
-// `state/bubble-view.svelte.ts`'s, and what they own arrives as GETTERS: the
-// bubble answers `null` for `getHeaderState` (its table section holds no band
-// action), and the table band supplies its own derived.
-//
-// Plain `.ts`, not `.svelte.ts`: nothing here uses runes. See `hover.ts`'s header
-// for why that is a valid distinction rather than a naming inconsistency.
-//
-// See docs/details/editor-bubbles.md for the predicates' contract, and
-// docs/details/editor-accessibility.md for the name/tip split they exist to keep.
+// What the state of a bubble's button is: pressed, disabled and why, and which copy a flash belongs
+// to. No runes and no browser here; what is reactive arrives as getters. See
+// docs/details/editor-bubbles.md.
 
 import type { Editor } from "@tiptap/core";
 import type { MenuAction } from "./menu-actions";
@@ -29,21 +18,9 @@ type ActionFacts = Pick<MenuAction, "id" | "pressed" | "needsSafeHref">;
 type HeaderAxis = "row" | "column";
 
 /**
- * Does this action's answer come from the EDITOR rather than from Svelte state?
- *
- * The three kinds: a header toggle (`headerAxisFor`, which reads the table's
- * DOM), an action with its own `pressed` (the mark toggles ask `editor.isActive`), and
- * `mergeOrSplit` (which walks the selection). Their `aria-pressed` and their
- * disabled state change when the CARET moves, and nothing in Svelte's graph
- * changes with it — which is what `caret-tick.svelte.ts` exists to signal.
- *
- * A CALLER needs this to know whether to subscribe to that signal at all, and
- * the subscription must be gated on the ACTION rather than on the target: a
- * `menus` config can put `bold` in the link menu, whose `aria-pressed` then has
- * to re-derive on a transaction even though the bubble's target is an anchor.
- *
- * Lives beside `pressed` so the two definitions of "this row reads the editor"
- * cannot drift.
+ * Does this action's state come from the EDITOR? It then changes with the caret, which Svelte does
+ * not see, and its reader has to follow `caretTick`. Asked per action and not per target: a host
+ * can put `bold` in the link menu.
  */
 export function isEditorReadingAction(action: ActionFacts): boolean {
   return (
@@ -54,47 +31,23 @@ export function isEditorReadingAction(action: ActionFacts): boolean {
 }
 
 export function createBubbleActionPredicates(opts: {
-  /**
-   * The editor accessor, read at call time.
-   *
-   * This module applies the LIVENESS CHECK ITSELF rather than trusting the
-   * caller to have applied it: a parameter named `getEditor` reads as the
-   * shell's raw accessor, so a caller that passed one got a dead instance read
-   * as "no editor" with no error — the quiet degradation `panel-focus.ts`
-   * exists to prevent. `makeEditorSeam` is the module's own seam for exactly
-   * this, so the check has one home and this module is a second CALLER of it
-   * rather than a second implementation.
-   */
+  /** Checked here for being alive, so any accessor will do. */
   getEditor: () => Editor | null;
   messages: Readonly<EditorMessages>;
   /**
-   * The band's header-toggled state, or `null` when this bubble has no table
-   * section. A GETTER because it is a `$derived` that must stay with the state
-   * it derives from; reading it at call time is what keeps this module free of
-   * the staleness `table-handle-actions.ts` documents.
+   * The header toggles' state, or `null` for a bubble without them. A getter, or it would go stale.
    */
   getHeaderState: () => Partial<Record<HeaderAxis, boolean>> | null;
-  /**
-   * The href (or `src`) the target's safety gate judges. `''` means "this
-   * target carries no url at all", which is a DIFFERENT answer from "an unsafe
-   * url" — conflating them disabled controls that were never gated.
-   */
+  /** `''` is a target without a URL, which is not the same as an unsafe one. */
   getTargetUrl: () => string;
-  /**
-   * The link mirror plus the live menu, for the copy flash's anchor identity.
-   * One getter rather than two because the flash compares them as a PAIR, and a
-   * signature that took them separately would let a caller read the href from
-   * one frame and the menu from another.
-   */
+  /** Together, because the flash compares them as a pair. */
   getAnchor: () => { linkHref: string; menu: OpenBubble | null };
 }) {
   // The one liveness-wrapped read every predicate below uses. See `getEditor`'s
   // note for why the check lives here rather than being the caller's job.
   const { activeEditor } = makeEditorSeam(opts.getEditor);
 
-  /** The href gate, once per DISTINCT url: `isRenderableHref` is pure, and {@link state}
-   * asks it per gated id on a bubble that re-derives per caret tick. Keyed on the
-   * url, so it cannot describe a different target. */
+  /** Once per URL: it is asked per button on every caret move. */
   let hrefGate: { url: string; safe: boolean } | null = null;
   function hrefSafe(url: string): boolean {
     if (hrefGate?.url !== url) hrefGate = { url, safe: url === "" || isRenderableHref(url) };
@@ -102,21 +55,14 @@ export function createBubbleActionPredicates(opts: {
   }
 
   /**
-   * `aria-pressed` for an action, or `undefined` for "not a toggle" (which
-   * renders no attribute at all).
-   *
-   * The header toggles answer FIRST because they are band-scoped and read the
-   * table's DOM rather than the caret's marks — which is the ordering
-   * `TableHandles` already gets from `headerAxisFor`, and the reason this is a
-   * call rather than a second hand-written axis chain.
+   * `aria-pressed`, or `undefined` for an action that is no toggle. The header toggles first, since
+   * they read the table and not the caret.
    */
   function pressed(action: ActionFacts): boolean | undefined {
     const axis = headerAxisFor(action.id);
     if (axis) return opts.getHeaderState()?.[axis];
     if (typeof action.pressed !== "function") return undefined;
-    // A dead editor reads as unpressed: `isActive` throws on a destroyed
-    // instance, and a transaction or rAF can land in that window. A host's own
-    // predicate that throws reads the same way.
+    // A destroyed editor, or a host's predicate that throws, reads as not pressed.
     try {
       const editor = activeEditor();
       const { menu, linkHref } = opts.getAnchor();
@@ -131,20 +77,9 @@ export function createBubbleActionPredicates(opts: {
   }
 
   /**
-   * Whether an action renders disabled.
-   *
-   * ONE predicate, because the answer is needed in three places that must agree
-   * — the `disabled` attribute, the tip that explains WHY, and the click guard —
-   * and disagreement is silent: the guard refuses and the button sits there
-   * looking live. The action's `needsSafeHref` rather than an `id === 'open'` test,
-   * because `copy` gates on `isRenderableHref` in the registry too (an unsafe href on
-   * the clipboard executes elsewhere) and is exactly the id a one-off equality
-   * would miss.
-   *
-   * `mergeOrSplit` is the other half and the reason this is not a table: it
-   * no-ops on a selection that is neither several cells nor inside a spanning
-   * cell, so the button disables there rather than swallowing the click. Live,
-   * because the bubble re-renders per selection refresh.
+   * Whether the button is disabled: one answer for the attribute, the tip and the click. An unsafe
+   * URL disables what opens it and also what copies it, and merge-or-split is disabled where it
+   * would do nothing.
    */
   function disabled(action: ActionFacts): boolean {
     const url = opts.getTargetUrl();
@@ -154,21 +89,14 @@ export function createBubbleActionPredicates(opts: {
       const editor = activeEditor();
       return !editor || !mergeOrSplitEnabled(editor);
     } catch {
-      // NAMED cause: `mergeOrSplitEnabled` reads the editor's table state,
-      // which throws on a destroyed instance — a transaction or a rAF can
-      // land in that window. RECOVERABLE: the answer "disabled" is the
-      // safe one, because the merge/split command would fail on the same
-      // dead editor. No log: the editor being torn down is the
-      // recoverability.
+      // A destroyed editor has nothing to merge.
       return true;
     }
   }
 
   /**
-   * WHY a DISABLED action is disabled, or `null` when there is no sentence worth saying.
-   *
-   * Rides in the TIP and the description, never in the accessible NAME (WCAG 2.5.3): naming a
-   * button "Open — unsafe link" breaks voice control. See docs/details/editor-accessibility.md.
+   * Why it is disabled. For the TIP and never the name: "Open — unsafe link" would break voice
+   * control. See docs/details/editor-accessibility.md.
    */
   function disabledReason(action: ActionFacts): string | null {
     // No url at all was never gated, so there is nothing to explain.
@@ -178,25 +106,9 @@ export function createBubbleActionPredicates(opts: {
   }
 
   /**
-   * The copy-flash identity of an anchor.
-   *
-   * The URL string alone collides when two anchors share one href, and the
-   * container element alone collides across text selections — a stale timer
-   * must not confirm the wrong row. So the identity is the URL where there is
-   * one and the SELECTION RANGE for a text target, which is the only thing that
-   * distinguishes two selections over the same element.
-   *
-   * The range is the one the TARGET records, not a live read of the caret: a
-   * click can land before the coalesced refresh replaces the target, and a live
-   * read there would give one target two identities. A target that carries no
-   * range (a host-built one) falls back to the editor's selection, then to its
-   * `type` when the editor cannot be read: a torn-down editor has no range, and
-   * a stable per-type string is better than an empty one (which would make
-   * every same-type anchor look like the same flash).
-   *
-   * The pair is read ONCE, at the top, and only the `menu` half is overridable:
-   * a caller that passes an anchor is still saying "use this element"; it is
-   * not licensing a second, unpaired read of the mirror.
+   * Which target a copy belongs to, so that a late flash does not confirm another one: its URL,
+   * else the range of its selection. The range the target was opened with, because the caret may
+   * have moved on since.
    */
   function anchorExtra(anchor?: OpenBubble | null): string {
     const { linkHref, menu } = opts.getAnchor();
@@ -204,25 +116,13 @@ export function createBubbleActionPredicates(opts: {
     if (!target) return "";
     if (target.type === "link") return linkHref || target.href || "";
     if (target.src) return target.src;
-    // The selection the target was PLACED for, when it records one. This is
-    // the identity `sameContextMenu` compares (`selFrom`/`selTo`), so it must
-    // be the identity the flash uses too: a click can land in the coalesced
-    // window between a caret move and the refresh that replaces `contextMenu`,
-    // and reading the live selection there gave ONE target two keys — the
-    // click stored one, the row compared the other, and a successful copy
-    // flashed nothing. Falls through for a target with no recorded range.
     if (target.selFrom !== undefined && target.selTo !== undefined)
       return `${target.selFrom}:${target.selTo}`;
     try {
       const sel = activeEditor()?.state.selection;
       return sel ? `${sel.from}:${sel.to}` : target.type;
     } catch {
-      // NAMED cause: `editor.state` throws once the instance is
-      // destroyed, and a bubble refresh can land in that window.
-      // RECOVERABLE: the per-type fallback is the same answer this
-      // function already gives when there is no selection, and it is
-      // stable enough to tell two same-type anchors apart by element.
-      // No log: the editor being torn down is the recoverability.
+      // A destroyed editor has no selection.
       return target.type;
     }
   }

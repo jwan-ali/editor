@@ -32,11 +32,7 @@ export function createModeListeners({ deps, editor, ownerId, flush }: ModeListen
     find.open(deps.getReadonly() ? wrapEl : (panel.getTrigger("find") ?? wrapEl));
   }
 
-  // The listeners depend on the mode, so `sync` replaces them as a set.
-  // ONE `AbortController` for the set. A hand-written add/remove pair has to
-  // repeat an option verbatim: `pointerdown`/`focusin` on `document` and the
-  // portal `keydown` are all capture-phase, so `true` appears in the add AND in
-  // the remove for each. A signal makes the two halves the same statement.
+  // One signal for all of them, because they depend on the mode and are replaced as a set.
   let listeners: AbortController | null = null;
   const bind = (mode: EditorMode) => {
     listeners?.abort();
@@ -54,11 +50,8 @@ export function createModeListeners({ deps, editor, ownerId, flush }: ModeListen
       wrapEl?.addEventListener("dragover", refuseFiles as EventListener, { signal });
     }
     if (mode === "disabled") return;
-    // Readonly shortcuts must work wherever focus sits → document; while
-    // editing, the wrapper covers the toolbar + panels + document (the
-    // container alone misses toolbar/panel focus). Union-typed target loses
-    // the mapped `keydown` overload, hence the EventListener casts.
-    // containerEl is defined here: the !containerEl early-return above guards it.
+    // Read-only, the keys work from anywhere on the page. While editing, the wrapper covers the
+    // toolbar, the panels and the text.
     const keydownTarget: Document | HTMLDivElement = readonly
       ? document
       : ((wrapEl ?? containerEl) as HTMLDivElement);
@@ -101,22 +94,9 @@ export function createModeListeners({ deps, editor, ownerId, flush }: ModeListen
       };
       document.addEventListener("keydown", claimReadonlyEscape, { capture: true, signal });
     }
-    // Body-portalled surfaces (the code-block language menu renders at
-    // document.body, outside the wrapper) never see the wrapper listener.
-    // The slash popup keeps DOM focus in the editor so it is already covered;
-    // this bridge covers the language menu only: Ctrl+F there re-opens the
-    // editor find instead of falling through to browser find. Escape stays
-    // owned by the menu itself (its shared floating-menu contract refocuses
-    // the trigger); edit mode is the only mode with the menu, so readonly
-    // (document-bound above) needs no bridge. Removed on teardown below.
-    // `const` inside the `if`, for the same reason as `rememberReadonlyOwner`
-    // above: the signal owns the removal.
-    //
-    // `ownerId` is part of the guard because whether the stamp LANDED
-    // decides whether this bridge can work at all: an editor that could not stamp
-    // would install a document listener whose every invocation is a guaranteed
-    // no-op, since the read below fails closed. Best-effort at the write,
-    // fail-closed at the read.
+    // The language menu sits on the body, outside the wrapper: this lets Ctrl+F in it open the find
+    // bar. Only when the editor could mark the menu as its own, since the read below refuses an
+    // unmarked one.
     if (!readonly && ownerId !== null) {
       const portalKeydown = (e: KeyboardEvent) => {
         if (!isModCombo(e, "f")) return;
@@ -124,18 +104,7 @@ export function createModeListeners({ deps, editor, ownerId, flush }: ModeListen
         const menu = t?.closest?.(`.${CODE_LANG_MENU_CLASS}`) as HTMLElement | null;
         if (!menu) return;
         const owner = menu.getAttribute(EDITOR_OWNER_ATTR);
-        // FAIL CLOSED, and the asymmetry with the write above is the whole
-        // point. The stamp is best-effort (`stampOwner`), so "the attribute is
-        // absent" is a reachable state with two very different meanings: this
-        // editor never stamped (the attribute is missing because nothing wrote
-        // it) or SOME OTHER editor stamped and the value did not survive.
-        // Failing open would let every mounted editor's bridge claim Ctrl+F
-        // from that menu, so two editors on one page both opened a find bar.
-        //
-        // The cost of failing closed here is the mirror image and much cheaper:
-        // an editor that could not stamp simply does not bridge Ctrl+F out of a
-        // portalled menu. The user gets the browser's own find, and nothing
-        // happens twice.
+        // An unmarked menu belongs to nobody. Otherwise two editors would both open their find bar.
         if (owner !== ownerId) return;
         if (inTextField(t)) return;
         e.preventDefault();

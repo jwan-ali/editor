@@ -4,12 +4,8 @@
 	import TipWrap from './TipWrap.svelte';
 
 	/**
-	 * A tip-wrapped icon button that carries a pressed state, shared by the
-	 * toolbar's `toolButton` and the find bar's `findToggle`. It serves three
-	 * shapes — toggle, disclosure, disabled proxy — because they share the proxy
-	 * mirror; a plain `TipWrap`-wrapped button is a different contract
-	 * (`BubbleButton` is not a merge candidate).
-	 * See docs/details/editor-accessibility.md.
+	 * An icon button with a tip and a state: a toggle, a disclosure (`expanded`), or a disabled one
+	 * that a proxy speaks for. See docs/details/editor-accessibility.md.
 	 */
 	let {
 		/** The button's own class, which owns its size and hover treatment. */
@@ -23,35 +19,20 @@
 		kbd = null,
 		/** `undefined` means "not a toggle": no `aria-pressed`, no `is-on`. */
 		pressed = undefined,
-		/**
-		 * A DISCLOSURE's state: `aria-expanded` INSTEAD of `aria-pressed` (a control
-		 * carrying both has two answers to "is it on?"), with the same `is-on`
-		 * class so the pixel state and the promise cannot disagree. `undefined`
-		 * keeps the toggle contract. Forwarded to the disabled proxy with
-		 * `ariaControls`, for the same reason `pressed` is.
-		 */
+		/** Makes it a DISCLOSURE: `aria-expanded` INSTEAD of `aria-pressed`, with the same look. */
 		expanded = undefined,
-		/**
-		 * `aria-controls`: the id of the region this disclosure owns, allocated by the
-		 * CALLER (from `$props.id()`, so two editors on one page cannot collide).
-		 * `aria-expanded` without it promises a region the reader cannot reach.
-		 */
+		/** The id of what it opens. From `$props.id()`, so that two editors do not collide. */
 		ariaControls = undefined,
 		/** Disabled — the button leaves the tab order and the proxy takes over. */
 		disabled = false,
 		/**
-		 * The reason this control is unavailable, in the TIP and never in the name:
-		 * WCAG 2.5.3 (Label in Name) — "Whole word (unavailable with regex)" breaks
-		 * voice control and announces a label with no visible counterpart.
+		 * Why it is unavailable. For the tip and never the name: voice control matches the visible
+		 * label.
 		 */
 		reason = null,
 		/**
-		 * The glyph. Optional when `iconContent` is supplied.
-		 *
-		 * Aliased to `Icon` in the destructure: Svelte treats a lowercase tag as an
-		 * HTML ELEMENT, so a lowercase binding rendered an empty unknown element and
-		 * every control lost its glyph (`glyph-renders.dom.test.ts` asserts the `<svg>`).
-		 * The PROP name stays `icon`, so no caller changes.
+		 * The glyph, unless `iconContent` is given. Bound to a capital letter, because Svelte takes
+		 * a lowercase tag for an HTML element.
 		 */
 		icon: Icon = undefined,
 		/** A text child, rendered INSTEAD of `icon`. */
@@ -59,10 +40,8 @@
 		/** The `kbd` chip's sibling on the button itself — `aria-keyshortcuts`. */
 		ariaKeyShortcuts = undefined,
 		/**
-		 * `aria-busy` on the disabled PROXY, for a control disabled because work is
-		 * IN PROGRESS (the toolbar's uploading Image button). Must be `undefined`,
-		 * never `false`: `TipWrap` renders the attribute verbatim, so `false` would
-		 * stamp `aria-busy="false"` on every proxy in the module.
+		 * Work in progress, announced by the proxy. `undefined` and never `false`, which would
+		 * render `aria-busy="false"`.
 		 */
 		busy = undefined,
 		/** The glyph's own class — `.ed-ic--sm` for the small toggles. */
@@ -91,17 +70,7 @@
 	} = $props();
 
 	const tipText = $derived(reason ?? tip ?? label);
-	/**
-	 * The state the PROXY mirrors.
-	 *
-	 * A disclosure is not a toggle, so its proxy must not carry `aria-pressed`
-	 * — the button announces `aria-expanded`, and a proxy announcing "pressed"
-	 * beside it is a control with two answers to "is it on?".
-	 *
-	 * `undefined` when `expanded` is set, which is exactly what `TipWrap`
-	 * renders as "no `aria-pressed` attribute" — the same expression the
-	 * button's own `aria-pressed` uses, so the two halves cannot disagree.
-	 */
+	/** A disclosure's proxy must not say "pressed" as well. */
 	const proxyPressed = $derived(expanded === undefined ? pressed : undefined);
 </script>
 

@@ -7,34 +7,19 @@ import { repairPastedSlice } from "./paste-guard";
 import { cleanPastedHtml, countRefusedImages, isOfficeHtml } from "./paste-cleanup";
 import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
 
-/** Image files in a paste/drop payload. Every image in the payload is queued
- * for sequential insert (one lock for the whole batch, so files in the same
- * paste don't trip the single-flight guard against each other). A concurrent
- * upload from another surface still reports via messages.uploadInFlight.
- * Empty `file.type` is accepted (same contract as the picker in upload.ts:
- * some OS/browser combos report no MIME for legitimate images — the server
- * sniffs; the client check is UX-only). */
+/**
+ * The images in a paste or a drop. A file without a type counts too: some systems give none, and
+ * the server decides.
+ */
 function imageFiles(list: FileList | null | undefined): File[] {
   return [...(list ?? [])].filter((f) => !f.type || f.type.toLowerCase().startsWith("image/"));
 }
 
-/** Mixed clipboard (images + text/html): uploading the images must not eat
- * the text. Returns true when the payload also carries text, so callers can
- * queue the upload yet let the default paste/drop insert the text.
+/**
+ * Does it carry text as well? The images are then uploaded and the text still goes in.
  *
- * **Two failures, two answers, and neither of them is "no text".**
- *
- *  - The PARSER failed (`DOMParser` present but `parseFromString` threw): the
- *    regex branch answers instead, which is exactly why that branch exists —
- *    so the answer does not depend on the parser being PRESENT. The old code
- *    wrapped the whole body in one `try`, so a parser that threw skipped the
- *    fallback entirely and the answer became "no text".
- *  - The PAYLOAD could not be READ (`getData` threw): the answer is "has
- *    text", so `takeImagePayload` returns false and ProseMirror's default
- *    paste runs. The opposite answer is the one that LOSES DATA: a
- *    mixed image+text paste answered "no text" looks images-only, the
- *    default paste is suppressed, and the text the user pasted is dropped
- *    with no record outside a DEV breadcrumb.
+ * A parser that throws falls back to the pattern. A payload that cannot be READ counts as having
+ * text, because the other answer would lose it.
  */
 function hasTextPayload(data: DataTransfer | null | undefined): boolean {
   if (!data) return false;
@@ -46,12 +31,7 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
     if (typeof DOMParser !== "undefined") {
       try {
         const body = new DOMParser().parseFromString(html, "text/html").body;
-        // ONE read on the root. `textContent` is TRANSITIVE — the aggregate of
-        // the whole subtree — so a per-node descent could only ever re-derive
-        // the answer the first read already had, and a depth cap defends the
-        // wrong axis: the cheap way to make this payload expensive is BREADTH
-        // (N shallow reps, N reads), not depth. `mount-editor.dom.test.ts` pins the
-        // read count at 1.
+        // One read: `textContent` covers the whole tree. `mount-editor.dom.test.ts` pins the count.
         return Boolean(body.textContent?.trim());
       } catch (error) {
         // NAMED cause: the parser is present but unusable (an older webview,
@@ -74,17 +54,10 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
   }
 }
 
-/** Hand a paste/drop payload's images to the upload store, once, and answer tiptap's
- * "did I handle this" question.
- *
- * The clipboard contract for BOTH `handlePaste` and `handleDrop`, which are
- * otherwise ten-line twins differing only in which `DataTransfer` property they
- * read and whether a within-document move short-circuits. Two hand-copies of
- * the mixed-payload rule meant a fix to one side would be silent data loss in
- * one direction only.
- *
- * Returns true when this call consumed the event (images only), false when the
- * default paste/drop should run — no images, or a mixed payload. */
+/**
+ * Upload the images of a paste or a drop. `true` when that was all of it, `false` when the editor
+ * should go on with its own paste or drop.
+ */
 function takeImagePayload(
   data: DataTransfer | null | undefined,
   deps: EditorInstanceDeps,

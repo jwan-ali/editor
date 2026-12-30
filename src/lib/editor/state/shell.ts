@@ -1,22 +1,9 @@
-// Editor shell state — the store graph Editor.svelte keeps out of itself
-// (panel, toolbar, find, bubble, caret tick, tooltip and table grid), their cross-wiring
-// via panel hooks, and the palette config map. The component keeps only
-// props, DOM bindings, the mount lifecycle and the template; everything here
-// is runes state with injected getters, so it is testable without a mounted
-// editor (same idiom as the individual state modules).
+// Every store of an editor, wired together: panel, toolbar, find, bubble, caret tick, tooltip and
+// table grid. `Editor.svelte` keeps the props, the DOM and the mount, and the upload store, which
+// needs its props.
 //
-// Creation order matters twice: the bubble (context-menu state) needs a lazy
-// `getOpenMenu` handle on the panel, and both domain states register their
-// choreography onto the panel via setPanelHooks once both exist. The panel hooks
-// then carry ALL open/close choreography — find (seed/focus/clear), the toolbar
-// link form, the host's onfindopenchange mirror — with no $effect watching `openMenu`.
-//
-// Hook registrations are shell-lifetime: the panel is created inside the
-// shell and dies with it, and `panel.destroy()` drains the registrations. The
-// shell owns every store it creates and fans teardown out from one place. Upload
-// state is owned by the component (Editor.svelte creates it with the live
-// `doUpload` closure) and destroyed there — not here — so swapping `uploadUrl`
-// never recreates shell state.
+// What happens when a panel opens or closes runs through `panel.setPanelHooks`, not through
+// effects. See docs/details/editor-shell.md.
 
 import type { Component } from "svelte";
 import { Highlighter, Palette } from "@lucide/svelte";
@@ -25,9 +12,6 @@ import type { ActiveMenus } from "../menu-config";
 import { createEditorActions, runSettled } from "../actions";
 import { TEXT_COLORS, HIGHLIGHT_COLORS } from "../constants";
 import { createPanelState, isCtxPaletteMenu, type PaletteId } from "./panel.svelte";
-// Re-exported for `PanelSwitch.svelte`, which types the `palettes` record it is
-// handed. The id is declared in `panel.svelte.ts` (which owns the `MenuId`
-// vocabulary) and there is deliberately no second copy of the four names here.
 export type { PaletteId };
 import { createToolbarState } from "./toolbar.svelte";
 import { createFindState } from "./find.svelte";
@@ -41,12 +25,7 @@ import type { EditorMessages } from "../messages";
 import type { EditorNames } from "../names";
 import type { EditorLabels } from "../types";
 
-/** Config for one swatch palette panel (toolbar slot and bubble slot share it).
- *
- * Exported because `PanelSwitch.svelte` — the panel dispatcher — types the
- * `palettes` record it reads, and a structural copy of this shape would be a
- * second definition of the palette config, which is exactly what the `palettes`
- * map exists to stop. */
+/** What a colour panel shows, for the toolbar's and for the bubble's. */
 export type PaletteConfig = {
   /** The toolbar control that opens it: the panel is called what that button is. */
   action: keyof EditorNames["toolbarActions"];
@@ -96,11 +75,8 @@ export function createEditorShellState(opts: EditorShellOpts) {
   });
   panel.setPanelHooks(find.panelHooks);
 
-  // The per-transaction counter, owned HERE because it is an editor-wide signal
-  // rather than a bubble's: the bubble's editor-reading deriveds and
-  // `Editor.svelte`'s layout hint both read it, and the bubble is one of its
-  // consumers rather than its home. See docs/details/editor-bubbles.md §The caret
-  // tick.
+  // Counts the transactions, for whoever reads the editor in a derived. See
+  // docs/details/editor-bubbles.md §The caret tick.
   const caretTick = createCaretTick();
 
   const bubble = createBubbleState({
@@ -110,9 +86,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
     getOpenMenu: () => panel.openMenu,
     getMenus,
     caretTick,
-    // Palettes opened from the selection bubble are subordinate to it:
-    // when the bubble dies (any path — selection change, outside press,
-    // blur, Escape, scroll-away), any ctx* palette dies with it.
+    // A palette the bubble opened closes with it.
     closeOrphanPalettes: () => {
       if (isCtxPaletteMenu(panel.openMenu)) panel.closeMenu();
     },
@@ -120,16 +94,10 @@ export function createEditorShellState(opts: EditorShellOpts) {
   // The shell is the only wiring site for the panel hooks.
   panel.setPanelHooks(bubble.link.panelHooks);
 
-  // Readonly host mirror: onfindopenchange reports an open only while readonly (the
-  // view page blurs surrounding chrome while the bar is up; edit pages keep
-  // chrome interactive). A close is reported in any mode, so leaving readonly
-  // with the bar open cannot strand the host at `true`.
+  // Told about an open only while reading, when the page may want to dim its own controls, and
+  // about a close always.
 
-  // The mirror is a TRANSITION for the host (it blurs surrounding chrome), but
-  // the hooks fire per OPEN — and `openMenuForced` re-enters `openHooks` for a
-  // slot that is already open, which is exactly its purpose. The latch keeps the
-  // host from seeing `true` twice for one open, and from a `false` it never had a
-  // `true` for.
+  // The hook also runs when an open bar is opened again; the host hears of it once.
   let findMirrorOpen = false;
   const mirrorFindOpen = (open: boolean) => {
     if (findMirrorOpen === open) return;
@@ -137,41 +105,25 @@ export function createEditorShellState(opts: EditorShellOpts) {
     opts.onFindOpen?.(open);
   };
 
-  // The BAND's own announcement channel. It is a third region rather than the
-  // bubble's, for the reason the panel family got its own: a drag's drop target
-  // and a copy confirmation on one region would retire each other's sentence.
+  // The table handles' own channel, so that a drop target and a "Copied" do not cut each other off.
   const bandLive = createLiveMessage();
 
   const tooltip = createTooltipState({ getRootEl: opts.getWrapEl });
-  // Scoped closer AND a scoped trigger — see `createTableGridState`'s parameter
-  // notes. The trigger's scope is the half that is easy to miss: the closer
-  // refuses when the slot has moved on, but `handleEscape` focuses the trigger
-  // it is handed unconditionally, so an unscoped getter would move focus onto
-  // whichever panel replaced this one.
+  // Only while the grid holds the slot: otherwise Escape would focus the trigger of the panel that
+  // replaced it.
   const tableGrid = createTableGridState(
     getEditor,
     () => panel.closeIfMenu("table"),
     () => (panel.openMenu === "table" ? panel.openTriggerEl : null),
   );
 
-  // The shell's OWN reactions, in ONE registration. The readonly mirror, the
-  // grid's fresh-hover reset and the ctx-palette guard all answer "what
-  // happens when a panel opens", and reading that answer used to mean
-  // reconstructing it from three call sites that each spelled their own
-  // inline predicate. Registration order against `find`/`bubble` is unchanged
-  // (this still registers last), and so is the order within `onOpen`.
+  // Everything the shell does when a panel opens or closes.
   panel.setPanelHooks({
     onOpen: (id) => {
       if (id === "find" && getReadonly()) mirrorFindOpen(true);
-      // Re-opening the grid starts with a fresh hover: the hover survives
-      // the panel being closed (Escape mid-hover), so the hook — not the
-      // state — is what resets it on open.
+      // The preview outlives the panel.
       if (id === "table") tableGrid.hover = null;
-      // A `ctx*` palette is opened from the selection bubble, and the
-      // bubble is never opened while menus are disabled — so with the
-      // config off, a displaced ctx palette has no owner left. A hook, not
-      // an `$effect` in Editor.svelte writing `panel.openMenu`: the slot is
-      // the single source of truth and a hook cannot be bypassed.
+      // With the menus off there is no bubble for it to belong to.
       if (isCtxPaletteMenu(id) && !getMenus().enabled) panel.closeMenu();
     },
     onClose: (id) => {
@@ -179,12 +131,8 @@ export function createEditorShellState(opts: EditorShellOpts) {
     },
   });
 
-  // Palette configs — the toolbar and the selection bubble open the same
-  // palette under different MenuId slots (color/ctxColor via the toolbar's
-  // getOpenMenu handle, highlight/ctxHighlight), so the template collapses
-  // four render blocks into one map lookup. `current` is a getter: the
-  // template must read `toolbar.tb.*` on every evaluation or the active
-  // swatch stops tracking the caret's color.
+  // The toolbar's and the bubble's palettes. `current` is a getter, so that the marked swatch
+  // follows the caret.
   /** The two palettes differ only in name, icon, swatches, reported color and command. */
   const makePalette = (
     key: "color" | "highlight",
@@ -194,16 +142,9 @@ export function createEditorShellState(opts: EditorShellOpts) {
     ...look,
     current: () => toolbar.tb[key],
     pick: (hex) => {
-      // Close first (the pick's own feedback), then the other half: a pick that
-      // DECLINES — readonly, a torn-down editor — used to close and say nothing.
-      // `runSettled` is the module's one "did it work" ladder; `Promise.resolve`
-      // because it answers a plain `boolean` when the command is synchronous.
+      // Closed first, and a pick that was refused is announced.
       panel.closeMenu();
-      // The ticket this pick was made on. The failure is announced by a
-      // continuation, and a continuation must not speak for a surface the user
-      // has since opened — the gate `bubble-view.svelte.ts` applies with
-      // `stillOnTarget`. `openEpoch` moves only on an OPEN, so the common
-      // close-then-settle path still speaks.
+      // Said only if no other panel has opened since.
       const epoch = panel.openEpoch;
       fireAndForget(
         Promise.resolve(runSettled(key, () => run(hex))).then((ok) => {
@@ -231,21 +172,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
   };
 
   function destroy() {
-    // No `bubble.close()` first: `close()` is exactly `setMenu(null)`, which is
-    // the last act of `bubble.destroy()` below — the same argument as the
-    // missing `panel.closeMenu()`, and the reason the funnel stays the only
-    // writer.
-    // Reset the slot + hover so a remounted host never inherits a stale open
-    // panel or preview. `panel.destroy()` then drops the trigger map and both
-    // hook registries, so the fan-out below is the only teardown path.
-    //
-    // No `unsub*()` calls here: `panel.setPanelHooks` owns its disposers and
-    // drains them, so there is nothing for this caller to forget.
-    //
-    // And no `panel.closeMenu()` first: `panel.destroy()` runs `closeMenu()`
-    // itself, before it empties the registries — which is the ordering its own
-    // docstring argues is load-bearing. Calling it here too would run the whole
-    // close choreography twice.
+    // The bubble and the panel close themselves in their own `destroy()`.
     tableGrid.destroy();
     bandLive.destroy();
     toolbar.destroy();
@@ -255,9 +182,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
     caretTick.destroy();
     tooltip.destroy();
     find.destroy();
-    // Last: the panel's registries are what the states above were
-    // registered into, so clearing them last also stops a torn-down state
-    // from being reachable through a stale hook.
+    // Last, because the others are registered in it.
     panel.destroy();
   }
 

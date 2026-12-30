@@ -10,40 +10,18 @@ import { deferOnce } from "./state/defer.js";
 export const REVOKE_OBJECT_URL_MS = 1000;
 
 /**
- * Turns a page title into a safe download filename. The extension policy is
- * `filename.ts`'s `stripOwnExtension` — the same one the `.docx` endpoint uses —
- * so `notes.md` does not become `notes.md.md` from one route and
- * `Report.docx.docx` from the other. `.txt` is intentionally NOT stripped (a
- * `.txt` title is not a markdown stem), so `notes.txt` downloads as
- * `notes.txt.md`: the stem sanitizer replaces control characters, bidi
- * controls, `[\\/:*?"<>|]`, whitespace runs and `-` runs — and a `.` is in
- * none of those classes, so it survives verbatim. Nullish titles become
- * `'untitled'` (same as `safeFilenameBase` — a route handing `undefined` must
- * not throw).
+ * A page title as the name of a .md file. An extension this module adds is not doubled; `notes.txt`
+ * becomes `notes.txt.md`.
  */
 export function markdownFilename(title: string | null | undefined): string {
   return `${safeFilenameBase(stripOwnExtension((title ?? "").trim()))}.md`;
 }
 
 /**
- * Triggers a browser download of `markdown` as a .md file.
+ * Download `markdown` as a file. Returns whether the download STARTED: `false` on the server,
+ * without a body, or when the browser refuses.
  *
- * **Returns whether the download was actually STARTED**, and every early exit is
- * `false`. Returning `void` would discard `clickTransientAnchor`'s own boolean,
- * so three genuinely different failures — a CSP that blocks the synthetic click,
- * a missing `document.body` to mount the anchor on, and a browser that refuses
- * the download — would be indistinguishable from success.
- *
- * `false` is a legitimate answer on the server — a barrel-exported helper an SSR
- * `load` may call — which is why it is a boolean rather than a throw.
- *
- * The first parameter is a TITLE, not a filename: nothing in the body can tell
- * the difference, and `markdownFilename` strips only this module's own
- * extensions, so a real filename would be mangled. Pass the title.
- *
- * `container` is where the transient anchor mounts — pass the host's container
- * when the page runs inside a shadow root (defaults to body, same seam as
- * `pickImageFile`).
+ * Pass the page's TITLE, not a file name. `container` is for a page inside a shadow root.
  */
 export function downloadMarkdownFile(
   title: string,
@@ -65,12 +43,8 @@ export function downloadMarkdownFile(
     // in a `finally`, so a throwing click cannot strand it in the DOM.
     return clickTransientAnchor(a, container);
   } finally {
-    // Deferred: revoking synchronously can pull the URL before the browser
-    // has taken its own reference for the download (notably Firefox/mobile).
-    // In `finally` so a CSP-blocked click cannot leak the object URL.
-    // `deferOnce`, not a bare `setTimeout`: this is the site that helper
-    // exists for, and a raw timer here would leave the module's "timers live
-    // in `state/defer.ts`" rule with no live example.
+    // Later: a browser may still need the URL right after the click. In `finally`, so that a
+    // blocked click does not leak it.
     deferOnce(REVOKE_OBJECT_URL_MS, () => URL.revokeObjectURL(url));
   }
 }

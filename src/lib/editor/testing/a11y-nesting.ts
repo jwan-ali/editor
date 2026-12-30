@@ -1,17 +1,5 @@
-// ---------------------------------------------------------------------------
-// TEST UTILITY — not production code, and unreachable from every barrel.
-//
-// Lives outside `*.test.ts` for the same reason `fence-blank.ts` does: the
-// walkers' own `\.test\.ts` skip would exempt it, and `components/a11y.dom.test.ts`
-// needs it from a SECOND test file.
-//
-// It exists because the "are the roles correctly NESTED" question is asked by
-// more than one component's test, and a reader copied per file is a reader that
-// will disagree between copies.
-//
-// Nothing here reads module source: it reads the RENDERED tree, because a
-// `role` can arrive from a prop, a spread, or a `setAttribute` in a `.ts` file.
-// ---------------------------------------------------------------------------
+// For tests: are the roles nested correctly? It reads the RENDERED tree, because a role can come
+// from a prop or a spread. Not named `*.test.ts`, so that several tests can import it.
 
 /** The composite container roles: a container that OWNS widgets rather than
  * being one. `group` is deliberately absent — a `role="group"` is allowed to
@@ -24,19 +12,12 @@ const COMPOSITE = new Set(["toolbar", "radiogroup", "menu", "tablist"]);
  * explicitly, so both spellings are read. */
 const WIDGET_SELECTOR = 'button, [role="button"], [role="radio"], [role="menuitem"], [role="tab"]';
 
-/** One string per (container, widget) pair whose path from the widget up to the
- * container passes an element that is not `role="none"` / `presentation`.
+/**
+ * One line per widget with an element between it and its container that has no role. Such a box
+ * stops a screen reader from listing the container's widgets.
  *
- * Returns `[]` for a clean tree, so `expect(...).toEqual([])` is the assertion.
- * Empty is also the answer for a tree with no composite container and for one
- * whose composite owns no widgets — **which is why every caller needs the
- * non-vacuity half**: a reader that never looked and one that found nothing are
- * indistinguishable from outside a green suite (audit lesson §4).
- *
- * The shape it names — `toolbar → generic → button.ed-cmb` — is the one
- * `editor-accessibility.md` records: composite-widget navigation (TalkBack /
- * VoiceOver toolbar mode, the JAWS virtual cursor) enumerates a container's
- * OWNED widgets, and a generic box in the path stops that enumeration.
+ * `[]` also when there was nothing to look at, so a caller has to check that there was. See
+ * docs/details/editor-audit-lessons.md §4.
  */
 export function a11yNestingOffenders(root: ParentNode): string[] {
   const out: string[] = [];
@@ -47,28 +28,13 @@ export function a11yNestingOffenders(root: ParentNode): string[] {
       // Walk from the widget up to, but not past, the container.
       for (let el = widget.parentElement; el && el !== container; el = el.parentElement) {
         const inner = el.getAttribute("role");
-        // **Only an UNNAMED box is the defect.** An element carrying any
-        // real role is a legitimate labelled bridge — `role="group"`
-        // between a toolbar and its buttons is exactly what a group is
-        // FOR — so the reader must not report it. Flagging everything
-        // that is not `none`/`presentation` makes the fence fire on
-        // correct code, and a fence that fires on correct code is grounds
-        // for distrusting the next one (§12). So: absent role, or
-        // explicitly generic.
+        // **Only a box without a role is a defect.** A `role="group"` between a toolbar and its
+        // buttons is what a group is for.
         if (inner && inner !== "generic") continue;
-        // `className` is a STRING on an HTML element and an
-        // `SVGAnimatedString` on an SVG one — and `WIDGET_SELECTOR`
-        // matches `[role="button"]` and friends, all of which are legal
-        // on an `<svg>`. So the class is read through `getAttribute`,
-        // which is the one accessor that answers the same for both.
+        // `className` is not a string on an SVG element.
         const cls = widget.getAttribute("class")?.split(" ")[0];
-        // The two shapes are reported DISTINCTLY, and that is the whole
-        // point of the file: "an explicit `role=generic` box is in the
-        // path" and "an unlabelled `<div>` is in the path" are different
-        // defects with different repairs, and printing `generic` for
-        // both left a reader of the failure output unable to tell which
-        // one they had. `(no role)` says the element carries no role at
-        // all; `generic` says it says so on purpose.
+        // Told apart, because the repair differs: `generic` was written on purpose, `(no role)` was
+        // not.
         out.push(
           `${role} → ${inner ?? "(no role)"} → ${widget.tagName.toLowerCase()}${cls ? "." + cls : ""}`,
         );

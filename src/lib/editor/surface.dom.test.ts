@@ -26,7 +26,7 @@ import { readSource } from "./testing/read-source";
  * change. See docs/details/editor-public-surface.md.
  */
 
-/** The documented public surface, from docs/editor.md § "Public surface". */
+/** The documented public surface, from docs/details/editor-public-surface.md § "What the barrel exports". */
 const PUBLIC_SURFACE = [
   "default",
   "Editor",

@@ -1,10 +1,7 @@
 <script module lang="ts">
 	import { COLOR_NAMES } from '../constants';
 
-	// COLOR_NAMES is exhaustive over the palette hexes; documents can still hold
-	// retired ones, so the lookup is a widened string-keyed view and falls back to
-	// a NAME. A Map, not the record: `constructor` must not answer from
-	// `Object.prototype`. Module scope — one instance per app, not per component.
+	// The names of the palette's colours. A Map, so that `constructor` finds nothing.
 	const NAMED: ReadonlyMap<string, string> = new Map(Object.entries(COLOR_NAMES));
 </script>
 
@@ -31,9 +28,7 @@
 		colors: readonly string[];
 		current: string | null;
 		pick: (hex: string | null) => void;
-		/** Accessible name for the swatch menu. Required: it IS the menu's
-		 * name, and the sole caller builds it from the palette's own label —
-		 * a generic default here would be what a screen reader announces. */
+		/** The group's name for a screen reader. */
 		groupLabel: string;
 	} = $props();
 
@@ -45,21 +40,9 @@
 		return labels()?.colors?.[colorId(name)] || name;
 	}
 
-	// Stored colors can arrive in any case (pasted HTML, older documents) and
-	// padded (a host palette typed by hand); the palette hexes are lowercase, so
-	// compare lowered like colorName does. `isSafeCssColor` is a RENDER-time
-	// gate, not a second parse-time one: the
-	// value is document content that reaches this component as an inline
-	// `style="--sw: {c}"`, and the parse-time gate in `extensions.ts` only covers
-	// documents that went through it. A host's own `actions` command can put
-	// arbitrary text in `current` — so an
-	// unusable value degrades to "no colour" (which the clear control already
-	// represents) instead of landing in a style attribute.
 	/**
-	 * Trim, gate, lowercase — ONE normalization. The gate trims its own copy, so an
-	 * untrimmed `" red "` passed it and then reached both the `style` and the
-	 * `{#each}` key, making a second swatch beside `red`. `null` (not `''`) keeps
-	 * "no colour" the clear control's answer.
+	 * Trimmed, checked and in lower case, or `null` for no usable colour. It goes into a `style`,
+	 * and a host's own action can set any text.
 	 */
 	function normalizeColor(value: string | null | undefined): string | null {
 		const color = (value ?? '').trim().toLowerCase();
@@ -68,22 +51,9 @@
 	const cur = $derived(normalizeColor(current));
 	const none = $derived(cur === null);
 
-	/**
-	 * The swatches to RENDER, one row per colour: the palette, plus the applied
-	 * colour when the palette does not offer it.
-	 *
-	 * The `{ value, hex, name }` row is built HERE rather than in the template
-	 * because the palette is static and the row used to lowercase and look up its
-	 * name on every render. `value` keeps the caller's spelling for `pick`, so a
-	 * palette supplied in upper case round-trips unchanged, and every entry goes
-	 * through `normalizeColor` because it reaches an inline `style="--sw: …"`.
-	 *
-	 * `checked` stays OUT of the row: it is the only field that depends on `cur`.
-	 */
+	/** The palette as rows. `value` keeps the caller's spelling for `pick`. */
 	const paletteSwatches = $derived.by(() => {
-		// Function-local scratch built and discarded inside one evaluation, read by
-		// no template, `$derived` or effect — a `SvelteSet` would build a source per
-		// key for nothing (same call as `ContextBubble`'s merged-row dedupe).
+		// Scratch.
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity
 		const seen = new Set<string>();
 		const rows: { value: string; hex: string; name: string }[] = [];
@@ -99,49 +69,27 @@
 		return rows;
 	});
 
-	/** The applied colour when the palette does not carry it, else `null` — the
-	 * retired hex that would otherwise leave NO checked row, rendered after the
-	 * palette as the checked radio and tab stop. */
+	/**
+	 * The current colour when the palette lacks it: shown as one more swatch, so that something is
+	 * marked.
+	 */
 	const retired = $derived(
 		cur !== null && !paletteSwatches.some((row) => row.hex === cur)
 			? { value: cur, hex: cur, name: colorName(cur) }
 			: null
 	);
 
-	// One value for the clear button's name and its tip: the two attributes are
-	// identical — the same string written twice is the shape that lets a rename
-	// leave one describing a control that is not there. The swatch row above
-	// does the same, inside its snippet.
-	// The STRING lives in `constants.ts` with the module's other user-facing
-	// text (imported under this local name so the markup keeps one identifier).
+	// The clear button's name and its tip.
 </script>
 
-<!--
-	Roving arrows/Home/End are NOT handled here, and that is CORRECT rather
-	than merely delegated. This component only ever renders inside PalettePanel's
-	PanelShell, whose keydown is the panel's own `panelKeys` — and
-	`PANEL_ROVE_SELECTOR` already covers `.ed-sw` and `.ed-clear` alongside
-	`.ed-item`. A local handler would run first and the event would still bubble,
-	so every arrow press would move focus twice.
-
-	The deferral is paired with `arrows="both"` on the `PanelShell` call, because
-	`role="menu"` on a `flex-wrap` row is horizontal by layout: under the
-	`'vertical'` default ArrowLeft/ArrowRight were neither consumed nor acted on
-	while Up/Down stepped sideways along the strip. Enter/Space activate natively.
--->
-<!-- `role="menu"` with `menuitemradio` rows, not `radiogroup`/`radio`: a pick
-     CLOSES the panel — the `menu` model `MenuPanel` uses — while a radio group
-     promises a selection that persists. `aria-checked` and the roving stop hold. -->
-<!-- No `tabindex` on the menu: nothing ever focuses the container
-     (`focusPanelOnOpen` targets a child swatch, `panelKeys` roves `.ed-sw`/`.ed-clear`),
-     and per ARIA a menu's tab stop belongs to a member row, which each swatch
-     already provides. -->
+<!-- No keys here: `panelKeys` of the panel around it moves among the swatches, and a second handler
+     would move twice. `arrows="both"`, because the row wraps. -->
+<!-- A `menu` and no radio group, because a pick closes the panel. -->
+<!-- No `tabindex`: a menu's tab stop is one of its items. -->
 <div class="ed-pal" role="menu" aria-label={groupLabel}>
-	<!-- `role="none"`, which is what this element is FOR: a menu owns
-	     `menuitem*` elements, and a plain wrapper between the two stops that
-	     enumeration. No CSS change — the attribute has no box of its own. See
-	     docs/details/editor-accessibility.md §"`role="none"` exists for the
-	     wrapper between a group and its members". -->
+	<!-- `role="none"`, so that the wrapper does not come between the menu and its items. See
+	     docs/details/editor-accessibility.md §"`role="none"` exists for the wrapper between a group
+	     and its members". -->
 	<div class="ed-pal-grid" role="none">
 		{#snippet swatch(row: { value: string; hex: string; name: string }, checked: boolean)}
 			<button

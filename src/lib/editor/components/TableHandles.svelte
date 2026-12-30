@@ -48,7 +48,7 @@
 	 from it (`selectionUpdate` → `syncHandlesFromCaret`) — the same arm that
 	 serves a keyboard user. `onPointerMove` returns for touch before any
 	 geometry, so a window `pointerdown` forwarding the press into it could never
-	 have served the tap (see docs/details/editor-tables.md §touch).
+	 have served the tap (see docs/details/editor-tables.md §The gesture's transport).
 
      `pointerup`/`pointercancel` are the DRAG's transport, and WINDOW-level on
      purpose: the press that arms a drag is on a 24px handle button, and the
@@ -63,13 +63,8 @@
 	onblur={band.onWindowBlur}
 />
 {#if band.handles.length > 0}
-	<!-- `role="group"`, and it is not decoration: `Editor.svelte` renders this
-	     overlay AFTER the document host, so in reading order the handles follow
-	     the article — but "Row 2 actions" on its own still says nothing about
-	     what it acts on. A group with a name is the cheapest answer that does not
-	     change the roving contract (`role="none"` would DELETE the context this
-	     exists to add). The bubble stays OUTSIDE the group: it is its own named
-	     surface with its own keyboard contract. -->
+	<!-- A named group, because the handles come after the document and "Row 2 actions" does not say
+	     of what. The bubble stays outside; it has a name of its own. -->
 	<div
 		bind:this={band.overlayEl}
 		role="group"
@@ -81,23 +76,14 @@
 		     `Row N actions` / `Column N actions` (a name is not an instruction). -->
 		<span id={band.bandHintId} class="ed-sr-only">{messages.tableBandInstruction}</span>
 		{#each band.handles as handle (handleKey(handle))}
-			<!-- **No `data-tip` here, deliberately.** The handle is a positional
-			     affordance sitting under the pointer at the band's own edge, and its
-			     tip would paint over the band preview the hover just started — a
-			     label covering the thing it labels. What the control IS is carried by
-			     the preview and by the bubble it opens (whose own buttons are
-			     labelled); the name below exists for assistive tech. See
+			<!-- No `data-tip`: it would cover the row it belongs to. See
 			     docs/details/editor-accessibility.md §`TipWrap`'s proxy contract. -->
 			{const handleLabel = $derived(names[`${handle.side}Handle`](handle.index))}
 			<!-- ONE answer for two attributes: `is-open` and `aria-expanded`
 			     are the same question, and spelling the comparison twice built four
 			     key strings per handle per render on a `pointermove`-driven surface. -->
 			{const isOpen = $derived(band.openHandle !== null && handleKey(band.openHandle) === handleKey(handle))}
-			<!-- Deliberately NO `aria-haspopup`: the bubble is a `role="toolbar"`, and
-			     `aria-haspopup` has no `toolbar` value — `dialog` would promise a role
-			     the surface does not render, which is the rule `PanelTrigger` exists to
-			     keep for the panels. `aria-expanded` + `aria-controls` is the pair a
-			     toolbar popup can honestly announce. -->
+			<!-- No `aria-haspopup`: it has no value for a toolbar, which is what opens. -->
 			<button
 				type="button"
 				class={[

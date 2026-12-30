@@ -8,45 +8,19 @@ import { sectionOpensOnPress } from "./menu-config";
 import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
 
 /**
- * The link/image bubble a PRESS should open, or null when there is none.
+ * The link or image a PRESS should open the bubble for, or null. For a tap, a click and the
+ * ContextMenu key. Composed: inside a shadow root the raw target is the HOST.
  *
- * One resolver for the three press paths (`pointerup` on touch, `handleClick`,
- * and the ContextMenu key) plus the selection fallback. It reads the COMPOSED
- * target, not `event.target`: inside a shadow root the raw target is
- * retargeted to the shadow HOST, so `closest(...)` never matched and the whole
- * tiptap click path is inert in that topology.
- *
- * `scoped` says whether to require the target to sit inside this editor's
- * container. It must be set for a listener bound to `document`/`window` (the
- * ContextMenu key in readonly), whose target can be anywhere on the page; it
- * is redundant for the two tiptap `editorProps` handlers, which only ever fire
- * for events inside the view.
- *
- * `requirePressSection` is the config gate, and it is deliberately OFF for the
- * keyboard path: a section a host restricted to `hover`/`click` is still
- * reachable via the ContextMenu key, and a bubble reachable only by hovering
- * would leave a keyboard user with no route to it at all.
+ * `scoped` asks for a target inside this editor, for a listener on the document.
+ * `requirePressSection` applies the host's config and is off for the keyboard, which cannot hover.
  */
 export function pressBubbleTarget(
   event: Event,
   deps: EditorInstanceDeps,
   opts: { scoped: boolean; requirePressSection: boolean },
-  /** The config the caller ALREADY read, when it read one.
-   *
-   * Optional because two of the three press paths have no config in hand; the
-   * ContextMenu key does, because it has to check `menus.enabled` itself before
-   * it is willing to swallow the browser's own menu with `preventDefault()`.
-   *
-   * It exists because the hazard is not a race but a DISAGREEMENT: the natural
-   * Svelte implementation of a computed config — `getMenus: () => menus` over a
-   * `$derived` — is exactly the case where two reads would differ. A seam its
-   * own callers re-read is not a seam.
-   */
+  /** The config the caller has read, so that both decide on the same one. */
   menusConfig?: ActiveMenus,
 ): BubbleTarget | null {
-  // `enabled` belongs here rather than at each caller: all three press paths
-  // want it. ONE read when the caller has none, and the two decisions both read
-  // THAT.
   const menus = menusConfig ?? deps.getMenus();
   if (!menus.enabled) return null;
   const target = resolveBubbleTarget(
@@ -70,33 +44,11 @@ export const PRESS_ANYWHERE = { scoped: true, requirePressSection: false } as co
 export function createPressHandlers(deps: EditorInstanceDeps) {
   const viewing = () => editorMode(deps) !== "edit";
   const bubble = deps.bubble;
-  // The element the bubble has CLAIMED: the press that opened it, whose
-  // `click` must not also activate the link.
+  // The link whose press opened the bubble, and whose `click` must not follow it.
   //
-  // **The claim is consumed by the CLICK, not by the mouseup.** Two facts
-  // force that, and the first one is the reason the guard used to be dead:
-  //
-  //  1. ProseMirror delivers the `handleClick` prop from its MOUSEUP
-  //     handler — `MouseDown.up()` → `handleSingleClick` →
-  //     `view.someProp('handleClick', …)` — and there is NO `click`
-  //     listener anywhere in prosemirror-view. So a `preventDefault()`
-  //     inside `handleClick` lands on the MOUSEUP, and the mouseup's
-  //     default action is not link activation. The navigation is the
-  //     CLICK's default action, and only a `preventDefault()` on the click
-  //     cancels it — so the guard belongs in the `click` DOM handler below.
-  //  2. A keyboard activation dispatches a `click` with NO mouseup at all,
-  //     so the `handleClick` prop never sees one. The `detail === 0` test
-  //     that was in it could therefore never be true, and the arm it
-  //     guarded was unreachable.
-  //
-  // **The slot is cleared by a NEW GESTURE, never by a timer.** A microtask
-  // reset is not "soon enough": HTML performs a microtask checkpoint whenever
-  // the JS stack empties after a listener callback returns, and the
-  // compatibility `click` is a SEPARATE dispatch, so the reset always ran
-  // BEFORE the click and the guard was dead in every browser. A
-  // `pointerdown` is the one signal that is (a) guaranteed to precede the
-  // click it invalidates and (b) independent of whether the browser puts the
-  // two dispatches in one task or two, which is not specified.
+  // ProseMirror calls `handleClick` on MOUSEUP, where `preventDefault()` does not stop a link: only
+  // the `click` handler below can. The claim is cleared by the next press and not by a timer,
+  // because a microtask runs BEFORE the click.
   let claimedEl: HTMLElement | null = null;
   const tabExit = createTabExit(deps.onTabStuck);
   return {
@@ -109,12 +61,7 @@ export function createPressHandlers(deps: EditorInstanceDeps) {
       },
       pointerdown: () => {
         tabExit.reset();
-        // A new gesture invalidates the previous press's claim (see
-        // the `claimedEl` declaration). This is also the ONLY thing
-        // that clears a claim whose click never arrived, so it
-        // doubles as the teardown for the pointercancel /
-        // element-removed cases a timer would otherwise have
-        // covered.
+        // A new press. It also clears a claim whose click never came.
         claimedEl = null;
         return false;
       },
@@ -135,23 +82,10 @@ export function createPressHandlers(deps: EditorInstanceDeps) {
           event.preventDefault();
           return true;
         }
-        // The CLICK is the event whose default action is the link
-        // navigation, so this is where the guard belongs — the
-        // `handleClick` prop cannot do it, because ProseMirror
-        // delivers that from its MOUSEUP handler (see the
-        // `claimedEl` declaration).
-        //
-        // Two ways in:
-        //
-        //  - a pointer click whose press the bubble CLAIMED (the
-        //    touch path above, or the mouseup below): swallow it, or
-        //    the link is followed and the bubble — with whatever
-        //    the user had typed into it — is discarded.
-        //  - a KEYBOARD activation (`detail === 0`), which
-        //    dispatches a click with no mouseup: the `handleClick`
-        //    prop never sees it. In READONLY the bubble is the only
-        //    link affordance, and a keyboard activation used to
-        //    navigate away instead of opening it.
+        // Two clicks end here instead of following the link:
+        // - the one of a press that opened the bubble;
+        // - one from the KEYBOARD, which has no mouseup, so `handleClick` never sees it. A
+        //   read-only link is reached only through its bubble.
         const target = pressBubbleTarget(event, deps, PRESS_IN_VIEW);
         if (!target) return false;
         const claimed = claimedEl;
@@ -161,11 +95,7 @@ export function createPressHandlers(deps: EditorInstanceDeps) {
           // elsewhere in the same frame must dispatch normally.
           if (target.el !== claimed) return false;
         } else if (keyboard) {
-          // No claim and a keyboard activation: only READONLY
-          // opens a bubble here. In EDIT the click is left
-          // exactly as it was — the editor owns the document, and
-          // swallowing it would change behaviour this fix is not
-          // about.
+          // While editing, a keyboard click is the editor's.
           if (!deps.getReadonly()) return false;
         } else {
           // A pointer click nothing claimed: the browser's.
@@ -178,28 +108,17 @@ export function createPressHandlers(deps: EditorInstanceDeps) {
       },
     },
     handleClick: (_view: unknown, _pos: unknown, event: MouseEvent) => {
-      // Delivered from ProseMirror's MOUSEUP handler (see the
-      // `claimedEl` declaration), so this is a POINTER press: a
-      // keyboard activation dispatches a `click` with no mouseup,
-      // and the `click` DOM handler above is where that case lives.
-      //
-      // The claim the touch path left: this press is the one the tap
-      // claimed, so the bubble is ALREADY open and the pending click
-      // is the `click` handler's to swallow.
+      // On mouseup, so always from a pointer. The tap has already opened the bubble.
       if (claimedEl) {
         const guarded = claimedEl;
         if (pressBubbleTarget(event, deps, PRESS_IN_VIEW)?.el !== guarded) return false;
         return true;
       }
-      // In EDIT mode a mouse press does not open the bubble: there the
-      // bubble is a hover/touch affordance and the press belongs to
-      // the caret.
+      // While editing, a click places the caret.
       if (!deps.getReadonly()) return false;
       const target = pressBubbleTarget(event, deps, PRESS_IN_VIEW);
       if (!target) return false;
-      // The claim outlives this handler on purpose: the navigation
-      // is the CLICK's default action, so the guard is the click
-      // handler's, and it needs to know which element was claimed.
+      // For the `click` that follows.
       claimedEl = target.el;
       bubble.open(target.type, target.el);
       return true;

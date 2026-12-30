@@ -32,57 +32,27 @@ import { readSource } from "./testing/read-source";
 const moduleSources = (ext: string) => walkModule(ext, { includeServer: true });
 
 describe("the editable-selector lists are the only spelling of them", () => {
-  // `isTypingTarget` is documented as the single home for "did this press land
-  // in an editable?", and its two selector lists are exported so a caller that
-  // CANNOT use the predicate (the mount path, which exempts the editor's own
-  // document) can at least share the FLAVORS. That only works while nobody
-  // hand-writes a list. A fence rather than a convention, because the drift is
-  // invisible: the bare attribute is a SUPERSET of the flavor list, so it
-  // throws nothing, fails no type check, and quietly matches
-  // `[contenteditable="false"]` too.
+  // Nobody hand-writes a list of editable elements: `isTypingTarget` answers, and its two selector
+  // lists are exported for a caller that cannot use it. A drift shows nowhere, since the bare
+  // attribute also matches `[contenteditable="false"]`.
   //
-  // THREE things the pattern below had to get right, and all three make it
-  // blind to the drift it exists for:
-  //  - The quote class must include the BACKTICK. Svelte templates hold their
-  //    interpolated selectors in a template literal, so `['"]` alone captures
-  //    none of them.
-  //  - The selector body may not be `[^'"`]*`: any selector containing a
-  //    QUOTED attribute value is then uncapturable — and
-  //    `[contenteditable="false"]` is precisely the form to catch.
-  //  - The call is not on one line. Prettier wraps at 100 columns, and a
-  //    wrapped `closest(` puts the selector on the next line with no call on
-  //    it — so the fence has to read a joined statement, not a line.
+  // The pattern accepts backticks, quotes inside the selector, and a call that is wrapped over
+  // several lines.
   const SELECTOR_CALL =
     /\b(?:closest|querySelector|querySelectorAll|matches)\s*(?:<[^>]*>)?\??\.??\s*\(\s*(['"`])((?:(?!\1)[^])*)\1/g;
   const INTERPOLATED_PART = /^\$\{(?:CONTENTEDITABLE|TEXT_FIELD)_SELECTOR\}$/;
   const INTERPOLATES = new RegExp(INTERPOLATED_PART.source.slice(1, -1));
   /** The editable family, by element or attribute name. */
   const FAMILY = /\b(?:contenteditable|input|textarea|select)\b/;
-  /** What a selector built FROM the exported lists may still add. ONLY `a` —
-   * the bubble's pointerdown keeps native behavior for a press on a link.
-   *
-   * It is NOT `['a', ...TEXT_FIELD_SELECTOR.split(','), ...CONTENTEDITABLE_SELECTOR.split(',')]`
-   * — "plus any token the lists themselves already contain" — because that
-   * allowance makes this fence blind to a real violation:
-   * `ContextBubble`'s `a, input, textarea, ${CONTENTEDITABLE_SELECTOR}`
-   * interpolates the contenteditable list, so it took the interpolating
-   * branch, and its hand-written `input, textarea` were then "allowed extra"
-   * because the lists happen to contain those same tokens. The drift the
-   * fence was written for — a hand-written list that stops tracking the
-   * exported one — passes by construction. If a list GAINS a flavor, a site
-   * that spells the set inline is exactly the thing that must fail, so
-   * the editable tokens cannot be in the allowance at all. */
+  /**
+   * What a selector built from the exported lists may add: ONLY `a`. Not the lists' own tokens, or
+   * a hand-written copy of them would pass.
+   */
   const ALLOWED_EXTRA = new Set(["a"]);
 
   /**
-   * Selectors that name an editable element for a STRUCTURAL reason — to find
-   * that element, not to ask "is this a typing target?".
-   *
-   * An exact-string allowance rather than a token class, on the lesson the
-   * `ALLOWED_EXTRA` history records: an allowance derived from a set that
-   * OVERLAPS the violation is blind to it. A whole-selector entry cannot
-   * blanket-allow a hand-written list, because the entry stops matching the
-   * moment the list is edited — which is the drift this fence exists to catch.
+   * Selectors that look an element UP rather than ask whether it is a typing target. As whole
+   * strings, so that an entry stops matching when it is edited.
    */
   const STRUCTURAL = new Map<string, string>([
     [
@@ -108,14 +78,7 @@ describe("the editable-selector lists are the only spelling of them", () => {
   }
 
   /**
-   * Strip comments and template-literal prose, then hand the fence one
-   * STATEMENT at a time rather than one line.
-   *
-   * Lines were the wrong unit: prettier wraps a selector onto the line after
-   * `closest(`, so the call and its argument were in different lines and
-   * neither matched. Comments are excluded by content (a `//` line, a `*` line,
-   * an HTML comment) because several files legitimately NAME these attributes
-   * in prose.
+   * The source without comments, by STATEMENT: a call and its selector can be on different lines.
    */
   function statements(source: string): string[] {
     const out: string[] = [];
@@ -201,22 +164,8 @@ describe("the editable-selector lists are the only spelling of them", () => {
 });
 
 describe("the navigation key set is spelled once", () => {
-  // `arrowAxis` is the shared answer to "which way does this key rove, for the
-  // axis THIS surface declares?", and it exists because the axis a surface
-  // CONSUMES and the axis it DECLARES had drifted apart in both directions:
-  //
-  //  - `Toolbar.svelte` declared `aria-orientation="horizontal"`, consumed all
-  //    four arrows, and stepped ±1 in DOM order — so Up/Down moved horizontally
-  //    and, being `preventDefault`ed, took page scrolling away from a keyboard
-  //    user with focus in the bar.
-  //  - `Swatches.svelte` is a `menu` on a `flex-wrap` ROW (so horizontal
-  //    by layout) but inherited the `'vertical'` default, so Left/Right were
-  //    neither consumed nor acted on.
-  //
-  // The fence is the SURFACE side, because that is where the declaration and
-  // the consumption can be compared: `aria-orientation` is in the markup and
-  // the `arrows` argument is in the source, and neither can see the other from
-  // inside its own file. See docs/details/editor-keyboard.md.
+  // The keys a surface takes have to be those of the `aria-orientation` it declares. Compared here,
+  // because one is in the markup and the other in the code. See docs/details/editor-keyboard.md.
   it("arrowAxis answers each axis, and refuses the keys outside it", () => {
     const key = (k: string) => ({ key: k }) as KeyboardEvent;
     // vertical (the default): Down/Up only.
@@ -242,19 +191,8 @@ describe("the navigation key set is spelled once", () => {
     }
   });
 
-  // `isRovingNavKey` is documented as the single answer to "is this a
-  // navigation key we own?", but only the MODIFIER half was shared: two of its
-  // three consumers pre-guarded with the key test and then called the
-  // predicate, and the slash palette enumerated four keys by hand. A new
-  // navigation key reached the toolbar (no pre-guard) and was silently dropped
-  // by the others.
-  //
-  // The fence is the PREFIX FORM, not "no `Home`/`End` anywhere": a consumer
-  // legitimately has to tell Home from End once it passes the guard (pick
-  // first vs last), so a per-key `===` after the gate is dispatch, not a
-  // second spelling of the set. `startsWith('Arrow')` has no such use — it
-  // exists only to say "any arrow", which is set membership, so it is the one
-  // spelling that must not be re-derived.
+  // Only `roving.ts` may say "any arrow" with `startsWith('Arrow')`. Telling Home from End after
+  // the check is fine.
   it("derives the arrow prefix form only in roving.ts", () => {
     const offenders: string[] = [];
     for (const { base, source } of [...moduleSources(".ts"), ...moduleSources(".svelte")]) {
@@ -269,21 +207,8 @@ describe("the navigation key set is spelled once", () => {
   });
 
   it("derives the MODIFIER exemption only in roving.ts", () => {
-    // The other half of the same single-answer claim: only the MODIFIER half
-    // of `isRovingNavKey` was shared, so a local modifier test on a
-    // NAVIGATION key is the drift this fence exists for. Unlike the arrow
-    // prefix above it has no legitimate re-spelling — a caller that wants the
-    // key set with different modifier handling calls `isNavKey` directly.
-    //
-    // **The offence is the PAIR, and the fence requires both halves.** A bare
-    // `ctrlKey || metaKey` scan is not this rule: `mount-editor.ts`'s modifier
-    // COMBO branches (Ctrl+F, Ctrl+K, the portal bridge) and the palette's own
-    // `modified` binding for Tab/Enter read the same way and answer a
-    // genuinely different question — "is this a modified shortcut?", not "is
-    // this a modified navigation key?". Deriving the allowance from a set that
-    // OVERLAPS the violation is how the editable-selector fence once went
-    // blind, so both halves are required here and the non-vacuity assertion
-    // below proves the extractor still sees both.
+    // A navigation key TOGETHER with a modifier test is a second spelling of `isRovingNavKey`. Each
+    // alone is legitimate, so the test asks for the pair.
     const NAV_SIGNAL =
       /isNavKey|isRovingNavKey|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|['"]Home['"]|['"]End['"]/;
     const MODIFIER_TEST = /(ctrlKey|metaKey|altKey)\s*\|\|/;
@@ -430,15 +355,8 @@ describe("roveFocus", () => {
   });
 
   it("skips an item whose inert probe THROWS — the filter must fail closed", () => {
-    // The sibling probes in this file resolve the same question in the
-    // opposite direction, and for `isInert` the fail-open answer is the
-    // dangerous one: it makes the filter do exactly what it exists to
-    // prevent. `focus()` on an inert element is a silent no-op, so returning
-    // `false` from the catch admits the item, the arrow "moves" focus, and
-    // focus stays exactly where it was — stuck focus, the symptom this filter
-    // was written for. `isTipProxy` returns `false` with the safe meaning
-    // (it is "may I rove onto this proxy?", so no means skip); `isInert` is
-    // "is this unfocusable?", so no must mean skip too.
+    // When the check throws, the item counts as inert: `focus()` on an inert element does nothing,
+    // and the arrows would be stuck there.
     const container = row(3);
     const items = [...container.querySelectorAll("button")];
     items[1]!.closest = () => {
@@ -495,12 +413,7 @@ describe("focusEdge (Home/End)", () => {
 });
 
 describe("rove selectors", () => {
-  // The bubble's rove selector is used by THREE call sites (the bubble
-  // keydown, the state module's focus-on-open, and the table-handle bubble).
-  // Re-typing it verbatim in the state module means adding a class
-  // to the bubble makes arrows find it while initial focus does not.
-  // Pin that it is a valid selector and that it covers every rovable bubble
-  // class the components render.
+  // It has three users, so a class the bubble gains has to be in it.
   it("BUBBLE_ROVE_SELECTOR covers the bubble controls", () => {
     const bubble = document.createElement("div");
     bubble.innerHTML = `
@@ -673,15 +586,7 @@ describe("handleMenuKeys (shared floating-menu contract)", () => {
   });
 
   it("consumes NOTHING for a null container — no preventDefault, no focus move", () => {
-    // Escape and Tab still close (above, in the tests that use a null
-    // container for them), but a roving key has nothing to rove: both
-    // `focusEdge` and `roveFocus` early-return on a null container, so the
-    // arrow/Home/End branches that `preventDefault()` and report `true`
-    // having moved no focus at all are the defect. That swallows a keystroke
-    // the browser still needed — the panel slot can name a menu whose
-    // `openPanelEl` is not bound (or has just been released by a displaced
-    // panel's unmount) while its keydown is still being dispatched. Reporting
-    // the truth (`false`, untouched) lets the caller fall through.
+    // With nothing to move to, the key is not consumed: `false`, and untouched.
     for (const key of ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"]) {
       const close = vi.fn();
       const e = new KeyboardEvent("keydown", { key, cancelable: true });
@@ -695,21 +600,8 @@ describe("handleMenuKeys (shared floating-menu contract)", () => {
   });
 
   it("consumes NOTHING for a live container with nothing rovable in it", () => {
-    // The guard is about whether there is anything to ROVE TO, not about
-    // whether a container object exists. A null container was the obvious
-    // case and got a guard; a live container whose rows all filter out is
-    // the same defect one render away, and it was still consuming.
-    //
-    // Two shapes, both real: a mounted panel whose rows have not rendered
-    // yet, and — the one that bites — a menu whose rows are all MOMENTARILY
-    // disabled (a find-family panel mid-upload, the `Whole word` state that
-    // disables its neighbours, a host whose `menus` config resolves to no
-    // actions). `preventDefault()` plus a `true` there swallowed the
-    // keystroke from the page AND the editor: focus did not move, and the
-    // browser's own document jump on Home/End never ran either. A dead key
-    // is strictly worse than an unhandled one, which still lets the host or
-    // the browser act on it. See docs/details/editor-keyboard.md § "Consuming
-    // a key means moving something".
+    // The same for a container whose rows are missing or all disabled. See
+    // docs/details/editor-keyboard.md § "Consuming a key means moving something".
     for (const key of ["ArrowDown", "ArrowUp", "Home", "End"]) {
       // (a) a container with nothing matching the selector at all
       const empty = row(0);
@@ -801,11 +693,10 @@ describe("isTypingTarget (shared skip-while-typing guard)", () => {
 });
 
 describe("bubbleFocusLatch", () => {
-  /** The two states the latch must be able to reach. The handler is bound ON
-   * the container (as both bubbles do), so every `focusout` that reaches it
-   * bubbles from a DESCENDANT — which is why the event's own target cannot
-   * answer the question, and why a test written against `e.target` passes
-   * while the clear branch is unreachable. */
+  /**
+   * The handler sits ON the container, so every `focusout` comes from a DESCENDANT and its target
+   * cannot answer the question.
+   */
   function make(html: string): HTMLElement {
     const tpl = document.createElement("template");
     tpl.innerHTML = html;
@@ -862,21 +753,8 @@ describe("bubbleFocusLatch", () => {
 });
 
 /**
- * The roving ORIGIN, across a shadow boundary.
- *
- * `handleMenuKeys` (and `Toolbar.toolbarKeys`, byte-identical) resolved where to
- * rove from with `(e.target as Element | null) ?? composedActiveElement()`, and
- * the comment above it said the composed read "is the fallback for a host that
- * binds at a shadow boundary". That is backwards for exactly the case it names:
- * at a shadow boundary `e.target` is RETARGETED to the shadow host, which is
- * non-null — so `??` never reaches the composed read, the host is not one of
- * `items`, `idx` is -1, and every arrow press lands on the FIRST (or last)
- * rovable item instead of advancing.
- *
- * The fix is not to swap the operator: both candidates are wrong in general
- * (`e.target` is wrong at a boundary, the composed read is wrong when focus is
- * elsewhere entirely). The answer is to pick the candidate that is actually one
- * of the items. See docs/details/editor-keyboard.md § "The origin rule".
+ * Where the arrows start from inside a shadow root: `e.target` is the HOST there, so it is the
+ * candidate that is one of the items. See docs/details/editor-keyboard.md § "The origin rule".
  */
 describe("roving origin across a shadow boundary", () => {
   /** A row of `count` buttons inside a shadow root, focused on `index`. */
@@ -981,15 +859,8 @@ describe("roving origin across a shadow boundary", () => {
 });
 
 /**
- * The bubble focus latch has TWO halves, and both are shared.
- *
- * `bubbleFocusLatch` — the focus-OUT half, which carries the real logic — was
- * already shared by both bubbles. The focus-IN half was hand-written at each
- * site (`onfocus={() => (bubble.focused = true)}`,
- * `onfocus={() => (bubbleFocused = true)}`), so a latch with one half shared and
- * one half duplicated is the module's recurring shape: the copy is the half that
- * cannot fail on its own, so a rename reaches one surface and not the other.
- * See docs/details/editor-keyboard.md § "`bubbleFocusLatch`".
+ * Both halves of the bubble's focus latch are shared. See docs/details/editor-keyboard.md §
+ * "`bubbleFocusLatch`".
  */
 describe("the bubble focus latch is shared in both directions", () => {
   it("neither bubble hand-writes the focus-in half", () => {
@@ -1006,11 +877,7 @@ describe("the bubble focus latch is shared in both directions", () => {
       "src/lib/editor/components/TableCellHandle.svelte",
     ];
 
-    // Two COMPOSERS, one call each, not two halves composed by hand. The
-    // composition was the duplicated part — `getContainer` was spelled two ways
-    // and nothing stopped a third surface writing the inline form this
-    // replaced. The table surfaces take the pair from the shared controller, so
-    // the controller is their one composer.
+    // One call that composes both. The table's surfaces take theirs from the shared controller.
     for (const rel of [CONTEXT, TABLE_BUBBLE]) {
       const code = read(rel);
       expect(code, `${rel} composes the latch once`).toMatch(/bubbleFocusLatchPair\(/);
@@ -1051,18 +918,8 @@ describe("the bubble focus latch is shared in both directions", () => {
 });
 
 /**
- * Dismissal is not a typing-target question.
- *
- * `handleBubbleKeys` and the panel slot both open with `isTypingTarget`, because
- * arrows must not be hijacked inside a text field. That guard sat ABOVE the
- * Escape/Tab handling too, so it swallowed both keys — which is fine for Escape
- * (the bubble's own forms handle it) and wrong for Tab, whose entire contract is
- * "dismiss and let the browser move focus on". The concrete failure: open the
- * link form on a bubble, Tab out of the URL field, and focus lands somewhere
- * unknown on the page with the `role="dialog"` still mounted — the blur-close is
- * exempted while the form is open, so nothing closed it and nothing reclaimed the
- * caret. See docs/details/editor-keyboard.md § "Escape and Tab are NOT the same
- * callback".
+ * The typing guard must not swallow Tab in a bubble's form: the form would stay open behind the
+ * focus. See docs/details/editor-keyboard.md § "Escape and Tab are NOT the same callback".
  */
 describe("handleDismissKeys / handleBubbleKeys ignore the typing guard for DISMISSAL", () => {
   function bubbleWithField(): {
@@ -1144,16 +1001,9 @@ describe("handleDismissKeys / handleBubbleKeys ignore the typing guard for DISMI
 });
 
 describe("IME composition owns the dismissal keys", () => {
-  // Escape cancels the candidate window in most input methods and Tab cycles
-  // candidates in several, so during a composition neither key means "close
-  // this". Every surface in the module closes on one or both, and every
-  // control `escapeToClose` is bound to is a real `<input>`.
-  //
-  // ProseMirror is no net here — its `editHandlers.keydown` opens with
-  // `inOrNearComposition(view)`, which is why the slash palette was always
-  // safe — so these are raw DOM listeners with the module's own guard. See
-  // docs/details/editor-keyboard.md § "An IME owns Escape and Tab while it is
-  // composing".
+  // During a composition Escape and Tab belong to the input method, and these are raw listeners
+  // that ProseMirror does not guard. See docs/details/editor-keyboard.md § "An IME owns Escape and
+  // Tab while it is composing".
   function composing(key: string) {
     return new KeyboardEvent("keydown", { key, cancelable: true, isComposing: true });
   }
@@ -1193,31 +1043,11 @@ describe("IME composition owns the dismissal keys", () => {
 });
 
 /**
- * Every `focusout` handler in the module is one of the SHARED handlers, and a
- * shared handler reads `relatedTarget`.
+ * A `focusout` bubbles from the element being LEFT, so its `target` is always inside.
+ * `relatedTarget`, where the focus went, is the read that answers.
  *
- * The rule itself is documented three times over (`bubbleFocusLatch`,
- * `ImageStatusRow.onStatusFocusOut`, `tooltip.onDocFocusOut`): a `focusout`
- * fires on the node being LEFT and bubbles, so on any ancestor-bound handler the
- * event's own `target` is inside the container for EVERY event that can arrive —
- * a test on it is true by construction. `relatedTarget` is where focus moved TO,
- * and it is the only read that can tell "roving between two of my controls" from
- * "focus left".
- *
- * It had been re-derived by hand at each site, and the tooltip's copy got it
- * WRONG in exactly the way the prose warns about (`contains(target)` on a
- * `document` binding) while the comment above it claimed the opposite. Three
- * behavioural tests now exist, but a behavioural test only covers the sites
- * written today: the next focus-within surface is a surface free to re-spell the
- * read. So the shape is fenced rather than each instance.
- *
- * Two halves, because either alone is hollow:
- *   - the binding must be a NAMED handler. An inline arrow is where the read is
- *     re-derived, and a name is what makes the second half checkable.
- *   - that handler's own file must mention `relatedTarget` — the handler may be
- *     a method (`tooltip.onDocFocusOut`) or come from the shared pair
- *     (`bubbleFocusLatchPair`), so the test resolves the name to its definition
- *     and falls back to the factory it is required to come from.
+ * - The binding is a NAMED handler, or this test could not follow it.
+ * - The file that defines it reads `relatedTarget`, or takes it from the shared pair.
  */
 describe("a focusout handler reads relatedTarget, never the event target", () => {
   const sources = [...moduleSources(".ts"), ...moduleSources(".svelte")].map((m) => ({
@@ -1258,13 +1088,8 @@ describe("a focusout handler reads relatedTarget, never the event target", () =>
         new RegExp(`function\\s+${name}\\b|\\b(?:const|let)\\s+${name}\\b`).test(m.code),
       );
       if (!definition) {
-        // No definition of its own: it must come from the shared pair, which
-        // is the one place the read is written for every bubble. Two routes
-        // reach it — composing the pair in the file, or taking it from the
-        // table surfaces' shared controller, which composes it. The second
-        // route is a PAIR of facts (this file creates the controller AND the
-        // controller composes the pair), because either alone is satisfied by
-        // a surface that merely mentions the controller.
+        // Not defined here, so it comes from the shared pair: composed in this file, or through the
+        // table surfaces' controller, which then has to compose it.
         const binding = sources.find((m) => m.rel === rel);
         const controller = sources.find((m) => m.rel === "state/table-bubble.svelte.ts");
         expect(controller, "the table bubble controller is walked").toBeTruthy();

@@ -1,24 +1,8 @@
-// ---------------------------------------------------------------------------
-// .docx → stored KB content, server-side (Word import only).
+// A .docx file to the editor's stored JSON, on the server: `mammoth` makes HTML, and that goes the
+// way of every HTML import, through Markdown to the document. Images are inside the file and are
+// written to `uploadsDir`.
 //
-// A Word document is a ZIP of WordprocessingML; `mammoth` does the .docx →
-// HTML conversion (headings, paragraphs, lists, tables, code blocks and
-// images). The HTML then goes through the SAME converter pipeline as the
-// WordPress import — `htmlToMarkdown` (turndown) → `markdownToPageContent`
-// (the editor's headless tiptap parser into the stored ProseMirror JSON
-// document) — so the produced node types match the editor's schema.
-//
-// Images are embedded inside the .docx (media parts), never referenced by
-// URL, so they are extracted with mammoth's `convertImage` handler and written
-// to `static/uploads` — the same place the WordPress import re-hosts remote
-// images (docs/frontend-conventions.md#uploads). The uploads dir is a
-// parameter so tests can point it at a temp directory.
-//
-// Three steps a host may replace through `helpers` (see DocxConversionHelpers):
-// image sniffing, HTML to Markdown and entity decoding.
-//
-// See docs/details/editor-docx.md.
-// ---------------------------------------------------------------------------
+// A host may replace three steps through `helpers`. See docs/details/editor-docx.md.
 
 import JSZip from "jszip";
 import { randomBytes } from "node:crypto";
@@ -33,32 +17,20 @@ import { MAX_IMAGE_BYTES, MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from "../.
 import { SAFE_IMAGE_MIME_RE } from "../../safe-content.js";
 import { DEFAULT_UPLOADS_BASE, DEFAULT_UPLOADS_DIR, uploadsPrefix } from "./uploads.js";
 
-/** Cap for the input buffer: a whole .docx is re-encoded via Buffer and can
- * otherwise consume an unreasonable amount of memory, so reject oversized
- * inputs early instead of OOMing the import route. Exported so routes/tests pin
- * the contract instead of re-deriving it. */
+/** Cap on the file itself, which is copied in memory. */
 export const MAX_DOCX_BYTES = 50 * 1024 * 1024;
 export const MAX_DOCX_IMAGES = 100;
 export const MAX_DOCX_IMAGE_BYTES = 50 * 1024 * 1024;
 export const MAX_DOCX_CONTENT_BYTES = MAX_IMPORT_CONTENT_BYTES;
 export const MAX_DOCX_HTML_BYTES = 20 * 1024 * 1024;
-/** The budget block as a whole: `server/` has no barrel by design (server code
- * must never reach a client chunk), so there is no seam
- * behind these `export` keywords — they are here for the IMPORTING ROUTE and
- * for `convert.test.ts`, and nothing else. That is a deliberate trade, not
- * dead surface: `MAX_DOCX_ENTRIES` and `MAX_DOCX_UNCOMPRESSED_BYTES` are
- * asserted as boundary values (`cap + 1`) and cross-checked against each other,
- * which a test cannot do without reading the numbers from here. The two
- * archive helpers below are the same story one level up — a 40-line ZIP guard
- * and a metadata validator, unit-tested directly rather than only through the
- * route. Do not de-export any of them to tidy the surface; that only moves the
- * magic numbers into the test. */
+/**
+ * The limits and the two archive checks below are exported for the import route and for
+ * `convert.test.ts`, which tests their edges.
+ */
 export const MAX_DOCX_ENTRIES = 10_000;
 export const MAX_DOCX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024;
 
-/** Exported for the same reason as the caps above: the malformed-metadata
- * branch is unit-tested directly, and it is the branch a route can least
- * afford to have regress. */
+/** Exported for its test: metadata that cannot be read must count as too large. */
 export function sumDocxUncompressedBytes(entries: readonly unknown[]): number {
   return entries.reduce<number>((total, entry) => {
     if ((entry as { dir?: unknown } | null)?.dir === true) return total;
@@ -87,10 +59,6 @@ function countStreamedEntry(entry: unknown, maxBytes: number): Promise<number> {
   if (!candidate || typeof candidate.internalStream !== "function") {
     return Promise.reject(new Error("Word document contains an unreadable ZIP entry."));
   }
-  // `candidate` is a const already narrowed by the guard above, so the
-  // `!` only hid a future signature change. Hoisted out of the Promise: it
-  // cannot throw for a validated JSZip entry, and if it ever does the
-  // caller's `.catch` handles it without a rejection wrapper.
   const stream = candidate.internalStream("nodebuffer");
   return new Promise<number>((resolve, reject) => {
     let bytes = 0;
@@ -134,29 +102,12 @@ function countStreamedEntry(entry: unknown, maxBytes: number): Promise<number> {
 }
 
 /**
- * Reject an over-large archive from its TRAILER, before anything parses it.
+ * Refuse an archive with too many entries from its TRAILER, before anything parses it: 50 MB can
+ * hold a million entries, and `JSZip.loadAsync` allocates for each one.
  *
- * `MAX_DOCX_ENTRIES` enforced after `JSZip.loadAsync` has walked the whole
- * central directory and allocated a `ZipEntry` per record is defeated by its own
- * ordering: a STORE-only archive fits ~1.15 M entries inside the 50 MB
- * `MAX_DOCX_BYTES` the caller already accepts, and 200 000 of them measured
- * 678 ms and **+244 MB of heap** on the real `loadAsync` — about 1.3 GB for one
- * request before a single module guard ran.
- *
- * The End-Of-Central-Directory record carries the entry count at offset 10, so
- * the answer costs three `readUInt16LE` calls and no allocation — and jszip
- * 3.10 has no `maxFiles` to move the guard into.
- *
- * **The zip64 branch is not optional:** a writer that exceeds either 16-bit
- * field stores `0xFFFF` there and puts the real count in the zip64 EOCD64
- * record, so the safe reading of a saturated field is "ask the 64-bit record"
- * and the safe reading of a MISSING zip64 record is to reject rather than assume.
- *
- * `assertDocxArchiveSize` stays as the post-parse backstop: this reads what the
- * trailer CLAIMS, and a lying trailer is exactly what the streamed re-count
- * below it exists to catch.
- *
- * See docs/details/editor-docx.md.
+ * A count of `0xFFFF` means the real one is in the zip64 record, and without that record the file
+ * is refused. The trailer can lie, so `assertDocxArchiveSize` counts again. See
+ * docs/details/editor-docx.md.
  */
 
 // 22 is the fixed EOCD size; a zip64 EOCD64 record sits BEFORE it, so a buffer
@@ -172,18 +123,9 @@ const EOCD_COMMENT_LENGTH_OFFSET = 20;
 const MAX_EOCD_COMMENT_BYTES = 0xffff;
 
 /**
- * Byte offset of the End-Of-Central-Directory record, or `-1`.
- *
- * Bounded backward scan over the only window a legal EOCD can occupy — the last
- * `EOCD_SIZE + MAX_EOCD_COMMENT_BYTES` bytes — so the cost is a memchr-shaped
- * walk, not a re-parse of the file.
- *
- * A signature match is NOT sufficient on its own: `PK\x05\x06` occurs inside
- * compressed entry data all the time, and the real record is always the LAST one
- * whose comment-length field exactly accounts for the rest of the buffer
- * (`at + EOCD_SIZE + commentLength === length`). That equality is what makes this
- * a scan rather than a guess — it is the same relation the spec defines, so a
- * false positive would require a byte sequence that also satisfies it.
+ * Where the End-Of-Central-Directory record starts, or `-1`. Searched from the end, within the
+ * longest comment it may have. Its signature also occurs in compressed data, so its comment length
+ * has to account for exactly the rest of the file.
  */
 function findEocdOffset(buffer: Buffer): number {
   const floor = Math.max(0, buffer.length - EOCD_SIZE - MAX_EOCD_COMMENT_BYTES);
@@ -204,9 +146,7 @@ export function assertDocxEntryCountFromTrailer(
   }
   const eocd = findEocdOffset(buffer);
   if (eocd < 0) {
-    // No trailer: either not a ZIP at all, or one `loadAsync` will reject. Saying
-    // so here keeps the message about the ARCHIVE rather than surfacing a parser
-    // error from three lines down.
+    // No trailer, no ZIP.
     throw new Error("Word document is not a readable ZIP archive.");
   }
   const count = buffer.readUInt16LE(eocd + 10);
@@ -217,9 +157,7 @@ export function assertDocxEntryCountFromTrailer(
   // Saturated (or genuinely 65535): the real count lives in the zip64 EOCD64.
   const locator = eocd - 20;
   if (locator < 0 || buffer.readUInt32LE(locator) !== ZIP64_LOCATOR_SIGNATURE) {
-    // 65535 is under any sane cap, but a saturated field with no zip64 record
-    // behind it is malformed — and accepting it would be accepting a trailer we
-    // cannot read.
+    // A full field without the zip64 record.
     throw new Error("Word document is not a readable ZIP archive.");
   }
   const zip64Offset = Number(buffer.readBigUInt64LE(locator + 8));
@@ -237,18 +175,11 @@ export function assertDocxEntryCountFromTrailer(
   if (wide > BigInt(maxEntries)) throw new Error("Word document contains too many entries.");
 }
 
-/** Exported for the same reason as the caps above: this is the 40-line ZIP
- * guard, and its own ceiling argument is what makes each of its three failure
- * branches reachable in a test without building a 200 MB archive. */
+/** Exported for its test. */
 export async function assertDocxArchiveSize(
   entries: readonly unknown[],
   maxBytes = MAX_DOCX_UNCOMPRESSED_BYTES,
-  // BOTH ceilings as parameters, for the reason the block above gives for
-  // exporting them: the tests cross-check them against each other and against
-  // `cap + 1`. Parameterising one and hard-coding the other means moving
-  // `MAX_DOCX_ENTRIES` silently changes this function while
-  // `assertDocxEntryCountFromTrailer` keeps the other number — the "one value,
-  // two spellings" shape the exported-constant decision exists to prevent.
+  // Both limits as parameters, so the tests can reach them with small files.
   maxEntries = MAX_DOCX_ENTRIES,
 ): Promise<number> {
   if (entries.length > maxEntries) {
@@ -268,17 +199,7 @@ export async function assertDocxArchiveSize(
   return actualBytes;
 }
 
-/** Enforce a UTF-8 byte cap, reporting through the SHARED `oversizeMessage`
- * builder (`constants.ts`).
- *
- * The `label` + `maxBytes` pair is the whole signature, and passing both is the
- * point: the three guards in `docxToPageContent` take a pre-built
- * message string and each spelled its own bare "is too large." sentence — which
- * quotes NO cap at all, so a user who trips the 10 MB content limit is told
- * only that it is too large with no indication of the threshold, and there is
- * nothing in the message to drift *from* the guard. Building it here from the
- * same `maxBytes` the guard compares against makes that impossible by
- * construction, which is the reason `oversizeMessage` exists. */
+/** Refuse a string over a UTF-8 byte cap, with a message that names the cap. */
 function assertByteLimit(value: string, maxBytes: number, label: string): void {
   const bytes = Buffer.byteLength(value, "utf8");
   if (bytes > maxBytes) throw new Error(oversizeMessage(label, bytes, maxBytes));
@@ -294,12 +215,7 @@ export interface DocxConversionHelpers {
   decodeEntities: (s: string) => string;
 }
 
-/**
- * What a successful import produced. Named and imported by the import route
- * (`kb/import/word/+page.server.ts`) so the destructured shape is one contract
- * rather than an inferred one — it was exported with zero readers, so nothing
- * held it to the return type it is paired with.
- */
+/** What a successful import returns. */
 export interface DocxConversionResult {
   /** The stored ProseMirror JSON document ('' for an empty document). */
   content: string;
@@ -312,14 +228,8 @@ export interface DocxConversionResult {
 }
 
 /**
- * Convert a .docx buffer to the stored KB content format.
- *
- * `uploadsDir` is injectable for tests; it defaults to `static/uploads`, which
- * is created lazily. `uploadsBase` is the matching public URL base (defaults
- * to `/uploads`) — temp-dir tests pass their own so emitted URLs resolve.
- * Unwritable/unsniffable images are skipped (not embedded): a multi-MB
- * data-URI fallback would trip the 10 MB markdown cap into a 500 anyway and
- * never renders usefully.
+ * Convert a .docx file. `uploadsDir` is where images go, `uploadsBase` the public URL of that
+ * folder. An image that cannot be written or recognised is left out.
  */
 export async function docxToPageContent(
   buffer: Buffer,
@@ -330,10 +240,7 @@ export async function docxToPageContent(
   if (buffer.length > MAX_DOCX_BYTES) {
     throw new Error(oversizeMessage("Word document", buffer.length, MAX_DOCX_BYTES));
   }
-  // BEFORE the parse — see `assertDocxEntryCountFromTrailer`. The 50 MB byte cap
-  // above is not a substitute: it bounds the COMPRESSED size, and a STORE-only
-  // archive gets ~1.15 M entries inside it, each of which costs a `ZipEntry`
-  // before any module guard has run.
+  // The size above is the COMPRESSED one.
   assertDocxEntryCountFromTrailer(buffer);
   const archive = await JSZip.loadAsync(buffer);
   const entries = Object.values(archive.files);
@@ -354,10 +261,7 @@ export async function docxToPageContent(
   // vanished — must not mask the error that triggered the cleanup.
   const cleanupWritten = () =>
     Promise.all(writtenFiles.map((path) => unlink(path).catch(() => undefined)));
-  // One uploads-dir ensure per import, not per image. A failed ensure
-  // degrades every image to an empty src (dropped downstream) via the
-  // write below — the import still succeeds. (Empty src, not a data-URI
-  // fallback: embedding multi-MB data-URIs would trip the markdown cap.)
+  // When this fails, every image is left out and the import goes on.
   await mkdir(uploadsDir, { recursive: true }).catch(() => {});
   try {
     const result = await convertToHtml(
@@ -372,26 +276,9 @@ export async function docxToPageContent(
           ) {
             return { src: "" };
           }
-          // `readAsBuffer` materialises the whole part before either ceiling
-          // can look at it, and `mammoth`'s `Image` exposes no size — only
-          // `readAsArrayBuffer`/`readAsBase64String`/`readAsBuffer`, all of
-          // which allocate. So `MAX_IMAGE_BYTES` is a POLICY cap ("do not keep
-          // this image"), NOT a memory cap. The MEMORY bound is
-          // `MAX_DOCX_UNCOMPRESSED_BYTES`: `assertDocxArchiveSize` above
-          // streams every entry and aborts at the cap, so no single part can
-          // exceed it, and the cumulative `MAX_DOCX_IMAGE_BYTES` check above
-          // stops the writes well before the archive total is spent. What is
-          // NOT bounded here is the peak for one oversized part — and that is
-          // the archive cap's job, stated here so the next reader does not
-          // move the ceiling here and assume the peak moved with it.
-          //
-          // The conditional is what makes that bound TRUE rather than nominal.
-          // `Buffer.from(buffer)` on a value that is already a `Buffer` is a
-          // full SECOND allocation over the whole part, not a view — so the
-          // unconditional spelling doubled the peak for the one image the
-          // comment is about. `Buffer.isBuffer` first, and the copy survives
-          // only for a build whose `readAsBuffer` resolves to an
-          // `ArrayBuffer`/`Uint8Array`.
+          // `mammoth` reads the whole part before its size is known, so `MAX_IMAGE_BYTES` limits
+          // what is KEPT, and `MAX_DOCX_UNCOMPRESSED_BYTES` the memory. `Buffer.from` of a `Buffer`
+          // would copy it once more.
           const parts = await image.readAsBuffer();
           const raw = Buffer.isBuffer(parts) ? parts : Buffer.from(parts);
           if (raw.length > MAX_IMAGE_BYTES || imageBytes + raw.length > MAX_DOCX_IMAGE_BYTES) {
@@ -408,23 +295,15 @@ export async function docxToPageContent(
             writtenFiles.push(path);
             return { src: `${uploadsPrefix(uploadsBase)}${name}` };
           } catch {
-            // The write failed — an unwritable or full uploads dir, or a
-            // name that cannot be resolved. The image is dropped and the
-            // import continues.
+            // Not written, so left out.
             return { src: "" };
           }
         }),
       },
     );
 
-    // ORDER IS LOAD-BEARING, and the HTML cap is the one that protects
-    // memory rather than merely bounding output: it is turndown's INPUT
-    // budget, so checking it before `htmlToMarkdown` is what bounds turndown's
-    // peak (this string + its DOM + the markdown it emits). The two caps below
-    // run after the work that produced their values, so a document that trips
-    // them did the work first — bounding that would need a mid-flight abort
-    // budget on the injected `htmlToMarkdown` helper, which its injected
-    // signature does not have. All three are OUTPUT contracts.
+    // BEFORE the Markdown conversion: this caps its input, and with it its memory. The two below
+    // only cap results.
     assertByteLimit(result.value, MAX_DOCX_HTML_BYTES, "Converted Word document HTML");
     const markdown = toMarkdown(result.value);
     assertByteLimit(markdown, MAX_DOCX_CONTENT_BYTES, "Converted Word document");
@@ -441,10 +320,7 @@ export async function docxToPageContent(
   }
 }
 
-/** Title truncation for Word import/export (headings + core-properties):
- * single home so the two surfaces cannot drift. Units are Unicode code points
- * (titles are short UI strings, not byte-budgeted filenames — see
- * `MAX_FILENAME_BYTES` for the byte side). */
+/** The longest title of an import or an export, in code points. */
 export const WORD_TITLE_MAX = 200;
 
 export function truncateWordTitle(title: string, maxLength = WORD_TITLE_MAX): string {
@@ -453,29 +329,14 @@ export function truncateWordTitle(title: string, maxLength = WORD_TITLE_MAX): st
 }
 
 /**
- * First heading's text (`<h1>`…`<h6>`), entity-decoded, truncated, or null.
- *
- * A LINEAR scan for the first open tag, then the first close tag after it, and
- * the backtracking buys nothing: a document title lives in the FIRST heading by
- * definition, so there is no later heading worth falling through to.
- *
- * The window bounds the lead-in. The regex this replaced was
- * `<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>`, which is quadratic in the worst case:
- * `[\s\S]*?` restarts its forward scan at EVERY `<h[1-6]` occurrence and only
- * terminates at a `</h[1-6]>`, so a body of `"<h1"` repeated with no closing tag
- * cost O(n²/4). The accept set is unchanged.
+ * The first heading's text, or null. Found with `indexOf`, because a pattern for it is quadratic on
+ * `<h1` repeated without an end.
  */
 const TITLE_SEARCH_BYTES = 64 * 1024;
 
 function extractTitle(html: string, decodeEntities: (s: string) => string): string | null {
-  // `slice` on a JS string is by UTF-16 code unit, not bytes — the constant
-  // names the budget in bytes because that is how the sibling caps are
-  // expressed, and one code unit is at most 3 bytes of UTF-8, so the window
-  // is conservative either way.
+  // In UTF-16 units, which is close enough.
   const window = html.length > TITLE_SEARCH_BYTES ? html.slice(0, TITLE_SEARCH_BYTES) : html;
-  // The first `<h1`…`<h6` open tag, and the first `</h1>`…`</h6>` after it.
-  // `indexOf` per candidate rather than one regex: a global regex would carry
-  // its own restart cost, and the backtracking was the whole problem.
   let open = -1;
   let tagEnd = -1;
   for (let i = 0; i < window.length - 2; i++) {
@@ -510,9 +371,7 @@ function extractTitle(html: string, decodeEntities: (s: string) => string): stri
 }
 
 /**
- * Non-colliding basename for an extracted docx image. `docx-` prefix tells an
- * operator where the file came from; 64 random bits prevent two imports of
- * the same document overwriting each other.
+ * A file name for an extracted image: random, so that a second import does not overwrite the first.
  */
 function docxImageFileName(ext: string): string {
   return `docx-${randomBytes(8).toString("hex")}.${ext}`;

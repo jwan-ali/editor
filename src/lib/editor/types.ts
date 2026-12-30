@@ -9,12 +9,7 @@
 /// <reference types="@tiptap/markdown" preserve="true" />
 // Without these a consumer's `editor` knows only core commands; `preserve` keeps them in `dist`.
 
-// Shared editor types — split from Editor.svelte so hosts that only need the
-// types don't have to import from the component file. They reach consumers
-// through the module's barrel (`index.ts`), NOT through `Editor.svelte`: that
-// file has no `<script module>` re-export, and its `let { … } = $props()` is
-// typed as EditorProps (kept structurally in sync — see that type's doc) to avoid
-// a circular runtime import.
+// The editor's public types. Apps get them from `index.ts`, never from `Editor.svelte`.
 
 import type { Editor } from "@tiptap/core";
 import type { Component } from "svelte";

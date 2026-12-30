@@ -188,10 +188,10 @@ export function createUploadState(opts: {
     if (leases.size === 0) progress = null;
   }
 
-  /** Picker → upload → insert at the caret, for the toolbar and the slash palette. A second
-   * press while the native dialog is still open reports (not an abort): killing the first
-   * dialog mid-browse would swallow the user's eventual selection. `beforeUpload` runs once
-   * a file is chosen; `false` drops it. */
+  /**
+   * Pick an image, upload it and insert it at the caret. A second press while the dialog is open
+   * only reports. `beforeUpload` runs once a file is chosen; `false` drops it.
+   */
   async function pickImage(beforeUpload?: () => boolean) {
     if (!latch.guard()) return;
     if (pickAbort) {
@@ -247,9 +247,10 @@ export function createUploadState(opts: {
 
   const refusalFor = (file: File) => uploadRefusalFor(file, opts.getMaxBytes?.(), messages);
 
-  /** Upload `files` one after another and insert each, under one lease, so that they do not trip the
-   * single-flight guard against each other. Any failure reports once, at the end, with a Retry for
-   * the files that did not land. Resolves to how many did, and does not reject. */
+  /**
+   * Upload `files` one after another, as one attempt, and insert each. What failed is reported
+   * once, at the end, with a Retry. Resolves to how many landed, and never rejects.
+   */
   async function uploadAndInsert(files: File[], attempt: UploadAttempt = {}): Promise<number> {
     const { at, skipped = 0, lease } = attempt;
     const editor = latch.guard() ? liveEditor(attempt.editor ?? opts.getEditor()) : null;

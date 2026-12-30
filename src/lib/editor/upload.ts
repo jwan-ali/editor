@@ -52,11 +52,8 @@ export function progressPercent(p: UploadProgress): number | null {
 }
 
 /**
- * The message that refuses `file`, or `null` when it is acceptable. Asked before any transport
- * runs, the host's included: afterwards the request has already cost bandwidth and storage.
- *
- * A file without a type is accepted, because some systems give none; the server decides.
- * See docs/details/editor-upload.md §The format and size gates.
+ * The message that refuses `file`, or `null`. Asked before anything is sent. A file without a type
+ * is accepted. See docs/details/editor-upload.md §The format and size gates.
  */
 export function uploadRefusalFor(
   file: File,

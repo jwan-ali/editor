@@ -1,23 +1,9 @@
-// Single source of truth for Tiptap extension sets, shared by Editor.svelte,
-// server/to-json.ts and server/word/export.ts. Each factory dynamically
-// imports only the extensions it needs so the tiptap graph never loads at
-// startup.
+// The Tiptap extension sets of the editor, the importers and the exporters: one base in
+// `baseExtensions()`, and what each adds.
 //
-// **This module must never statically import a RUNTIME value from `@tiptap/*`.**
-// `import type` is free (erased at build), but a static value import drags the
-// whole package into whichever chunk pulls this module — and `index.ts`
-// re-exports these factories, so that chunk is the EAGER host barrel: one
-// static hop was enough for a 6 kB barrel chunk to statically import a 305 kB
-// `@tiptap/core` chunk, so every editor page paid the whole graph before the
-// skeleton could paint — the opposite of what `mount-editor.ts`'s deferred
-// graph is for. Use `loadCore()` (or one of the `import()` calls below)
-// instead; `surface.dom.test.ts` is the fence that keeps it that way.
-//
-// All three sets are the SAME base (StarterKit with Link/CodeBlock disabled +
-// SafeLink + Image + a code block + the table node set + task list) plus
-// per-surface deltas. The base lives in `baseExtensions()` so a
-// node-registration change cannot drift between the editor, the import parser
-// and the exporter.
+// **Never import a RUNTIME value from `@tiptap/*` statically here.** `index.ts` exports these
+// factories, so it would load all of Tiptap with every page, before the skeleton shows. Use
+// `loadCore()` or an `import()`. `surface.dom.test.ts` checks it.
 
 import type { LabelsContext } from "./labels-context.js";
 import { DEV } from "esm-env";
@@ -51,16 +37,11 @@ import {
   TABLE_ALIGNMENTS,
   TEXT_ALIGNMENTS,
 } from "./safe-content.js";
-// NOT `editor-menus#warnOnce`: that module pulls the whole lucide icon set in,
-// and `editor-menus` itself reaches `table-handles` → this file, so importing it
-// here is a cycle. `defer.ts` is dependency-free and owns the DEV-only gate.
+// Not `warnOnce` from the menus, which would bring in every icon and a cycle.
 import { reportDegradation } from "./state/defer.js";
 
 type AnyExtension = Extensions[number];
 
-/** The one `@tiptap/core` read for this module, for the same reason the header
- * says: a static value import would put the package in the eager host barrel.
- * Every factory below already awaits, so this is awaited inline with them. */
 function loadCore() {
   return import("@tiptap/core");
 }
@@ -69,11 +50,7 @@ function loadCore() {
  * synchronous helpers instead of reading a module-level mutable binding. */
 type CoreExtension = Awaited<ReturnType<typeof loadCore>>["Extension"];
 
-/** `mergeAttributes` as an injected value — the second read in this module, and
- * for the same reason as {@link CoreExtension}: a static value import would put
- * `@tiptap/core` in the eager host barrel. `safeImage`/`safeTableCell` are
- * synchronous helpers holding already-built extensions, so they cannot await;
- * the caller resolves this once and hands it in. */
+/** Handed to the helpers below, which are not async. */
 type CoreMergeAttributes = Awaited<ReturnType<typeof loadCore>>["mergeAttributes"];
 
 /** `getStyleProperty` as an injected value — the one read in `stylingExtensions`,
@@ -81,20 +58,14 @@ type CoreMergeAttributes = Awaited<ReturnType<typeof loadCore>>["mergeAttributes
 type CoreGetStyleProperty = Awaited<ReturnType<typeof loadCore>>["getStyleProperty"];
 
 function safeImage(image: AnyExtension, mergeAttributes: CoreMergeAttributes): AnyExtension {
-  // The extension context tiptap binds onto every config method (see
-  // `getExtensionField`: `.bind({ name, options, storage, parent })`). `this` is
-  // untyped on the `Partial<...>` the config object infers to, so the one shape
-  // used is declared here rather than reached for with a cast at each site.
+  // What tiptap binds as `this` on a config method; its types leave it out.
   type Ctx = { options: { HTMLAttributes?: Record<string, unknown> } };
   return image.extend({
     parseHTML() {
       return [
         {
           tag: "img[src]",
-          // The STORE gate, not the render gate: this is content
-          // ARRIVING (a paste or an import), and inline base64 is never
-          // persisted. The render gate is looser by exactly the inert
-          // `data:` case, which has no business arriving from outside.
+          // The STORE gate: content that ARRIVES may not bring a `data:` image.
           getAttrs: (element: HTMLElement) =>
             isStorableImageSource(element.getAttribute("src")) ? null : false,
         },
@@ -113,13 +84,8 @@ function safeImage(image: AnyExtension, mergeAttributes: CoreMergeAttributes): A
       const src = typeof node.attrs?.src === "string" ? node.attrs.src : "";
       if (isSafeImageSource(src))
         return ["img", mergeAttributes(this.options.HTMLAttributes ?? {}, HTMLAttributes)];
-      // Drop `src` rather than blanking it: `<img src="">` is NOT inert —
-      // the browser resolves it against the document URL and re-requests
-      // the current page as an image. The merge has to happen on BOTH
-      // branches: overriding `renderHTML` replaces upstream's
-      // `mergeAttributes(this.options.HTMLAttributes, …)` wholesale, so a
-      // host-configured node attribute set would be silently discarded on
-      // every render while the extension still advertised it.
+      // Without `src` rather than with an empty one, which requests the current page.
+      // `mergeAttributes` on both branches, because this replaces upstream's.
       const { src: _dropped, ...safeAttrs } = HTMLAttributes;
       return ["img", mergeAttributes(this.options.HTMLAttributes ?? {}, safeAttrs)];
     },
@@ -135,16 +101,8 @@ function safeImage(image: AnyExtension, mergeAttributes: CoreMergeAttributes): A
       // Reject unsafe schemes, then normalize — one gate so the image and
       // link parse paths cannot drift. `safeHrefOrNull` folds both steps.
       const src = safeHrefOrNull(token.href);
-      // …and then the SHAPE gate the `parseHTML` half above already
-      // applies. `safeHrefOrNull` resolves through `isSafeHref`, which
-      // deliberately ALLOWS a protocol-relative link (`//host/x`) — a
-      // navigation a user can see and back out of. An `<img src>` is a
-      // silent subresource fetch that would leak the reader's IP and
-      // Referer, so this is `isStorableImageSource`, the stricter
-      // sibling, exactly as the HTML parse path uses. Without this the
-      // two halves of ONE extension disagreed about the same node's
-      // attribute, and a `//host/x` src from an imported markdown
-      // document reached the store.
+      // The image gate, as in `parseHTML`: `safeHrefOrNull` lets `//host/x` through, and an image
+      // fetches it without a click.
       const text = readMarkdownAlt(String(token.text ?? ""));
       if (!src || !isStorableImageSource(src)) {
         return text ? helpers.createTextNode(text) : [];
@@ -156,11 +114,8 @@ function safeImage(image: AnyExtension, mergeAttributes: CoreMergeAttributes): A
       });
     },
     renderMarkdown: (node: { attrs?: Record<string, unknown> }) => {
-      // The image gate first, as on import: `safeHrefOrNull` alone keeps `//host/x`,
-      // which whatever renders the export would fetch.
-      // The degraded branch below writes the same ESCAPED alt: there it is body
-      // text, where `](x) ![y` re-parses as markdown and a tag is live HTML to
-      // whatever renders the export.
+      // The image gate first, as on import. Without a usable source the alt is written as text,
+      // still escaped.
       const raw = node.attrs?.src;
       const src =
         typeof raw === "string" && isStorableImageSource(raw) ? safeHrefOrNull(raw) : null;
@@ -237,27 +192,9 @@ function safeTable(table: AnyExtension): AnyExtension {
 }
 
 /**
- * The render-time backstop for a table cell's `align`.
- *
- * `@tiptap/extension-table` declares `align` as an attribute whose `renderHTML`
- * returns `{ style: `text-align: ${attributes.align}` }` — the stored value
- * interpolated into a live `style` attribute. It does NOT emit an `align` HTML
- * attribute, and ProseMirror runs every attribute through its own `renderHTML`
- * BEFORE the node's `renderHTML` sees `HTMLAttributes` — so by the time this
- * function runs, the alignment has already become a `style` string and
- * `HTMLAttributes.align` is `undefined`.
- *
- * Reading `attrs.align` would therefore match nothing: the `TABLE_ALIGNMENTS`
- * test could never pass, `delete attrs.style` would be the only live statement,
- * and it would strip the injection AND every legitimate alignment — while
- * `safe-content.ts`'s audit (which accepts `align: 'center'` on the way IN)
- * disagreed with the renderer on the way OUT.
- *
- * So the value has to be read back out of the `style` string the attribute
- * produced, and re-derived from the allow-list: parse the declaration, and
- * emit a style ONLY when the parsed value is a member. `center; position:
- * fixed` parses to `center; position: fixed`, which is not a member, so it
- * fails closed.
+ * A table cell writes only a known alignment. Upstream puts the stored value into `style`
+ * unchecked, and it is already in there when a node's `renderHTML` runs: so it is read back out of
+ * `style` and written only when it is in the allowed set.
  */
 function safeTableCell(
   cell: AnyExtension,
@@ -287,49 +224,24 @@ function safeTableCell(
       delete attrs.align;
       delete attrs.style;
       if (align && TABLE_ALIGNMENTS.has(align)) attrs.style = `text-align: ${align}`;
-      // The span clamp, the THIRD sink of `MAX_TABLE_SPAN` and the only one
-      // that lives here. `safe-content.ts` rejects an out-of-range span at
-      // the store gate and `mount-editor.ts` clamps the tree on the way in;
-      // this is the render backstop for a value that arrived another way (an
-      // HTML paste or an import that bypassed both). A `colspan` reaching
-      // the rendered `colspan` attribute is what a browser and the DOCX
-      // exporter's `createColGroup` both loop over, so dropping the
-      // attribute is what actually stops the work — and dropping beats
-      // clamping to the ceiling, which would still render a
-      // two-hundred-column cell.
+      // The last of three limits on a span, for what arrived past the other two. Dropped, not
+      // clamped: the browser and the DOCX exporter loop over it.
       for (const span of ["colspan", "rowspan"] as const) {
         const value = attrs[span];
         if (value != null && !isSafeTableSpan(value)) delete attrs[span];
       }
-      // `mergeAttributes` on the way OUT, for the reason the image override
-      // above records: replacing `renderHTML` replaces upstream's
-      // `mergeAttributes(this.options.HTMLAttributes, …)` wholesale, so the
-      // host's configured cell attributes would be discarded on every render.
-      // The gate's own deletes above run first, so a host cannot reintroduce
-      // the unvetted `align`/`style` this exists to remove.
+      // The host's cell attributes still count, and cannot bring back what was removed above.
       return [tag, mergeAttributes(this.options.HTMLAttributes ?? {}, attrs), 0];
     },
   });
 }
 
 /**
- * Pull the `text-align` value back out of the `style` string
- * `@tiptap/extension-table`'s align attribute rendered.
- *
- * Deliberately NOT a general CSS parser and deliberately not a substring
- * search: the input is untrusted and the output is a decision about whether to
- * write a live `style` attribute, so the only thing that may survive is a
- * value that is an EXACT member of `TABLE_ALIGNMENTS`. A prefix match would
- * re-open the hole (`text-align: center; position: fixed`.startsWith the safe
- * value), which is why the whole declaration is trimmed and then compared
- * whole. Anything unparseable — a number, an `!important` suffix, an absent or
- * non-string `style` — is `null`, and `null` is not in the set.
+ * The `text-align` of a `style`, only when it is EXACTLY an allowed value. The input is untrusted,
+ * and a prefix match would let `center; position: fixed` through.
  */
 function readAlignFromStyle(style: unknown): string | null {
   if (typeof style !== "string") return null;
-  // `text-align:center`, and the trailing `;` tiptap's template does not add
-  // but a hand-authored document can. Split on `;` so a smuggled SECOND
-  // declaration is a separate entry rather than part of the value.
   for (const declaration of style.split(";")) {
     const colon = declaration.indexOf(":");
     if (colon === -1) continue;
@@ -344,13 +256,9 @@ function readAlignFromStyle(style: unknown): string | null {
 }
 
 /**
- * The render-time backstop for `textAlign`: the upstream global attribute
- * interpolates the stored value into a `style` string unchecked, and the client
- * mount never runs the audit.
- *
- * It REIMPLEMENTS `addGlobalAttributes` (the base's field is reachable only through
- * tiptap internals). Only `renderHTML` differs, and it fails to "no alignment".
- * `extensions.dom.test.ts` pins it.
+ * `textAlign` writes only a known alignment: upstream puts the stored value into `style` unchecked.
+ * It repeats upstream's `addGlobalAttributes`, which cannot be extended from outside; only
+ * `renderHTML` differs. `extensions.dom.test.ts` pins it.
  */
 export function safeTextAlign(align: AnyExtension): AnyExtension {
   return align.extend({
@@ -360,22 +268,8 @@ export function safeTextAlign(align: AnyExtension): AnyExtension {
         alignments: string[];
         defaultAlignment: string | null;
       };
-      // ONE list for both halves. `renderHTML` must consult the module's
-      // `TEXT_ALIGNMENTS` — that set is the stored-content security gate
-      // (`safe-content.ts` walks stored documents against it, and the walk is
-      // depth-capped) — while `parseHTML` reads `options.alignments`, the base's
-      // own behaviour. For the shipped `TextAlign.configure({ types: […] })`
-      // they are equal, so nothing observed the gap. A host configuring
-      // `alignments: ['start']` got a mark set that PARSED `start` and then
-      // silently DROPPED it at render — fail-closed and therefore safe, but
-      // lossy with no signal anywhere.
-      //
-      // Intersecting here makes the two halves agree by construction and
-      // keeps the base's behaviour for every value the module can render, so
-      // "reproduces the base line for line" still holds where it can be
-      // observed. The dropped values are named rather than swallowed: a
-      // silent config fault is the kind this module's own rules exist to
-      // prevent, and DEV-only reporting is the documented answer for one.
+      // One list for reading and writing. A value the host configures and the safety set lacks
+      // would otherwise be read and then lost at render.
       const allowed = options.alignments.filter((value) => TEXT_ALIGNMENTS.has(value));
       for (const dropped of options.alignments) {
         if (TEXT_ALIGNMENTS.has(dropped)) continue;
@@ -408,9 +302,7 @@ export function safeTextAlign(align: AnyExtension): AnyExtension {
   });
 }
 
-/** One report per value. `addGlobalAttributes` runs on every schema build and a
- * bare `console` call here would repeat for every editor on the page, which is
- * the flood `editor-menus.ts#warnOnce` exists to prevent. */
+/** This runs on every schema build. */
 const reportedDropped = new Set<string>();
 
 /** Named, DEV-only, once per value. */
@@ -423,28 +315,13 @@ function droppedTextAlignWarning(value: string): string {
 }
 
 /**
- * The node/mark set every surface shares. StarterKit bundles Link + CodeBlock
- * — both disabled to avoid duplicate-name ProseMirror plugin crashes
- * (SafeLink / the caller's code block provide the real implementations).
- * TrailingNode is disabled too: it appends an empty paragraph after any
- * trailing non-paragraph block on the first transaction, so opening a page
- * that ends with a heading/image/table and clicking once lit the host's
- * dirty indicator with no visible change. Escaping a trailing node stays
- * possible through the GapCursor StarterKit still registers.
+ * What every surface shares. StarterKit's Link and CodeBlock are off, because ours replace them. So
+ * is TrailingNode: it adds a paragraph on the first click, and the host would see an unsaved
+ * change.
  */
 function baseExtensions(
   parts: {
     StarterKit: {
-      /**
-       * The options this function sets, and NOTHING else.
-       *
-       * `codeBlock` is `false | Partial<CodeBlockOptions>` in
-       * `StarterKitOptions`, and there is no `true`: leaving StarterKit's own
-       * code block ON means OMITTING the key, which is why the call site below
-       * passes `undefined` rather than `true`. The declared shape is therefore
-       * `codeBlock?: false` — optional, so `undefined` is assignable, and
-       * narrow enough that passing options by mistake is still a type error.
-       */
       configure: (opts: { link?: false; codeBlock?: false; trailingNode?: false }) => AnyExtension;
     };
     SafeLink: AnyExtension;
@@ -465,13 +342,8 @@ function baseExtensions(
   return [
     parts.StarterKit.configure({
       link: false,
-      // `false` UNCONDITIONALLY, never `undefined`: omitting the key is how
-      // StarterKit's OWN `@tiptap/extension-code-block` stays installed, and
-      // that extension interpolates `node.attrs.language` into a class attribute
-      // and its `renderMarkdown` into a fence delimiter, with NO language gate —
-      // `withGatedCodeLanguage` is applied to the server set and to
-      // `CodeBlockHighlight`, never to that one. There is no `true`;
-      // `StarterKitOptions` types this as `false | Partial<CodeBlockOptions>`.
+      // Never `undefined`, which would KEEP StarterKit's own: it writes the stored language into a
+      // class without a check.
       codeBlock: false,
       trailingNode: false,
     }),
@@ -572,11 +444,8 @@ function stylingExtensions(
   const highlight = parts.Highlight.configure({ multicolor: true }).extend({
     addAttributes() {
       return {
-        // `var(--ed-on-tint)`, NOT a literal: an inline `color` beats any
-        // stylesheet rule, so a bare `#171717` would override the token and the
-        // host's re-skin of it. The FALLBACK is load-bearing: this style also
-        // travels to `generateHTML()` output (the DOCX export, a bare fragment
-        // with no stylesheet), where an undeclared token resolves to `inherit`.
+        // A token, so that the host's theme applies, with a fallback for output that has no
+        // stylesheet, such as the DOCX export.
         color: colorAttribute(
           "data-ed-highlight",
           (element) =>
@@ -598,11 +467,6 @@ function stylingExtensions(
  * Client-only (edit affordance): the import/export sets stay keymap-free. */
 function editorKeymap(Extension: CoreExtension): AnyExtension {
   return Extension.create({
-    // `ed`-prefixed, not `weblars`-prefixed. An extension name is part of this
-    // module's public surface: a ported host's `editor.extensions` array
-    // contains these two strings, and an extension name is not even
-    // configurable. The prefix matches the module's own class convention
-    // (`ed-*` in the stylesheets).
     name: "edEditorKeymap",
     addKeyboardShortcuts() {
       return {
@@ -612,9 +476,7 @@ function editorKeymap(Extension: CoreExtension): AnyExtension {
   });
 }
 
-/** Task-list toggle keymap (Mod+Shift+9, next to the bullet/ordered
- * Mod+Shift+8/7): tiptap ships no binding for `toggleTaskList`, so without
- * this the toolbar's shortcut label would promise a key that does nothing. */
+/** Mod+Shift+9, next to the 7 and 8 of the other lists: tiptap binds nothing to it. */
 function taskListKeymap(Extension: CoreExtension): AnyExtension {
   return Extension.create({
     name: "edTaskListKeymap",
@@ -624,23 +486,8 @@ function taskListKeymap(Extension: CoreExtension): AnyExtension {
           try {
             return this.editor.commands.toggleTaskList();
           } catch (error) {
-            // Named cause, because `docs/editor.md` requires one for every
-            // swallowed catch and "it threw" is not one.
-            //
-            // The likeliest cause is a teardown race — the editor destroyed
-            // between the keydown dispatch and the command running — which is
-            // RECOVERABLE-BY-DESIGN: `false` is the keymap's own decline
-            // signal, tiptap's chaining turns it into a no-op rather than a
-            // propagated error, and there is no status row on a keyboard
-            // shortcut for it to report through.
-            //
-            // The cause that would NOT be benign is a schema/mark problem, and
-            // it cannot be told apart here without threading the error. Since
-            // the surrounding docstring exists BECAUSE "without this the
-            // toolbar's shortcut label would promise a key that does nothing",
-            // a silent dead binding is the failure this whole function is
-            // about — so the DEV log is on the path where the distinction
-            // cannot be made, and production stays silent.
+            // Most likely the editor was destroyed in between, and `false` declines the key. A real
+            // fault looks the same from here, hence the line in DEV.
             if (DEV) console.warn("Editor: task-list shortcut threw.", error);
             return false;
           }
@@ -696,14 +543,8 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
     withSlash ? import("./slash-command.svelte.js") : Promise.resolve(null),
   ]);
 
-  // The non-`common` grammars (powershell/dockerfile/nginx) load in the
-  // background: awaiting them here blocked first paint on a best-effort
-  // chunk (offline/slow networks delayed the whole mount). A saved
-  // non-common block renders via the `highlightAuto` fallback until the
-  // grammars land; the language menu ensures/rebuilds on open (see
-  // code-grammars.ts), so nothing stays stale. Best-effort: a failed
-  // chunk never rejects into the mount (the loader resolves silently and
-  // retries on the next call).
+  // The less common grammars load in the background, so a slow network does not hold the editor
+  // back. See code-grammars.ts.
   const extensions: Extensions = [
     ...baseExtensions(
       shared,
@@ -746,9 +587,9 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 }
 
 /**
- * The extensions that read and write stored content without an editor: Markdown and Word
- * import, static HTML and the load check. The same schema as the client's, with a plain
- * `CodeBlock` in place of the highlighted one.
+ * The extensions that read and write stored content without an editor: Markdown and Word import,
+ * static HTML and the load check. The client's schema, with a plain `CodeBlock` for the highlighted
+ * one.
  */
 export async function createContentExtensions(): Promise<Extensions> {
   const [core, shared, { CodeBlock }, { TextAlign }, { TextStyle }, { Color }, { Highlight }] =
@@ -762,25 +603,10 @@ export async function createContentExtensions(): Promise<Extensions> {
       import("@tiptap/extension-highlight"),
     ]);
 
-  // Styling included (not stripped): an import that drops color/highlight/
-  // align would silently lose formatting the editor can represent — the
-  // server set mirrors the client schema minus interactive-only nodes.
+  // With the styling: an import must not lose a colour or an alignment the editor can show.
   return [
-    // The server set gets PLAIN `CodeBlock` — no lowlight, no node view — and
-    // that is where the `language` gate has to live: the server path has no
-    // node view, so a host's `generateHTML` runs upstream's `renderHTML` and
-    // interpolated the stored string straight into a class attribute, where a
-    // space splits the class list and `.ed-panel` is a bare, unscoped
-    // `position: fixed; z-index: 70` selector. `generateHTML` never calls
-    // `hasSafeContentAttributes`, so nothing else on this path audits the
-    // attribute either.
-    //
-    // Same `withGatedCodeLanguage` wrapper the client extension uses, so the
-    // two are one answer rather than two spellings — and `safeCodeLanguage`
-    // lives in `safe-content.ts` beside the regex, so this file is not a third
-    // place the predicate is written. `core.mergeAttributes` is handed in
-    // rather than imported by `code-block-language.ts`, which is what keeps
-    // that file off the eager host barrel.
+    // Gated like the client's: `generateHTML` writes the stored language into a class, and nothing
+    // else on that path checks it.
     ...baseExtensions(
       {
         ...shared,

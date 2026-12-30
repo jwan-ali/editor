@@ -1,6 +1,6 @@
-// The table's row/column handle band: which handles show, the open action bubble,
-// the preview and the pointer, focus and keyboard rules between them.
-// `components/TableHandles.svelte` renders it.
+// The row and column handles of a table: which show, the open bubble, the preview, and the rules
+// between pointer, focus and keyboard. `TableHandles.svelte` renders it. See
+// docs/details/editor-tables.md.
 
 import { tick, untrack } from "svelte";
 import {
@@ -44,30 +44,15 @@ export function createTableBand(options: TableSurfaceOptions) {
   const { activeEditor, focusDocument, getContainerEl, announce, bubble } = surface;
   const menus = $derived(surface.menus);
 
-  // Handles for the band the pointer is over; empty hides the whole overlay.
-  // `$state.raw`: the array is replaced wholesale on every `pointermove` and
-  // never mutated in place, so a deep proxy would be a fresh one per
-  // replacement and every template read would pay a `get` trap.
+  // The handles that show. Empty hides the overlay.
   let handles = $state.raw<HandlePosition[]>([]);
-  // `$state.raw`, not `$state`: this is only ever REPLACED wholesale (on
-  // handle click and on close — never a field write). See
-  // docs/details/editor-shell.md.
   let openHandle = $state.raw<HandlePosition | null>(null);
-  // WHICH handle button holds DOM focus — the same key the `{#each}` uses, or
-  // `null` for none. This is the WHOLE latch: the hover/selection paths consult
-  // it so they cannot unmount the focused button, and `replaceHandles` compares
-  // it against the incoming set. Tracked with the buttons' own focus/focusout
-  // rather than an `activeElement` read: the editor can live inside a shadow
-  // root, where `document.activeElement` is the shadow HOST and any `contains`
-  // test against the button always fails.
+  // The key of the handle that has the focus. While one has it, nothing may unmount it. Kept from
+  // focus events, because `document.activeElement` is only the HOST inside a shadow root.
   let focusedHandleKey: string | null = null;
-  /** Whether a handle button holds DOM focus — DERIVED from the key, never a
-   * second field (two could disagree, and one direction strands the latch).
-   * A plain function: nothing renders from it, so it needs no signal. */
   const handleFocused = () => focusedHandleKey !== null;
-  // A replacement was refused under the latch, so the mounted band no longer
-  // describes the pointer's row or the caret's. The focusout path releases it
-  // rather than leaving it pinned (see `onHandleFocusOut`).
+  // A replacement was refused while a handle had the focus, so the band shows a row that is no
+  // longer current. `onHandleFocusOut` drops it.
   let handlesStale = false;
   /** A rebuild is removing the focused handle. */
   let resuming = false;
@@ -75,11 +60,8 @@ export function createTableBand(options: TableSurfaceOptions) {
   let returnOnEscape = false;
 
   /**
-   * Liveness for the surface's async continuations (`act`, `resumeBand`, and the band
-   * drag's commit, which takes it as a dep).
-   * Not a gesture guard: after unmount, or a remount on the load-failure retry
-   * path, `focusDocument()` resolves the live `editor` prop and would pull the
-   * caret into an instance this continuation was never talking to.
+   * False once this surface is gone: a late continuation must not pull the caret into another
+   * editor.
    */
   const { alive } = surface;
 
@@ -101,64 +83,28 @@ export function createTableBand(options: TableSurfaceOptions) {
 
   /** The table's rect when the band was computed — the "did it move?" cache. */
   let handlesTableRect: DOMRect | null = null;
-  // Whether the BAND is live for the pointer — NOT "is the pointer over a
-  // table", since the caret's table is the fallback. Read only by
-  // `onHandleFocusOut`; plain, never rendered.
+  // Whether the pointer keeps the band, which it does over a CELL, not merely over a table.
   let bandLiveForPointer = false;
-  // `$state.raw`: replaced wholesale on every `pointermove`, never mutated
-  // field-wise, and read four ways per frame
-  // (the preview compare, `targetBandRect`, the template, the drop band).
-  // `raw` is what keeps the per-move replacement from building a proxy per
-  // object for reads that only ever ask "which band is this".
-  //
-  // ONE writer — `setPreview` below, which owns the value compare and the
-  // `null` polarity. A compare per call site is a compare per bug.
+  // Written by `setPreview` alone.
   let preview = $state.raw<BandRect | null>(null);
-  /** The rendered handle group — the search root `resumeBand` refocuses
-   * through. A `bind:this` write behind `$state`, like the bubble's `el` binding: the
-   * group mounts and unmounts with `handles`, so a node captured any other way
-   * is a detached one the frame after the band is rebuilt. */
+  /** The rendered handles, where `resumeBand` finds the one to focus. */
   let overlayEl: HTMLDivElement | null = $state(null);
-  // The table the handles (and their preview) belong to: the pointer's wins, the
-  // caret's is the fallback for a move whose target carries no table.
-  // `$state.raw` — a DOM node replaced wholesale, never field-written.
+  // The table the handles belong to: the pointer's, else the caret's.
   let handlesTableEl = $state.raw<HTMLTableElement | null>(null);
   // The table the POINTER is over — the band's owner while set, so the caret
   // path yields. `$state.raw` like `handlesTableEl`.
   let hoveredTableEl = $state.raw<HTMLTableElement | null>(null);
-  // The table the open bubble acts on, captured at click time (the click target
-  // is the overlay button, not the table). `$state.raw` and NOT a bare `let`:
-  // `headerPressed` below derives from it, so a plain `let` invalidates nothing.
+  // The table the open bubble acts on, from the moment of the click.
   let openTableEl = $state.raw<HTMLTableElement | null>(null);
 
-  // Registry-driven (labels/icons/config all come from menus.table.edit via
-  // contextMenuRegistry — same source ContextBubble resolves from).
-  // Unknown ids warn in DEV like resolveMenuActions does (once per id — this
-  // runs per render); ids outside the row/column band are intentionally
-  // excluded, not unknown. Everything else in menus.table.edit (mergeOrSplit,
-  // etc.) stays reachable through the selection-bubble path.
-  //
-  // The band's ACTION RESOLUTION lives in `table-handle-actions.ts`:
-  // `resolveTableAction`, `handlesEnabled`, `resolveBandActions` and the
-  // `bubbleButtons` derivation answer questions about `menus` and a handle
-  // POSITION, so they are testable without mounting this component, driving a
-  // pointer across a table and reading the rendered button set.
-  //
-  // `menus` is a getter because it is a host PROP and this module must not
-  // capture the value it had at mount.
+  // `menus` through a getter: it is a live host prop.
   const { handlesEnabled, resolveBubbleButtons } = createTableHandleActions(() => menus);
 
-  // Resolved once per config/handle change, not per render. The `$derived` lives
-  // HERE rather than in `table-handle-actions.ts` because a `$derived`
-  // reading state it does not own through a getter goes STALE — the bubble would
-  // render its `deleteTable` button and none of its row actions, with nothing
-  // logged. `onHandleClick` deliberately bypasses it before its own write (this
-  // still holds the previous handle's answer). See docs/details/editor-tables.md.
+  // Derived HERE, where `openHandle` lives: in another module, through a getter, it would go stale.
+  // See docs/details/editor-tables.md.
   const bubbleButtons = $derived(resolveBubbleButtons(menus, openHandle));
 
-  // The reorder gesture (`state/band-drag.svelte.ts`). It owns the gesture's own
-  // state; everything that touches the handle set or the focus latch it borrows
-  // back through these callbacks, so those rules stay in one file.
+  // The reorder gesture. What touches the handles or the focus stays here, behind these callbacks.
   const bandDrag = createBandDrag({
     messages,
     getEditor: activeEditor,
@@ -194,13 +140,8 @@ export function createTableBand(options: TableSurfaceOptions) {
     focusedHandleKey = null;
   }
 
-  /** The ONE writer of `preview`: owns the value compare (it is `$state.raw`)
-   * and the `null` polarity (a missing band CLEARS rather than keeping the
-   * previous rect). */
+  /** The one writer of `preview`. No band CLEARS it. */
   function setPreview(band: BandRect | null) {
-    // `sameBandRect` rather than a field-by-field chain here: the compare
-    // belongs beside the type, or a fifth field on `BandRect` is a field this
-    // writer silently stops comparing.
     if (sameBandRect(preview, band)) return;
     preview = band;
   }
@@ -212,11 +153,7 @@ export function createTableBand(options: TableSurfaceOptions) {
     dropHandles();
   }
 
-  /** Release the pointer's claims on the band, then drop the overlay through the
-   * focus latch. The three writes every teardown arm on the move path makes, in
-   * ONE function: an arm that forgets one leaves either a frozen band under a
-   * pointer that has left (`hoveredTableEl`) or a stale stand-off with the caret
-   * path (`bandLiveForPointer`). */
+  /** Give up the pointer's hold on the band, then drop the handles unless one has the focus. */
   function releasePointerClaim() {
     hoveredTableEl = null;
     bandLiveForPointer = false;
@@ -240,21 +177,15 @@ export function createTableBand(options: TableSurfaceOptions) {
         tableRect,
       );
     } catch {
-      // Named benign cause: the caret can leave the table between these
-      // geometry reads — a transaction landing mid-frame is the ordinary
-      // case — and "no band" is then the honest answer, not a fault. Nothing
-      // is stranded: the next `selectionUpdate` rebuilds it.
+      // Harmless: a transaction can move the caret out of the table between these reads. The next
+      // `selectionUpdate` rebuilds the band.
       clearHandles();
     }
   }
 
   $effect(() => {
-    // The STATE half of the render gate above: a `menus` swap that empties the
-    // band must not leave `openHandle` set with no bubble (a dangling
-    // `aria-expanded` and a frozen pointer path). `clearHandles` for the overlay
-    // teardown — it honours the focus latch — and `closeBubble` when only the
-    // BAND lost its buttons, because the handles must stay. `untrack` keeps this
-    // effect from subscribing to the state those verbs write.
+    // A `menus` swap that empties the band must not leave it open with nothing to show, which would
+    // freeze the pointer path. The handles stay when only the bubble lost its buttons.
     if (!handlesEnabled()) {
       untrack(clearHandles);
       return;
@@ -262,9 +193,9 @@ export function createTableBand(options: TableSurfaceOptions) {
     if (openHandle && !bubbleButtons) untrack(closeBubble);
   });
 
-  /** The caret subscription, in its OWN effect: keyed with the arms above it on
-   * `openHandle`/`bubbleButtons`, every bubble open/close tore it down and back
-   * (and that arm dropped it entirely until `closeBubble` re-ran the effect). */
+  /**
+   * An effect of its own, so that opening and closing the bubble does not renew the subscription.
+   */
   $effect(() => {
     if (!handlesEnabled()) return;
     return surface.listen({
@@ -276,19 +207,14 @@ export function createTableBand(options: TableSurfaceOptions) {
     });
   });
 
-  /** This component's own floating chrome — the handle buttons and the band
-	bubble. ONE selector, because the gate above and the early return below
-	have to agree about what counts as chrome, and two hand-spelled copies of
-	the pair is how one of them comes to skip a member the other honours. */
-  // The cell handle (`TableCellHandle`) wears `.tbl-handle` but is ANOTHER
-  // surface's: counting it as ours would let a press on it leave an open band
-  // bubble up, and a hover over it pass for a band hover.
+  /** The handles and the band's bubble. Not the cell handle, which belongs to another surface. */
   const OVERLAY_CHROME_SELECTOR = ".tbl-handle:not(.tbl-handle--cell), .tbl-bubble, .ed-tip";
 
-  /** The ONE writer of `handles`, for both live paths. Returns false when the
-   * write is REFUSED: while a handle holds focus the band is frozen, because a
-   * replacement that drops the focused key unmounts it and `blur` does not
-   * fire for a removed element. See `docs/details/editor-tables.md`. */
+  /**
+   * The one writer of `handles`. Returns false when it REFUSES: a replacement without the focused
+   * handle would unmount it, and a removed element reports no `blur`. See
+   * docs/details/editor-tables.md.
+   */
   function replaceHandles(next: HandlePosition[], tableChanged: boolean): boolean {
     if (handleFocused()) {
       if (tableChanged || !next.some((h) => handleKey(h) === focusedHandleKey)) {
@@ -296,13 +222,8 @@ export function createTableBand(options: TableSurfaceOptions) {
         return false;
       }
     }
-    // Identity guard before the write: see `sameHandleSet`. `setPreview` and
-    // `dropHandles` already compare before writing; this is the same rule for
-    // the third hot writer on this component.
     if (!sameHandleSet(handles, next)) handles = next;
-    // An accepted write makes the band current again, so a refusal earlier in
-    // this focus visit must not make the blur drop a band that now describes
-    // the pointer's row.
+    // The band is current again, so the next blur must not drop it.
     handlesStale = false;
     return true;
   }
@@ -327,9 +248,6 @@ export function createTableBand(options: TableSurfaceOptions) {
     setPreview(rowBand ? targetBandRect(rowBand, tableEl, tableRect) : null);
   }
 
-  /** Is this element the overlay's own chrome? One predicate for the three
-   * sites that ask, so a fourth piece of chrome cannot be honoured by some arms
-   * and not others. */
   function isOverlayChrome(target: Element | null | undefined): boolean {
     return Boolean(target?.closest?.(OVERLAY_CHROME_SELECTOR));
   }
@@ -337,20 +255,15 @@ export function createTableBand(options: TableSurfaceOptions) {
   /** The event form: cheap `e.target` first, composed read on a miss (a window
    * listener sees a retargeted target inside a shadow root). */
   function overOverlayChrome(e: Event): boolean {
-    // `asElement`, not `instanceof Element` — see `menu-dom.ts`'s note on
-    // realms: the cheap path is absent for a cross-document editor, so the
-    // gate would fall through to the composed walk on every pointer move.
+    // Not `instanceof`, which fails for an element of another document.
     const raw = asElement(e.target);
     if (raw?.closest(OVERLAY_CHROME_SELECTOR)) return true;
     return isOverlayChrome(composedElementFromEvent(e));
   }
 
   /**
-   * Hand the band back to the keyboard after a move: rebuild the set around the
-   * band that landed (`syncHandlesFromCaret` owns that derivation) and focus its
-   * handle. The focus LATCH and the pointer's claim are released first — a new
-   * index is a new key, so `replaceHandles` would otherwise refuse the rebuild —
-   * and `tick()` is what says the button to focus has rendered.
+   * Rebuild the band where the moved row or column landed, and focus its handle. The focus latch
+   * goes first, because a new index is a new key, and the button exists after `tick()`.
    */
   async function resumeBand(ed: Editor, side: HandleSide) {
     focusedHandleKey = null;
@@ -371,10 +284,8 @@ export function createTableBand(options: TableSurfaceOptions) {
     const button = overlayEl?.querySelector<HTMLButtonElement>(
       `[data-handle="${handleKey(handle)}"]`,
     );
-    // Reported rather than skipped silently: the band is still painted (the
-    // set was accepted), so a missing button means the markup's key and
-    // `handleKey` have drifted apart — which reads to the user as "the
-    // keyboard stopped working".
+    // Reported: the user is left without a handle, and it means `handleKey` and the markup
+    // disagree.
     if (!button) {
       reportDegradation("table handle was not found to refocus.");
       return;
@@ -404,41 +315,24 @@ export function createTableBand(options: TableSurfaceOptions) {
     fireAndForget(bandDrag.moveByKeyboard(handle, delta));
   }
 
-  /**
-   * A window BLUR ends the gesture — the exit the pointer transport cannot
-   * provide: a release outside the page reaches no `pointerup` and no
-   * `pointercancel`, so the drag would outlive its input and freeze the hover
-   * path (`onPointerMove`'s first branch). See
-   * docs/details/editor-tables.md §The gesture's transport.
-   */
+  /** The end of a drag whose release happens outside the page and is never reported. */
   function onWindowBlur() {
     if (!bandDrag.active) return;
-    // The latch goes FIRST. This is the one exit where the focused handle's
-    // own `focusout` may never arrive (the case the comment above names), and
-    // `clearHandles` refuses while the latch is set — so the teardown would
-    // be a no-op in exactly the state it exists for, pinning every later band
-    // behind a focused button that is no longer focused. Safe here because a
-    // window blur means the document has already lost focus; there is nothing
-    // left for the removed button to hand focus back to.
+    // First, because `clearHandles` refuses while a handle has the focus, and the window has
+    // already lost it.
     focusedHandleKey = null;
     bandDrag.end();
     clearHandles();
   }
 
   function onPointerCancel(e: PointerEvent) {
-    // No commit: the browser took the pointer, and the next move rebuilds the band
-    // from real geometry. But the hover CLAIM goes with the pointer that was
-    // cancelled: on touch a cancelled gesture sends no further `pointermove`, so a
-    // claim left set (`hoveredTableEl` suppresses the caret path) outlives every
-    // event that could have cleared it. `cancel` answers only for THIS gesture's
-    // pointer; the listener is on the window and sees every cancel on the page.
+    // Nothing is moved. The pointer's hold goes too: after a cancelled touch no further move comes
+    // to clear it.
     if (bandDrag.cancel(e)) releasePointerClaim();
   }
 
   function onPointerMove(e: PointerEvent) {
-    // A live drag OWNS the pointer: it derives the drop band from the pointer's
-    // position, and the hover path must not recompute the handle set under the
-    // band being dragged (nor repaint the hover band over the drop band).
+    // The drag paints its own band.
     if (bandDrag.active) {
       if (!handlesEnabled()) {
         bandDrag.end();
@@ -458,59 +352,27 @@ export function createTableBand(options: TableSurfaceOptions) {
       return;
     }
     const ed = activeEditor();
-    // Two exits, not one: an open handle is a deliberate FREEZE, while a missing editor (rebuilt
-    // under a resting pointer) is a teardown like every other arm here.
-    // See docs/details/editor-tables.md.
+    // An open bubble FREEZES the band; a missing editor clears it.
     if (!ed) {
-      // The pointer's CLAIM goes with the pointers that left: `bandLiveForPointer`
-      // is what `onHandleFocusOut` reads to decide whether the band may be dropped,
-      // and a stale `true` there leaves a frozen band behind a keyboard user who
-      // tabs off it.
       releasePointerClaim();
       return;
     }
     if (openHandle) return;
-    // The cheap container gate FIRST: this is a window-level listener, so
-    // without it every pointermove on the page pays a `composedPath()`
-    // allocation plus a `closest()` walk before `contains` rejects it. It
-    // cannot stand alone — the overlay is a SIBLING of the container, so every
-    // handle and the bubble report `contains(...) === false` — hence the
-    // `overOverlayChrome` exemption.
+    // The cheap test first: this hears every move on the page. The overlay is a SIBLING of the
+    // container, hence the second half.
     if (!surface.containsEvent(e) && !overOverlayChrome(e)) {
-      // A LEAVE action: `releasePointerClaim` routes through `clearHandles`,
-      // which honours the focus latch — a keyboard user standing on a handle
-      // must survive the mouse leaving the editor.
       releasePointerClaim();
       return;
     }
     const target = composedElementFromEvent(e);
-    // Pointer over the overlay chrome is not a document hover: leave
-    // handles and preview untouched (this also keeps a handle-button hover
-    // preview from being reset by the move events the hover itself fires).
+    // Over the handles nothing changes.
     if (isOverlayChrome(target)) return;
-    // The hovered table wins; the caret's table is the fallback for moves
-    // whose target carries no table (a synthetic window-target dispatch,
-    // or the pointer resting on non-table content).
-    // `asElement`, not `instanceof Element` — see `menu-dom.ts`'s note on
-    // realms: a cross-document table is an ordinary element, so `instanceof`
-    // is always null there and every move falls through to the caret
-    // fallback.
+    // The table under the pointer, else the caret's.
     const hovered = asElement(target)?.closest("table") as HTMLTableElement | null;
-    // The POINTER's TABLE, written on EVERY move — including the moves that
-    // find no table, which is what RELEASES it. It is what tells the caret
-    // path that the band is not its to move (see `hoveredTableEl`), so it
-    // has to be current rather than "the last table the pointer was over":
-    // a pointer that has left every table has no claim, and the caret's
-    // table is the documented fallback.
+    // Written on EVERY move: a pointer that has left every table gives the band back to the caret.
     hoveredTableEl = hovered;
-    // LIVENESS, asked on every move that has no hovered table — and asked
-    // BEFORE the cached element, not after. "The caret left the table" is the
-    // one signal that owns the handle reset, so it cannot be answered from a
-    // cache: reading `handlesTableEl` first would keep the handles mounted
-    // after the caret walked out. The question is cheap on its own:
-    // `caretTableEl` is the `$from`/`nodeDOM` half of `caretCellInfo` at
-    // O(selection depth), where `caretCellInfo` adds a full `hasSpans` scan
-    // of every cell on top. See docs/details/editor-tables.md.
+    // Asked BEFORE the cached table: "the caret has left" is what resets the handles, and a cache
+    // cannot say it. It costs only the depth of the selection.
     const caretTable = hovered ? null : caretTableEl(ed);
     if (!hovered && !caretTable) {
       releasePointerClaim();
@@ -523,88 +385,48 @@ export function createTableBand(options: TableSurfaceOptions) {
       releasePointerClaim();
       return;
     }
-    // One table-rect read per move, threaded into BOTH consumers —
-    // `pointerToCell` and `targetBandRect` each need it, and letting either
-    // re-read its own is a forced layout per reader on every pointermove.
+    // Read once and handed to both readers.
     const rect = tableEl.getBoundingClientRect();
     const info = pointerToCell(tableEl, e.clientX, e.clientY, rect);
     if (!info) return;
-    // LIVENESS follows a HIT, not a table under the pointer. Written above
-    // `pointerToCell` it also covered moves landing in a table's border, cell
-    // padding or caption, so a geometry miss left it `true` with no fresh set
-    // — and `onHandleFocusOut` refuses to drop the band while it is set,
-    // stranding a caret-derived band behind a keyboard user who tabbed off
-    // it. `hoveredTableEl` above answers the DIFFERENT question (whose table
-    // owns the band) and is written on every move on purpose. Still written
-    // before `replaceHandles`: a REFUSED write (a handle holds focus) is a
-    // pointer that IS over the band.
+    // A HIT, not merely a table under the pointer: over a border or a caption there is no fresh
+    // set, and a band kept there would stay after a keyboard user leaves it. Before
+    // `replaceHandles`, because a refused write is still a hit.
     bandLiveForPointer = true;
     // Deliberately not rAF-coalesced (like the hover tracker in doc-listeners.ts, this path is
     // event-sequence-sensitive and the browser already coalesces pointermove per frame).
     showBand(tableEl, info, rect);
   }
 
-  // No `pointerdown` arm, and that is the fix rather than an omission: a touch
-  // TAP is the CARET path's (the guard below and `syncHandlesFromCaret`), while
-  // a mouse press is followed by moves that recompute the same answer. The arm
-  // that used to live here forwarded a touch press into `onPointerMove`, which
-  // returns for `pointerType === 'touch'` BEFORE any geometry — dead by
-  // construction, and `TableHandles.dom.test.ts` pins that guard.
+  // No `pointerdown` here: a tap goes through the caret, and a mouse press is followed by moves.
 
   // (No pointerleave reset: handles persist while the caret is still inside
   // a table — the null-table branch in onPointerMove owns the reset.)
 
-  // The hover/focus preview's frame coalescer.
-  //
-  // This path is a BURST of events with no observable intermediate state:
-  // moving between two handle buttons fires `mouseleave` on one and
-  // `mouseenter` on the next in the same frame, and each used to re-read the
-  // table's rect and repaint the band — so the user could see the row band
-  // flash back for one paint before the column band replaced it, at two forced
-  // layouts for one frame. `reschedule` (latest wins) collapses the pair into
-  // the final answer, which is the only one anyone can see.
-  //
-  // The POINTER-MOVE preview above is deliberately NOT coalesced, and the
-  // difference is the intermediate states: that path derives the band from the
-  // pointer's position, and a frame of lag there is a band that trails the
-  // cursor. Here the band comes from which element was last touched, so the
-  // last event in the frame is the whole truth.
+  // Moving between two handles leaves one and enters the next in the same frame, and only the last
+  // counts. The preview under a moving pointer is not delayed: it would trail the cursor.
   const hoverPreview = createRafCoalescer();
 
-  // Preview the band a handle button represents while it is hovered or
-  // keyboard-focused: the move path above only ever previews the row band
-  // (the hovered cell's row), so without this the column band could never
-  // be previewed. Leaving the button restores the row preview; moving back
-  // over the cells recomputes it anyway.
+  // Show the band of the handle that is hovered or focused; the move path only ever shows the
+  // row's.
   function previewHandleBand(handle: HandlePosition) {
     // A drag owns the band preview for its duration (see `bandDrag.move`).
     if (bandDrag.active) return;
     hoverPreview.reschedule(() => {
-      // A drag that started in the SAME frame as this hover owns the preview:
-      // its drop band is the only one anyone can see, and a queued hover band
-      // would overwrite it for a paint.
+      // A drag that began in this frame owns the preview.
       if (bandDrag.active) return;
       // Read at FRAME time, not when the event fired: the handles can have
       // been dropped (or re-derived against another table) in between.
       const tableEl = handlesTableEl;
-      // No table means no band to preview, and the handles are on their way out
-      // (`dropHandles` clears `preview` on that path) — so this early return
-      // leaves the preview alone rather than clearing it, which is the one
-      // case where "I have nothing to say" is the right answer.
+      // The handles are on their way out, and `dropHandles` clears the preview.
       if (!tableEl) return;
-      // The `null` band goes straight through: SKIPPING it is how a keyboard
-      // user who tabbed onto a handle and then deleted that row ends up with a
-      // translucent band painted over nothing.
+      // No band clears it: the focused handle's row may just have been deleted.
       setPreview(targetBandRect(handle, tableEl, tableEl.getBoundingClientRect()));
     });
   }
 
   function resetHandlePreview() {
-    // `previewHandleBand` already opens the same `handlesTableEl` guard and
-    // ends on the same `targetBandRect` write; only the band differs.
-    // `drag` too: the leave fires the moment the pointer leaves the button on
-    // its way to a drop, and restoring the row band there would erase the drop
-    // indicator under the cursor.
+    // The pointer leaves its handle on every drag, and must not erase the drop band.
     if (openHandle || bandDrag.active) return;
     const row = handleFor(handles, "row");
     if (row) previewHandleBand(row);
@@ -616,11 +438,8 @@ export function createTableBand(options: TableSurfaceOptions) {
   }
 
   /**
-   * Where a handle's FOCUSOUT left focus, asked before anything is torn down:
-   * dropping the set here unmounts the button the browser is about to focus, and
-   * a removed focused element fires no focus events, which strands the latch.
-   * `focusout`, not `blur`: `relatedTarget` is undefined on `blur` in WebKit —
-   * the engine Tauri renders in.
+   * Where the focus went, asked before anything is dropped: that would unmount the button about to
+   * get it. From `focusout`, because `relatedTarget` is undefined on `blur` in WebKit.
    */
   function focusStaysInOverlay(e: FocusEvent): boolean {
     const next = asElement(e.relatedTarget);
@@ -633,26 +452,15 @@ export function createTableBand(options: TableSurfaceOptions) {
   function onHandleFocusOut(e: FocusEvent) {
     focusedHandleKey = null;
     if (resuming) return;
-    // Focus moved to our own sibling: the mounted band is still the one being
-    // used, so nothing is stale about it and nothing may be dropped. The
-    // sibling's own `focus` handler re-takes the latch from here.
     if (focusStaysInOverlay(e)) return;
     returnOnEscape = false;
-    // A refused replacement left a band describing the row the user has
-    // already left (they hovered/tabbed elsewhere while it was frozen). Drop
-    // it instead of pinning it over the new row: the next pointermove or
-    // selectionUpdate rebuilds it from current geometry, and nothing is left
-    // claiming a band it no longer matches.
+    // It describes a row the user has left. The next move or selection builds the right one.
     if (handlesStale) {
       dropHandles();
       return;
     }
     resetHandlePreview();
-    // The guard can strand stale handles: they materialise from the caret
-    // with no pointer involved, so a keyboard user can Tab onto one and Tab
-    // off again with nothing having ever hovered a table. Release them here
-    // rather than waiting for a move that may never come. Focus landing in
-    // the bubble keeps them (the bubble's own Escape/act paths close it).
+    // Handles that came from the caret, with no pointer to remove them later.
     if (!openHandle && !bandLiveForPointer) dropHandles();
   }
 
@@ -662,32 +470,22 @@ export function createTableBand(options: TableSurfaceOptions) {
     // bubble — but `detail === 0` is a keyboard/programmatic activation.
     if (bandDrag.swallowsClick(handle) && e.detail !== 0) return;
     if (e.detail !== 0) returnOnEscape = false;
-    // REFUSE the open when the band resolves to no buttons, BEFORE any state
-    // write: `bubbleButtons` still holds the previous handle's answer here (it is
-    // derived over the `openHandle` this line sets), which is why the resolver is
-    // called directly. Without it a legitimately empty band sets `openHandle`
-    // with nothing to render — a dangling `aria-expanded` and, because
-    // `onPointerMove` returns early on `openHandle`, a frozen overlay.
+    // No buttons, no bubble: nothing would render, and the pointer path would stay frozen. Asked
+    // directly, because `bubbleButtons` still answers for the previous handle.
     if (!resolveBubbleButtons(menus, handle)) return;
     openHandle = handle;
     openTableEl = handlesTableEl;
     // Wires `aria-controls` too, and `detail === 0` (a keyboard activation) moves
     // focus into the bubble next frame, cancellably.
     bubble.open(e.currentTarget as HTMLElement, e.detail === 0);
-    // The band stays visible under the open bubble. Through `setPreview`, so
-    // this writer owns no compare of its own: a blind assignment re-renders
-    // the overlay for geometry that has not moved — cheap here (a click, not a
-    // `pointermove`) but the same discipline the other three keep.
-    // `openTableEl`, not `handlesTableEl`:
-    // the bubble acts on the table captured at click time.
+    // On the bubble's own table, not the pointer's.
     const tableEl = openTableEl;
     setPreview(tableEl ? targetBandRect(handle, tableEl, tableEl.getBoundingClientRect()) : null);
   }
 
   /**
-   * The band bubble's teardown — the same three calls for a DECLINE and a
-   * SUCCESS. The synchronous reclaim is not redundant with `closeBubble`'s
-   * deferred one, which queues only when the BUBBLE held focus.
+   * Close, and put the caret back in the document. `closeBubble` alone does that only when the
+   * bubble had the focus.
    */
   function teardownBandBubble() {
     closeBubble();
@@ -695,19 +493,13 @@ export function createTableBand(options: TableSurfaceOptions) {
     focusDocument();
   }
 
-  /**
-   * `act` is `async`, so a synchronous throw becomes a REJECTION, which the
-   * handler floats with `fireAndForget`. Everything inside is guarded
-   * (`runSettled` contains the dispatch's own throw), so the float is a belt —
-   * needed because `bandCommand` can still throw on a table deleted under it.
-   */
+  /** Run a button of the open bubble. */
   async function act(id: string) {
     const handle = openHandle;
     const ed = activeEditor();
     const tableEl = openTableEl ?? (ed ? caretCellInfo(ed)?.tableEl : undefined);
-    // On the handle's row or column, not wherever the caret sits. `false` is the documented
-    // NORMAL answer for a stale band: its table is gone, or a row was deleted under the open
-    // bubble. See docs/details/editor-tables.md §Band dispatch.
+    // On the handle's band, not the caret's. `false` is normal when the band is gone. See
+    // docs/details/editor-tables.md §Band dispatch.
     const command = bandCommandOf(id);
     const outcome =
       command && ed && tableEl && handle
@@ -724,26 +516,12 @@ export function createTableBand(options: TableSurfaceOptions) {
     );
   }
 
-  // Header toggles are band-scoped (not caret-scoped): pressed state comes
-  // from the band's DOM (all-TH row / column), not editor.isActive, which
-  // probes the caret. Falls back to undefined (no aria-pressed) when the
-  // table is gone.
   /**
-   * `aria-pressed` for the two header-toggle actions, computed ONCE per
-   * open/handle change. **Calling `headerPressed(a.id)` in the template
-   * re-walks the table DOM** for every action on every render of the bubble.
-   * `undefined` means "don't render the attribute" — the table went away, or
-   * this handle side has no such action.
+   * `aria-pressed` of the two header toggles, for this handle's side only and computed once.
+   * `undefined` leaves the attribute out.
    *
-   * The walk itself lives in `table-handles.ts#headerPressedState`, shared
-   * with the selection bubble's keyboard table section; this scopes it to
-   * the BAND handle's side, so a row handle never reports column state.
-   *
-   * INVARIANT: it is read only while the table's DOM is unchanged — hence the
-   * sources are `openTableEl` + `openHandle` and not a DOM tick. A header
-   * toggle MUTATES that DOM, so it must tear the bubble down, which every band
-   * exit does through `teardownBandBubble`. An action that left the bubble open
-   * would render the PRE-action `aria-pressed`.
+   * It reads the table's DOM and follows only `openHandle` and `openTableEl`, so an action that
+   * changes the table must close the bubble, as every one does through `teardownBandBubble`.
    */
   const headerPressed = $derived.by(() => {
     const tableEl = openTableEl;
@@ -758,23 +536,14 @@ export function createTableBand(options: TableSurfaceOptions) {
     );
   });
 
-  // Through `headerAxisFor`, shared with `ContextBubble`'s copy of this
-  // question — the same move as `TABLE_BAND.side` above, and the reason this is
-  // not another hand-written chain: two chains disagree SILENTLY on a rename or a
-  // third header action.
   function headerPressedFor(id: string): boolean | undefined {
     const axis = headerAxisFor(id);
     return axis ? headerPressed[axis] : undefined;
   }
 
-  // The bubble's keyboard contract is `BubbleShell`'s, reached through
-  // `TableBubble`: Escape closes and refocuses, Tab dismisses, both arrow axes
-  // move, Home/End jump to first/last. `focusDocument` is the reclaim below.
-
-  /** The band's own state goes first; the shared bubble then releases its rect,
-   * trigger and focus latch, and reclaims the caret when the bubble held focus.
-   * That reclaim is the half the keyboard paths never see — a wheel scroll, a
-   * scrollbar drag, an outside press that landed on nothing focusable. */
+  /**
+   * The band's own state first. The shared bubble then gives the caret back if it had the focus.
+   */
   function closeBubble() {
     openHandle = null;
     openTableEl = null;
@@ -784,10 +553,8 @@ export function createTableBand(options: TableSurfaceOptions) {
 
   function onDocPointerDown(e: PointerEvent) {
     if (!openHandle) return;
-    // Composed, not `e.target`: this is a document-level capture listener,
-    // so for an editor inside a shadow root the target is retargeted to the
-    // shadow HOST and `closest('.tbl-handle')` never matches — a press on a
-    // handle would always close the bubble. Same seam as `onPointerMove` below.
+    // Composed: from inside a shadow root `e.target` is the HOST, and a press on a handle would
+    // close the bubble.
     const t = composedElementFromEvent(e);
     if (isOverlayChrome(t)) return;
     closeBubble();
@@ -807,9 +574,6 @@ export function createTableBand(options: TableSurfaceOptions) {
   }
 
   function onWindowScrollOrResize(e: Event) {
-    // `resize` invalidates the CLAMP and the flip (both depend on the
-    // viewport); a `scroll` only when it is one of the scrollers the table is
-    // placed against.
     if (surface.isForeignScroll(e)) return;
     // …but a resize that did not move the table is not this GESTURE's.
     if (e.type === "resize" && bandDrag.active && handlesTableEl && handlesTableRect) {
@@ -818,35 +582,21 @@ export function createTableBand(options: TableSurfaceOptions) {
     // A refused teardown is RECORDED: `clearHandles` honours the focus latch, so
     // the stale mark is what lets `onHandleFocusOut` drop the band at next blur.
     handlesStale = true;
-    // The DRAG ends here with the geometry it was measuring against. It used
-    // to survive: `clearHandles` empties the set and nulls `handlesTableEl`
-    // while `dragging` stayed true, so the release took the
-    // `!tableEl` branch below and announced a FAILURE for a gesture a scroll
-    // had already cancelled. Ending it first also means no arm below can
-    // observe an armed gesture against a table that is no longer mounted.
+    // A scroll ends the drag: its measurements are gone, and a release would report a failure.
     bandDrag.end();
     closeBubble();
     clearHandles();
   }
 
-  // SCROLL **and** RESIZE are both here, and both are ALSO the bubble's viewport
-  // watcher's (`createTableBubble` owns it and registers its own `resize` and
-  // `visualViewport` pair for the clamp). So a resize genuinely does arrive twice
-  // by design: once to close the stale bubble, once to update the viewport the
-  // next bubble clamps against. A scroll is NOT the watcher's concern — the bubble
-  // closes rather than re-anchoring — and only the scrollers that can move the
-  // table reach the close (`scrollMovesContainer`).
-  /** Re-anchor after a LAYOUT shift no scroll/resize event reports (a host
-   * section expanding above the editor, a lazy image, a font swap). The bubble
-   * re-reads its trigger; with none open the band is dropped, through
-   * `clearHandles` so a focused handle survives. */
+  /**
+   * After a layout shift that no scroll or resize reports, such as an image that loads above the
+   * editor.
+   */
   function reanchorOverlay() {
     const tableEl = handlesTableEl;
     if (!tableEl) return;
     const rect = tableEl.getBoundingClientRect();
-    // `ResizeObserver` fires once on observe, and the container fires for
-    // reasons that did not move the table; a shift that did not move it must
-    // not invalidate the band or the bubble.
+    // `ResizeObserver` also reports when it starts, and when the table did not move.
     if (handlesTableRect && sameRectWithin(handlesTableRect, rect)) return;
     handlesTableRect = rect;
     const handle = openHandle;
@@ -880,10 +630,6 @@ export function createTableBand(options: TableSurfaceOptions) {
       releaseContainer();
     };
   });
-
-  // A pending hover frame must not repaint a band on a surface that is gone.
-  // (The bubble's own frame, viewport watch and `aria-controls` release go with
-  // `bubble.destroy`, registered where it is created.)
 
   return {
     get handles() {

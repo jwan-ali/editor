@@ -257,19 +257,11 @@ last fourteen cost a defect each in the passes that produced this revision).
 - **A comment's claim is a claim, so it is subject to the same fences as the code.** A
   fence that reads a comment is a fence that can read a comment INSTEAD of the code, and
   then it asserts prose. See [details/editor-testing.md](details/editor-testing.md).
-- **The prose budget is FENCED, and it is still debt.** `prose-budget.test.ts` holds a ceiling
-  (`BUDGET`: a comment-line count and a share of non-blank lines) against a module measuring
-  just under half comment lines across `.ts` + `.svelte`, tests excluded. That is the
-  module's honest measure of the two rules above — an argument longer than a paragraph belongs in
-  a doc, and the code keeps the pointer — not an accepted style. The margin is the ratio's tenth
-  of a percent and nothing else, because the count ceiling IS the measurement: a new essay is a
-  trim pass first, since the constant does not move to meet a change and prose that does not fit
-  belongs in a doc. The ceiling never rises on its own, and a change that removes prose is
-  expected to LOWER the constant. The densest files are the type
-  and gate modules (`types.ts` 81%, `find-regex.ts` 79%, `pure.ts` 77%,
-  `safe-content.ts` 75%)
-  rather than the stores; the test's failure message lists the five so a reader sees them without
-  measuring by hand.
+- **The prose budget is FENCED.** `prose-budget.test.ts` holds a ceiling (`BUDGET`: a
+  comment-line count and a share of non-blank lines) over `.ts` + `.svelte`, tests excluded.
+  About one line in five is a comment. The count ceiling IS the measurement: a comment that
+  does not fit belongs in a doc, and a change that removes prose LOWERS the constant. It never
+  rises on its own. The test's failure message lists the five densest files.
 
 ## Layering
 

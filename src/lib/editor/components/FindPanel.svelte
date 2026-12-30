@@ -42,9 +42,7 @@
 	const replaceRowId = `ed-find-${uid}-replace-row`;
 
 
-	/** The counter's text: the numbers come from the store, the miss WORD from the
-	 * control table (the store holds no labels). `idle`, `pending` and `error`
-	 * stay blank — only `miss` has something to say that is not a count. */
+	/** The counter's text. Blank unless there is a count or a miss. */
 	const countMessage = $derived(
 		find.countState === 'miss' ? controls.noResults : find.countLabel
 	);
@@ -57,9 +55,7 @@
 			.replace('{total}', String(position.total));
 	});
 
-	// The gates and the counter state are the STORE's answers — this panel never
-	// re-combines the input flags into a fifth answer (see `state/find.svelte.ts`).
-	// Two control shapes from the shared map, named for the control each is.
+	// What is enabled is the STORE's answer; this panel does not work it out again.
 	const GHOST_BTN = BUTTON_PROPS.iconGhost.class;
 
 	function findInputKeys(e: KeyboardEvent, field: 'find' | 'replace') {
@@ -205,9 +201,7 @@
 		<span class="ed-count{find.countState === 'miss' ? ' ed-miss' : ''}" aria-hidden="true"
 			>{countMessage}</span
 		>
-		<!-- Always mounted (a region that mounts with its text is announced
-		     unreliably) and empty while `pending`, so the count speaks once the
-		     debounced commit lands. -->
+		<!-- Always mounted, and empty while the search is running. -->
 		<LiveRegion message={spokenCount} />
 	</div>
 	<!-- Per-instance id from `$props.id()`; the alert names it, the count region stays empty. -->
@@ -218,17 +212,13 @@
 			{find.patternTooLong ? messages.findPatternTooLong : messages.findInvalidPattern}
 		</p>
 	{/if}
-	<!-- The replace-all outcome. `role="status"` on a paragraph that mounts with
-	     its message is the documented exception to the always-mounted rule: the
-	     user just pressed the button. Not folded into the counter, which is
-	     `aria-atomic` and would re-read it on the next keystroke. -->
+	<!-- It mounts with its text, which is fine right after a press. Not in the counter, which would
+	     read it out again on every keystroke. -->
 	{#if find.replaceOutcome}
 		<p class="ed-form-hint ed-findoutcome" role="status">{find.replaceOutcome}</p>
 	{/if}
-	<!-- A separate row, because a control inside the `role="status"` paragraph
-	     would be announced as part of the message. Gated on `canUndoReplaceAll`,
-	     never on the sentence: that is a fact about the past, the button is a
-	     promise about the history stack. -->
+	<!-- Outside the message, or the button would be read as part of it. By `canUndoReplaceAll`, which
+	     knows whether an undo is still possible. -->
 	{#if find.canUndoReplaceAll}
 		<!-- The toolbar already has an `Undo`, so the NAME is distinct while the
 		     visible word stays short. ONE value behind both. -->
@@ -251,9 +241,7 @@
 		{#if !readonly}
 			{const replaceLabel = $derived(controls.toggleReplace)}
 			<span class="ed-lead">
-				<!-- A DISCLOSURE, not a toggle: `expanded` renders `aria-expanded`
-				     instead of `aria-pressed`, with `aria-controls` naming the
-				     always-mounted region below — so the IDREF resolves in both states. -->
+				<!-- It opens a row, so `aria-expanded` and not `aria-pressed`. -->
 				<IconToggle
 					class={GHOST_BTN}
 					label={replaceLabel}
@@ -284,14 +272,9 @@
 		/>
 	</div>
 	{#if !readonly}
-		<!--
-			Always mounted, so the chevron's `aria-controls` resolves in both
-			states; the INPUTS stay conditional, because a mounted input is a
-			submitted input and this bar lives inside the host's own form.
-
-			`hidden` on a plain `div`, not on `.ed-row`: the row's own
-			`display: flex` would beat the UA's `[hidden] { display: none }`.
-		-->
+		<!-- Always mounted, for the button's `aria-controls`. The INPUTS are not, because the host's
+		     form would submit them. `hidden` on this plain element: `.ed-row` sets a `display` that
+		     would win. -->
 		<div id={replaceRowId} hidden={!find.replaceOpen}>
 			{#if find.replaceOpen}
 				<!-- The ROW; the id that `aria-controls` names rides on the wrapper. -->
@@ -299,9 +282,7 @@
 					<span class="ed-lead" aria-hidden="true"
 						><ReplaceIcon class="ed-ic ed-dim"></ReplaceIcon></span
 					>
-					<!-- One-way `value` + `oninput`, deliberately not `bind:value`:
-					     a binding would bypass `setReplaceTerm`'s latch guard and its
-					     push into the extension. -->
+					<!-- Not `bind:value`, which would go past `setReplaceTerm`. -->
 					<TextField
 						id={replaceInputId}
 						label={controls.replaceWith}
@@ -312,9 +293,7 @@
 						oninput={(value) => find.setReplaceTerm(value)}
 						onkeydown={(e) => findInputKeys(e, 'replace')}
 					/>
-					<!-- No `onkeydown`, which is the invariant the `kbd="Enter"` chip
-					     depends on: cancelling the keydown cancels the button's own
-					     activation. To take Enter away, take it out of the tab order. -->
+					<!-- No `onkeydown` here: one that cancels Enter would stop the button. -->
 					{@render replaceButton('replaceOne', 'replaceVisible', () => find.replaceCurrent(), 'Enter')}
 					{@render replaceButton('replaceAll', 'replaceAllVisible', () => find.replaceAll())}
 				</div>

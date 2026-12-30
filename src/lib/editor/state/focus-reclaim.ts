@@ -1,11 +1,5 @@
-// Putting the caret back in the document, optionally WAITING for the async mount.
-//
-// `Editor.svelte` reaches it from two places: the upload row's three verbs (each
-// ends by returning the caret to where the author left it) and the Retry button of
-// the load-failure row, which has to wait for the mount it just restarted. The
-// mount itself stays in the component; this takes only the three facts it needs to
-// ask "is the attempt I started still the live one". See
-// docs/details/editor-focus.md §The editor-level reclaim.
+// Puts the caret back after the upload row's buttons and after Retry, which has to wait for the
+// mount it started. See docs/details/editor-focus.md §The editor-level reclaim.
 
 import { tick } from "svelte";
 import { MOUNT_WAIT_FRAMES, MOUNT_WAIT_SLICE_MS } from "../placement";
@@ -26,13 +20,8 @@ export function createFocusReclaim(deps: {
   let ticket = 0;
 
   /**
-   * One iteration of the spin: the next frame, or `MOUNT_WAIT_SLICE_MS`, whichever
-   * arrives first. A hidden tab parks `requestAnimationFrame`, so a frame-only wait
-   * parks the continuation with it; the slice guarantees every iteration COMPLETES.
-   *
-   * BOTH halves are cancelled when one wins. The loser would otherwise stay armed
-   * once per iteration, up to `MOUNT_WAIT_FRAMES` closures that resolve nothing.
-   * `createTimeout`, NOT `deferOnce`, for the same reason.
+   * Wait for the next frame, or for `MOUNT_WAIT_SLICE_MS`: a hidden tab has no frames. The one that
+   * loses is cancelled.
    */
   function waitForFrameOrSlice(): Promise<void> {
     return new Promise((resolve) => {
@@ -60,13 +49,8 @@ export function createFocusReclaim(deps: {
     const epoch = deps.getEpoch();
     const superseded = () => epoch !== deps.getEpoch() || mine !== ticket;
     if (waitForMount) {
-      // The mount is a deferred dynamic import, so the surface may not exist on the
-      // frame the caller asks. Spin a bounded number of iterations and bail the
-      // instant the mount leaves `loading` — a failed chunk load hands focus back
-      // at once instead of burning the whole budget. The epoch is the third exit:
-      // `mountState` only leaves `loading` on a path an unmount has already
-      // abandoned, so without it an unmount kept the loop running for its full
-      // budget and then focused a destroyed component.
+      // The editor loads late, so wait for it, but not forever. It ends as soon as the load has
+      // failed, or when the epoch shows that the component is gone.
       for (
         let frame = 0;
         frame < MOUNT_WAIT_FRAMES && deps.getMountState() === "loading" && !superseded();

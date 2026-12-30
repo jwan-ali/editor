@@ -1,14 +1,5 @@
-// One always-mounted live region's MESSAGE, as a value: the blank-then-write
-// repaint that lets a repeated identical sentence speak twice.
-//
-// A live region announces a text CHANGE, so re-announcing the same sentence
-// means emptying it for one task first. That choreography was written out twice
-// — `state/panel.svelte.ts` and `state/bubble.svelte.ts` — each with its
-// own `createTimeout`, its own latch read and its own teardown line. The upload
-// status row has a third repaint, but it is a payload envelope with its own
-// focus policy rather than a message, so it stays where it is.
-//
-// See docs/details/editor-accessibility.md.
+// The text of a live region. It announces a CHANGE, so the same sentence is said again by emptying
+// the region first. See docs/details/editor-accessibility.md.
 
 import { createLatch, createTimeout } from "./defer";
 
@@ -22,19 +13,10 @@ export function createLiveMessage() {
   let ticket = 0;
 
   /**
-   * Say `next`, replacing any queued sentence, and return a way to RETIRE it
-   * before it speaks.
+   * Say `next`, in place of what is queued. `''` only clears.
    *
-   * `''` BLANKS without arming a repaint: retiring a message and queueing a
-   * repaint that speaks silence are different acts, and the empty string is
-   * how a surface retires what it said.
-   *
-   * The retire is for a surface whose sentence stopped being true between the
-   * `announce` and the repaint — `MenuPanel`'s empty catalog filling in. It is
-   * SCOPED by ticket, and that is the whole reason it is not a bare `clear()`:
-   * the channel is shared, so a retire that ran after another surface had
-   * announced would cancel THAT sentence. A retire cancels nothing once its own
-   * sentence has spoken, and nothing after a later `announce` has superseded it.
+   * Returns a function that takes the sentence back before it is spoken. It touches only its own:
+   * another surface may have spoken since.
    */
   function announce(next: string): () => void {
     if (!latch.guard()) return () => {};

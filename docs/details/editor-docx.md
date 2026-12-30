@@ -54,8 +54,8 @@ node.** `node.content` is dereferenced in the `for…of` inside
 `hasSafeContentAttributes` call that opens with `if (!isContentShape(node))`, and
 outside the `try` in `markdownToPageContent` that exists to convert third-party
 parse faults into this module's own dialect. `isContentShape` is imported from
-`safe-content.ts` rather than re-spelled here for the reason its own docstring
-gives: the audit's guard and this one must be the same answer.
+`safe-content.ts` rather than re-spelled here:
+the audit's guard and this one must be the same answer.
 
 ## Nesting depth is bounded on BOTH walkers, and the number is shared
 

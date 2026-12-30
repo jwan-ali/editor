@@ -7,7 +7,7 @@
 
 	// The link preview card: the URL first, then the labelled actions. A disabled action's reason
 	// rides in the tip and never in the name, and the name stays stable across the copy flash. See
-	// docs/details/editor-accessibility.md §Label in Name.
+	// docs/details/editor-accessibility.md §"An accessible name and the tip that describes it".
 	let {
 		href,
 		rows,

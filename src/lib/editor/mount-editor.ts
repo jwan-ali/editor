@@ -1,15 +1,6 @@
-// Editor instance wiring — extracted from Editor.svelte's onMount so the
-// component shell owns only props/state/teardown and this module owns the
-// tiptap lifecycle: the deferred dynamic imports (the ~200KB tiptap graph
-// never loads at startup), the Editor constructor, the editor-event wiring
-// (choreography delegated to the state stores, no $effects), the
-// Escape/Ctrl+F keydown, and the `onready` handoff.
-//
-// The splitting line is deliberate: everything that needs component $state
-// (upload spinner, status messages) stays in Editor.svelte and arrives as the
-// stores; everything tiptap-shaped lives in the `mount-*` modules, with the host's
-// handle in `mount-handle.ts` and the DOM listeners in `mount-listeners.ts`.
-// See docs/editor.md.
+// Builds the Tiptap editor: the deferred imports, the options, its events and the `onready` call.
+// What needs component state arrives as the stores. The host's handle is in `mount-handle.ts`, the
+// DOM listeners are in `mount-listeners.ts`. See docs/editor.md.
 
 import { abortRuns } from "./run-signal.js";
 import { DEV } from "esm-env";
@@ -72,13 +63,7 @@ function reportContentError(message: string, onError?: (message: string) => void
   });
 }
 
-/**
- * The host's quiet period, clamped to something a timer can honour.
- *
- * `0` is the answer for "no debounce" AND for every unusable input (`NaN`,
- * `Infinity`, a negative), because the fallback has to be the behaviour that
- * already existed rather than a longer silence nobody asked for.
- */
+/** The host's quiet period. Anything unusable is 0, no delay. */
 function updateDebounceMs(deps: EditorInstanceDeps): number {
   const raw = deps.getChangeDebounceMs();
   if (!Number.isFinite(raw) || raw <= 0) return 0;
@@ -92,12 +77,7 @@ function surfaceAttributes(deps: EditorInstanceDeps, locked: boolean): Record<st
   const mode = editorMode(deps);
   const attributes: Record<string, string> = {
     "aria-multiline": "true",
-    // `||` for the label, not `??`. Per the accessible-name computation an
-    // EMPTY `aria-label` contributes nothing AND suppresses the name the
-    // content would otherwise supply, so a host that passes `aria-label=""`
-    // got a surface with no accessible name at all. The `aria-labelledby` arm
-    // collapses "absent" to the same literal, so the empty string takes the
-    // same route.
+    // `||`: an empty `aria-label` would leave the editor without a name.
     "aria-label": ariaLabelledby || !ariaLabel ? deps.messages.editorLabel : ariaLabel,
   };
   if (ariaLabelledby) attributes["aria-labelledby"] = ariaLabelledby;
@@ -114,11 +94,7 @@ function surfaceAttributes(deps: EditorInstanceDeps, locked: boolean): Record<st
   return attributes;
 }
 
-/** The paste/drop/click contract and the content wiring, extracted from
- * `wireEditorInstance` so the constructor call reads as one line and the
- * editorProps behavior is visible (and testable via editorStub.opts) on its
- * own. Only the fields the module sets are typed; the rest keep tiptap's
- * defaults. */
+/** The editor's options, apart from the wiring so that a test can read them. */
 function buildEditorOptions(
   deps: EditorInstanceDeps,
   extensions: EditorOptions["extensions"],
@@ -142,14 +118,8 @@ function buildEditorOptions(
     },
     onUpdate: ({ editor: ed }: { editor: Editor }) => {
       reseatCaret(ed);
-      // Coalesced to one frame: a handler that serializes walks the WHOLE
-      // document, and a burst of transactions (an IME composition, a
-      // multi-step command) would pay that walk per step while only the
-      // LAST state is observable to the host.
-      //
-      // Read live, when the callback runs: the host may attach or detach
-      // the handler between the transaction and the delivery, and the
-      // contract is that presence is not snapshotted at mount.
+      // Once per frame: a handler that serializes walks the whole document. The handler is read
+      // when it runs, because the host may swap it.
       const deliver = () => {
         const fn = deps.getOnChange();
         // A delivery still queued when a refusal emptied the document.
@@ -170,12 +140,7 @@ function buildEditorOptions(
 /** Editor events to the stores. Returns the release of what they schedule. */
 function wireEditorEvents(deps: EditorInstanceDeps, editor: Editor): () => void {
   const { bubble, find, panel, toolbar } = deps;
-  // One shared rAF for bubble + toolbar refreshes: selectionUpdate always
-  // arrives on a transaction in tiptap, so separate deferreds would schedule
-  // two frames (two coordsAtPos + mark-probe passes) per keystroke. Uses the
-  // module's `createRafCoalescer` like every other per-frame site; hand-rolling
-  // the same pending-flag + cancel pair here is what it exists to prevent. Both
-  // reads land in the same frame.
+  // One frame for the bubble and the toolbar.
   const refreshCoalescer = createRafCoalescer();
   function scheduleUiRefresh() {
     refreshCoalescer.schedule(() => {
@@ -188,9 +153,7 @@ function wireEditorEvents(deps: EditorInstanceDeps, editor: Editor): () => void 
   }
   editor.on("transaction", scheduleUiRefresh);
   editor.on("selectionUpdate", () => {
-    // Clears the `outside` reason ONLY. A drag inside the editor is
-    // released by `pointerup`, and a `selectionUpdate` mid-drag must not cancel
-    // it — which a plain boolean setter could not have expressed.
+    // Only this reason: a drag inside the editor ends with its `pointerup`.
     bubble.clearSelectionBlock("outside");
     scheduleUiRefresh();
   });
@@ -200,16 +163,8 @@ function wireEditorEvents(deps: EditorInstanceDeps, editor: Editor): () => void 
   });
   editor.on("blur", ({ event }) => {
     if (deps.getReadonly()) return;
-    // A focus move INSIDE the editable DOM is not the editor losing
-    // focus. The code block's scroll container is `tabindex="0"` so a
-    // keyboard user can scroll it, and Chrome focuses that <pre> on a
-    // press inside the block before returning focus to the editable
-    // root. Reading that intermediate blur as an outside press armed
-    // the selection block for the rest of the drag; the next
-    // `selectionUpdate` clears that reason, so the selection bubble
-    // opened mid-drag instead of on release. Only a focus target
-    // outside the editable DOM — or no target at all, which is how a
-    // blur to the page arrives — ends the session.
+    // The focus moving INSIDE the editor is no blur. Chrome focuses a code block's scroller on a
+    // press, and the bubble would open in the middle of the drag.
     const next = asElement((event as FocusEvent).relatedTarget);
     if (next && editor.view.dom.contains(next)) return;
     // Nor is focus going into the bubble: a failed action hands it back to its button.
@@ -232,11 +187,7 @@ function wireEditorEvents(deps: EditorInstanceDeps, editor: Editor): () => void 
 
 export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<EditorInstance | null> {
   const { bubble, containerEl, panel, toolbar } = deps;
-  // DEV-only, once per wire: report a section whose own `event` can never open it
-  // (known ids that became unreachable). HERE rather than in a resolver, because
-  // the fault is precisely that nothing ever resolves that section — every other
-  // config warning the module makes is inside a resolver and cannot see this one.
-  // See `warnUnreachableMenus` for the reading of `menus.enabled`.
+  // DEV: names a menu that nothing can open. Here, because no resolver ever looks at one.
   warnUnreachableMenus(deps.getMenus());
 
   // Fail fast: no container means no editor — skip the ~200KB chunk load.
@@ -246,22 +197,15 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     await Promise.all([
       import("@tiptap/core"),
       import("./extensions"),
-      // The extension's OWN regex compiler — the find bar's gate. It is a
-      // dynamic import for the same reason the other two are: a static
-      // `@tiptap/*` value import would put the graph in the eager host
-      // barrel. The chunk is the SAME one `extensions.ts` loads, so this
-      // costs no bytes.
+      // Its regex compiler. The same chunk `extensions.ts` loads, and dynamic for the same reason.
       import("@tiptap/extension-find-and-replace"),
       // Already in the graph with the undo extension; Convert needs `closeHistory`.
       import("@tiptap/pm/history"),
       import("@tiptap/pm/state"),
     ]);
 
-  // The find bar's regex gate is the engine that will COMPILE the pattern,
-  // not the platform's: regex-mode terms are compiled with RE2JS, and an
-  // unsupported pattern there produces an empty result set rather than an
-  // error. A local `new RegExp(term)` check answered a different question,
-  // in both directions. See `find-regex.ts`.
+  // The find bar asks the engine that will run the pattern: RE2JS and `RegExp` accept different
+  // ones. See `find-regex.ts`.
   setFindRegexValidator(
     (term, caseSensitive) =>
       createSearchRegex(term, { useRegex: true, caseSensitive, wholeWord: false }) !== null,
@@ -409,23 +353,14 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     setSlashImageHandler(editor, null);
     detachMarkdownOffer?.();
     listeners.release();
-    // Guarded, like the abandoned-instance teardown above: the same call on
-    // the same kind of object, and a throw here would abort the rest of the
-    // host's teardown (`Editor.svelte` fans out to the whole state graph from
-    // here). One policy, both sites.
+    // A throw here would stop the rest of the teardown.
     try {
       editor.destroy();
     } catch {
       // Best-effort teardown of an instance the host already tore down.
     }
   };
-  // `callHostCallback`, like every other host callback in this file: a throw
-  // from the handoff is a DEGRADATION, not a failed mount. This one used to
-  // tear the editor down and rethrow, so `Editor.svelte`'s `.catch` reported
-  // "failed to load the editor bundle" and rendered the Retry row over an
-  // editor that had mounted fine — the host's own handler was the only broken
-  // part, and the reported cause pointed at the wrong one. See
-  // `types.ts#onready` and docs/details/editor-shell.md §The one logging policy.
+  // A throw from the host's handler is not a failed mount.
   callHostCallback("onready handler", () => deps.onReady(handle));
 
   return { editor, handle, sync, flush: updates.flush, teardown };

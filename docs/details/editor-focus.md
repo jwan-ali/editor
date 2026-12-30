@@ -169,7 +169,7 @@ focus where it is" block. A guard covering only that block would let the control
 fall straight through to `focusEditor` and attempt the reclaim anyway, which is
 harmless in the shipped host but is a false claim on a seam whose
 contract is "nothing happens with no document". The sibling focus seam in the same
-file (`focusPanelOnOpen`) does it the way its own docstring claims.
+file (`focusPanelOnOpen`) does the same.
 
 ## Panel focus-on-open
 

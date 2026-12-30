@@ -1,8 +1,6 @@
-// Floating panel state — the single-slot anchor system that drives all
-// toolbar and context palettes. One `openMenu` slot: opening one closes any
-// other. Panels render at the component root (fixed-position) so they escape
-// the toolbar scroller and editor card clip; `positionPanel` anchors them to
-// their trigger. See Editor.svelte for lifecycle wiring.
+// The one slot of the toolbar's panels: opening one closes the other. Panels render at the root of
+// the component, so the toolbar's scroller cannot clip them, and are placed at their trigger. See
+// docs/details/editor-shell.md.
 
 import { claimEscape } from "@ja/ui";
 import { untrack } from "svelte";
@@ -29,32 +27,13 @@ import {
   rectMidX,
 } from "../placement";
 
-/**
- * The palette subset of the panel vocabulary, as the single SOURCE rather than
- * a second list to keep in step: `MenuId` and `PaletteId` are both derived from
- * it, so adding a palette is a one-line change that every record keyed by
- * `MenuId` or `PaletteId` then fails to compile until it is handled.
- *
- * This has to be the source rather than `Extract<MenuId, 'color' | …>` plus a
- * hand-written `isPaletteMenu` body: `Extract` silently excludes a newly added
- * palette and the predicate body still type-checks while returning `false` for
- * it, so a fifth palette would compile and then never render, with no test
- * failure.
- */
-// Re-exported, not declared: `editor-menus.ts` types a built-in's
-// `palette` with the same four names, and importing a
-// `.svelte.ts` from there would put runes in a module that has none. The tuple
-// lives in `constants.ts`; this is the same binding, so the two files cannot
-// disagree.
+// The tuple is in `constants.ts`, because its other readers have no runes.
 import { CTX_PALETTE_IDS, PALETTE_IDS, type PaletteId } from "../constants";
 import { callHostCallback, createLatch } from "./defer";
 import { createLiveMessage } from "./live-message.svelte";
 export { PALETTE_IDS, type PaletteId };
 
-// ('link' anchors the toolbar-opened LinkForm at its trigger — same chrome
-// as find/align; the bubble's Edit renders the same shared form anchored at
-// the link itself, via ContextBubble.) The palette members are spread from
-// `PALETTE_IDS` rather than listed, so the two cannot disagree.
+// `link` is the toolbar's form; the bubble shows the same form at the link itself.
 export type MenuId = "blockType" | "align" | "link" | "find" | "table" | PaletteId;
 
 /** Narrow `openMenu` to the palette subset when used as a palette key. */
@@ -63,63 +42,33 @@ export function isPaletteMenu(id: MenuId | null): id is PaletteId {
 }
 
 /**
- * The ARIA role a command-list panel renders for a given item count, and the
- * SINGLE source for both the panel's own `role` and the trigger's
- * `aria-haspopup` — one fact, with the ITEM COUNT as its input: a name list
- * cannot know one, and rots the moment a host filters a catalog.
- *
- * Here rather than in `MenuPanel.svelte` because `Toolbar` needs it too, and a
- * runtime import of a `.svelte` file's exports is not a supported Svelte 5
- * shape. See docs/details/editor-accessibility.md.
+ * A command list's role, for the panel and for its trigger's `aria-haspopup`. An empty list is no
+ * menu. See docs/details/editor-accessibility.md.
  */
 export function menuPanelRole(itemCount: number): "dialog" | "menu" {
   return itemCount === 0 ? "dialog" : "menu";
 }
 
-/**
- * Whether `id` is a palette subordinate to the selection bubble.
- *
- * Read from the DECLARED tuple in `constants.ts`, not from the spelling of the id. A prefix
- * filter made every future `ctx*` id bubble-owned by accident — the defect this docstring used
- * to describe while the code did the opposite — and it accepted a host-added id with no
- * `PaletteConfig` behind it.
- */
+/** A palette of the text bubble's, by the declared list and not by how the id is spelled. */
 export function isCtxPaletteMenu(id: MenuId | null | undefined): boolean {
   return id != null && (CTX_PALETTE_IDS as readonly string[]).includes(id);
 }
 
-/** Rove selector for panel keydown: every focusable control a panel can host.
- * This is the ONLY arrow/Home/End handler a panel's contents need — a nested
- * component adding its own would double-step, because the event still bubbles
- * to here after the inner handler moved focus once.
- *
- * Two kinds, one per panel shape: `.ed-item` (MenuPanel's rows) plus `.ed-sw` /
- * `.ed-clear` (the palettes' menuitemradios, which are not `.ed-item`), and
- * `ROVE_BUTTON_SELECTOR` — the form panels' controls and the `TipWrap` proxy
- * span a disabled control leaves behind. COMPOSED from that constant rather than
- * re-spelled: a hand-copied token set reports "handled" while moving no focus.
- * `button` is in the list rather than left to `handleMenuKeys`' empty-set guard,
- * which is deliberately narrow: `link` and `find` are empty PERMANENTLY without
- * it, so every arrow key there was consumed having moved nothing. */
+/**
+ * Everything the arrow keys can reach in any panel. This is the ONLY handler for them: a second one
+ * inside a panel would step twice.
+ */
 const PANEL_ROVE_SELECTOR = `.ed-item, .ed-sw, .ed-clear, ${ROVE_BUTTON_SELECTOR}`;
 
-/** The CHECKED row or radio inside any panel, by the attribute both panel kinds
- * already write (`aria-checked`, from `role="menuitemradio"` in `MenuPanel` and
- * `role="radio"` in `Swatches`) rather than by a class.
- *
- * Focus-on-open aims here, and the two panels had answered "where is the current
- * row?" two ways — a class in `MenuPanel`, an attribute in `PalettePanel` — so a
- * change to either's styling silently moved one panel's focus target. The
- * attribute is the one both write, and it is the value the roving tab stop
- * already follows. The fallbacks live below, one per panel KIND: they are
- * per-surface facts, but facts about a kind rather than about one component. */
+/**
+ * The current row or swatch. By the attribute, which both kinds of panel write, and not by a class.
+ */
 const PANEL_CHECKED_SELECTOR = '[aria-checked="true"]';
 
-/** A LIST panel's focus-on-open target: the checked row when one exists, else the
- * first row, else the empty state. ONE home — the two list panels each derived
- * this triad in their own shape for one policy. An unknown active key gets the
- * FIRST row rather than nothing: the panel's keydown lives on the panel element,
- * so focusing nothing leaves the trigger outside it and every key lost. */
+/**
+ * A list focuses its current row, else its first, else its empty state. Focus must land inside: the
+ * panel's keys live there.
+ */
 const PANEL_FIRST_ITEM_SELECTOR = ".ed-item";
 const PANEL_EMPTY_ITEM_SELECTOR = ".ed-item--empty";
 export function listPanelFocusSelector(hasActive: boolean, itemCount: number): string {
@@ -127,15 +76,13 @@ export function listPanelFocusSelector(hasActive: boolean, itemCount: number): s
   return itemCount > 0 ? PANEL_FIRST_ITEM_SELECTOR : PANEL_EMPTY_ITEM_SELECTOR;
 }
 
-/** The palette panel's target: the checked swatch, else the roving tab stop
- * `Swatches` guarantees (`.ed-sw` / `.ed-clear`), which is what a retired colour
- * falls back to. */
+/** A palette focuses its current swatch, else the one in the tab order. */
 export const PALETTE_PANEL_FOCUS_SELECTOR = `${PANEL_CHECKED_SELECTOR}, .ed-sw[tabindex="0"], .ed-clear[tabindex="0"]`;
 
-/** The panel's focus-on-open IDENTITY: slot + label, joined with a NUL so a host
- * label containing the delimiter cannot forge another panel's key. One format,
- * two consumers (`MenuPanel`, `PalettePanel`) — a third panel reads this instead
- * of re-deriving a key it cannot check. */
+/**
+ * Which panel this is, for focus on open. Joined with NUL, so that no label can imitate another
+ * panel.
+ */
 export function panelFocusKey(id: MenuId | null | undefined, label: string): string {
   return `${id ?? ""}\u0000${label}`;
 }
@@ -146,9 +93,9 @@ type PanelTrait = {
   /** `'end'` hangs the panel leftward from the trigger's right edge (the find
    * bar); `'start'` left-aligns it and clamps on-screen. */
   readonly align: "start" | "end";
-  /** A DIALOG: Tab walks its own controls, focus LEAVING closes it (the shell
-   * owns that half), and it returns focus in its own close hook so Escape must
-   * not pull it back to the trigger. One flag because the three must agree. */
+  /**
+   * Tab walks through its controls, leaving it closes it, and its own close hook returns the focus.
+   */
   readonly dialog: boolean;
 };
 
@@ -157,12 +104,8 @@ type PanelTrait = {
 const DEFAULT_PANEL_TRAIT: PanelTrait = Object.freeze({ align: "start", dialog: false });
 
 /**
- * Every panel's trait, EXHAUSTIVE over `MenuId`: a sixth panel or fifth palette
- * fails to compile until it is declared here, which is the rule `PALETTE_IDS`
- * states for every `Record<MenuId, …>` in the module. `find` is the only
- * end-anchored panel; `find` and `link` are its two dialogs. The four palettes
- * are LISTED rather than spread on purpose: covering a new id silently is the
- * defect. See docs/details/editor-keyboard.md.
+ * Listed one by one on purpose: a new panel does not compile until it is decided here. See
+ * docs/details/editor-keyboard.md.
  */
 const PANEL_TRAITS: Record<MenuId, PanelTrait> = {
   blockType: DEFAULT_PANEL_TRAIT,
@@ -187,11 +130,7 @@ export function createPanelState(opts: {
   /** App chrome height for the sticky offset + readonly find-bar clamp (default 0 — pass the stacked sticky sum, e.g. 112 for NavHeader 56 + form bar 56). Pass a getter to stay reactive to prop changes. */
   headerHeight?: number | (() => number);
 }) {
-  // The function-or-number shape is RESOLVED once, here: `headerH` is called
-  // twice per `positionPanel` pass, so a per-read branch is a `typeof` check and
-  // a call twice per reposition frame to read one number. Resolving at
-  // construction keeps each call site one call and still honours a GETTER —
-  // `headerHeight` is a host prop, and a number captured here would freeze it.
+  // A getter stays one: `headerHeight` is a live host prop.
   const headerHeightArg = opts.headerHeight;
   const headerHeight =
     typeof headerHeightArg === "function" ? headerHeightArg : () => headerHeightArg ?? 0;
@@ -202,52 +141,29 @@ export function createPanelState(opts: {
   let openTriggerEl = $state<HTMLElement | null>(null);
   let openPanelEl = $state<HTMLDivElement | null>(null);
   /**
-   * How many OPENS have happened. A dispatch that settles asynchronously reads
-   * this before it starts and compares after: only a NEW open can invalidate the
-   * message it wants to announce, so a plain close-then-settle still speaks and a
-   * surface that took the slot in the meantime does not. A plain counter, not
-   * `$state` — nothing renders from it; it is a ticket, like the epoch in
-   * `editor-mount.svelte.ts`.
+   * Counts the opens. A dispatch compares it when it settles: only a NEWER panel makes its message
+   * or its close wrong.
    */
   let openEpoch = 0;
-  /** Every live `ResizeObserver` release, owned by the STORE as well as by the
-   * attachment: `destroy()` can run while elements are still mounted. A SET, because
-   * a slot swap briefly has two. Read only imperatively, so plain. */
+  /** Observers to release at teardown. A set, because a swap briefly has two. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const observerReleases = new Set<() => void>();
 
-  // Teardown latch, the shared `createLatch` — every store in this family has
-  // one. Without it, `destroy()` cleared the registries but left `setSlot` /
-  // `toggleMenu` / `openMenuForced` / `panelAttachment` live, so a trigger
-  // pressed post-teardown could repopulate the slot
-  // with both hook arrays empty: find's `afterClosed`, the bubble's link-form
-  // reset and the host's `onfindopenchange` mirror all stopped firing SILENTLY.
   const latch = createLatch();
 
-  /** The panel family's announcement channel, read by ONE always-mounted region
-   * in `Editor.svelte` — hoisted out of the panels because a region that mounts
-   * with its panel announces nothing for a panel that opened in that state. The
-   * `''`-then-message pair (through the shared `live-message` channel) lets the
-   * same sentence speak twice, since a live region only speaks a text CHANGE. */
-  // The blank-then-write channel is shared with the bubble
-  // (`state/live-message.svelte.ts`); `announce` keeps its local name because
-  // every panel surface calls it.
+  /**
+   * The panels' announcements, for one region that is always mounted: one that mounted with its
+   * panel would say nothing.
+   */
   const live = createLiveMessage();
   const announce = live.announce;
 
-  // Open/close choreography hooks. `openMenu`/`closeMenu` stay the single
-  // slot authority; the hooks let domain states (find, the bubble's link form)
-  // react without Editor.svelte $effects watching `openMenu`. Registrations
-  // accumulate (find, the bubble and the editor each own their concern); dispatch
-  // iterates in registration order. Called AFTER the slot is set/cleared.
-  // onOpen fires only for open transitions (not re-opens of the same
-  // panel); onClose gets the id of the menu that was closed.
+  // What reacts to an open or a close, in the order of registration and after the slot has changed.
+  // `onOpen` also runs for a forced re-open.
   const openHooks: ((id: MenuId) => void)[] = [];
   const closeHooks: ((id: MenuId) => void)[] = [];
 
-  /** The one slot write: set id+trigger, drop the stale panel el, run the
-   * displaced-close then open hooks in registration order. Both toggleMenu
-   * and openMenuForced land here. */
+  /** The one write of the slot. */
   function setSlot(id: MenuId, triggerEl: HTMLElement | null, displaced: MenuId | null) {
     if (!latch.guard()) return;
     // Every open takes a new ticket; a CLOSE does not. See `openEpoch`.
@@ -261,16 +177,7 @@ export function createPanelState(opts: {
     if (samePanel && openPanelEl) positionPanel(openPanelEl);
   }
 
-  /**
-   * Iterate a SNAPSHOT of the hook list, guarding each call — the contract
-   * `docs/editor.md` states, in one place so a fourth dispatch site does not
-   * re-type both halves.
-   *
-   * The snapshot is load-bearing: a hook that registers or disposes another
-   * (`shell.ts`'s own teardown does) would otherwise mutate the array
-   * mid-iteration and skip a hook. The guard is the other half: one hook
-   * throwing must not starve the rest.
-   */
+  /** Over a copy, because a hook may remove another. One that throws does not stop the rest. */
   function dispatchHooks(hooks: ((id: MenuId) => void)[], id: MenuId) {
     for (const h of [...hooks]) {
       callHostCallback("panel hook", () => h(id));
@@ -285,21 +192,12 @@ export function createPanelState(opts: {
     setSlot(id, el, openMenu);
   }
 
-  // Force-open for keyboard paths (Ctrl/Cmd+F → find) that must open — and
-  // re-seed/re-focus — even when the panel is already open, unlike
-  // toggleMenu's close-on-second-click. Always fires onOpen.
+  // Opens even what is already open, for Ctrl+F, which has to focus the field again.
   function openMenuForced(id: MenuId, triggerEl: HTMLElement | null) {
     setSlot(id, triggerEl, openMenu === id ? null : openMenu);
   }
 
   function closeMenu() {
-    // Latched like every other entry point. Post-teardown this is already a
-    // no-op in practice (the slot is null and the hook registries are empty),
-    // but the latch is the stated invariant, not the observations that happen
-    // to hold — `destroy()` itself calls this BEFORE closing the latch, which
-    // is why the guard does not strand its own final close. Deliberately not
-    // guarded like `setSlot`: a close is safe to repeat, and a host's
-    // teardown sequence must not depend on which close it called first.
     if (!latch.guard()) return;
     if (!openMenu) return;
     const closing = openMenu;
@@ -316,22 +214,11 @@ export function createPanelState(opts: {
     return true;
   }
 
-  // Register choreography hooks. Multiple registrations accumulate — each
-  // domain state owns its own reaction (find seeds/focuses, the bubble's link
-  // form seeds/focuses, the editor mirrors host callbacks). Returns an
-  // unsubscribe so a remounted host can cleanly detach without leaking.
+  // Register for opens and closes. Returns the release.
   function setPanelHooks(hooks: { onOpen?: (id: MenuId) => void; onClose?: (id: MenuId) => void }) {
-    // Refuse after teardown. The shell wires its own during
-    // construction; a later one, without this, pushed into
-    // registries `destroy()` had just emptied: the hook was silently dead and
-    // its disposer spliced from an array nothing dispatches.
     if (!latch.guard()) return () => {};
     if (hooks.onOpen) openHooks.push(hooks.onOpen);
     if (hooks.onClose) closeHooks.push(hooks.onClose);
-    // The returned disposer is for a caller that wants to detach EARLY. There
-    // is deliberately no second list of disposers here to make "forgetting it"
-    // harmless: `destroy()` empties both registries directly, so a registration
-    // whose disposer was dropped IS released by teardown.
     const dispose = () => {
       if (hooks.onOpen) {
         const i = openHooks.indexOf(hooks.onOpen);
@@ -345,8 +232,7 @@ export function createPanelState(opts: {
     return dispose;
   }
 
-  // Trigger buttons, for keyboard-opened panels. A plain `Map`: `getTrigger` is read
-  // only from imperative handlers, so a `SvelteMap` would notify nothing.
+  // Triggers, for a panel opened from the keyboard.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const triggerEls = new Map<MenuId, HTMLElement>();
 
@@ -371,12 +257,8 @@ export function createPanelState(opts: {
   }
 
   /**
-   * Hands the store the mounted panel, positions it, and repositions it when its content
-   * resizes.
-   *
-   * It re-runs on a SLOT change too, because `openMenu` is read here: a swap between two
-   * panels of the same component keeps the node, and `setSlot` has dropped it. Everything
-   * else is `untrack`ed, or moving the trigger would rebuild the observer.
+   * Takes the mounted panel, places it, and places it again when its content resizes. Reads
+   * `openMenu`, so that it runs for a swap that keeps the element; the rest is untracked.
    */
   const panelAttachment: Attachment<HTMLDivElement> = (el) => {
     if (!latch.guard() || !openMenu) return;
@@ -399,24 +281,14 @@ export function createPanelState(opts: {
     // Unanchored open (openMenuForced('find', null)): pin to the
     // viewport default margin instead of rendering at the CSS top-left.
     if (!id) return;
-    // ONE snapshot per pass. `getViewport()` re-reads window.visualViewport
-    // and re-rounds every call, so three calls could disagree mid
-    // keyboard-animation — a panel clamped against one width and placed
-    // against another.
+    // One reading per pass, so that both sides see the same viewport.
     const viewport = getViewport();
     if (!anchor) {
       el.style.left = `${viewport.width > PANEL_UNANCHORED_BREAKPOINT_PX ? PANEL_UNANCHORED_MARGIN_WIDE_PX : PANEL_UNANCHORED_MARGIN_NARROW_PX}px`;
       el.style.top = `${headerH() + PANEL_UNANCHORED_TOP_OFFSET_PX}px`;
       return;
     }
-    // ONE layout read per pass, in ONE clean batch, and always BEFORE any
-    // style write. Reading `offsetWidth`/`offsetHeight` after assigning
-    // `style.left` is a write→read inversion: the browser must flush style
-    // and layout synchronously to answer the read, so every scroll frame
-    // and every ResizeObserver tick paid a forced layout of the panel —
-    // immediately after the coalescer was added specifically to stop
-    // redundant reposition work. `position: fixed` makes the box
-    // position-independent, so a single clean read gives the same numbers.
+    // Read before anything is written: the other order forces a layout.
     const rect = anchor.getBoundingClientRect();
     const width = el.offsetWidth;
     const height = el.offsetHeight;
@@ -449,12 +321,7 @@ export function createPanelState(opts: {
   }
 
   function panelKeys(e: KeyboardEvent, arrows: "vertical" | "both" | "horizontal" = "vertical") {
-    // Tab, above the typing guard for the same reason Escape is handled
-    // separately: the guard is about ARROWS, not dismissal. The dismissal is
-    // `handleDismissKeys` (so Tab also gets its IME exemption); no refocus and
-    // no preventDefault, because the browser is already moving focus forward,
-    // and the close stays scoped because a keydown can arrive a frame after
-    // the slot changed hands.
+    // Above the typing guard, which is about arrows. The browser moves the focus on.
     if (e.key === "Tab") {
       const owner = openMenu;
       if (!owner) return;
@@ -466,22 +333,15 @@ export function createPanelState(opts: {
       handleDismissKeys(e, () => closeIfMenu(owner));
       return;
     }
-    // Escape always closes (even from inputs — the find bar's own inputs
-    // stopPropagation their own Escape first, so this is the fallback for
-    // every other panel input). All other keys skip while typing.
+    // Also from inside a field. The find bar handles its own first.
     if (e.key === "Escape") {
-      // Owned by floating surfaces first: preventDefault so the
-      // wrapper/document handler in mount-editor skips its own
-      // bubble.close + closeMenu instead of double-closing.
+      // Tells the editor's own Escape handler that this one is taken.
       e.preventDefault();
       // Dialogs refocus in their own close hooks; every other panel
       // follows the shared contract (close + refocus trigger).
       const trigger = openTriggerEl;
       const closing = openMenu;
-      // Scoped, not a bare `closeMenu()`: a keydown can arrive in the
-      // frame after the slot changed hands (Svelte unmounts the displaced
-      // panel asynchronously), and an unscoped close would shut whatever
-      // panel owns the slot.
+      // By id: a key can arrive a frame after another panel took the slot.
       if (closing) {
         claimEscape(e);
         closeIfMenu(closing);
@@ -489,12 +349,7 @@ export function createPanelState(opts: {
       if (closing && !PANEL_TRAITS[closing].dialog) trigger?.focus();
       return;
     }
-    // Skip while typing in editable fields — shared predicate with the
-    // mount keydown (see `isTypingTarget` in roving.ts), so new
-    // contenteditable flavors cannot drift between the two sites.
-    //
-    // COMPOSED: a delegated keydown sees the shadow HOST, so `isTypingTarget`
-    // missed the panel's own field and the roving path ate its arrow keys.
+    // Composed, because from inside a shadow root the target is the HOST.
     const t = composedElementFromEvent(e);
     if (isTypingTarget(t)) return;
     // Same scoping for the roving path: capture the owner now and only
@@ -503,14 +358,7 @@ export function createPanelState(opts: {
     handleMenuKeys(e, {
       container: openPanelEl,
       itemSelector: PANEL_ROVE_SELECTOR,
-      // The surface's own axis, declared next to its `role` in the markup
-      // (`PanelShell`'s `arrows` prop) and threaded here. `'vertical'` is
-      // right for a list-shaped panel; it is WRONG for the swatch palettes,
-      // which are a `flex-wrap` ROW carrying `role="menu"` — so
-      // ArrowLeft/ArrowRight were neither consumed nor acted on there while
-      // ArrowUp/ArrowDown stepped along a horizontal strip, inverting the
-      // spatial mapping ARIA expects. A menu must be navigable on all four
-      // arrows in its orientation.
+      // The axis the panel declares: a palette is a row that wraps, and moves in both.
       arrows,
       close: () => {
         if (owner) closeIfMenu(owner);
@@ -519,32 +367,21 @@ export function createPanelState(opts: {
     });
   }
 
-  /** Announce only if no panel has OPENED since `epoch` was taken — the
-   * close-then-settle rule `MenuPanel` and the shell's palette pick both need
-   * (the epoch moves on opens, not closes, so a plain close still speaks).
-   * `ContextBubble`'s gate is anchor identity, a different question. */
+  /** Say `message`, unless a panel has opened since `epoch`. */
   function announceIfOpen(epoch: number, message: string): void {
     if (openEpoch !== epoch) return;
     announce(message);
   }
 
-  /** Close the slot only if `id` still owns it AND no panel has OPENED since
-   * `epoch` was taken — the close half of {@link announceIfOpen}'s rule.
-   *
-   * `closeIfMenu(id)` alone is not enough for a continuation that outlives its
-   * press: a host action settling across a reopen of the SAME menu passes the
-   * id check and then shuts the panel the user has just opened. The epoch is
-   * the ticket that says "this continuation's surface is still the one on
-   * screen", and it moves on opens only — so a close followed by a settle
-   * still closes, which is the normal path. */
+  /**
+   * Close `id`, unless a panel has opened since `epoch`: the same menu may be open again, and that
+   * one is the user's.
+   */
   function closeIfOpen(epoch: number, id: MenuId): boolean {
     if (openEpoch !== epoch) return false;
     return closeIfMenu(id);
   }
 
-  // Read-only slot access: every write goes through toggleMenu /
-  // openMenuForced / closeMenu / closeIfMenu so the open/close hooks and
-  // slot invariants can't be bypassed (openPanelEl is set by `panelAttachment`).
   return {
     get liveMessage() {
       return live.message;
@@ -575,16 +412,8 @@ export function createPanelState(opts: {
     panelAttachment,
     repositionPanels,
     panelKeys,
-    /** Idempotent teardown of the same resources every state in this family
-     * holds, and it CLOSES the slot through `closeMenu()` on its way out, so a
-     * host that tears down without a prior `closeMenu()` still gets its
-     * `onClose` choreography. */
     destroy() {
-      // Through `closeMenu`, not by hand: a hand-written reset cannot dispatch
-      // `closeHooks` if the registry is emptied first, so the shipped path would
-      // depend on `shell.ts` calling `closeMenu()` before teardown — an
-      // ordering enforced by prose across two files, where skipping it fails
-      // silently. The ORDER is the load-bearing half.
+      // Through `closeMenu`, so that the close hooks still run.
       closeMenu();
       openHooks.length = 0;
       closeHooks.length = 0;
@@ -592,9 +421,6 @@ export function createPanelState(opts: {
       // `observeSize`'s release is idempotent, so the attachments may call it again.
       for (const release of observerReleases) release();
       observerReleases.clear();
-      // Drops the queued repaint and blanks the region (`live-message`), so a
-      // torn-down panel cannot leave a sentence armed against a region that
-      // outlives it.
       live.destroy();
       // Last, so the `closeMenu()` above still dispatches.
       latch.close();
