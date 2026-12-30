@@ -7,6 +7,7 @@ import { createFindState, FIND_DEBOUNCE_MS } from "./find.svelte";
 import { createPanelState } from "./panel.svelte";
 import { replaceAllMessage } from "../constants";
 import { setFindRegexValidator } from "../find-regex";
+import { DEFAULT_MESSAGES } from "../messages";
 
 /**
  * Deterministic rAF harness.
@@ -108,6 +109,7 @@ describe("find state", () => {
     // the check vacuous.
     const ed = mockEditor({ results: [], currentIndex: -1 });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -139,6 +141,7 @@ describe("find state", () => {
     // teardown latch".
     const ed = mockEditor({ results: [], currentIndex: -1 });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -227,6 +230,7 @@ describe("find state", () => {
       chain: () => ({ focus: () => ({ run }) }),
     } as unknown as import("@tiptap/core").Editor;
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -260,6 +264,7 @@ describe("find state", () => {
       chain: () => ({ focus: () => ({ run }) }),
     } as unknown as import("@tiptap/core").Editor;
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -282,6 +287,7 @@ describe("find state", () => {
       useRegex: true,
     });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -297,6 +303,7 @@ describe("find state", () => {
   it("syncFindState defaults currentIndex to -1 when missing", () => {
     const ed = mockEditor({ results: [], caseSensitive: false, wholeWord: false, useRegex: false });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -326,6 +333,7 @@ describe("find state", () => {
       useRegex: false,
     });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -346,6 +354,7 @@ describe("find state", () => {
       useRegex: false,
     });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -357,6 +366,7 @@ describe("find state", () => {
 
   it("syncFindState is no-op without editor or storage", () => {
     const s1 = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => null,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -365,6 +375,7 @@ describe("find state", () => {
     const ed = mockEditor(undefined);
     (ed as unknown as { storage: unknown }).storage = {};
     const s2 = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -379,6 +390,7 @@ describe("find state", () => {
       { setCaseSensitive, setWholeWord: vi.fn(), setUseRegex: vi.fn() },
     );
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -395,6 +407,7 @@ describe("find state", () => {
       { goToNextResult, goToPreviousResult },
     );
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -412,6 +425,7 @@ describe("find state", () => {
       { replace },
     );
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -425,6 +439,7 @@ describe("find state", () => {
     const clearSearch = vi.fn();
     const ed = mockEditor({}, { clearSearch });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -459,6 +474,7 @@ describe("find state", () => {
       },
     });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -504,6 +520,7 @@ describe("find state", () => {
       view: { coordsAtPos },
     } as unknown as import("@tiptap/core").Editor;
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => container,
       getReadonly: () => false,
@@ -541,6 +558,7 @@ describe("find state", () => {
         view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) },
       } as unknown as import("@tiptap/core").Editor;
       const s = createFindState({
+        messages: DEFAULT_MESSAGES,
         getEditor: () => ed,
         getContainerEl: () => container,
         getReadonly: () => false,
@@ -586,6 +604,7 @@ describe("find state", () => {
         view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) },
       } as unknown as import("@tiptap/core").Editor;
       const s = createFindState({
+        messages: DEFAULT_MESSAGES,
         getEditor: () => ed,
         getContainerEl: () => container,
         getReadonly: () => false,
@@ -618,6 +637,7 @@ describe("find state", () => {
       view: { coordsAtPos },
     } as unknown as import("@tiptap/core").Editor;
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -642,6 +662,7 @@ describe("find state", () => {
     };
     const ed = mockEditor(storage, { setSearchTerm });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -712,6 +733,7 @@ describe("find state", () => {
       view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) },
     } as unknown as import("@tiptap/core").Editor;
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -753,6 +775,7 @@ describe("find state", () => {
       },
     });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -802,6 +825,7 @@ describe("find state", () => {
       view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) },
     } as unknown as import("@tiptap/core").Editor;
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -835,6 +859,7 @@ describe("find state", () => {
     // flush reads this empty result set.
     const ed = mockEditor(storage, { goToNextResult, replace, replaceAll });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -882,6 +907,7 @@ describe("find state", () => {
     };
     const panel = createPanelState({ getReadonly: () => false });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -944,6 +970,7 @@ describe("find state", () => {
     });
     const ed = mockEditor(storage, { replaceAll, goToNextResult });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -981,6 +1008,7 @@ describe("find state", () => {
       { setUseRegex },
     );
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -1005,6 +1033,7 @@ describe("find state", () => {
       { setUseRegex },
     );
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -1030,6 +1059,7 @@ describe("find state", () => {
     };
     const ed = mockEditor(storage as never, { setUseRegex });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -1068,6 +1098,7 @@ describe("find state", () => {
     });
     const ed = mockEditor(storage, { setUseRegex });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -1116,6 +1147,7 @@ describe("find state", () => {
       clearSearch: vi.fn(),
     });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1167,6 +1199,7 @@ describe("find state", () => {
       },
     );
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1215,6 +1248,7 @@ describe("find state", () => {
       { setSearchTerm: vi.fn(), setReplaceTerm: vi.fn(), setUseRegex: vi.fn() },
     );
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1253,6 +1287,7 @@ describe("find state", () => {
       },
     );
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => throwing,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1265,6 +1300,7 @@ describe("find state", () => {
     // all, which must be the same answer rather than a TypeError per keystroke.
     const missing = mockEditor({ results: [], currentIndex: -1 }, { setReplaceTerm: undefined });
     const s2 = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => missing,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1285,6 +1321,7 @@ describe("find state", () => {
       { setSearchTerm: vi.fn(), setReplaceTerm: vi.fn(), setUseRegex: vi.fn() },
     );
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1305,6 +1342,7 @@ describe("find state", () => {
       { setSearchTerm, setReplaceTerm: vi.fn(), setUseRegex: vi.fn() },
     );
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1352,6 +1390,7 @@ describe("find state", () => {
       },
     );
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1408,6 +1447,7 @@ describe("find state", () => {
         clearSearch: vi.fn(),
       });
       const s = createFindState({
+        messages: DEFAULT_MESSAGES,
         getEditor: () => ed,
         getContainerEl: () => null,
         getReadonly: () => false,
@@ -1456,6 +1496,7 @@ describe("find state", () => {
       clearSearch: vi.fn(),
     });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1489,6 +1530,7 @@ describe("find state", () => {
         },
       );
       const s = createFindState({
+        messages: DEFAULT_MESSAGES,
         getEditor: () => ed,
         getContainerEl: () => makeContainer(),
         getReadonly: () => false,
@@ -1519,6 +1561,7 @@ describe("find state", () => {
         { setSearchTerm, goToNextResult },
       );
       const s = createFindState({
+        messages: DEFAULT_MESSAGES,
         getEditor: () => ed,
         getContainerEl: () => null,
         getReadonly: () => false,
@@ -1536,6 +1579,7 @@ describe("find state", () => {
 
   it("setters work", () => {
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => null,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1559,6 +1603,7 @@ describe("find state", () => {
       chain: () => ({ focus: () => ({ run }) }),
     } as unknown as import("@tiptap/core").Editor;
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1578,6 +1623,7 @@ describe("find state", () => {
     const hostField = document.createElement("input");
     document.body.appendChild(hostField);
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1639,6 +1685,7 @@ describe("find bar lifecycle", () => {
       getReadonly: () => readonly,
     });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => readonly,
@@ -1699,6 +1746,7 @@ describe("find bar lifecycle", () => {
     // it should ask "did anything take the slot?", not "does something own it?".
     const ed = mockSelectableEditor("hello world");
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1735,6 +1783,7 @@ describe("find bar lifecycle", () => {
     const setSearchTerm = vi.fn();
     const ed = mockSelectableEditor("hello world", { setSearchTerm });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1765,6 +1814,7 @@ describe("find bar lifecycle", () => {
     const ed = mockSelectableEditor("hello world");
     const panel = createPanelState({ getReadonly: () => false });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1908,6 +1958,7 @@ describe("find bar lifecycle", () => {
     });
     const ed = mockEditor(storage, { setUseRegex, setSearchTerm: vi.fn() });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1939,6 +1990,7 @@ describe("find bar lifecycle", () => {
     });
     const ed = mockEditor(storage, { setUseRegex, setSearchTerm: vi.fn() });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1969,6 +2021,7 @@ describe("find bar lifecycle", () => {
     });
     const ed = mockEditor(storage, { setUseRegex, setSearchTerm: vi.fn() });
     const s = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1991,6 +2044,7 @@ describe("find bar lifecycle", () => {
 
   it("reports nothing until a replace-all has run", () => {
     const state = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => null,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -2075,6 +2129,7 @@ describe("find bar lifecycle", () => {
     // that has moved on — a claim about a document state that does not
     // hold, and the exact failure the module's stale-copy rules exist for.
     const state = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => null,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -2124,6 +2179,7 @@ describe("find bar lifecycle", () => {
       isDestroyed: false,
     } as never;
     const state = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => editor,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -2185,6 +2241,7 @@ describe("find bar lifecycle", () => {
       isDestroyed: false,
     } as never;
     const state = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => editor,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -2223,6 +2280,7 @@ describe("find bar lifecycle", () => {
     try {
       const editor = makeReplaceAllEditor();
       const state = createFindState({
+        messages: DEFAULT_MESSAGES,
         getEditor: () => editor,
         getContainerEl: () => null,
         getReadonly: () => false,
@@ -2264,6 +2322,7 @@ describe("find bar lifecycle", () => {
     try {
       const editor = makeReplaceAllEditor();
       const state = createFindState({
+        messages: DEFAULT_MESSAGES,
         getEditor: () => editor,
         getContainerEl: () => null,
         getReadonly: () => false,
@@ -2305,6 +2364,7 @@ describe("find bar lifecycle", () => {
     try {
       const editor = makeReplaceAllEditor();
       const state = createFindState({
+        messages: DEFAULT_MESSAGES,
         getEditor: () => editor,
         getContainerEl: () => null,
         getReadonly: () => false,
@@ -2352,6 +2412,7 @@ describe("find bar lifecycle", () => {
     // `commitFindTerm`, which clears for the term reason.
     const editor = makeReplaceAllEditor();
     const state = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => editor,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -2416,6 +2477,7 @@ describe("a find option toggle does not resurrect a cleared pattern error", () =
       isDestroyed: false,
     } as unknown as import("@tiptap/core").Editor;
     const find = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -2541,6 +2603,7 @@ describe("undo for replace-all", () => {
     ed.commands.replaceAll = replaceAll;
     ed.commands.undo = undo;
     const find = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => makeContainer(),
       getReadonly: () => false,
@@ -2618,6 +2681,7 @@ describe("undo for replace-all", () => {
     const panel = createPanelState({ getReadonly: () => false });
     const ed = mockEditor({ results: [], currentIndex: -1 });
     const find = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => makeContainer(),
       getReadonly: () => false,

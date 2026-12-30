@@ -32,7 +32,7 @@ import { IMAGE_STATUS_MS, IMAGE_STATUS_ROW_CLASS } from "../constants";
 import { liveEditor } from "../panel-focus";
 import { createLatch, createTimeout, fireAndForget, reportDegradation } from "./defer";
 import { composedActiveElement } from "../menu-dom";
-import { DEFAULT_MESSAGES, type EditorMessages } from "../messages";
+import type { EditorMessages } from "../messages";
 
 /** What one upload attempt did, as `retryUpload` needs to know it.
  *
@@ -65,11 +65,11 @@ export function createUploadState(opts: {
   ) => Promise<UploadResult>;
   /** The host's size cap; the default is `MAX_IMAGE_BYTES`. */
   getMaxBytes?: () => number | undefined;
-  messages?: Readonly<EditorMessages>;
+  messages: Readonly<EditorMessages>;
   /** Where the transient file input mounts (shadow-root-safe anchor). */
   getWrapEl: () => HTMLElement | null | undefined;
 }) {
-  const messages = opts.messages ?? DEFAULT_MESSAGES;
+  const { messages } = opts;
   /** The status row's whole payload, or `null` when there is no row.
    *
    * ONE envelope rather than a `message` + `kind` pair: the kind only means

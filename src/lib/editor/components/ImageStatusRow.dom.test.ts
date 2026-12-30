@@ -5,6 +5,7 @@ import { flushSync, mount, tick, unmount } from "svelte";
 import ImageStatusRow from "./ImageStatusRow.svelte";
 import { createUploadState, type UploadState } from "../state/upload.svelte";
 import { UPLOADING_IMAGE_MESSAGE } from "../constants";
+import { DEFAULT_MESSAGES } from "../messages";
 
 // The row is a view over `UploadState`: it reads a handful of fields and calls
 // four of its methods. A stub is enough to pin the one behaviour the view owns —
@@ -230,6 +231,7 @@ describe("ImageStatusRow during an upload", () => {
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
     };
     const upload = createUploadState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => editor as never,
       doUpload: () => new Promise((r) => (finish = r)),
       getWrapEl: () => null,

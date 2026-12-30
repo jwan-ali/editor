@@ -2,9 +2,11 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { createEditorShellState } from "./shell";
+import { DEFAULT_MESSAGES } from "../messages";
 
 function makeShell(overrides: Record<string, unknown> = {}) {
   return createEditorShellState({
+    messages: DEFAULT_MESSAGES,
     getEditor: () => null,
     getReadonly: () => false,
     getMenus: () => ({ enabled: true }) as never,

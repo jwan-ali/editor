@@ -8,6 +8,7 @@ import { IMAGE_STATUS_MS, UPLOAD_CANCELLED_MESSAGE } from "../constants";
 import { acquireUploadLock, releaseUploadLock } from "../upload-lock";
 import { blankSourceComments } from "../testing/fence-blank";
 import { readSource } from "../testing/read-source";
+import { DEFAULT_MESSAGES } from "../messages";
 
 // The upload UI state extracted from Editor.svelte: status line + spinner +
 // picker flow. The editor/upload/picker-mount are injected, so this drives
@@ -35,6 +36,7 @@ describe("upload state", () => {
       overrides.doUpload ?? (() => Promise.resolve({ url: "/u.png" })),
     ) as unknown as (file: File) => Promise<UploadResult>;
     const state = createUploadState({
+      messages: DEFAULT_MESSAGES,
       getEditor: (overrides.getEditor ?? (() => null)) as () => never,
       doUpload: upload,
       getWrapEl: overrides.getWrapEl ?? (() => null),
@@ -729,6 +731,7 @@ describe("upload state", () => {
     ) => Promise<{ url: string }>;
     const editor = { isDestroyed: false } as never;
     const state = createUploadState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => editor,
       doUpload: upload,
       getWrapEl: () => null,
@@ -759,6 +762,7 @@ describe("upload state", () => {
     const gate = deferred<{ url: string }>();
     const editor = { isDestroyed: false } as never;
     const state = createUploadState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => editor,
       doUpload: ((
         _f: File,
@@ -801,6 +805,7 @@ describe("upload state", () => {
     // `channel?.(…)` is then "not callable".
     const channel: { send?: (p: { loaded: number; total: number }) => void } = {};
     const state = createUploadState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => editor,
       doUpload: ((
         _f: File,

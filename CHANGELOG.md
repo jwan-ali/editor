@@ -149,6 +149,9 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   which older versions cannot compile. Update `svelte` in the app.
 - `internals`: the table commands moved from `table-handles` to `table-commands`, and the type
   `TableBandSide` is gone. Use `HandleSide`, the same union.
+- `internals`: `messages` is required by `createUploadState`, `createFindState`,
+  `createEditorShellState`, `createBubbleActionPredicates` and `wireEditorInstance`. Pass
+  `DEFAULT_MESSAGES`, now exported there, or your own.
 - The upload store's `clearImageStatus()` (`createUploadState` in `internals`) is now
   `dismissImageStatus()`: during an upload it hides the row and keeps the batch.
 - The bubble store (`createContextMenuState` in `internals`) hands out its two forms' stores

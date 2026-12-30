@@ -5,6 +5,7 @@ import type { Editor } from "@tiptap/core";
 import { createBandDrag } from "./band-drag.svelte";
 import { onEditorError } from "./defer";
 import { ACTION_FAILED_MESSAGE, bandEdgeMessage, bandMovedMessage } from "../constants";
+import { DEFAULT_MESSAGES } from "../messages";
 import type { HandlePosition } from "../table-handles";
 
 // The reorder gesture, driven without a component. `TableHandles.dom.test.ts` covers
@@ -47,6 +48,7 @@ function setup() {
   const deps = {
     getEditor: () => editor,
     getTableEl: () => table,
+    messages: DEFAULT_MESSAGES,
     closeBubble: vi.fn(),
     setPreview: vi.fn(),
     announce: vi.fn(),

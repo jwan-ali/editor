@@ -13,7 +13,7 @@ import { isSupportedFindRegex } from "../find-regex";
 import { createFindScroller } from "./find-scroll";
 import { createLatch, createTimeout, fireAndForget, reportDegradation } from "./defer";
 import type { MenuId, PanelState } from "./panel.svelte";
-import { DEFAULT_MESSAGES, type EditorMessages } from "../messages";
+import type { EditorMessages } from "../messages";
 
 // The extension's commands and storage are typed BY THE PACKAGE: its `.d.ts`
 // declares `FindAndReplaceStorage` and augments `@tiptap/core`'s `Storage` and
@@ -58,9 +58,9 @@ export function createFindState(opts: {
    * (`find-scroll.ts`), so a host passing a raw negative or NaN cannot scroll
    * up — the same clamp the panel's sticky offset uses. */
   getHeaderHeight?: () => number;
-  messages?: Readonly<EditorMessages>;
+  messages: Readonly<EditorMessages>;
 }) {
-  const messages = opts.messages ?? DEFAULT_MESSAGES;
+  const { messages } = opts;
   const {
     getEditor,
     getContainerEl,

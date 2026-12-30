@@ -8,7 +8,7 @@ import type { PanelState } from "./state/panel.svelte";
 import type { ContextMenuState } from "./state/context-menu.svelte";
 import type { ToolbarState } from "./state/toolbar.svelte";
 import type { FindState } from "./state/find.svelte";
-import { type EditorMessages } from "./messages.js";
+import type { EditorMessages } from "./messages.js";
 import type { LabelsContext } from "./labels-context.js";
 
 /** The id and ARIA state the host put on the editing surface. */
@@ -31,7 +31,7 @@ export type EditorInstanceDeps = {
   initialValue: string;
   /** Read at mount and again by `sync`. */
   getSurface: () => EditorSurface;
-  messages?: Readonly<EditorMessages>;
+  messages: Readonly<EditorMessages>;
   /** The `labels` and messages for the parts drawn outside Svelte's tree. */
   getLabelsContext?: () => LabelsContext;
   getHints?: () => { placeholder?: string; emptyDocument?: string };

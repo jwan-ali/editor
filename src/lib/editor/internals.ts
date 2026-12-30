@@ -89,6 +89,7 @@ export {
   // implementation detail.
   type UploadOutcome,
 } from "./state/upload.svelte";
+export { DEFAULT_MESSAGES } from "./messages";
 export { createHoverTracker, type HoverTracker } from "./state/hover";
 // The per-frame and per-timer helpers, for a host replacing the shell with its
 // own surfaces: both are the module's single answer to "collapse a burst" and

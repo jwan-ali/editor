@@ -7,6 +7,7 @@ import FindPanel from "./FindPanel.svelte";
 import { createFindState } from "../state/find.svelte";
 import { createPanelState } from "../state/panel.svelte";
 import { readSource } from "../testing/read-source";
+import { DEFAULT_MESSAGES } from "../messages";
 
 /**
  * `TipWrap` is the module's one "a control that can disable" wrapper, and the
@@ -59,6 +60,7 @@ async function mountFindPanel() {
   } as unknown as import("@tiptap/core").Editor;
   const panel = createPanelState({ getReadonly: () => false });
   const find = createFindState({
+    messages: DEFAULT_MESSAGES,
     getEditor: () => ed,
     getContainerEl: () => null,
     getReadonly: () => false,
@@ -201,6 +203,7 @@ describe("a control that merely disables keeps focus", () => {
     } as unknown as import("@tiptap/core").Editor;
     const panel = createPanelState({ getReadonly: () => false });
     const find = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,

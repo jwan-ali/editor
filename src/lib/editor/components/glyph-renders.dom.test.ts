@@ -20,6 +20,7 @@ import { createPanelState } from "../state/panel.svelte";
 import { createToolbarState, markPlatformKnown, resetPlatformMemo } from "../state/toolbar.svelte";
 import { createFindState } from "../state/find.svelte";
 import { Bold, Undo2 } from "@lucide/svelte";
+import { DEFAULT_MESSAGES } from "../messages";
 
 const GLYPH = "svg";
 
@@ -165,6 +166,7 @@ describe("a component passed in an `icon` prop reaches the DOM", () => {
     // through `IconToggle` too, so they were blank in exactly the same way.
     const panel = createPanelState({ getReadonly: () => false });
     const find = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => null,
       getContainerEl: () => null,
       getReadonly: () => false,

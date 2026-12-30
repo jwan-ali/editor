@@ -5,7 +5,6 @@ import type { EditorView } from "@tiptap/pm/view";
 import { callHostCallback } from "./state/defer";
 import { repairPastedSlice } from "./paste-guard";
 import { cleanPastedHtml, countRefusedImages, isOfficeHtml } from "./paste-cleanup";
-import { DEFAULT_MESSAGES } from "./messages.js";
 import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
 
 /** Image files in a paste/drop payload. Every image in the payload is queued
@@ -121,7 +120,7 @@ function reportRefusedImages(data: DataTransfer | null, deps: EditorInstanceDeps
   // Image files on the clipboard are the images and upload, Office's bitmap aside.
   if (imageFiles(data.files).length && !(isOffice(data) && hasTextPayload(data))) return;
   const count = countRefusedImages(cleanPastedHtml(data.getData?.("text/html") ?? ""));
-  if (count) deps.showImageStatus((deps.messages ?? DEFAULT_MESSAGES).imagesDropped(count));
+  if (count) deps.showImageStatus(deps.messages.imagesDropped(count));
 }
 
 /** The paste and drop contract, as tiptap `editorProps`. */
@@ -144,7 +143,7 @@ export function createClipboardHandlers(deps: EditorInstanceDeps) {
       const data = event.dataTransfer;
       // Consumed, or the browser opens the file and leaves the page.
       if (data?.files.length && !imageFiles(data.files).length && !hasTextPayload(data)) {
-        deps.showImageStatus((deps.messages ?? DEFAULT_MESSAGES).notAnImage);
+        deps.showImageStatus(deps.messages.notAnImage);
         return true;
       }
       const point = { left: event.clientX, top: event.clientY };

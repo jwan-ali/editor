@@ -4,6 +4,7 @@ import { createBubbleActionPredicates, isEditorReadingAction } from "./bubble-ac
 import { MERGE_SPLIT_REASON, UNSAFE_TARGET_REASON } from "./constants";
 import { contextMenuRegistry, type MenuAction } from "./editor-menus";
 import type { ContextMenuTarget } from "./state/context-menu.svelte";
+import { DEFAULT_MESSAGES } from "./messages";
 
 /**
  * The three per-action predicates, reachable without a mounted bubble.
@@ -55,6 +56,7 @@ function makePredicates(
   } = {},
 ) {
   const predicates = createBubbleActionPredicates({
+    messages: DEFAULT_MESSAGES,
     getEditor: () => opts.editor ?? null,
     getHeaderState: () => opts.headerState ?? null,
     getTargetUrl: () => opts.targetUrl ?? "",
@@ -344,6 +346,7 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
         menu: anchor,
       }));
       const predicates = createBubbleActionPredicates({
+        messages: DEFAULT_MESSAGES,
         getEditor: () => null,
         getHeaderState: () => null,
         getTargetUrl: () => "",
@@ -364,6 +367,7 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
     const live = linkAnchor("https://live.example/");
     const getAnchor = vi.fn(() => ({ linkHref: "", menu: live }));
     const predicates = createBubbleActionPredicates({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => null,
       getHeaderState: () => null,
       getTargetUrl: () => "",

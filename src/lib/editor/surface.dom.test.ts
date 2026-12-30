@@ -256,6 +256,7 @@ const ALSO_PINNED = [
   // How many bands a side has, colspan-aware: the answer the keyboard move's
   // edge needs before `moveBandTo` clamps an out-of-range target.
   "bandCount",
+  "DEFAULT_MESSAGES",
   "headerAxisFor",
   "buildLanguageMenu",
   "createCodeBlockNodeView",

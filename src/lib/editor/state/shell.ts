@@ -35,7 +35,7 @@ import { createTooltipState } from "./tooltip.svelte";
 import { createTableGridState } from "./table-grid.svelte";
 import { createLiveMessage } from "./live-message.svelte";
 import { fireAndForget } from "./defer";
-import { DEFAULT_MESSAGES, type EditorMessages } from "../messages";
+import type { EditorMessages } from "../messages";
 import type { EditorLabels } from "../types";
 
 /** Config for one swatch palette panel (toolbar slot and bubble slot share it).
@@ -69,7 +69,7 @@ type EditorShellOpts = {
   getContainerEl: () => HTMLElement | null | undefined;
   getWrapEl?: () => HTMLElement | null | undefined;
   getLabels?: () => EditorLabels | undefined;
-  messages?: Readonly<EditorMessages>;
+  messages: Readonly<EditorMessages>;
   /** Host mirror: fires on find-bar transitions while readonly. */
   onFindOpen?: (open: boolean) => void;
 };
@@ -84,7 +84,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
     headerHeight: opts.getHeaderHeight,
   });
 
-  const messages = opts.messages ?? DEFAULT_MESSAGES;
+  const { messages } = opts;
   const toolbar = createToolbarState(getEditor, opts.getLabels);
 
   const find = createFindState({

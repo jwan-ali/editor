@@ -10,6 +10,7 @@ import { markdownToPageContent } from "./server/to-json";
 import { checkStoredContent } from "./content";
 import { schemaFault } from "./load-check";
 import type { EditorHandle } from "./types";
+import { DEFAULT_MESSAGES } from "./messages";
 
 // A real editor through the real mount: what a host saves after it loads.
 
@@ -37,6 +38,7 @@ async function mount(initialValue = "", readonly = false) {
   const instance = await wireEditorInstance({
     initialValue,
     getSurface: () => ({}),
+    messages: DEFAULT_MESSAGES,
     getReadonly: () => readonly,
     getDisabled: () => false,
     getMenus: () => ({ enabled: false }) as never,

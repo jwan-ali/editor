@@ -27,7 +27,6 @@ import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR, UPDATE_DEBOUNCE_MAX_MS } from 
 import { liveEditor } from "./panel-focus";
 import { asElement, closestEditorWrap, composedElementFromEvent } from "./menu-dom";
 import { warnUnreachableMenus } from "./editor-menus";
-import { DEFAULT_MESSAGES } from "./messages.js";
 import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
 import { createPressHandlers } from "./mount-pointer.js";
 import { createClipboardHandlers } from "./mount-paste.js";
@@ -88,8 +87,7 @@ function surfaceAttributes(deps: EditorInstanceDeps, locked: boolean): Record<st
     // got a surface with no accessible name at all. The `aria-labelledby` arm
     // collapses "absent" to the same literal, so the empty string takes the
     // same route.
-    "aria-label":
-      ariaLabelledby || !ariaLabel ? (deps.messages ?? DEFAULT_MESSAGES).editorLabel : ariaLabel,
+    "aria-label": ariaLabelledby || !ariaLabel ? deps.messages.editorLabel : ariaLabel,
   };
   if (ariaLabelledby) attributes["aria-labelledby"] = ariaLabelledby;
   if (id) attributes.id = id;
@@ -208,7 +206,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     getLabelsContext: deps.getLabelsContext,
     canUploadImage: deps.canUploadImage,
     // The menu is gone by then, so the failure goes to a region that is always mounted.
-    onSlashCommandFailed: () => panel.announce((deps.messages ?? DEFAULT_MESSAGES).actionFailed),
+    onSlashCommandFailed: () => panel.announce(deps.messages.actionFailed),
   });
   if (!deps.isAlive()) return null;
 

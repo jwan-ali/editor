@@ -5,6 +5,7 @@ import { mount, unmount, tick } from "svelte";
 import FindPanel from "./FindPanel.svelte";
 import { createFindState } from "../state/find.svelte";
 import { createPanelState } from "../state/panel.svelte";
+import { DEFAULT_MESSAGES } from "../messages";
 
 // Match navigation (prev/next/close) is mode-agnostic; only the replace
 // fold is edit-only. These tests pin that split with editor-less stores.
@@ -12,6 +13,7 @@ import { createPanelState } from "../state/panel.svelte";
 async function mountPanelWithStore(readonly: boolean) {
   const panel = createPanelState({ getReadonly: () => readonly });
   const find = createFindState({
+    messages: DEFAULT_MESSAGES,
     getEditor: () => null,
     getContainerEl: () => null,
     getReadonly: () => readonly,
@@ -110,6 +112,7 @@ describe("FindPanel count announcement", () => {
     const panel = createPanelState({ getReadonly: () => false });
     const find = {
       ...createFindState({
+        messages: DEFAULT_MESSAGES,
         getEditor: () => null,
         getContainerEl: () => null,
         getReadonly: () => false,
@@ -315,6 +318,7 @@ describe("FindPanel Enter reaches the Replace button", () => {
     // about the CLOSE callback, which that helper does not hand back.
     const panel = createPanelState({ getReadonly: () => false });
     const find = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => null,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -486,6 +490,7 @@ describe("FindPanel replace-all undo", () => {
       isDestroyed: false,
     } as never;
     const find = createFindState({
+      messages: DEFAULT_MESSAGES,
       getEditor: () => editor,
       getContainerEl: () => null,
       getReadonly: () => false,

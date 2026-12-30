@@ -4,6 +4,7 @@ import { describe, expect, it, afterEach } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import PanelSwitch from "./PanelSwitch.svelte";
 import { createEditorShellState } from "../state/shell";
+import { DEFAULT_MESSAGES } from "../messages";
 
 /**
  * `PanelSwitch` is the single-slot dispatcher for every non-palette panel, so
@@ -18,6 +19,7 @@ import { createEditorShellState } from "../state/shell";
 
 function makeShell() {
   return createEditorShellState({
+    messages: DEFAULT_MESSAGES,
     getEditor: () => null,
     getReadonly: () => false,
     getMenus: () => ({ enabled: true }) as never,

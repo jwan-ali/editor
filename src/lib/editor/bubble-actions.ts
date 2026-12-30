@@ -22,7 +22,7 @@ import { makeEditorSeam } from "./panel-focus";
 import { headerAxisFor, mergeOrSplitEnabled } from "./table-commands";
 import type { ContextMenuTarget } from "./state/context-menu.svelte";
 import { runSignal } from "./run-signal.js";
-import { DEFAULT_MESSAGES, type EditorMessages } from "./messages.js";
+import type { EditorMessages } from "./messages.js";
 
 /** The fields of a menu action these predicates read. */
 type ActionFacts = Pick<MenuAction, "id" | "pressed" | "needsSafeHref">;
@@ -68,7 +68,7 @@ export function createBubbleActionPredicates(opts: {
    * rather than a second implementation.
    */
   getEditor: () => Editor | null;
-  messages?: Readonly<EditorMessages>;
+  messages: Readonly<EditorMessages>;
   /**
    * The band's header-toggled state, or `null` when this bubble has no table
    * section. A GETTER because it is a `$derived` that must stay with the state
@@ -175,10 +175,8 @@ export function createBubbleActionPredicates(opts: {
    */
   function reasonWhenDisabled(action: ActionFacts): string | null {
     const url = opts.getTargetUrl();
-    if (action.needsSafeHref)
-      return url === "" ? null : (opts.messages ?? DEFAULT_MESSAGES).unsafeLink;
-    if (action.id === "mergeOrSplit")
-      return (opts.messages ?? DEFAULT_MESSAGES).mergeSplitUnavailable;
+    if (action.needsSafeHref) return url === "" ? null : opts.messages.unsafeLink;
+    if (action.id === "mergeOrSplit") return opts.messages.mergeSplitUnavailable;
     // A disabled action with no named reason: the state alone is the
     // information, and inventing a sentence for it would be noise.
     return null;

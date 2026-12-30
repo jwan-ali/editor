@@ -71,6 +71,7 @@ afterEach(() => {
 });
 import { createPanelState } from "./state/panel.svelte";
 import { createFindState } from "./state/find.svelte";
+import { DEFAULT_MESSAGES } from "./messages";
 
 function makeDeps(overrides: Record<string, unknown> = {}) {
   const { readonly = false, ...rest } = overrides;
@@ -102,6 +103,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
   // are the rewiring seam, exercised in their own state tests.
   const toolbar = { refreshToolbar: vi.fn() };
   const find = createFindState({
+    messages: DEFAULT_MESSAGES,
     getEditor: () => null,
     getContainerEl: () => null,
     getReadonly: () => false,
@@ -110,6 +112,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
   return {
     initialValue: "",
     getSurface: () => ({}),
+    messages: DEFAULT_MESSAGES,
     getReadonly: () => readonly as boolean,
     getDisabled: () => false,
     getMenus: () => ({ enabled: true }) as never,

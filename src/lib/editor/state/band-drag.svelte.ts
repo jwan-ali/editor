@@ -20,7 +20,7 @@ import {
   type HandleSide,
 } from "../table-handles";
 import { fireAndForget, reportDegradation } from "./defer";
-import { DEFAULT_MESSAGES, type EditorMessages } from "../messages";
+import type { EditorMessages } from "../messages";
 
 type BandRef = { side: HandleSide; index: number };
 
@@ -36,7 +36,7 @@ export function createBandDrag(deps: {
   /** Liveness of the surface, for the two async continuations (the commit and the
    * move's exit): after unmount they must not announce or reclaim focus. */
   alive: { guard: () => boolean };
-  messages?: Readonly<EditorMessages>;
+  messages: Readonly<EditorMessages>;
   /** The handle set's own exits. A completed move renames the buttons, so the
    * pointer path drops the set and reclaims the caret while the keyboard path
    * hands the band back (`resumeBand`) so the key can be pressed again. */
@@ -46,7 +46,7 @@ export function createBandDrag(deps: {
   /** The mounted band describes the pre-move document: release it at next blur. */
   markStale: () => void;
 }) {
-  const messages = deps.messages ?? DEFAULT_MESSAGES;
+  const { messages } = deps;
   // An armed or live drag. `$state.raw` because the template reads it through
   // `isCarried`, and it is replaced wholesale on press and never mutated.
   let drag: {
