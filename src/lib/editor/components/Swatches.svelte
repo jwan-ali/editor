@@ -17,7 +17,7 @@
 	import { useLabels } from '../labels-context';
 	import type { ColorLabelId } from '../types';
 	const { labels, messages } = useLabels();
-	const clearLabel = $derived(labels()?.colors?.none ?? CLEAR_LABEL);
+	const clearLabel = $derived(labels()?.colors?.none || CLEAR_LABEL);
 	/** "Light red" is `labels.colors.lightRed`. */
 	const colorId = (name: string) =>
 		name.toLowerCase().replace(/ (\w)/, (_, letter: string) => letter.toUpperCase()) as ColorLabelId;
@@ -42,7 +42,7 @@
 		// A sentence containing the hex, not the bare hex: this is announced.
 		const name = NAMED.get(hex.toLowerCase());
 		if (!name) return messages.customColor(hex);
-		return labels()?.colors?.[colorId(name)] ?? name;
+		return labels()?.colors?.[colorId(name)] || name;
 	}
 
 	// Stored colors can arrive in any case (pasted HTML, older documents) and

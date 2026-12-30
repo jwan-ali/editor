@@ -83,19 +83,6 @@ export const BLOCK_TYPE_LABEL = "Block type";
 export const ALIGN_LABEL = "Align text";
 export const IMAGE_FORM_LABEL = "Edit image alt text";
 
-/** One HOST-LABEL lookup: the host's override for `id`, else the module default.
- * `??`, not `||` — an override of `''` is a deliberate "no name". The group is
- * read at call time, so a post-mount `labels` swap lands without a remount. */
-export function hostLabel<K extends string>(
-  group: Partial<Record<K, string>> | undefined,
-  defaults: Record<K, string>,
-  id: K,
-): string {
-  // `||`, not `??`: an empty host string names nothing (the defect an empty
-  // `aria-label` is), so it falls back to the module default.
-  return group?.[id] || defaults[id];
-}
-
 /** The link form's control names and placeholders, overridable through
  * `EditorLabels.linkFormControls`. They were literals inside `LinkForm.svelte`,
  * so the one surface a host could NAME (`labels.linkForm`) still had an English

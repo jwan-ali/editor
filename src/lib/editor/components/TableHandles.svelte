@@ -3,24 +3,14 @@
 	import type { Editor } from '@tiptap/core';
 	import { onDestroy, type Component } from 'svelte';
 	import { editorMenus, type MenuAction, type EditorMenusConfig } from '../editor-menus';
-	import {
-		COLUMN_HANDLE_ROLE,
-		columnHandleLabel,
-		ROW_HANDLE_ROLE,
-		rowHandleLabel,
-		TABLE_ACTIONS_LABEL,
-		TABLE_BAND_KEYSHORTCUTS,
-		TABLE_CONTROLS_LABEL
-	} from '../constants';
+	import { TABLE_BAND_KEYSHORTCUTS } from '../constants';
 	import { createTableBand, handleKey } from '../state/table-band.svelte';
 	import { makeEditorSeam } from '../panel-focus';
-	import { callHostValue, fireAndForget } from '../state/defer';
-	import type { HandleSide } from '../table-handles';
+	import { fireAndForget } from '../state/defer';
 	import BubbleButton from './BubbleButton.svelte';
 	import TableBubble from './TableBubble.svelte';
-	import { menuActionLabel, useLabels } from '../labels-context';
-	const { labels: hostLabels, messages } = useLabels();
-	const nameOf = (action: MenuAction) => menuActionLabel(action, hostLabels());
+	import { useLabels } from '../labels-context';
+	const { names, messages, actionName } = useLabels();
 
 	let {
 		editor = null,
@@ -87,23 +77,6 @@
 	export function focusCaretHandle(): boolean {
 		return band.focusCaretHandle();
 	}
-
-	/** A host label function, contained — ONE function for both handles, since the
-	 * two differ only in which callback and noun they use.
-	 *
-	 * All the label callbacks are HOST CODE read during RENDER (here and in
-	 * `TableGrid`), so `callHostValue` is what keeps a throw from taking the overlay
-	 * down — the rule `types.ts` states for host callbacks does not stop at the
-	 * void ones. The fallback strings live in `constants.ts` with the module's
-	 * other user-facing text, so a localising host can find them. */
-	function handleName(kind: HandleSide, index: number): string {
-		const fallback = kind === 'row' ? rowHandleLabel(index) : columnHandleLabel(index);
-		const label = kind === 'row' ? hostLabels()?.rowHandle : hostLabels()?.columnHandle;
-		// The host callback is the latch's ANCHOR, so this surface's broken label
-		// cannot silence a second editor's report of the same label (see
-		// `callHostValue`).
-		return callHostValue(`labels.${kind}Handle`, () => label?.(index) ?? fallback, fallback, label);
-	}
 </script>
 
 <!-- One band-bubble button. The band loop and the delete-table button are the
@@ -126,7 +99,7 @@
 	pressed?: boolean;
 	fallbackIcon?: Component;
 })}
-	{const name = $derived(nameOf(action))}
+	{const name = $derived(actionName(action))}
 	<BubbleButton
 		{action}
 		label={name}
@@ -174,7 +147,7 @@
 	<div
 		bind:this={band.overlayEl}
 		role="group"
-		aria-label={hostLabels()?.tableControls ?? TABLE_CONTROLS_LABEL}
+		aria-label={names.tableControls}
 		aria-describedby={band.bandHintId}
 	>
 		<!-- The reorder shortcut is announced here, once: it is the only way to
@@ -189,7 +162,7 @@
 			     the preview and by the bubble it opens (whose own buttons are
 			     labelled); the name below exists for assistive tech. See
 			     docs/details/editor-accessibility.md §`TipWrap`'s proxy contract. -->
-			{const handleLabel = $derived(handleName(handle.side, handle.index))}
+			{const handleLabel = $derived(names[`${handle.side}Handle`](handle.index))}
 			<!-- ONE answer for two attributes: `is-open` and `aria-expanded`
 			     are the same question, and spelling the comparison twice built four
 			     key strings per handle per render on a `pointermove`-driven surface. -->
@@ -218,8 +191,8 @@
 				   description is a LABEL field because a translated name followed by an
 				   English role is the same partial translation as the reverse. */
 				aria-roledescription={handle.side === 'row'
-					? (hostLabels()?.rowHandleRole ?? ROW_HANDLE_ROLE)
-					: (hostLabels()?.columnHandleRole ?? COLUMN_HANDLE_ROLE)}
+					? names.rowHandleRole
+					: names.columnHandleRole}
 				aria-expanded={isOpen}
 				aria-keyshortcuts={handle.side === 'row'
 					? TABLE_BAND_KEYSHORTCUTS.row
@@ -247,7 +220,7 @@
 	{#if band.openHandle && band.bubbleButtons}
 		<TableBubble
 			bubble={band.bubble}
-			label={hostLabels()?.tableActions ?? TABLE_ACTIONS_LABEL}
+			label={names.tableActions}
 			onclose={band.closeBubble}
 			{focusDocument}
 		>

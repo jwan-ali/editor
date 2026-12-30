@@ -28,15 +28,7 @@
 	} from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import type { PaletteConfig } from '../state/shell';
-	import {
-		BUBBLE_ACTIONS_LABEL,
-		IMAGE_FORM_GROUP_LABEL,
-		IMAGE_FORM_LABEL,
-		LINK_FORM_GROUP_LABEL,
-		LINK_FORM_LABEL,
-		LINK_PREVIEW_LABEL,
-		type PaletteId
-	} from '../constants';
+	import type { PaletteId } from '../constants';
 	import { createRafCoalescer } from '../state/raf-coalesce';
 	import {
 		editorMenus,
@@ -65,9 +57,8 @@
 	import BubbleShell from './BubbleShell.svelte';
 	import { createBubbleActionPredicates, isEditorReadingAction } from '../bubble-actions';
 	import { fireAndForget } from '../state/defer';
-	import { menuActionLabel, useLabels } from '../labels-context';
-	const { labels: hostLabels, messages } = useLabels();
-	const nameOf = (action: MenuAction) => menuActionLabel(action, hostLabels());
+	import { useLabels } from '../labels-context';
+	const { names, messages, actionName } = useLabels();
 
 	let {
 		bubble,
@@ -195,7 +186,7 @@
 	// real change. The old `WeakMap` keyed on the merged array could never hit —
 	// a derived re-runs only when a dependency changed.
 	const rowActionKey = $derived(
-		JSON.stringify(rowActions.map((action) => [action.id, nameOf(action)]))
+		JSON.stringify(rowActions.map((action) => [action.id, actionName(action)]))
 	);
 	/**
 	 * WHICH surface, and its name — ONE decision, in the order the template renders,
@@ -208,16 +199,6 @@
 	 * a section to an empty list cannot leave a bubble live and invisible.
 	 */
 	type SurfaceKind = 'image' | 'link' | 'card' | 'actions';
-	// The four surface names, resolved ONCE per render and per name: a host
-	// override here, the shipped English in `constants.ts` beside the module's
-	// other user-facing text. Locals rather than `??` chains inside the ladder,
-	// so each branch keeps the one-line shape the fence reads.
-	const imageLabel = $derived(hostLabels()?.imageForm ?? IMAGE_FORM_LABEL);
-	const imageGroup = $derived(hostLabels()?.imageFormGroup ?? IMAGE_FORM_GROUP_LABEL);
-	const linkLabel = $derived(hostLabels()?.linkForm ?? LINK_FORM_LABEL);
-	const linkGroup = $derived(hostLabels()?.linkFormGroup ?? LINK_FORM_GROUP_LABEL);
-	const previewLabel = $derived(hostLabels()?.linkPreview ?? LINK_PREVIEW_LABEL);
-	const actionsLabel = $derived(hostLabels()?.bubbleActions ?? BUBBLE_ACTIONS_LABEL);
 	const surface = $derived.by(
 		(): {
 			kind: SurfaceKind;
@@ -235,16 +216,16 @@
 			if (type === 'image' && bubble.imageAlt.open) {
 				return {
 					kind: 'image',
-					label: imageLabel,
-					groupLabel: imageGroup,
+					label: names.imageForm,
+					groupLabel: names.imageFormGroup,
 					visible: true
 				};
 			}
 			if (linkLike && bubble.link.contextLinkOpen) {
-				return { kind: 'link', label: linkLabel, groupLabel: linkGroup, visible: true };
+				return { kind: 'link', label: names.linkForm, groupLabel: names.linkFormGroup, visible: true };
 			}
 			if (type === 'link') {
-				return { kind: 'card', label: previewLabel, groupLabel: null, visible: true };
+				return { kind: 'card', label: names.linkPreview, groupLabel: null, visible: true };
 			}
 			// THE shared gate, not a second copy of `actions.length || …`: the store
 			// refuses to OPEN a target this function answers `false` for, so a host
@@ -253,7 +234,7 @@
 			//
 			return {
 				kind: 'actions',
-				label: actionsLabel,
+				label: names.bubbleActions,
 				groupLabel: null,
 				visible: menuType
 					? bubbleActionRowVisible(menuType, menus, readonly, inCodeBlock, tableMenu)
@@ -736,7 +717,7 @@
 	     docs/details/editor-accessibility.md §Label in Name. `disabledReason` is
 	     the same predicate the link card uses, so this row and the card a few
 	     pixels away say the SAME thing about the same disabled control. -->
-	{const name = $derived(nameOf(action))}
+	{const name = $derived(actionName(action))}
 	{const tip = $derived(state?.reason ?? name)}
 	<TipWrap {tip} {disabled} label={name} {pressed}>
 		<BubbleButton
@@ -777,7 +758,7 @@
 			     then the region. `copied` drives the Check icon and the label styling
 			     only. -->
 			{const st = $derived(rowStates[action.id])}
-			{const title = $derived(nameOf(action))}
+			{const title = $derived(actionName(action))}
 			{#if pal}
 				{@render paletteTrigger(
 					pal.ctxId,

@@ -219,13 +219,16 @@ production it stays a silent no-op. Every other prop is live.
 
 ## Wording
 
-Three rules keep `labels` complete, and `Editor.labels.dom.test.ts` checks the first two: it marks
+Four rules keep `labels` complete, and `Editor.labels.dom.test.ts` checks the first three: it marks
 every key of `EditorLabels`, opens the editor's surfaces and fails on any English left over.
 
 - **A status or error sentence is read through `messages.ts`**, never from `constants.ts` at its
   site. The table there gives `labels.messages` its type, so a new sentence gets its key by being
   added to it. It is read at each use, so a new `labels` object shows.
 - **A new surface is added to the walk** in that test. The walk only proves what it opens.
+- **A name is read through `names.ts`**, which holds every default beside its key. It is read at each
+  use like a sentence, an empty string counts as no name, and a function that throws is reported
+  and answered by the default.
 - **A component reads the wording with `useLabels()`** (`labels-context.ts`). A `mount()`ed one gets
   `labelsContextMap` as its context, and one mounted alone reads the English defaults. No component
   takes `labels` or a single name as a prop.

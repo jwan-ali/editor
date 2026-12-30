@@ -145,6 +145,9 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Breaking
 
+- An empty string in `labels` now always means the default name. In the single names (`toolbar`,
+  `link`, `retry` and so on) it used to be written as it was, which left a control without an
+  accessible name. To hide a hint such as `tabExitHint`, there is no replacement.
 - Svelte 5.56.5 or newer is required (was any Svelte 5). The components use declaration tags,
   which older versions cannot compile. Update `svelte` in the app.
 - `internals`: the table commands moved from `table-handles` to `table-commands`, and the type

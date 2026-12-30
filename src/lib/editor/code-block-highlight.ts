@@ -616,7 +616,7 @@ export function buildLanguageMenu(opts: {
   listEl.className = "code-lang-list";
   listEl.id = nextFormUid("code-lang-list");
   listEl.setAttribute("role", "listbox");
-  listEl.setAttribute("aria-label", opts.names?.language ?? "Code language");
+  listEl.setAttribute("aria-label", opts.names?.language || "Code language");
   el.append(listEl);
 
   // Trigger wiring: the picker button owns the open listbox while mounted.
@@ -663,7 +663,7 @@ export function buildLanguageMenu(opts: {
       header.setAttribute("role", "presentation");
       header.dataset.group = item.group;
       header.textContent =
-        opts.names?.[item.group.toLowerCase() as Lowercase<typeof item.group>] ?? item.group;
+        opts.names?.[item.group.toLowerCase() as Lowercase<typeof item.group>] || item.group;
       listEl.append(header);
     } else {
       addRow(item.value, item.label, item.group);
@@ -757,8 +757,8 @@ type CodeBlockNames = NonNullable<EditorLabels["codeBlock"]>;
 
 /** A language keeps its own name; only the two entries that are words are the host's. */
 function languageName(value: string, label: string, names: CodeBlockNames | undefined): string {
-  if (!value) return names?.auto ?? label;
-  return (value === "plaintext" ? names?.plainText : undefined) ?? label;
+  if (!value) return names?.auto || label;
+  return (value === "plaintext" ? names?.plainText : undefined) || label;
 }
 
 export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNodeView {
@@ -772,7 +772,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
   const pre = document.createElement("pre");
   pre.tabIndex = 0;
   pre.setAttribute("role", "region");
-  pre.setAttribute("aria-label", props.names?.()?.codeBlock ?? "Code block");
+  pre.setAttribute("aria-label", props.names?.()?.codeBlock || "Code block");
   const code = document.createElement("code");
   pre.append(code);
   container.append(pre);
@@ -849,7 +849,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
     if (labelEl) labelEl.textContent = shown;
     trigger?.setAttribute(
       "aria-label",
-      `${names?.language ?? "Code language"}: ${shown || (names?.auto ?? "auto")}`,
+      `${names?.language || "Code language"}: ${shown || names?.auto || "auto"}`,
     );
   }
 

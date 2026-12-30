@@ -5,16 +5,10 @@
 	import { asNode, composedActiveElement, isContainingShadowHost } from '../menu-dom';
 	import { fireAndForget } from '../state/defer';
 	import type { UploadState } from '../state/upload.svelte';
-	import {
-		BUTTON_PROPS,
-		hostLabel,
-		imageBatchProgressLabel,
-		IMAGE_STATUS_LABELS,
-		IMAGE_STATUS_ROW_CLASS,
-	} from '../constants';
-	import type { ImageStatusLabelId } from '../types';
+	import { BUTTON_PROPS, imageBatchProgressLabel, IMAGE_STATUS_ROW_CLASS } from '../constants';
 	import { useLabels } from '../labels-context';
-	const { labels: hostLabels, messages } = useLabels();
+	const { names, messages } = useLabels();
+	const controls = names.imageStatusActions;
 
 	/**
 	 * The image-upload STATUS ROW: the only upload UI in the module, and a VIEW
@@ -55,10 +49,6 @@
 			: undefined
 	);
 
-	/** One control's name, or its module default — the keyed override every other
-	 * surface in the module offers, through the shared `hostLabel` lookup. */
-	const statusName = (id: ImageStatusLabelId): string =>
-		hostLabel(hostLabels()?.imageStatusActions, IMAGE_STATUS_LABELS, id);
 
 	const uid = $props.id();
 	const messageId = `ed-imgstatus-${uid}-msg`;
@@ -66,7 +56,7 @@
 	// `data-tip` alone: the "why" a row can vanish is not sighted-only.
 	const dismissTipId = `ed-imgstatus-${uid}-dismiss-tip`;
 	const dismissTip = $derived(
-		statusName(isSuccess ? 'dismissSuccessTip' : isError ? 'dismissErrorTip' : 'dismissNoticeTip')
+		controls[isSuccess ? 'dismissSuccessTip' : isError ? 'dismissErrorTip' : 'dismissNoticeTip']
 	);
 
 	// The row itself, for the containment test in `onStatusFocusOut`.
@@ -208,7 +198,7 @@
 		{/if}
 		{#if upload.canCancelUpload}
 			{@render statusButton({
-				label: statusName('cancel'),
+				label: controls.cancel,
 				onclick: onCancel,
 				describedBy: messageId,
 				cancel: true
@@ -216,14 +206,14 @@
 		{/if}
 		{#if upload.canRetryUpload}
 			{@render statusButton({
-				label: statusName('retry'),
+				label: controls.retry,
 				onclick: onRetry,
 				describedBy: messageId
 			})}
 		{/if}
 		{#if upload.imageStatus}
 			{@render statusButton({
-				label: statusName('dismiss'),
+				label: controls.dismiss,
 				onclick: onDismiss,
 				tip: dismissTip,
 				describedBy: dismissTipId

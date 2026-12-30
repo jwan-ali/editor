@@ -1,51 +1,19 @@
-<script module lang="ts">
-	// Module scope so the label table below is built once per module, not once
-	// per mount (this panel mounts on every open of the table menu). The size
-	// constants ride along here because the labels derive from them, and
-	// Svelte forbids re-declaring a module binding in the instance script —
-	// which can still read both.
+<script lang="ts">
+	import { Button, Input } from '@ja/ui';
 	import {
 		TABLE_GRID_CELLS,
 		TABLE_GRID_SIZE,
 		clampCell,
 		gridCellSelector
 	} from '../state/table-grid.svelte';
-	import { tableGridCellLabel } from '../constants';
-
-	/** The cell labels, built on FIRST USE: a module-level table cost 100
-	 * sentences on every editor mount, including readonly pages where this panel
-	 * cannot open. The verb is in the label; the live region announces the SAME
-	 * sentence for a HOVER only, so one focus move speaks one name. */
-	let cachedGridLabels: string[][] | null = null;
-	function tableGridLabels(): string[][] {
-		cachedGridLabels ??= TABLE_GRID_CELLS.map((r) =>
-			TABLE_GRID_CELLS.map((c) => tableGridCellLabel(r + 1, c + 1))
-		);
-		return cachedGridLabels;
-	}
-</script>
-
-<script lang="ts">
-	import { Button, Input } from '@ja/ui';
 	import { asNode, isContainingShadowHost } from '../menu-dom';
-	import {
-		BUTTON_PROPS,
-		TABLE_COLUMNS_LABEL,
-		TABLE_GRID_GROUP_LABEL,
-		TABLE_PANEL_LABEL,
-		TABLE_ROWS_LABEL,
-		TABLE_SIZE_FORM_LABEL,
-		TABLE_SIZE_HINT,
-		tableInsertLabel,
-		tablePreviewLabel
-	} from '../constants';
-	import { callHostValue } from '../state/defer';
+	import { BUTTON_PROPS } from '../constants';
 	import type { TableGridState } from '../state/table-grid.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import { useLabels } from '../labels-context';
-	const { labels: hostLabels, messages } = useLabels();
+	const { names, messages } = useLabels();
 
 	let {
 		panel,
@@ -54,17 +22,6 @@
 		panel: PanelState;
 		grid: TableGridState;
 	} = $props();
-
-	const label = $derived(hostLabels()?.table ?? TABLE_PANEL_LABEL);
-	/** The grid and the typed form are named apart from the dialog around them. */
-	const groupLabel = $derived(hostLabels()?.tableSize ?? TABLE_GRID_GROUP_LABEL);
-	const formLabel = $derived(hostLabels()?.tableSizeForm ?? TABLE_SIZE_FORM_LABEL);
-	const rowsLabel = $derived(hostLabels()?.tableRows ?? TABLE_ROWS_LABEL);
-	const columnsLabel = $derived(hostLabels()?.tableColumns ?? TABLE_COLUMNS_LABEL);
-	const sizeHint = $derived(hostLabels()?.tableSizeHint ?? TABLE_SIZE_HINT);
-	const cellLabel = $derived(hostLabels()?.tableCell);
-	const insertLabel = $derived(hostLabels()?.tableInsert ?? tableInsertLabel);
-	const previewLabel = $derived(hostLabels()?.tablePreview ?? tablePreviewLabel);
 
 	// TWO cursors, and neither is the live-region announcement: the cell's own
 	// `aria-label` carries that — see the module block. `roving` is focus-only,
@@ -94,24 +51,10 @@
 	const activeRow = $derived(Math.floor(activeCellIndex / TABLE_GRID_SIZE));
 	const activeCol = $derived(activeCellIndex % TABLE_GRID_SIZE);
 
-	/** Cell names: the module-scope English table, or the host's `cellLabel`
-	 * built once per labels change rather than once per cell per render. */
+	/** Built once per `labels` change rather than once per cell per render. */
 	const cellLabels = $derived.by(() => {
-		if (!cellLabel) return tableGridLabels();
-		// A host label function is a HOST CALLBACK, so it gets the containment
-		// rule: a throw reports through `onError` and falls back to the built-in
-		// sentence rather than taking the render down with it.
-		return TABLE_GRID_CELLS.map((r) =>
-			TABLE_GRID_CELLS.map((c, col) =>
-				callHostValue(
-					'labels.tableCell',
-					() => cellLabel(r + 1, col + 1),
-					tableGridLabels()[r]![col]!,
-					// The callback is the latch's ANCHOR — see `callHostValue`.
-					cellLabel
-				)
-			)
-		);
+		const cellName = names.tableCell;
+		return TABLE_GRID_CELLS.map((r) => TABLE_GRID_CELLS.map((c) => cellName(r + 1, c + 1)));
 	});
 
 	/** The hover-capability query, read LIVE: on a coarse pointer `announceHover`
@@ -126,24 +69,18 @@
 	 * never repeated, cleared where what was said stops being true.
 	 */
 	let spokenHover = $state.raw<{ rows: number; cols: number } | null>(null);
-	/** The sentence is DERIVED from that cell, so a `cellLabel` swap re-renders it:
+	/** The sentence is DERIVED from that cell, so a `labels` swap re-renders it:
 	 * a stored string kept the previous language while every `aria-label` above had
 	 * already moved. */
 	const hoverMessage = $derived(
 		spokenHover ? cellLabels[spokenHover.rows - 1]![spokenHover.cols - 1]! : ''
 	);
-	/** The strip's text: `sizeHint` while nothing is hovered, else `previewLabel`
-	 * with the same contained fallback `cellLabels` uses. */
-	const previewText = $derived.by(() => {
-		const hover = grid.tableHover;
-		if (!hover) return sizeHint;
-		return callHostValue(
-			'labels.tablePreview',
-			() => previewLabel(hover.rows, hover.cols),
-			tablePreviewLabel(hover.rows, hover.cols),
-			previewLabel
-		);
-	});
+	/** The strip's text. */
+	const previewText = $derived(
+		grid.tableHover
+			? names.tablePreview(grid.tableHover.rows, grid.tableHover.cols)
+			: names.tableSizeHint
+	);
 	// A hybrid device can gain or lose its fine pointer MID-HOVER, and nothing else
 	// clears the region until the pointer moves again — so the clear rides `change`.
 	const clearHoverMessage = () => {
@@ -302,18 +239,6 @@
 	 */
 	const typedSize = $derived({ rows: clampSize(typed.rows), cols: clampSize(typed.cols) });
 
-	/** The submit label, CONTAINED like `cellLabels`: `labels.tableInsert` is a
-	 * host callback read during render, so a throw falls back to the module's own
-	 * sentence rather than taking the panel's render down. */
-	const insertLabelText = $derived(
-		callHostValue(
-			'labels.tableInsert',
-			() => insertLabel(typedSize.rows, typedSize.cols),
-			tableInsertLabel(typedSize.rows, typedSize.cols),
-			insertLabel
-		)
-	);
-
 	/** Normalize one field IN PLACE: the form is `novalidate`, so the clamp has to
 	 * reach the INPUT as well as the command. `clampSize` stays the one clamp. */
 	function clampTyped(field: SizeField) {
@@ -363,7 +288,7 @@
 <PanelShell
 	{panel}
 	role="dialog"
-	{label}
+	label={names.table}
 	extraClass="ed-panel--table"
 	onkeydown={grid.tableGridKeys}
 	focusSelector={FOCUS_SELECTOR}
@@ -373,7 +298,7 @@
 		class="ed-tgrid"
 		style:--ed-tgrid-size={TABLE_GRID_SIZE}
 		role="group"
-		aria-label={groupLabel}
+		aria-label={names.tableSize}
 		onmouseleave={onGridLeave}
 		onfocusoutcapture={(e) => {
 			// `roving` is focus-ONLY (the two-cursor rule), so it needs an
@@ -455,7 +380,7 @@
 	<form
 		class="ed-tsize"
 		role="group"
-		aria-label={formLabel}
+		aria-label={names.tableSizeForm}
 		novalidate
 		onsubmit={(e) => {
 			e.preventDefault();
@@ -463,12 +388,12 @@
 			insertTyped();
 		}}
 	>
-		{@render sizeField('rows', rowsLabel)}
+		{@render sizeField('rows', names.tableRows)}
 		<span aria-hidden="true">×</span>
-		{@render sizeField('cols', columnsLabel)}
+		{@render sizeField('cols', names.tableColumns)}
 		<!-- The size in the name, not a bare "Insert": see `typedSize`. -->
 		<Button {...BUTTON_PROPS.compactPrimary} type="submit">
-			{insertLabelText}
+			{names.tableInsert(typedSize.rows, typedSize.cols)}
 		</Button>
 	</form>
 	<!-- The pointer-only announcement, sibling of the label strip and always

@@ -1245,9 +1245,7 @@ describe("a live region announces TEXT, not the controls beside it", () => {
     expect(row, "the visible message is plain text — nothing is announced twice").not.toMatch(
       /role="alert"/,
     );
-    expect(row, "the message span is found").toMatch(
-      /<span>\{labels\?\.loadFailed \?\? EDITOR_LOAD_FAILED_MESSAGE\}<\/span>/,
-    );
+    expect(row, "the message span is found").toMatch(/<span>\{names\.loadFailed\}<\/span>/);
     // The alert region is mounted ABOVE the gate, so the text's arrival is a
     // content change to a region that already exists.
     const alertAt = source.search(/class="ed-sr-only" role="alert"/);
@@ -1337,7 +1335,7 @@ describe("an accessible name and the tip that describes it are one value", () =>
     // name-plus-reason sentence a host can translate — which is why the fence
     // cannot tell this split from a drift: it compares the SOURCE expressions,
     // and the two sides read as one identifier against one ternary.
-    'LinkForm.svelte: TipWrap tip="canOpen ? openLinkLabel : controlName(\'openUnavailableTip\')" / label="openLinkLabel"',
+    'LinkForm.svelte: TipWrap tip="canOpen ? openLinkLabel : controls.openUnavailableTip" / label="openLinkLabel"',
     // `LinkPreviewCard` names the action and describes the outcome from two
     // different props, so the text-level rule cannot see through either
     // boundary; the shared component is where the pairing is expressed.

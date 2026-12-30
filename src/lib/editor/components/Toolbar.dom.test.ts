@@ -11,8 +11,7 @@ import { resolve } from "node:path";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import Toolbar from "./Toolbar.svelte";
-import { labelsContextMap } from "../labels-context";
-import { DEFAULT_MESSAGES } from "../messages";
+import { createLabels, labelsContextMap } from "../labels-context";
 import type { EditorLabels } from "../types";
 import { TOOLBAR_ACTION_LABELS } from "../constants";
 import { createPanelState } from "../state/panel.svelte";
@@ -35,7 +34,7 @@ function makeDeps(): Deps {
 }
 
 function mountToolbar(deps: Deps, labels?: EditorLabels) {
-  const context = labelsContextMap(labels && { labels: () => labels, messages: DEFAULT_MESSAGES });
+  const context = labelsContextMap(labels && createLabels(() => labels));
   const instance = mount(Toolbar, { target: document.body, props: deps as never, context });
   flushSync();
   return instance;
@@ -361,9 +360,11 @@ describe("the toolbar label record", () => {
   // bar is the record's only consumer, so the two sets have to be the same.
   it("has exactly one entry per control the bar renders, and no orphan keys", () => {
     const source = readSource(resolve(process.cwd(), "src/lib/editor/components/Toolbar.svelte"));
-    // Named in an `act('…')` call, or in a `toggle('…')` row the bar renders.
-    const rendered = [...source.matchAll(/\b(?:act|toggle)\('([A-Za-z]+)'/g)].map((m) => m[1]);
-    expect(new Set(rendered).size, "no control calls act() twice").toBe(rendered.length);
+    // Read as `names.toolbarActions.…`, or named by a `toggle('…')` row the bar renders.
+    const rendered = [...source.matchAll(/\b(?:toolbarActions\.|toggle\(')([A-Za-z]+)/g)].map(
+      (m) => m[1],
+    );
+    expect(new Set(rendered).size, "no name is used twice").toBe(rendered.length);
     expect([...rendered].sort(), "and every id is named by the record").toEqual(
       Object.keys(TOOLBAR_ACTION_LABELS).sort(),
     );

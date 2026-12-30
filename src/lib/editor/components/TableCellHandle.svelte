@@ -17,11 +17,6 @@
 		scrollMovesContainer,
 		selectElement
 	} from '../menu-dom';
-	import {
-		CELL_ACTION_LABELS,
-		CELL_ACTIONS_LABEL,
-		CELL_HANDLE_LABELS
-	} from '../constants';
 	import { createTableBubble } from '../state/table-bubble.svelte';
 	import { track } from '../state/track';
 	import { makeEditorSeam } from '../panel-focus';
@@ -31,9 +26,8 @@
 	import { cellActionTarget, spanningCellTarget, type CellActionTarget } from '../table-commands';
 	import BubbleButton from './BubbleButton.svelte';
 	import TableBubble from './TableBubble.svelte';
-	import { menuActionLabel, useLabels } from '../labels-context';
-	const { labels: hostLabels, messages } = useLabels();
-	const nameOf = (action: MenuAction) => menuActionLabel(action, hostLabels());
+	import { useLabels } from '../labels-context';
+	const { names, messages } = useLabels();
 
 	// The merge/split handle, on demand. See docs/details/editor-tables.md §Merge and split.
 	let {
@@ -216,12 +210,6 @@
 		announce(messages.tableUpdated);
 		focusDocument();
 	}
-
-	const handleLabel = $derived(
-		target ? (hostLabels()?.cellHandle?.[target.arm] ?? CELL_HANDLE_LABELS[target.arm]) : ''
-	);
-	const actionLabel = (arm: 'merge' | 'split', fallback: string) =>
-		hostLabels()?.cellAction?.[arm] ?? CELL_ACTION_LABELS[arm] ?? fallback;
 </script>
 
 <svelte:document
@@ -247,7 +235,7 @@
 		data-no-swipe
 		style:left={`${target.box.right}px`}
 		style:top={`${target.box.top}px`}
-		aria-label={handleLabel}
+		aria-label={names.cellHandle[target.arm]}
 		aria-expanded={bubble.isOpen}
 		onclick={onHandleClick}
 		onfocus={() => (handleFocused = true)}
@@ -256,14 +244,14 @@
 	{const arm = $derived(target.arm)}
 	<TableBubble
 		{bubble}
-		label={hostLabels()?.cellActions ?? CELL_ACTIONS_LABEL}
+		label={names.cellActions}
 		onclose={bubble.close}
 		{focusDocument}
 	>
 		{#each actions as a (a.id)}
 			<!-- The registry label is state-independent ("Merge or split cells");
 			     the handle knows which arm applies, so the button names it. -->
-			{const label = $derived(actionLabel(arm, nameOf(a)))}
+			{const label = $derived(names.cellAction[arm])}
 			<BubbleButton
 				action={{ ...a, label, icon: arm === 'split' ? TableCellsSplit : a.icon }}
 				{label}

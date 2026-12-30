@@ -5,18 +5,13 @@
 	import { applyLink, openInNewTab, safeRenderableHrefOrNull } from '../link-url';
 	import { focusedChain, lastResortMount, mountFromElement } from '../menu-dom';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
-	import {
-		BUTTON_PROPS,
-		hostLabel,
-		LINK_FORM_LABELS,
-		PLAIN_TEXT_INPUT_ATTRS
-	} from '../constants';
-	import type { LinkFormLabelId } from '../types';
+	import { BUTTON_PROPS, PLAIN_TEXT_INPUT_ATTRS } from '../constants';
 	import TextField from './TextField.svelte';
 	import TipWrap from './TipWrap.svelte';
 	import FormShell from './FormShell.svelte';
 	import { useLabels } from '../labels-context';
-	const { labels: hostLabels, messages } = useLabels();
+	const { names, messages } = useLabels();
+	const controls = names.linkFormControls;
 
 	/**
 	 * The shared link form, rendered by the toolbar's `link` panel (`PanelSwitch`)
@@ -93,11 +88,6 @@
 	// action and the field cannot show two spellings of one link.
 	const currentHref = $derived(safeRenderableHrefOrNull(href));
 
-	/** One control's name, or its module default — the keyed override every other
-	 * surface in the module offers (`FindPanel`'s `controlName` is the sibling).
-	 * Read during render, so a host swap lands without remounting the form. */
-	const controlName = (id: LinkFormLabelId): string =>
-		hostLabel(hostLabels()?.linkFormControls, LINK_FORM_LABELS, id);
 
 	/** Retire the ACTION errors: the form reports one outcome at a time, and the
 	 * next thing the user does supersedes the last. Both fields clear these (a
@@ -206,10 +196,10 @@
 	{#snippet children(onEscape)}
 		<TextField
 			id={textId}
-			label={controlName('textLabel')}
+			label={controls.textLabel}
 			bind:input={link.contextLinkTextInput}
 			value={link.contextLinkText}
-			placeholder={controlName('textPlaceholder')}
+			placeholder={controls.textPlaceholder}
 			attrs={PLAIN_TEXT_INPUT_ATTRS}
 			oninput={(value) => {
 				link.contextLinkText = value;
@@ -220,11 +210,11 @@
 		/>
 		<TextField
 			id={urlId}
-			label={controlName('urlLabel')}
+			label={controls.urlLabel}
 			bind:input={link.contextLinkInput}
 			value={link.contextLinkUrl}
 			inputmode="url"
-			placeholder={controlName('urlPlaceholder')}
+			placeholder={controls.urlPlaceholder}
 			invalid={!!linkError}
 			describedBy={linkError ? errId : undefined}
 			attrs={PLAIN_TEXT_INPUT_ATTRS}
@@ -243,15 +233,15 @@
 		     a Cancel beside its Save in this same bubble, so suppressing this one
 		     made one dismissive action two different controls. -->
 		<Button {...BUTTON_PROPS.secondary} type="button" onclick={onclose} onkeydown={onEscape}>
-			{controlName('cancel')}
+			{controls.cancel}
 		</Button>
 		{#if variant === 'bubble'}
 			<!-- Shared wrapper (see TipWrap) so the disabled open-link stays keyboard-reachable. -->
 			<!-- WCAG 2.5.3 (Label in Name): the name stays the plain "Open link", the
 			     reason it is unavailable rides in the tip as the description. -->
-			{const openLinkLabel = $derived(controlName('open'))}
+			{const openLinkLabel = $derived(controls.open)}
 			<TipWrap
-				tip={canOpen ? openLinkLabel : controlName('openUnavailableTip')}
+				tip={canOpen ? openLinkLabel : controls.openUnavailableTip}
 				disabled={!canOpen}
 				label={openLinkLabel}
 				onkeydown={onEscape}
@@ -285,7 +275,7 @@
 				</Button>
 			</TipWrap>
 		{:else if currentHref}
-			{const openLabel = $derived(controlName('openCurrent'))}
+			{const openLabel = $derived(controls.openCurrent)}
 			<a
 				class="ed-form-open"
 				href={currentHref}
@@ -298,7 +288,7 @@
 			</a>
 		{/if}
 		{#if link.contextLinkHasLink}
-			{const removeLabel = $derived(controlName('remove'))}
+			{const removeLabel = $derived(controls.remove)}
 			<Button
 				type="button"
 				variant={BUTTON_PROPS.icon.variant}
@@ -316,6 +306,6 @@
 		     otherwise reach the bubble behind this form and close the bubble too
 		     (`ContextBubble.dom.test.ts` pins it). -->
 		<Button {...BUTTON_PROPS.primary} type="submit" onkeydown={onEscape}
-			>{controlName('apply')}</Button>
+			>{controls.apply}</Button>
 	{/snippet}
 </FormShell>

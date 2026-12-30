@@ -737,7 +737,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
     Placeholder.configure({
       placeholder: ({ editor }) => {
         const hints = opts.getHints?.();
-        if (!editor.isEditable) return hints?.emptyDocument ?? "Empty document";
+        if (!editor.isEditable) return hints?.emptyDocument || "Empty document";
         return hints?.placeholder ?? (withSlash ? "Type '/' for commands…" : "Empty document");
       },
       showOnlyWhenEditable: false,

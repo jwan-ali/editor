@@ -10,14 +10,6 @@
 	import type { WithEditor } from '../actions';
 	import type { ToolbarActionLabelId } from '../types';
 	import { isPaletteMenu } from '../state/panel.svelte';
-	import { callHostValue } from '../state/defer';
-	import {
-		ALIGN_LABEL,
-		BLOCK_TYPE_LABEL,
-		LINK_PANEL_LABEL,
-		paletteGroupLabel,
-		TOOLBAR_ACTION_LABELS
-	} from '../constants';
 	import MenuPanel from './MenuPanel.svelte';
 	import PalettePanel from './PalettePanel.svelte';
 	import TableGrid from './TableGrid.svelte';
@@ -25,7 +17,7 @@
 	import PanelShell from './PanelShell.svelte';
 	import LinkForm from './LinkForm.svelte';
 
-	const { labels: hostLabels } = useLabels();
+	const { names } = useLabels();
 
 	/**
 	 * The single-slot panel dispatcher: one snippet per `MenuId`, in place of an
@@ -63,12 +55,12 @@
 		blockType: {
 			items: toolbar.blockTypeItems,
 			activeKey: toolbar.tb.blockType,
-			label: hostLabels()?.blockType ?? BLOCK_TYPE_LABEL
+			label: names.blockType
 		},
 		align: {
 			items: toolbar.alignItems,
 			activeKey: toolbar.tb.align,
-			label: hostLabels()?.align ?? ALIGN_LABEL
+			label: names.align
 		}
 	});
 	const menuId = $derived(panel.openMenu === 'align' ? 'align' : 'blockType');
@@ -84,7 +76,7 @@
 	/** Which TOOLBAR control opens each palette slot.
 	 *
 	 * A palette's panel and the trigger that opened it are one control with one
-	 * name (`Toolbar`'s `act()` reads `labels.toolbarActions`), so the panel reads
+	 * name (`names.toolbarActions`), so the panel reads
 	 * the SAME field here — a translated trigger beside an English dialog is the
 	 * divergence the name seam exists to remove. The `ctx*` slots map onto the
 	 * same two controls: the bubble's colour row opens the toolbar's palette.
@@ -98,32 +90,11 @@
 		ctxHighlight: 'highlight'
 	};
 
-	/** The palette's DIALOG name: the host's name for the control that opened it,
-	 * falling back to the SAME shipped table `Toolbar` reads — never to
-	 * `palette.label`, which was a second default table that had to stay
-	 * byte-identical to this one. */
-	const paletteLabel = $derived(
-		paletteId && palette
-			? (hostLabels()?.toolbarActions?.[PALETTE_ACTION[paletteId]] ??
-					TOOLBAR_ACTION_LABELS[PALETTE_ACTION[paletteId]])
-			: ''
-	);
+	/** The palette's DIALOG name: that of the control that opened it. */
+	const paletteLabel = $derived(paletteId ? names.toolbarActions[PALETTE_ACTION[paletteId]] : '');
 
-	/** The swatch menu's name, WHOLE (`labels.paletteGroup`): the palette's name
-	 * and the module's " options" noun are one string, so a localising host is
-	 * never left with a translated name and an English tail. Contained like every
-	 * other host callback read during render (`TableGrid`'s `cellLabel`), so a
-	 * throw reports and falls back rather than taking the panel down. */
-	const paletteGroupName = $derived(
-		paletteLabel
-			? callHostValue(
-					'labels.paletteGroup',
-					() => (hostLabels()?.paletteGroup ?? paletteGroupLabel)(paletteLabel),
-					paletteGroupLabel(paletteLabel),
-					hostLabels()?.paletteGroup
-				)
-			: ''
-	);
+	/** The swatch menu's name, WHOLE: a translated name must not get an English tail. */
+	const paletteGroupName = $derived(paletteLabel && names.paletteGroup(paletteLabel));
 
 	const PANELS = $derived({
 		blockType: menuPanel,
@@ -174,7 +145,7 @@
 	<PanelShell
 		{panel}
 		role="dialog"
-		label={hostLabels()?.link ?? LINK_PANEL_LABEL}
+		label={names.link}
 		extraClass="ed-panel--link"
 	>
 		<!-- `onclose` is explicit rather than defaulted from `panel.closeMenu()`

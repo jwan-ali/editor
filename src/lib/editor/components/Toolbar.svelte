@@ -38,13 +38,6 @@
 		roveButtonsFromEvent
 	} from '../roving';
 
-	import {
-		ALIGN_LABEL,
-		BLOCK_TYPE_LABEL,
-		EDITOR_TOOLBAR_LABEL,
-		hostLabel,
-		TOOLBAR_ACTION_LABELS,
-	} from '../constants';
 	import { track } from '../state/track';
 	import IconToggle from './IconToggle.svelte';
 	import PanelTrigger from './PanelTrigger.svelte';
@@ -52,7 +45,7 @@
 	import { composedElementFromEvent, focusedChain } from '../menu-dom';
 	import { toolbarTabStop } from '../toolbar-tab-stop';
 	import { useLabels } from '../labels-context';
-	const { labels: hostLabels, messages } = useLabels();
+	const { names, messages } = useLabels();
 
 	// The bar's axis, named once so `toolbarKeys` and the container's
 	// `aria-orientation` below are visibly the same decision rather than two that
@@ -171,23 +164,6 @@
 	// Image" would stop matching), the state is already carried by `aria-busy` and
 	// the tip, and "the reason rides in the TIP, never in the name" is the rule.
 	const imageTip = $derived(imageUploading ? messages.uploadingImage : undefined);
-
-	// The two SURFACE names, from the host's `labels` — the SAME defaults
-	// `PanelSwitch` passes the panels these triggers open, so the trigger and the
-	// panel it owns (including the composed `"<name>: <value>"` label) read one
-	// source. Before this the bar hard-coded them and a host renaming
-	// `labels.blockType` renamed the dialog while its trigger stayed English.
-	const label = $derived(hostLabels()?.toolbar ?? EDITOR_TOOLBAR_LABEL);
-	const blockTypeLabel = $derived(hostLabels()?.blockType ?? BLOCK_TYPE_LABEL);
-	const alignLabel = $derived(hostLabels()?.align ?? ALIGN_LABEL);
-
-	// The bar's CONTROL names, from the host's `labels.toolbarActions` — the half
-	// of the seam the two SURFACE keys above never covered, which is why a host
-	// could rename the block-type dialog and still get `Bold` in English beside
-	// it. Read during render, so a post-mount `labels` swap reaches the buttons
-	// like every other optional prop.
-	const act = (id: ToolbarActionLabelId): string =>
-		hostLabel(hostLabels()?.toolbarActions, TOOLBAR_ACTION_LABELS, id);
 
 	// Shortcut text, formatted ONCE per platform state rather than per render.
 	// The toolbar re-renders on every caret tick, and a per-render `kbShortcut`
@@ -421,7 +397,7 @@
 	{#each list as item (item.id)}
 		{@render toolButton({
 			Icon: item.Icon,
-			label: act(item.id),
+			label: names.toolbarActions[item.id],
 			active: toolbar.tb[item.flag],
 			action: item.action,
 			shortcut: item.shortcut,
@@ -514,7 +490,7 @@
 	bind:this={element}
 	class="ed-tb"
 	role="toolbar"
-	aria-label={label}
+	aria-label={names.toolbar}
 	aria-orientation={TOOLBAR_ARROWS}
 	aria-busy={ready ? undefined : true}
 	aria-disabled={ready && !disabled ? undefined : 'true'}
@@ -540,7 +516,7 @@
 	{#snippet tableChildren()}<Table2 class="ed-ic" aria-hidden="true"></Table2>{/snippet}
 	{@render toolButton({
 		Icon: Undo2,
-		label: act('undo'),
+		label: names.toolbarActions.undo,
 		disabled: !toolbar.tb.undo,
 		reason: toolbar.tb.undo ? null : messages.nothingToUndo,
 		action: undoAction,
@@ -548,7 +524,7 @@
 	})}
 	{@render toolButton({
 		Icon: Redo2,
-		label: act('redo'),
+		label: names.toolbarActions.redo,
 		disabled: !toolbar.tb.redo,
 		reason: toolbar.tb.redo ? null : messages.nothingToRedo,
 		action: redoAction,
@@ -557,29 +533,29 @@
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolDropdown({
 		name: 'blockType',
-		label: blockTypeLabel,
+		label: names.blockType,
 		active: toolbar.tb.blockType !== 'paragraph',
 		children: blockTypeChildren,
 		extraClass: 'ed-trig--label',
-		accessibleLabel: `${blockTypeLabel}: ${toolbar.currentBlock.label}`,
+		accessibleLabel: `${names.blockType}: ${toolbar.currentBlock.label}`,
 		haspopup: menuPanelRole(toolbar.blockTypeItems.length)
 	})}
 	{@render toggles(MARKS)}
 	{@render toolDropdown({
 		name: 'color',
-		label: act('textColor'),
+		label: names.toolbarActions.textColor,
 		active: toolbar.tb.color !== null,
 		children: textColorChildren
 	})}
 	{@render toolDropdown({
 		name: 'highlight',
-		label: act('highlight'),
+		label: names.toolbarActions.highlight,
 		active: toolbar.tb.highlight !== null,
 		children: highlightChildren
 	})}
 	{@render toolDropdown({
 		name: 'link',
-		label: act('link'),
+		label: names.toolbarActions.link,
 		active: toolbar.tb.link,
 		children: linkChildren,
 		shortcut: 'LINK'
@@ -589,23 +565,23 @@
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolDropdown({
 		name: 'align',
-		label: alignLabel,
+		label: names.align,
 		active: toolbar.tb.align !== 'left',
 		children: alignChildren,
 		extraClass: 'ed-trig--label',
-		accessibleLabel: `${alignLabel}: ${toolbar.currentAlign.label}`,
+		accessibleLabel: `${names.align}: ${toolbar.currentAlign.label}`,
 		haspopup: menuPanelRole(toolbar.alignItems.length)
 	})}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toggles(LISTS)}
 	{@render toolDropdown({
 		name: 'table',
-		label: act('insertTable'),
+		label: names.toolbarActions.insertTable,
 		children: tableChildren
 	})}
 	{@render toolButton({
 		Icon: Minus,
-		label: act('divider'),
+		label: names.toolbarActions.divider,
 		action: horizontalRuleAction,
 		shortcut: 'DIVIDER'
 	})}
@@ -625,7 +601,7 @@
 	{/snippet}
 	{#if canUploadImage}
 		{@render toolButton({
-			label: act('image'),
+			label: names.toolbarActions.image,
 			tip: imageTip,
 			disabled: imageUploading,
 			action: pickImage,
@@ -635,7 +611,7 @@
 	{/if}
 	{@render toolButton({
 		Icon: ImageOff,
-		label: act('removeImage'),
+		label: names.toolbarActions.removeImage,
 		disabled: !toolbar.tb.image,
 		reason: toolbar.tb.image ? null : messages.noImageSelected,
 		action: deleteAction
@@ -643,12 +619,12 @@
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton({
 		Icon: RemoveFormatting,
-		label: act('clearFormatting'),
+		label: names.toolbarActions.clearFormatting,
 		action: clearMarksAction
 	})}
 	{@render toolDropdown({
 		name: 'find',
-		label: act('find'),
+		label: names.toolbarActions.find,
 		children: findChildren,
 		shortcut: 'FIND'
 	})}

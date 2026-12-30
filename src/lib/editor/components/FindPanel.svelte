@@ -17,19 +17,14 @@
 	import type { PanelState } from '../state/panel.svelte';
 	import { isComposing } from '../roving';
 	import TextField from './TextField.svelte';
-	import {
-		BUTTON_PROPS,
-		FIND_CONTROL_LABELS,
-		FIND_PANEL_LABEL,
-		hostLabel,
-		PLAIN_TEXT_INPUT_ATTRS
-	} from '../constants';
+	import { BUTTON_PROPS, PLAIN_TEXT_INPUT_ATTRS } from '../constants';
 	import type { FindControlLabelId } from '../types';
 	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import IconToggle from './IconToggle.svelte';
 	import { useLabels } from '../labels-context';
-	const { labels: hostLabels, messages } = useLabels();
+	const { names, messages } = useLabels();
+	const controls = names.findControls;
 
 	let {
 		panel,
@@ -43,28 +38,23 @@
 		closeFindBar: () => void;
 	} = $props();
 	const uid = $props.id();
-	const label = $derived(hostLabels()?.find ?? FIND_PANEL_LABEL);
 	const inputId = `ed-find-${uid}-input`;
 	const replaceInputId = `ed-find-${uid}-replace-input`;
 	const errorId = `ed-find-${uid}-error`;
 	const replaceRowId = `ed-find-${uid}-replace-row`;
 
-	/** One control's name — the host override for the key, else the module
-	 * default; read during render like every other optional prop. */
-	const controlName = (id: FindControlLabelId): string =>
-		hostLabel(hostLabels()?.findControls, FIND_CONTROL_LABELS, id);
 
 	/** The counter's text: the numbers come from the store, the miss WORD from the
 	 * control table (the store holds no labels). `idle`, `pending` and `error`
 	 * stay blank — only `miss` has something to say that is not a count. */
 	const countMessage = $derived(
-		find.findCountState === 'miss' ? controlName('noResults') : find.findCountLabel
+		find.findCountState === 'miss' ? controls.noResults : find.findCountLabel
 	);
 	/** The same, as words: a screen reader reads "1/3" as a fraction or a slash. */
 	const spokenCount = $derived.by(() => {
 		const position = find.findPosition;
 		if (!position) return countMessage;
-		return controlName('matchPosition')
+		return controls.matchPosition
 			.replace('{index}', String(position.index))
 			.replace('{total}', String(position.total));
 	});
@@ -157,17 +147,17 @@
 	<IconToggle
 		class={BUTTON_PROPS.find.class}
 		variant={BUTTON_PROPS.find.variant}
-		label={controlName(name)}
+		label={controls[name]}
 		{kbd}
 		disabled={find.findReplaceDisabled}
 		reason={find.findReplaceReason ?? undefined}
 		onclick={action}
 	>
-		{#snippet iconContent()}{controlName(visible)}{/snippet}
+		{#snippet iconContent()}{controls[visible]}{/snippet}
 	</IconToggle>
 {/snippet}
 
-<PanelShell {panel} role="dialog" {label} extraClass="ed-panel--find">
+<PanelShell {panel} role="dialog" label={names.find} extraClass="ed-panel--find">
 	<div class="ed-row ed-gap">
 		<span class="ed-lead" aria-hidden="true"><Search class="ed-ic ed-dim"></Search></span>
 		<div class="ed-findbox ed-grow">
@@ -175,10 +165,10 @@
 			     from this panel's own id allocator. -->
 			<TextField
 				id={inputId}
-				label={controlName('find')}
+				label={controls.find}
 				bind:input={find.findInput}
 				value={find.findTerm}
-				placeholder={controlName('findPlaceholder')}
+				placeholder={controls.findPlaceholder}
 				attrs={PLAIN_TEXT_INPUT_ATTRS}
 				invalid={find.findPatternUnusable}
 				describedBy={find.findPatternUnusable ? errorId : undefined}
@@ -192,24 +182,24 @@
 			/>
 			<!-- A NAMED group: three `aria-pressed` toggles read as unrelated
 			     siblings inside the dialog without one. -->
-			<span class="ed-row ed-findopts" role="group" aria-label={controlName('findOptions')}>
+			<span class="ed-row ed-findopts" role="group" aria-label={controls.findOptions}>
 				{@render findToggle({
 					Icon: CaseSensitive,
-					label: controlName('matchCase'),
+					label: controls.matchCase,
 					active: find.findCaseSensitive,
 					action: () => find.toggleFindOption('case')
 				})}
 				{@render findToggle({
 					Icon: WholeWord,
-					label: controlName('wholeWord'),
+					label: controls.wholeWord,
 					active: find.findWholeWord,
 					disabled: find.findRegex,
 					action: () => find.toggleFindOption('word'),
-					reason: find.findRegex ? controlName('wholeWordUnavailable') : undefined
+					reason: find.findRegex ? controls.wholeWordUnavailable : undefined
 				})}
 				{@render findToggle({
 					Icon: Regex,
-					label: controlName('regex'),
+					label: controls.regex,
 					active: find.findRegex,
 					action: () => find.toggleFindOption('regex')
 				})}
@@ -245,7 +235,7 @@
 	{#if find.canUndoReplaceAll}
 		<!-- The toolbar already has an `Undo`, so the NAME is distinct while the
 		     visible word stays short. ONE value behind both. -->
-		{const undoReplaceAllLabel = $derived(controlName('undoReplaceAll'))}
+		{const undoReplaceAllLabel = $derived(controls.undoReplaceAll)}
 		<div class="ed-row ed-gap ed-findoutcome">
 			<Button
 				type="button"
@@ -254,7 +244,7 @@
 				data-tip={undoReplaceAllLabel}
 				onclick={() => find.undoReplaceAll()}
 			>
-				{controlName('undoVisible')}
+				{controls.undoVisible}
 			</Button>
 		</div>
 	{/if}
@@ -262,7 +252,7 @@
 	     results with Enter too); only the replace fold is edit-only. -->
 	<div class="ed-row ed-gap">
 		{#if !readonly}
-			{const replaceLabel = $derived(controlName('toggleReplace'))}
+			{const replaceLabel = $derived(controls.toggleReplace)}
 			<span class="ed-lead">
 				<!-- A DISCLOSURE, not a toggle: `expanded` renders `aria-expanded`
 				     instead of `aria-pressed`, with `aria-controls` naming the
@@ -287,15 +277,15 @@
 		<span class="ed-grow" aria-hidden="true"></span>
 		<!-- Neither `aria-keyshortcuts` nor the `kbd` chip: Enter/Shift+Enter only
 		     step while focus is in the inputs. Close below declares both, correctly. -->
-		{@render stepper(controlName('previous'), ArrowUp, () => find.stepFind(-1))}
-		{@render stepper(controlName('next'), ArrowDown, () => find.stepFind(1))}
+		{@render stepper(controls.previous, ArrowUp, () => find.stepFind(-1))}
+		{@render stepper(controls.next, ArrowDown, () => find.stepFind(1))}
 		<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 		<!-- `IconToggle` with no `pressed` — its "not a toggle" mode — so the
 		     `kbd` chip and `aria-keyshortcuts` come from the shared seams. -->
 		<IconToggle
 			class={GHOST_BTN}
-			label={controlName('closeName')}
-			tip={controlName('close')}
+			label={controls.closeName}
+			tip={controls.close}
 			kbd="Esc"
 			ariaKeyShortcuts="Escape"
 			icon={X}
@@ -324,9 +314,9 @@
 					     push into the extension. -->
 					<TextField
 						id={replaceInputId}
-						label={controlName('replaceWith')}
+						label={controls.replaceWith}
 						value={find.findReplaceTerm}
-						placeholder={controlName('replacePlaceholder')}
+						placeholder={controls.replacePlaceholder}
 						attrs={PLAIN_TEXT_INPUT_ATTRS}
 						class="ed-in ed-grow"
 						oninput={(value) => find.setReplaceTerm(value)}

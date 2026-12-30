@@ -307,12 +307,13 @@ describe("labels", () => {
     expect(surface()).toBe("Texteditor");
   });
 
-  it("are the only way to the default messages", () => {
+  it.each(["messages.ts", "names.ts"])("are read through %s, never from the constants", (rel) => {
     const sources = moduleSources(["ts", "svelte"], { includeServer: false });
-    const table = sources.find((file) => file.rel === "messages.ts")!.source;
+    const table = sources.find((file) => file.rel === rel)!.source;
     const imported = table.match(/import \{([^}]*)\} from '\.\/constants\.js'/)![1]!.match(/\w+/g)!;
     const elsewhere = sources
-      .filter((file) => file.rel !== "messages.ts" && file.rel !== "constants.ts")
+      // `types.ts` derives the label ids from the defaults, as types only.
+      .filter((file) => ![rel, "constants.ts", "types.ts"].includes(file.rel))
       .flatMap((file) => {
         // A re-export hands the function to apps; the editor itself does not read it there.
         const code = blankSourceComments(file.source).replace(/export \{[^}]*\} from [^;]*;/g, "");

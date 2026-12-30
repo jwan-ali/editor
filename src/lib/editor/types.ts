@@ -87,16 +87,16 @@ export type ToolbarActionLabelId = keyof typeof TOOLBAR_ACTION_LABELS;
 export type FindControlLabelId = keyof typeof FIND_CONTROL_LABELS;
 
 /** A status-row control's name, as `EditorLabels.imageStatusActions` keys it. */
-export type ImageStatusLabelId = keyof typeof IMAGE_STATUS_LABELS;
+type ImageStatusLabelId = keyof typeof IMAGE_STATUS_LABELS;
 
 /** A string of the Markdown paste offer, as `EditorLabels.markdownOffer` keys it. */
 export type MarkdownOfferLabelId = keyof typeof MARKDOWN_OFFER_LABELS;
 
 /** A link-form control's name, as `EditorLabels.linkFormControls` keys it. */
-export type LinkFormLabelId = keyof typeof LINK_FORM_LABELS;
+type LinkFormLabelId = keyof typeof LINK_FORM_LABELS;
 
 /** An alt-text form control's name, as `EditorLabels.imageFormControls` keys it. */
-export type ImageFormLabelId = keyof typeof IMAGE_FORM_LABELS;
+type ImageFormLabelId = keyof typeof IMAGE_FORM_LABELS;
 
 /** A built-in bubble or table menu button, as `EditorLabels.menuActions` keys it. */
 export type MenuActionLabelId =

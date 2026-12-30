@@ -5,17 +5,9 @@
 	import { CircleAlert } from '@lucide/svelte';
 	import { editorMenus, menusEnableTableHandles, withHostActions } from './editor-menus';
 	import { uploadImageFileWith, type UploadProgress } from './upload';
-	import { liveMessages } from './messages';
-	import { provideLabels } from './labels-context';
+	import { createLabels, provideLabels } from './labels-context';
 	import {
 		BUTTON_PROPS,
-		EDITOR_LOAD_FAILED_MESSAGE,
-		EDITOR_LOADING_MESSAGE,
-		EDITOR_MORE_BELOW_LABEL,
-		EDITOR_RETRY_LABEL,
-		EDITOR_MENU_SHORTCUT_HINT,
-		EDITOR_TABLE_SHORTCUT_HINT,
-		EDITOR_TAB_EXIT_HINT,
 		UPLOAD_NOT_CONFIGURED_HINT,
 		CODE_LANG_MENU_CLASS,
 		EDITOR_OWNER_ATTR
@@ -99,9 +91,9 @@
 	let tableHandles = $state<ReturnType<typeof TableHandles> | undefined>();
 
 	// The wording, read at each use so that a new `labels` object shows.
-	const messages = liveMessages(() => labels?.messages);
-	const labelsContext = { labels: () => labels, messages };
-	provideLabels(labelsContext);
+	const wording = createLabels(() => labels);
+	const { names, messages } = wording;
+	provideLabels(wording);
 
 	// Portable upload: no baked-in endpoint. A host supplies `uploadUrl` or
 	// `uploadImage`, and passing `onProgress` selects the XHR transport (fetch
@@ -243,7 +235,7 @@
 		getWrapEl,
 		messages
 	});
-	const markdownOffer = createMarkdownOfferState({ getLabels: () => labels });
+	const markdownOffer = createMarkdownOfferState({ names });
 	/** The attributes on the editing surface. `sync` re-applies them on any change. */
 	const surface = $derived({
 		id: props.id,
@@ -269,7 +261,7 @@
 				getDisabled: () => isDisabled,
 				getHints: () => hints,
 				messages,
-				getLabelsContext: () => labelsContext,
+				getLabelsContext: () => wording,
 				getSurface: () => surface,
 				// Deferred: a removed editor blurs while Svelte is updating, where a write throws.
 				onTabStuck: (stuck) => queueMicrotask(() => (tabStuck = stuck)),
@@ -702,7 +694,7 @@
 		     focusable, so the same string reaches AT through the one control. -->
 		<div class="ed-loadfail" title={mount.failureDetail || undefined}>
 			<CircleAlert class="ed-ic" aria-hidden="true"></CircleAlert>
-			<span>{labels?.loadFailed ?? EDITOR_LOAD_FAILED_MESSAGE}</span>
+			<span>{names.loadFailed}</span>
 			{#if mount.failureDetail}
 				<span id={loadErrorId} class="ed-sr-only">{mount.failureDetail}</span>
 			{/if}
@@ -712,7 +704,7 @@
 				aria-describedby={mount.failureDetail ? loadErrorId : undefined}
 				onclick={retryEditorLoad}
 			>
-				{labels?.retry ?? EDITOR_RETRY_LABEL}
+				{names.retry}
 			</Button>
 		</div>
 	{:else if mount.state === 'loading'}
@@ -733,7 +725,7 @@
 	     more below, which is what makes it informative rather than decorative. -->
 	{#if moreBelow.visible}
 		<div class="ed-scrollmore" aria-hidden="true">
-			<span class="ed-scrollmore-label">{labels?.moreBelow ?? EDITOR_MORE_BELOW_LABEL}</span>
+			<span class="ed-scrollmore-label">{names.moreBelow}</span>
 		</div>
 	{/if}
 
@@ -744,7 +736,7 @@
 	     (not `&nbsp;`) when ready — the span is `ed-sr-only`, so there is no
 	     layout to hold. See docs/details/editor-accessibility.md. -->
 	<span class="ed-sr-only" role="status" aria-atomic="true"
-		>{#if mount.state === 'loading'}{labels?.loading ?? EDITOR_LOADING_MESSAGE}{/if}</span
+		>{#if mount.state === 'loading'}{names.loading}{/if}</span
 	>
 
 	<!-- The failure message's ANNOUNCER. Always mounted, for the reason the
@@ -752,7 +744,7 @@
 	     the same frame announce nothing reliably. The visible row is content;
 	     this span is the channel. -->
 	<span class="ed-sr-only" role="alert" aria-atomic="true"
-		>{#if mount.state === 'failed'}{labels?.loadFailed ?? EDITOR_LOAD_FAILED_MESSAGE}{/if}</span
+		>{#if mount.state === 'failed'}{names.loadFailed}{/if}</span
 	>
 
 	<TooltipOverlay {tooltip} />
@@ -774,9 +766,8 @@
 	     open something: an app can turn the menus off. -->
 	<span id={shortcutsHintId} hidden
 		>{[
-			activeMenus.enabled && (labels?.menuShortcutHint ?? EDITOR_MENU_SHORTCUT_HINT),
-			menusEnableTableHandles(activeMenus) &&
-				(labels?.tableShortcutHint ?? EDITOR_TABLE_SHORTCUT_HINT)
+			activeMenus.enabled && names.menuShortcutHint,
+			menusEnableTableHandles(activeMenus) && names.tableShortcutHint
 		]
 			.filter(Boolean)
 			.join(' ')}</span
@@ -789,7 +780,7 @@
 	     that it sticks to the bottom edge and paints over `.ed-scrollmore`. -->
 	<div class="ed-tabhint">
 		<span id={tabExitHintId} hidden={!tabStuck || viewOnly}
-			>{labels?.tabExitHint ?? EDITOR_TAB_EXIT_HINT}</span
+			>{names.tabExitHint}</span
 		>
 	</div>
 </div>

@@ -3,9 +3,9 @@
 
 import type { Editor } from "@tiptap/core";
 import type { Selection, Transaction } from "@tiptap/pm/state";
-import { hostLabel, MARKDOWN_OFFER_LABELS } from "../constants";
 import { markdownFromClipboard, markdownSlice, pastedRange } from "../markdown-paste";
-import type { EditorLabels, MarkdownOfferLabelId } from "../types";
+import type { EditorNames } from "../names";
+import type { MarkdownOfferLabelId } from "../types";
 import { reportDegradation } from "./defer";
 import { createLiveMessage } from "./live-message.svelte";
 
@@ -22,7 +22,7 @@ export type MarkdownOffer = {
 
 type CloseHistory = (tr: Transaction) => Transaction;
 
-export function createMarkdownOfferState(opts: { getLabels: () => EditorLabels | undefined }) {
+export function createMarkdownOfferState(opts: { names: EditorNames }) {
   let current = $state.raw<MarkdownOffer | null>(null);
   const live = createLiveMessage();
   let editor: Editor | null = null;
@@ -31,8 +31,7 @@ export function createMarkdownOfferState(opts: { getLabels: () => EditorLabels |
   let pending: string | null = null;
   let element: HTMLElement | null = null;
 
-  const name = (id: MarkdownOfferLabelId) =>
-    hostLabel(opts.getLabels()?.markdownOffer, MARKDOWN_OFFER_LABELS, id);
+  const name = (id: MarkdownOfferLabelId) => opts.names.markdownOffer[id];
 
   function onTransaction({
     transaction,

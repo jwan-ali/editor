@@ -301,7 +301,7 @@ function renamed(item: SlashCommandItem, names: EditorLabels["commands"]): Slash
   if (!own) return item;
   return {
     ...item,
-    title: own.label ?? item.title,
+    title: own.label || item.title,
     description: own.description ?? item.description,
     keywords: own.keywords ?? item.keywords,
   };

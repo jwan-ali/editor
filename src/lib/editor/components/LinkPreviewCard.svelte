@@ -3,9 +3,8 @@
 	import type { MenuAction } from '../editor-menus';
 	import { isRenderableHref } from '../link-url';
 	import TipWrap from './TipWrap.svelte';
-	import { menuActionLabel, useLabels } from '../labels-context';
-	const { labels: hostLabels } = useLabels();
-	const nameOf = (action: MenuAction) => menuActionLabel(action, hostLabels());
+	import { useLabels } from '../labels-context';
+	const { actionName } = useLabels();
 
 	/**
 	 * The link preview card: the URL first, then the labeled actions.
@@ -111,7 +110,7 @@
 			     click guard to keep in step: a natively disabled button fires no
 			     click. -->
 			{const actionDisabled = $derived(disabled(action))}
-			{const name = $derived(nameOf(action))}
+			{const name = $derived(actionName(action))}
 			{const cardTip = $derived(disabledReason(action) ?? name)}
 			<TipWrap tip={cardTip} disabled={actionDisabled} label={name} pressed={pressed(action)}>
 				<button

@@ -2,18 +2,13 @@
 	import { Button } from '@ja/ui';
 	import type { WithEditor } from '../actions';
 	import { Check } from '@lucide/svelte';
-	import {
-		BUTTON_PROPS,
-		hostLabel,
-		IMAGE_FORM_LABELS,
-		PROSE_INPUT_ATTRS
-	} from '../constants';
-	import type { ImageFormLabelId } from '../types';
+	import { BUTTON_PROPS, PROSE_INPUT_ATTRS } from '../constants';
 	import { clampImageAlt, MAX_ALT_LENGTH } from '../upload';
 	import FormShell from './FormShell.svelte';
 	import TextField from './TextField.svelte';
 	import { useLabels } from '../labels-context';
-	const { labels: hostLabels, messages } = useLabels();
+	const { names, messages } = useLabels();
+	const controls = names.imageFormControls;
 
 	let {
 		alt = $bindable(''),
@@ -27,10 +22,6 @@
 		onclose: () => void;
 	} = $props();
 
-	/** One control's name, or its module default — the keyed override every other
-	 * surface in the module offers (`LinkForm`'s is the sibling). */
-	const controlName = (id: ImageFormLabelId): string =>
-		hostLabel(hostLabels()?.imageFormControls, IMAGE_FORM_LABELS, id);
 
 	let error = $state<string | null>(null);
 	const uid = $props.id();
@@ -106,10 +97,10 @@
 	{#snippet children(onEscape)}
 		<TextField
 			id={inputId}
-			label={controlName('altLabel')}
+			label={controls.altLabel}
 			bind:input
 			value={alt}
-			placeholder={controlName('altPlaceholder')}
+			placeholder={controls.altPlaceholder}
 			attrs={PROSE_INPUT_ATTRS}
 			maxlength={MAX_ALT_LENGTH}
 			invalid={!!error}
@@ -129,7 +120,7 @@
 		     re-read on demand; an `aria-live` region here would re-announce the hint on
 		     every keystroke as the field empties and refills. -->
 		{#if altIsEmpty}
-			<p id={hintId} class="ed-form-hint">{controlName('emptyAltHint')}</p>
+			<p id={hintId} class="ed-form-hint">{controls.emptyAltHint}</p>
 		{/if}
 	{/snippet}
 	{#snippet actions(onEscape)}
@@ -137,11 +128,11 @@
 		     one dismissive action in two forms must not be two different controls.
 		     `onkeydown` is the load-bearing half either way; see `FormShell`. -->
 		<Button {...BUTTON_PROPS.secondary} type="button" onclick={onclose} onkeydown={onEscape}>
-			{controlName('cancel')}
+			{controls.cancel}
 		</Button>
 		<Button {...BUTTON_PROPS.primary} type="submit" onkeydown={onEscape}>
 			<Check class="ed-ic" aria-hidden="true"></Check>
-			{controlName('save')}
+			{controls.save}
 		</Button>
 	{/snippet}
 </FormShell>
