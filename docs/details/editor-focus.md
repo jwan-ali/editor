@@ -278,7 +278,7 @@ mount epoch and the live editor — and nothing else, so it is testable without 
   mount landed.
 - **The spin has three exits and a budget.** It stops when the mount leaves `loading` (a failed
   chunk load hands focus back at once), when the epoch moves (an unmount abandoned the attempt —
-  `mountState` alone cannot say so), and after `MOUNT_WAIT_FRAMES` iterations. Each iteration is a
+  the mount's state alone cannot say so), and after `MOUNT_WAIT_FRAMES` iterations. Each iteration is a
   frame OR `MOUNT_WAIT_SLICE_MS`, because a hidden tab parks `requestAnimationFrame`, and the loser
   is cancelled so an iteration strands no timer.
 - **It focuses through `focusEditor`, never `.focus()`** — the no-scroll policy above. The fence in

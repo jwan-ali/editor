@@ -206,8 +206,8 @@ export function createPanelState(opts: {
    * this before it starts and compares after: only a NEW open can invalidate the
    * message it wants to announce, so a plain close-then-settle still speaks and a
    * surface that took the slot in the meantime does not. A plain counter, not
-   * `$state` — nothing renders from it; it is a ticket, like `mountEpoch` in
-   * `Editor.svelte`.
+   * `$state` — nothing renders from it; it is a ticket, like the epoch in
+   * `editor-mount.svelte.ts`.
    */
   let openEpoch = 0;
   /** Every live `ResizeObserver` release, owned by the STORE as well as by the

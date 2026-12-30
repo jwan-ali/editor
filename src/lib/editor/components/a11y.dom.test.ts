@@ -1252,7 +1252,7 @@ describe("a live region announces TEXT, not the controls beside it", () => {
     // content change to a region that already exists.
     const alertAt = source.search(/class="ed-sr-only" role="alert"/);
     expect(alertAt, "errors are announced from an always-mounted region").toBeGreaterThan(-1);
-    const gate = source.lastIndexOf("{#if mountState === 'failed'}");
+    const gate = source.lastIndexOf("{#if mount.state === 'failed'}");
     expect(gate, "the visible row is gated").toBeGreaterThan(-1);
     expect(alertAt, "the alert region is mounted above the gate").toBeLessThan(gate);
     // …and the announcer holds no button.

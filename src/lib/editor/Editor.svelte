@@ -38,7 +38,9 @@
 	import { watchFieldsetDisabled } from './state/fieldset-disabled';
 	import { focusIfIdle, watchFocusWithin } from './state/focus-within';
 	import { attachDocListeners } from './doc-listeners';
-	import { wireEditorInstance, type EditorInstance } from './mount-editor';
+	import { wireEditorInstance } from './mount-editor';
+	import { createEditorMount } from './state/editor-mount.svelte';
+	import { contributeFormValue } from './state/form-value';
 	import Toolbar from './components/Toolbar.svelte';
 	import ImageStatusRow from './components/ImageStatusRow.svelte';
 	import MarkdownOffer from './components/MarkdownOffer.svelte';
@@ -125,19 +127,6 @@
 	// With neither prop there is nowhere to send a file, so Image is not offered.
 	const canUploadImage = $derived(Boolean(props.uploadImage || props.uploadUrl));
 
-	// The mount's failure as ONE value: `null` is "no failure", and the object
-	// carries the message the Retry row shows. Two fields (`mountFailed` beside a
-	// detail string) could spell "failed with no reason" — reachable, because the
-	// `!inst` path below fails without an error — and the template then rendered a
-	// Retry row with no title and no description at all.
-	//
-	// The visible sentence stays generic (it is announcement text, not a
-	// diagnosis), but a host debugging an offline chunk or a stale deploy needs
-	// the message itself.
-	let mountFailure = $state<{ detail: string } | null>(null);
-	// What the Retry row's `title` and description read. `''` is a failure that
-	// carries no message — the one "no detail" answer, rather than a second flag.
-	const loadErrorDetail = $derived(mountFailure?.detail ?? '');
 	// Hydration-stable per-instance id for the detail's node: two editors on one
 	// page must not describe their Retry buttons with each other's error.
 	const uid = $props.id();
@@ -145,20 +134,6 @@
 	const tabExitHintId = $derived(`${uid}-tabexit`);
 	let tabStuck = $state(false);
 	const shortcutsHintId = $derived(`${uid}-shortcuts`);
-	// Retry seam: the template's Retry button re-runs the mount without a full
-	// page reload, which would lose unsaved host form state. Assigned inside
-	// onMount where `cancelled` lives; a no-op before mount.
-	//
-	// `$state`, like `instance` and the two element bindings above: the template
-	// reads it through a click handler, so today it would work as a plain `let`
-	// — but only because the Retry row cannot render before the assignment has
-	// happened. That ordering is a property of the current template, not of the
-	// contract, and a future "still loading" row would silently get a no-op.
-	let retryMount = $state<() => void>(() => {});
-	// The instance binding is state because `ready` below is `$derived` from it
-	// and the template reads both; it is `$state.raw` so a deep proxy cannot
-	// recurse into ProseMirror's circular document/view graph.
-	let instance: EditorInstance | null = $state.raw(null);
 	// A refused document: the editing controls go, as in readonly.
 	let contentLocked = $state(false);
 	const viewOnly = $derived(readonly || contentLocked);
@@ -214,17 +189,6 @@
 	// own frame is the write-then-read inversion `state/raf-coalesce.ts` exists
 	// to stop.
 	const toolbarSize = createRafCoalescer();
-	/**
-	 * The mount as ONE value. `instance` wins the derivation, so a stale failure
-	 * flag can never claim failure over a live editor.
-	 */
-	let mountState = $derived<'loading' | 'ready' | 'failed'>(
-		instance ? 'ready' : mountFailure ? 'failed' : 'loading'
-	);
-	// `ready` is exactly "the async mount resolved", which is the same moment
-	// `instance` is set — derived rather than mirrored.
-	let ready = $derived(mountState === 'ready');
-
 	// The `--ed-header-h` CSS var's value, clamped once here. The shell is handed
 	// the RAW prop instead (see `getHeaderHeight` below): it applies the same
 	// `chromeHeightPx` clamp to whatever it receives, so passing this derivation
@@ -239,7 +203,7 @@
 	// bindings and the mount lifecycle stay here. Stable getters (not inline
 	// per-render closures) for the template + mount wiring so child props don't
 	// churn every render.
-	const getEditor = () => instance?.editor ?? null;
+	const getEditor = () => mount.instance?.editor ?? null;
 	const getContainerEl = () => containerEl;
 	const getWrapEl = () => wrapEl;
 	const shell = createEditorShellState({
@@ -280,18 +244,85 @@
 		messages
 	});
 	const markdownOffer = createMarkdownOfferState({ getLabels: () => labels });
-	// The ONE liveness fact for the async mount, at COMPONENT scope so the mount
-	// wiring and `focusReclaim` (which lives outside `onMount`) read the
-	// same value. Every teardown bumps it and every retry takes a new ticket, so a
-	// continuation from a superseded attempt — unmount OR retry — sees
-	// `epoch !== mountEpoch` and drops. A plain `let` on purpose: it is liveness,
-	// not state, and nothing renders from it.
-	let mountEpoch = 0;
+	/** The attributes on the editing surface. `sync` re-applies them on any change. */
+	const surface = $derived({
+		id: props.id,
+		ariaLabel: props['aria-label'],
+		ariaLabelledby: props['aria-labelledby'],
+		ariaDescribedby: props['aria-describedby'],
+		ariaInvalid: props['aria-invalid'],
+		required: props.required ?? false,
+		tabExitHintId,
+		shortcutsHintId
+	});
+	const hints = $derived({
+		placeholder: props.placeholder,
+		emptyDocument: labels?.emptyDocument
+	});
+
+	const mount = createEditorMount({
+		wire: (isAlive) => {
+			contentLocked = false;
+			return wireEditorInstance({
+				initialValue: mountInitialValue,
+				getReadonly: () => readonly,
+				getDisabled: () => isDisabled,
+				getHints: () => hints,
+				messages,
+				getLabelsContext: () => labelsContext,
+				getSurface: () => surface,
+				// Deferred: a removed editor blurs while Svelte is updating, where a write throws.
+				onTabStuck: (stuck) => queueMicrotask(() => (tabStuck = stuck)),
+				getMenus: () => activeMenus,
+				getSlashCommands: () => props.slashCommands,
+				canUploadImage: () => canUploadImage,
+				containerEl,
+				wrapEl,
+				focusTableHandle: () => tableHandles?.focusCaretHandle() ?? false,
+				panel,
+				bubble,
+				toolbar,
+				find,
+				onImageFiles: (files, at, skipped) => {
+					if (canUploadImage)
+						fireAndForget(uploadState.uploadAndInsertFiles(files, at, skipped));
+					else refuseUnconfigured();
+				},
+				onDocumentReplace: abandonUploads,
+				insertImage: (file, editor) => {
+					if (canUploadImage) return uploadState.insertImage(file, editor);
+					refuseUnconfigured();
+					return Promise.resolve(false);
+				},
+				markdownOffer,
+				pickImage: (beforeUpload) => uploadState.pickImage(beforeUpload),
+				isAlive,
+				// The callbacks are read per event, so a host can swap one after mount.
+				getOnChange: () => props.onchange,
+				onLeaveEdit: abandonUploads,
+				getChangeDebounceMs: () => props.changeDebounceMs ?? 0,
+				onReady: (handle) => props.onready?.(handle),
+				showImageStatus,
+				getOnContentError: () => props.oncontenterror,
+				onLockChange: (locked) => (contentLocked = locked)
+			});
+		},
+		onMounted: (mounted) => {
+			// Only now can the toolbar read the editor.
+			if (!readonly) toolbar.refreshToolbar();
+			if (!autofocusPending) return;
+			autofocusPending = false;
+			focusIfIdle(wrapEl, mounted.handle.focus);
+		}
+	});
+	const instance = $derived(mount.instance);
+	const ready = $derived(mount.state === 'ready');
+
 	// Returns the caret to the document, optionally waiting out the async mount. It
-	// reads the epoch above to know whether the attempt it waits on is still the live one.
+	// reads the mount's epoch to know whether the attempt it waits on is still the live one.
 	const focusReclaim = createFocusReclaim({
-		getMountState: () => mountState,
-		getEpoch: () => mountEpoch,
+		getMountState: () => mount.state,
+		getEpoch: () => mount.epoch,
 		getEditor
 	});
 
@@ -407,7 +438,7 @@
 	const dismissImageStatus = statusAction(() => uploadState.dismissImageStatus());
 
 	function retryEditorLoad() {
-		retryMount();
+		fireAndForget(mount.start());
 		// Floated with its handler, like `reclaim`: `focus` awaits `tick()`, which rejects
 		// when any `$effect` throws, and Retry on the `role="alert"` row is exactly when
 		// effects churn. There is no status row to report a failed reclaim.
@@ -429,44 +460,20 @@
 
 	// The mode and the surface's attributes, applied to the live instance.
 	$effect(() => {
-		track(readonly);
-		track(isDisabled);
-		track(props.id);
-		track(props.required);
-		track(props['aria-describedby']);
-		track(messages.editorLabel);
-		track(labels?.codeBlock);
-		track(props['aria-invalid']);
-		track(props['aria-label']);
-		track(props['aria-labelledby']);
-		track(props.placeholder);
-		track(labels?.emptyDocument);
+		track([readonly, isDisabled, surface, hints, messages.editorLabel, labels?.codeBlock]);
 		const current = instance;
 		untrack(() => current?.sync());
 	});
 
-	// `name`: the document joins the form's data when the browser collects it
-	// (submit, or `new FormData(form)`), so nothing is serialized while typing.
-	// Listening on the root, not the form, follows an editor that is moved.
+	// `name`: the document joins the data of the form around it.
 	$effect(() => {
-		const el = wrapEl;
-		if (!el || !props.name) return;
-		const listeners = new AbortController();
-		el.getRootNode().addEventListener(
-			'formdata',
-			(event) => {
-				// The probe is read here because the watcher hears of a fieldset a microtask late.
-				const off = props.disabled || probeEl?.matches(':disabled');
-				if (off || !props.name || event.target !== el.closest('form')) return;
-				// Before the editor exists there is only what the host passed in, unchanged.
-				(event as FormDataEvent).formData.append(
-					props.name,
-					instance ? instance.handle.getValue() : mountInitialValue
-				);
-			},
-			{ signal: listeners.signal }
-		);
-		return () => listeners.abort();
+		if (!wrapEl || !props.name) return;
+		return contributeFormValue(wrapEl, () => {
+			// The probe is read here because the watcher hears of a fieldset a microtask late.
+			if (!props.name || props.disabled || probeEl?.matches(':disabled')) return null;
+			// Before the editor exists there is only what the host passed in, unchanged.
+			return { name: props.name, value: instance?.handle.getValue() ?? mountInitialValue };
+		});
 	});
 
 	// The DEV guard for the SIZE CAP, and a separate one from the table above
@@ -510,129 +517,15 @@
 		// the editor's dynamic imports are still loading (teardown unmounts them).
 		const detachListeners = attachDocListeners({ panel, bubble, tooltip });
 
-		function startMount() {
-			const epoch = ++mountEpoch;
-			mountFailure = null;
-			contentLocked = false;
-			// Drop a previous instance before re-wiring (retry path): the
-			// load-failed state never holds one, but the guard keeps a
-			// double-retry from leaking.
-			if (instance) {
-				instance.teardown();
-				instance = null;
-			}
-			wireEditorInstance({
-				initialValue: mountInitialValue,
-				getReadonly: () => readonly,
-				getDisabled: () => isDisabled,
-				getHints: () => ({
-					placeholder: props.placeholder,
-					emptyDocument: labels?.emptyDocument
-				}),
-				messages,
-				getLabelsContext: () => labelsContext,
-				getSurface: () => ({
-					id: props.id,
-					ariaLabel: props['aria-label'],
-					ariaLabelledby: props['aria-labelledby'],
-					ariaDescribedby: props['aria-describedby'],
-					ariaInvalid: props['aria-invalid'],
-					required: props.required ?? false,
-					tabExitHintId,
-					shortcutsHintId
-				}),
-				// Deferred: a removed editor blurs while Svelte is updating, where a write throws.
-				onTabStuck: (stuck) => queueMicrotask(() => (tabStuck = stuck)),
-				getMenus: () => activeMenus,
-				getSlashCommands: () => props.slashCommands,
-				canUploadImage: () => canUploadImage,
-				containerEl,
-				wrapEl,
-				focusTableHandle: () => tableHandles?.focusCaretHandle() ?? false,
-				panel,
-				bubble,
-				toolbar,
-				find,
-				// Live wrappers (not captured values): a host swapping callbacks
-				// post-mount takes effect without remounting. onchange goes one
-				// step further as a getter: presence is evaluated per delivery.
-				onImageFiles: (files, at, skipped) => {
-					if (!canUploadImage) {
-						refuseUnconfigured();
-						return;
-					}
-					// `.catch` here rather than inside `uploadAndInsertFiles`: this is
-					// the paste/drop path, and a `void promise` with no handler is an
-					// unhandled-rejection seam — a future throw inside that function
-					// would become a console error instead of a status row.
-					fireAndForget(uploadState.uploadAndInsertFiles(files, at, skipped));
-				},
-				onDocumentReplace: abandonUploads,
-				insertImage: (file, editor) => {
-					if (canUploadImage) return uploadState.insertImage(file, editor);
-					refuseUnconfigured();
-					return Promise.resolve(false);
-				},
-				markdownOffer,
-				pickImage: (beforeUpload) => uploadState.pickImage(beforeUpload),
-				isAlive: () => epoch === mountEpoch,
-				getOnChange: () => props.onchange,
-				onLeaveEdit: abandonUploads,
-				// LIVE, like every other optional prop the instance reads per event:
-				// a host that raises the debounce while the editor is mounted gets it
-				// on the next transaction, and the default 0 keeps the existing
-				// per-frame behaviour byte-for-byte.
-				getChangeDebounceMs: () => props.changeDebounceMs ?? 0,
-				onReady: (handle) => props.onready?.(handle),
-				showImageStatus: (message) => showImageStatus(message),
-				getOnContentError: () => props.oncontenterror,
-				onLockChange: (locked) => (contentLocked = locked)
-			})
-				.then((inst) => {
-					// Superseded by a retry or by teardown — both bumped the epoch.
-					if (epoch !== mountEpoch) {
-						inst?.teardown();
-						return;
-					}
-					if (!inst) mountFailure = { detail: '' };
-					instance = inst;
-					// Only now can the toolbar read the editor.
-					if (inst && !readonly) toolbar.refreshToolbar();
-					if (inst && autofocusPending) {
-						autofocusPending = false;
-						focusIfIdle(wrapEl, inst.handle.focus);
-					}
-				})
-				.catch((err: unknown) => {
-					// The dynamic tiptap chunk failed to load (offline import, stale
-					// deploy, CDN hiccup). Without this the promise rejects
-					// unhandled and the skeleton spins forever.
-					//
-					// Through `reportDegradation`, not a bare `console.error`: this is
-					// the module's most user-visible failure, and the one a host
-					// monitoring `onEditorError` could previously not see at all (the console
-					// half of the seam stays DEV-only).
-					if (epoch !== mountEpoch) return;
-					mountFailure = { detail: err instanceof Error ? err.message : String(err) };
-					reportDegradation('failed to load the editor bundle.', err);
-				});
-		}
-
-		retryMount = startMount;
-		startMount();
+		fireAndForget(mount.start());
 
 		return () => {
-			// The epoch is what makes every in-flight continuation (the mount
-			// promise, the focus spin) see a superseded attempt.
-			mountEpoch++;
-			retryMount = () => {};
 			detachListeners();
 			// Uploads end while the editor is still alive, so the host hears `false` before
-			// the pending `onchange` that `teardown` delivers.
+			// the pending `onchange` that the mount's teardown delivers.
 			uploadState.destroy();
 			reportUploading(false);
-			instance?.teardown();
-			instance = null;
+			mount.destroy();
 			moreBelow.destroy();
 			toolbarSize.destroy();
 			markdownOffer.destroy();
@@ -736,7 +629,7 @@
 	<div
 		bind:this={containerEl}
 		class={['tiptap-editor', !ready && !readonly && 'is-loading']}
-		aria-busy={mountState === 'loading'}
+		aria-busy={mount.state === 'loading'}
 		style:--ed-editor-min-height={contentCap && contentCap !== 'none'
 			? // No `, 400px` fallback. This inline style lands on a node INSIDE
 				// `.tiptap-wrap`, and `tokens.css` declares `--ed-doc-min-h` on that
@@ -790,7 +683,7 @@
 	     height-less too, so the skeleton reads as "loading" rather than a blank
 	     card there as well). Must live inside .tiptap-wrap so the CSS design
 	     tokens cascade to it. -->
-	{#if mountState === 'failed'}
+	{#if mount.state === 'failed'}
 		<!-- The live region is the MESSAGE, not the row: an `aria-atomic="true"`
 		region reads out its whole content, so a row whose region held the
 		Retry button announced "The editor failed to load. Retry" and the
@@ -807,22 +700,22 @@
 		<!-- The detail rides on the row's `title` and on the Retry button's
 		     DESCRIPTION: a `title` is a hover-only channel and the row is not
 		     focusable, so the same string reaches AT through the one control. -->
-		<div class="ed-loadfail" title={loadErrorDetail || undefined}>
+		<div class="ed-loadfail" title={mount.failureDetail || undefined}>
 			<CircleAlert class="ed-ic" aria-hidden="true"></CircleAlert>
 			<span>{labels?.loadFailed ?? EDITOR_LOAD_FAILED_MESSAGE}</span>
-			{#if loadErrorDetail}
-				<span id={loadErrorId} class="ed-sr-only">{loadErrorDetail}</span>
+			{#if mount.failureDetail}
+				<span id={loadErrorId} class="ed-sr-only">{mount.failureDetail}</span>
 			{/if}
 			<Button
 				{...BUTTON_PROPS.compact}
 				type="button"
-				aria-describedby={loadErrorDetail ? loadErrorId : undefined}
+				aria-describedby={mount.failureDetail ? loadErrorId : undefined}
 				onclick={retryEditorLoad}
 			>
 				{labels?.retry ?? EDITOR_RETRY_LABEL}
 			</Button>
 		</div>
-	{:else if mountState === 'loading'}
+	{:else if mount.state === 'loading'}
 		<div class="ed-skel" aria-hidden="true">
 			<Skeleton width="40%" height="var(--space-6)" />
 			<Skeleton width="80%" />
@@ -851,7 +744,7 @@
 	     (not `&nbsp;`) when ready — the span is `ed-sr-only`, so there is no
 	     layout to hold. See docs/details/editor-accessibility.md. -->
 	<span class="ed-sr-only" role="status" aria-atomic="true"
-		>{#if mountState === 'loading'}{labels?.loading ?? EDITOR_LOADING_MESSAGE}{/if}</span
+		>{#if mount.state === 'loading'}{labels?.loading ?? EDITOR_LOADING_MESSAGE}{/if}</span
 	>
 
 	<!-- The failure message's ANNOUNCER. Always mounted, for the reason the
@@ -859,7 +752,7 @@
 	     the same frame announce nothing reliably. The visible row is content;
 	     this span is the channel. -->
 	<span class="ed-sr-only" role="alert" aria-atomic="true"
-		>{#if mountState === 'failed'}{labels?.loadFailed ?? EDITOR_LOAD_FAILED_MESSAGE}{/if}</span
+		>{#if mount.state === 'failed'}{labels?.loadFailed ?? EDITOR_LOAD_FAILED_MESSAGE}{/if}</span
 	>
 
 	<TooltipOverlay {tooltip} />
