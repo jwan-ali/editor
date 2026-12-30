@@ -5,22 +5,24 @@ import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { moveTableColumn, moveTableRow } from "@tiptap/pm/tables";
 import {
+  cellActionTarget,
+  isCellSelection,
+  mergeOrSplit,
+  mergeOrSplitEnabled,
+  moveBandTo,
+  spanningCellTarget,
+  tableHandleCommands,
+} from "./table-commands";
+import {
   caretCellInfo,
   caretTableEl,
   cellAtLogicalColumn,
   computeHandles,
   dropTargetIndex,
   headerPressedState,
-  cellActionTarget,
-  isCellSelection,
-  mergeOrSplit,
-  mergeOrSplitEnabled,
-  moveBandTo,
   occupiedColumnsByRow,
   pointerToCell,
   tableBubbleFlipsBelow,
-  spanningCellTarget,
-  tableHandleCommands,
   targetBandRect,
 } from "./table-handles";
 import { TABLE_BUBBLE_HEIGHT_PX } from "./placement";

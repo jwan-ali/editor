@@ -19,13 +19,12 @@ import { arrowAxis, handleEscape } from "../roving";
 import { sameRectWithin } from "../placement";
 import { createLatch, fireAndForget, reportDegradation } from "./defer";
 import { createRafCoalescer } from "./raf-coalesce";
+import { bandCommandOf, headerAxisFor } from "../table-commands";
 import {
-  bandCommandOf,
   caretCellInfo,
   caretTableEl,
   computeHandles,
   handleFor,
-  headerAxisFor,
   headerPressedState as headerState,
   pointerToCell,
   sameBandRect,

@@ -124,7 +124,7 @@ replacing either is exactly the scenario this seam exists for.
 `MOUNT_WAIT_FRAMES` and the rewiring constants are exposed for rewiring via `internals.ts`, not the
 barrel, so the public import surface stays free of the tiptap suggestion graph.
 
-**Every export of `panel-focus.ts`, `menu-dom.ts`, `table-handles.ts` and `editor-menus.ts` is on
+**Every export of `panel-focus.ts`, `menu-dom.ts`, `table-handles.ts`, `table-commands.ts` and `editor-menus.ts` is on
 `internals`**, and the completeness of that is checked rather than intended — see
 [editor-focus.md](editor-focus.md#the-seam-is-fenced-and-the-sites-that-missed-it-are-why).
 `editor-menus.ts` is the FOURTH derivation and the one whose absence was invisible from every other

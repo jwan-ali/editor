@@ -27,7 +27,7 @@ import {
 } from "../placement";
 import { composedElementFromEvent, isDetached } from "../menu-dom";
 import { actionHref } from "../link-url";
-import { isCellSelection, mergeOrSplitEnabled } from "../table-handles";
+import { isCellSelection, mergeOrSplitEnabled } from "../table-commands";
 import { BUBBLE_ROVE_SELECTOR, focusEdge } from "../roving";
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from "../panel-focus";
 import { createHoverTracker } from "./hover";

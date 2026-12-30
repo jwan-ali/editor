@@ -19,7 +19,7 @@ import type { Editor } from "@tiptap/core";
 import type { MenuAction } from "./editor-menus";
 import { actionHref, isRenderableHref } from "./link-url";
 import { makeEditorSeam } from "./panel-focus";
-import { headerAxisFor, mergeOrSplitEnabled } from "./table-handles";
+import { headerAxisFor, mergeOrSplitEnabled } from "./table-commands";
 import type { ContextMenuTarget } from "./state/context-menu.svelte";
 import { runSignal } from "./run-signal.js";
 import { DEFAULT_MESSAGES, type EditorMessages } from "./messages.js";

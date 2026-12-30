@@ -1,7 +1,7 @@
 import { DEV } from "esm-env";
 import type { Component } from "svelte";
 import type { Editor } from "@tiptap/core";
-import { mergeOrSplit, TABLE_BAND, tableHandleCommands } from "./table-handles.js";
+import { mergeOrSplit, TABLE_BAND, tableHandleCommands } from "./table-commands.js";
 import { isRenderableHref, openInNewTab } from "./link-url.js";
 import { reportDegradation } from "./state/defer.js";
 import { copyText } from "./clipboard.js";
@@ -560,7 +560,7 @@ export const contextMenuRegistry: Record<string, MenuAction> = {
     run: ({ editor }) => focusedChain(editor).toggleHeaderColumn().run(),
   },
   // One smart action: merges when several cells are selected, splits a
-  // merged cell otherwise (see mergeOrSplit in table-handles.ts). The label
+  // merged cell otherwise (see mergeOrSplit in table-commands.ts). The label
   // stays state-independent on purpose — the bubble cannot know the
   // selection shape without a layout read; the action picks correctly.
   mergeOrSplit: {
@@ -1097,7 +1097,7 @@ export function contextActionFailedMessage(id: string): string {
  *
  * `TableHandles.svelte#act` has two dispatch arms and only one of them reaches
  * `settleActionResult`. The band arm returns `false` for "this band no longer
- * exists" (`table-handles.ts`), which is the documented NORMAL answer on that
+ * exists" (`table-commands.ts`), which is the documented NORMAL answer on that
  * path — so it short-circuited before the ladder, before any log, and before the
  * bubble's own teardown. The result was a mounted bubble over a band the user can
  * no longer act on, `aria-expanded` still true, focus not reclaimed, and nothing

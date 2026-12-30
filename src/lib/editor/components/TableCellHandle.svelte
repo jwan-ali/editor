@@ -28,7 +28,7 @@
 	import { runSettled } from '../actions';
 	import { createLatch, fireAndForget, reportDegradation } from '../state/defer';
 	import { createRafCoalescer } from '../state/raf-coalesce';
-	import { cellActionTarget, spanningCellTarget, type CellActionTarget } from '../table-handles';
+	import { cellActionTarget, spanningCellTarget, type CellActionTarget } from '../table-commands';
 	import BubbleButton from './BubbleButton.svelte';
 	import TableBubble from './TableBubble.svelte';
 	import { menuActionLabel, useLabels } from '../labels-context';

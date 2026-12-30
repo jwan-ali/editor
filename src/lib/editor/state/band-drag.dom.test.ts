@@ -21,10 +21,14 @@ const tables = vi.hoisted(() => ({
 
 vi.mock("../table-handles", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../table-handles")>()),
-  moveBandTo: tables.moveBandTo,
   dropTargetIndex: tables.dropTargetIndex,
   bandCount: tables.bandCount,
   targetBandRect: () => ({ x: 0, y: 0, w: 1, h: 1 }),
+}));
+
+vi.mock("../table-commands", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../table-commands")>()),
+  moveBandTo: tables.moveBandTo,
 }));
 
 const editor = {} as Editor;

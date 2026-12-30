@@ -7,7 +7,7 @@ import type { Editor } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import ModeHost from "./testing/ModeHost.svelte";
-import { moveBandTo, tableHandleCommands } from "./table-handles";
+import { moveBandTo, tableHandleCommands } from "./table-commands";
 import type { EditorHandle } from "./types";
 
 const para = (value?: string) => ({

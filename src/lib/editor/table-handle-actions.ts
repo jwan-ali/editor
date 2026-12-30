@@ -13,7 +13,8 @@ import {
   type MenuAction,
   type EditorMenusConfig,
 } from "./editor-menus";
-import { bandSideOf, DELETE_TABLE_BAND_ID, type HandlePosition } from "./table-handles";
+import { bandSideOf, DELETE_TABLE_BAND_ID } from "./table-commands";
+import { type HandlePosition } from "./table-handles";
 
 /** The band buttons plus the one band-LESS action, or `null` when there is
  * nothing to show. `null` rather than an empty object because the template gates

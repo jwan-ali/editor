@@ -16,7 +16,7 @@ import {
   type EditorMenusConfig,
   warnUnreachableMenus,
 } from "./editor-menus";
-import { DELETE_TABLE_BAND_ID, TABLE_BAND } from "./table-handles";
+import { DELETE_TABLE_BAND_ID, TABLE_BAND } from "./table-commands";
 import { readSource } from "./testing/read-source";
 
 describe("editorMenus config", () => {

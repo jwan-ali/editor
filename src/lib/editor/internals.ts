@@ -128,69 +128,51 @@ export {
 export type { EditorActions, RunContextActionCtx, WithEditor } from "./actions";
 
 // --- Table + DOM helpers (for a host that re-skins table UX) ---
+// The geometry: logical columns, handle positions and hit tests.
 export {
-  computeHandles,
-  pointerToCell,
-  targetBandRect,
-  caretCellInfo,
-  // The cheap liveness half of `caretCellInfo` — which table the caret is in,
-  // without the rows×cells `hasSpans` scan. A per-`pointermove` path wants
-  // exactly this.
-  caretTableEl,
-  cellAtLogicalColumn,
-  mergeOrSplit,
-  // The cell handle's targets (see editor-tables.md §Merge and split): where the
-  // selection's merge/split lives, and the box of a hovered merged cell.
-  cellActionTarget,
-  isCellSelection,
-  spanningCellTarget,
-  mergeOrSplitEnabled,
-  // The header-toggle `aria-pressed` walk. A host rendering its own table
-  // actions needs it to give those toggles a state at all.
-  headerPressedState,
-  tableHandleCommands,
-  // The MOVE half: an absolute band reorder (the drag path and the four band
-  // actions' one-step wrappers), and the hit test that turns a pointer position
-  // into the band a drop lands on. A host that renders its own drag grips needs
-  // both halves — the target and the dispatch.
-  moveBandTo,
-  dropTargetIndex,
-  tableBubbleFlipsBelow,
-  // The BAND vocabulary: the record that says which of the command ids live
-  // on the row band, which on the column band, and which on neither. Both
-  // floating surfaces reach for it cross-file — `TableHandles` walks
-  // `TABLE_BAND` to build its bubble and `bandSideOf` to fill it, and
-  // `ContextBubble` reads `headerAxisFor` to give the header toggles their
-  // `aria-pressed`. `bandCommandOf` is the command half of `bandSideOf`: one
-  // narrowing lookup, so a host dispatching a band id does not re-derive the
-  // cast the record cannot express on its own.
-  //
-  // `BandRect` and `TableBandSide` travel with them because `bandSideOf` and
-  // `headerAxisFor` return the latter and `targetBandRect` accepts the former:
-  // a host that cannot name those cannot type its own wrappers around them.
-  DELETE_TABLE_BAND_ID,
-  TABLE_BAND,
-  bandSideOf,
-  bandCommandOf,
+  asTableCell,
   bandCount,
-  headerAxisFor,
-  // The whole-table form of `cellAtLogicalColumn`'s per-row `occupied` set.
-  // A host re-deriving logical-column geometry across a table's rows needs
-  // the batched answer, not the per-row replay — and the batched answer is
-  // what makes that O(rows × cells) rather than O(rows² × cells).
-  occupiedColumnsByRow,
-  // The two answers the component's preview and focus paths share: WHICH handle
-  // carries a side (`computeHandles` returns a pair, and the order is not part
-  // of the type), and whether two band rects describe the same band.
+  // Which table the caret is in, without `caretCellInfo`'s rows×cells scan: what a
+  // per-`pointermove` path wants.
+  caretTableEl,
+  caretCellInfo,
+  cellAtLogicalColumn,
+  computeHandles,
+  dropTargetIndex,
   handleFor,
+  // The header-toggle `aria-pressed` walk.
+  headerPressedState,
+  // The whole-table form of `cellAtLogicalColumn`'s per-row `occupied` set:
+  // O(rows × cells) where replaying it per row is O(rows² × cells).
+  occupiedColumnsByRow,
+  pointerToCell,
   sameBandRect,
-  type BandCommand,
+  tableBubbleFlipsBelow,
+  targetBandRect,
   type BandRect,
+  type CellGeometry,
   type HandlePosition,
   type HandleSide,
-  type CellGeometry,
-  type TableBandSide,
 } from "./table-handles";
+// The commands, and the BAND vocabulary: which command ids live on the row band,
+// which on the column band, and which on neither.
+export {
+  DELETE_TABLE_BAND_ID,
+  TABLE_BAND,
+  bandCommandOf,
+  bandSideOf,
+  // The cell handle's targets (see editor-tables.md §Merge and split).
+  cellActionTarget,
+  headerAxisFor,
+  isCellSelection,
+  mergeOrSplit,
+  mergeOrSplitEnabled,
+  moveBandTo,
+  spanningCellTarget,
+  tableHandleCommands,
+  type BandCommand,
+  type CellActionTarget,
+} from "./table-commands";
 // `isDetached` / `composedElementFromEvent` / `elementFromPointFor` /
 // `composedActiveElement` are here too: they are the four a host rewiring a
 // portal, a pointer path or a focus path needs most — its own tooltip, its own

@@ -10,10 +10,10 @@
 
 import type { Editor } from "@tiptap/core";
 import { DRAG_THRESHOLD_PX } from "../placement";
+import { moveBandTo } from "../table-commands";
 import {
   bandCount,
   dropTargetIndex,
-  moveBandTo,
   targetBandRect,
   type BandRect,
   type HandlePosition,

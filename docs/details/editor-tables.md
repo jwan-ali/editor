@@ -1,8 +1,8 @@
 # Editor tables: the handle band, logical columns, and the size grid
 
 Table geometry uses logical columns across colspans, so merged cells do not make
-pointer, caret, header, or focus math drift. Three files carry it:
-`table-handles.ts` (pure geometry + the band walk), `components/TableHandles.svelte`
+pointer, caret, header, or focus math drift. Four files carry it:
+`table-handles.ts` (pure geometry + the band walk), `table-commands.ts` (the commands), `components/TableHandles.svelte`
 (pointer choreography) and `components/TableGrid.svelte` + `state/table-grid.svelte.ts`
 (the size picker). The two bubble-opening surfaces share one controller,
 `state/table-bubble.svelte.ts` (see [the shared bubble](#the-shared-bubble)), and the band's
@@ -11,7 +11,8 @@ reorder gesture is its own store, `state/band-drag.svelte.ts` (see
 
 | File                                               | What it owns                                                                                                                   |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `src/lib/editor/table-handles.ts`                  | Logical-column geometry, the band walk, the handle set's identity test, the band commands, `TABLE_BAND`                        |
+| `src/lib/editor/table-handles.ts`                  | Logical-column geometry, the band walk, the handle set's identity test                                                         |
+| `src/lib/editor/table-commands.ts`                 | The band commands, `TABLE_BAND`, the band moves, merge and split                                                               |
 | `src/lib/editor/state/table-band.svelte.ts`        | Pointer choreography: the handle set, the preview band, the band's target and its bubble's buttons                             |
 | `src/lib/editor/components/TableHandles.svelte`    | The handle buttons, the preview and the bubble's rows                                                                          |
 | `src/lib/editor/components/TableCellHandle.svelte` | The merge/split handle: its target, its one-button bubble, hover + selection sources (see §Merge and split)                    |
@@ -428,7 +429,7 @@ actor and strands the focused band the moment a keyboard user tabs off it, which
 failure shape as the focus latch itself.
 
 **A band command focuses a CELL ON ITS OWN AXIS, and the axis is named.**
-`table-handles.ts`'s `bandCommand` used to ask for both focus coordinates, and every
+`table-commands.ts`'s `bandCommand` used to ask for both focus coordinates, and every
 caller hardcoded the other one to `1` — which is not addressable in a row whose FIRST
 logical column is covered by a `rowspan` from an earlier row. The covering cell lives in
 the row it starts in, so it is not in that row's own cell list, and
@@ -437,8 +438,8 @@ the row it starts in, so it is not in that row's own cell list, and
 bubble torn down.
 
 The shape is one action away, because the module's own `mergeOrSplit` produces exactly
-that `rowspan`. So the focus now names the AXIS — `{ kind: 'row' }` or
-`{ kind: 'column' }` — and the resolver finds a cell that exists on it: a row command
+that `rowspan`. So the focus now names the AXIS — `{ side: 'row' }` or
+`{ side: 'column' }` — and the resolver finds a cell that exists on it: a row command
 takes the row's own first cell (the cells that START in that row, so it is always a real
 cell of it), and a column command takes the first row that HAS an addressable cell at
 that logical column. The column band preview measures the same cell, so the preview and
@@ -576,7 +577,7 @@ names.** The band question — which configured action ids belong on the row bub
 which on the column bubble — has one answer, so a list per consumer is four chances to
 answer it three times. The record answers both halves at once: the `side` (which is the
 band, with `deleteTable` and `mergeOrSplit` as the band-less entries) and the `command`
-each id dispatches. It lives in `table-handles.ts` rather than in `TableHandles.svelte`
+each id dispatches. It lives in `table-commands.ts` rather than in `TableHandles.svelte`
 because `ContextBubble` — the other surface that renders these actions and their
 `aria-pressed` — reads it too. `headerAxisFor` is derived from the same record rather
 than naming the two header ids again.
@@ -692,7 +693,7 @@ Move up on the first row and a drag above the table both return `true` and dispa
 band is not stale, and announcing "Action could not be completed" for a user who found an edge
 would be a lie that also tears the bubble down.
 
-**The move commands are `async`, because the package is imported ON DEMAND.** `table-handles.ts`
+**The move commands are `async`, because the package is imported ON DEMAND.** `table-commands.ts`
 is statically reachable from the eager barrel (`index.ts` → `editor-menus.ts` → here), and a
 static value import of a `@tiptap/*` package there would pull the whole tiptap graph into the
 chunk every host page loads — the deferral `surface.dom.test.ts` fences. So the first move pays one

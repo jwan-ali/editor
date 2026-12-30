@@ -590,7 +590,7 @@ the same `warn` flag, which is what makes a detached anchor findable — the cal
 site that consumes the answer (`context-menu.svelte.ts`) returns `false` with no
 breadcrumb of its own, so without the flag a detached image anchor was a dead
 click with nothing anywhere. `warn: false` is for the callers where a detached
-anchor is a NORMAL outcome (`table-handles`' `focusCellAt`, where the band was
+anchor is a NORMAL outcome (`table-commands`' `focusCellAt`, where the band was
 just deleted).
 
 ## The per-keystroke reads (measured, not estimated)

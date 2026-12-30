@@ -43,7 +43,6 @@ import type {
   RunContextActionCtx,
   SlashCommandItem,
   SlashCommandPopupState,
-  TableBandSide,
   TableGridState,
   ToolbarState,
   TooltipState,
@@ -132,6 +131,7 @@ const REWIRING_SEAMS = [
   // points a host needs when it replaces `Editor.svelte` rather than restyling
   // it.
   "wireEditorInstance",
+  "asTableCell",
   "attachDocListeners",
   // Liveness / focus vocabulary. `focusEditor` is the synchronous reclaim
   // seam every keyboard close has to use (the deferred half self-suppresses
@@ -780,7 +780,7 @@ describe("the internals barrel carries the whole menu-DOM surface", () => {
   });
 
   /**
-   * The third derivation, for `table-handles.ts`, and the module's largest
+   * The third derivation, for `table-handles.ts` and `table-commands.ts`, and the module's largest
    * remaining hole.
    *
    * The barrel shipped `tableHandleCommands`, `computeHandles`, `pointerToCell`
@@ -798,20 +798,15 @@ describe("the internals barrel carries the whole menu-DOM surface", () => {
    * unmentioned category, so the expected set has to come from the module on
    * every run.
    */
-  it("re-exports every table-handles export", () => {
-    const source = readSource(join(__dirname, "table-handles.ts"));
+  it.each(["table-handles", "table-commands"])("re-exports every %s export", (module) => {
+    const source = readSource(join(__dirname, `${module}.ts`));
     const values = [
       ...source.matchAll(/^export (?:const|function|async function|class) (\w+)/gm),
     ].map((m) => m[1]);
-    // The module exports 21 names — 15 values and 6 types — so this floor is
-    // below the true count rather than at it: the point is that a reader that
-    // quietly stopped matching `export const` fails here instead of passing a
-    // vacuous empty diff. Asserting the exact number would make every future
-    // export a test edit, which is the pin-list maintenance this derivation
-    // exists to remove.
+    // A floor, not the count: a reader that quietly stopped matching fails here.
     expect(values.length).toBeGreaterThan(10);
     const barrel = readSource(join(__dirname, "internals.ts"));
-    const block = /export\s*\{([^}]*)\}\s*from\s*'\.\/table-handles'/.exec(barrel);
+    const block = new RegExp(`export\\s*\\{([^}]*)\\}\\s*from\\s*'\\./${module}'`).exec(barrel);
     expect(block).not.toBeNull();
     // STRIP COMMENTS BEFORE SPLITTING, or the list is read off prose rather than
     // off names. This block carries an explanatory comment per group, and those
@@ -847,7 +842,7 @@ describe("the internals barrel carries the whole menu-DOM surface", () => {
     // block spells as `type` must be a real type export of the module, which is
     // what stops a typo'd `type Bandcommand` from looking like coverage.
     const moduleTypes = [
-      ...readSource(join(__dirname, "table-handles.ts")).matchAll(/^export type (\w+)/gm),
+      ...readSource(join(__dirname, `${module}.ts`)).matchAll(/^export type (\w+)/gm),
     ].map((m) => m[1]);
     expect([...typeSpelled].filter((name) => !moduleTypes.includes(name))).toEqual([]);
   });
@@ -922,7 +917,6 @@ type PinnedTypes = [
   RunContextActionCtx,
   SlashCommandItem,
   SlashCommandPopupState,
-  TableBandSide,
   TableGridState,
   ToolbarState,
   TooltipState,
@@ -994,7 +988,7 @@ describe("internals rewiring seam", () => {
     // if the barrel drops or renames any of them. The length assertion is
     // the runtime half — it catches a name being deleted from the tuple
     // itself, which is the only edit that would otherwise make this vacuous.
-    expectTypeOf<PinnedTypes["length"]>().toEqualTypeOf<35>();
+    expectTypeOf<PinnedTypes["length"]>().toEqualTypeOf<34>();
   });
 
   it("keeps every seam defined (a rename cannot leave a hole behind)", () => {

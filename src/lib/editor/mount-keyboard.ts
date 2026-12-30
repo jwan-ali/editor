@@ -17,7 +17,7 @@ import {
   resolveBubbleTarget,
   type BubbleTarget,
 } from "./menu-dom";
-import { mergeOrSplit } from "./table-handles";
+import { mergeOrSplit } from "./table-commands";
 import type { EditorInstanceDeps } from "./mount-deps.js";
 import { pressBubbleTarget, PRESS_ANYWHERE } from "./mount-pointer.js";
 
