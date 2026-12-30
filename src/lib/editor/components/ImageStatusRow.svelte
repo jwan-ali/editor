@@ -5,25 +5,15 @@
 	import { asNode, composedActiveElement, isContainingShadowHost } from '../menu-dom';
 	import { fireAndForget } from '../state/defer';
 	import type { UploadState } from '../state/upload.svelte';
+	import StatusAnnouncer from './StatusAnnouncer.svelte';
 	import { BUTTON_PROPS, IMAGE_STATUS_ROW_CLASS } from '../constants';
 	import { useLabels } from '../labels-context';
 	const { names, messages } = useLabels();
 	const controls = names.imageStatusActions;
 
 	/**
-	 * The image-upload STATUS ROW: the only upload UI in the module, and a VIEW
-	 * only — every decision (message, kind, leases, progress, which buttons are
-	 * offered) comes from `createUploadState`.
-	 *
-	 * Two announcer regions are mounted OUTSIDE the `{#if upload.imageStatus}`,
-	 * because a region that enters the tree with its text is announced
-	 * unreliably — the success arm was the one silently lost. The split is by
-	 * urgency, and the urgency is the store's THREE-way kind: only `error`
-	 * reaches `role="alert"`; `success` and `notice` (a cancel) speak politely.
-	 * The role sits on the message span, so the buttons stay outside the
-	 * `aria-atomic` region; Cancel and Retry are described by the message, while
-	 * Dismiss's tip owns its context. See
-	 * `docs/details/editor-accessibility.md` §"The always-mounted live region".
+	 * The upload's status row: its message, its progress and its buttons. The store decides all of it.
+	 * Only an error interrupts a screen reader; a success and a cancel wait their turn.
 	 */
 	let {
 		upload,
@@ -152,14 +142,7 @@
 	</Button>
 {/snippet}
 
-<!-- The announcers: `aria-atomic`, and the content is only the message. The
-     alert arm is `error` only — a notice is polite, not an interruption. -->
-<span class="ed-sr-only" role="status" aria-atomic="true"
-	>{isError ? '' : (message ?? '')}</span
->
-<span class="ed-sr-only" role="alert" aria-atomic="true"
-	>{isError ? (upload.imageStatus ?? '') : ''}</span
->
+<StatusAnnouncer message={message ?? ''} urgent={isError} />
 
 {#if message}
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -178,10 +161,6 @@
 		{:else}
 			<Info class="ed-ic ed-ic--sm" aria-hidden="true"></Info>
 		{/if}
-		<!-- The visible message. NOT a live region: the announcement is made by
-			     the always-mounted pair above, which is what lets a success be spoken
-			     without re-mounting a region around it. Plain text here, so nothing
-			     is announced twice. -->
 		<span class="ed-grow" id={messageId}>{message}</span>
 		<!-- INDETERMINATE when `uploadProgressKnown` is false: most engines report no
 			     total for a `FormData` body. Never test `uploadPercent !== null` for that.

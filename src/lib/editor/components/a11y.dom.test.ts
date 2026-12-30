@@ -1180,6 +1180,17 @@ describe("a component renders its own TEXT and nothing else", () => {
   });
 });
 
+/** A region that enters the page with its text announces nothing, so it sits outside every `{#if}`. */
+function expectAlwaysMountedAnnouncer(source: string) {
+  const markup = source.slice(source.indexOf("</script>")).replace(/<!--[\s\S]*?-->/g, "");
+  const at = markup.indexOf("<StatusAnnouncer");
+  expect(at, "the message is announced").toBeGreaterThan(-1);
+  const before = markup.slice(0, at).replace(/\{#snippet[\s\S]*?\{\/snippet\}/g, "");
+  expect(before.match(/\{#if/g)?.length ?? 0, "from a region that is always mounted").toBe(
+    before.match(/\{\/if\}/g)?.length ?? 0,
+  );
+}
+
 describe("a live region announces TEXT, not the controls beside it", () => {
   // A live region reads out its whole content, and an `aria-atomic="true"`
   // one reads out ALL of it. So a row whose region held the Retry / Cancel /
@@ -1201,27 +1212,7 @@ describe("a live region announces TEXT, not the controls beside it", () => {
     const row = /<div\s+class=\{\[IMAGE_STATUS_ROW_CLASS\b[\s\S]*?>/.exec(source)?.[0] ?? "";
     expect(row, "the status row is a div").not.toBe("");
     expect(row, "the ROW is not the live region").not.toMatch(/role=/);
-    for (const role of ["status", "alert"]) {
-      const announcer =
-        new RegExp(`<span[^>]*role="${role}"[\\s\\S]*?</span>`).exec(source)?.[0] ?? "";
-      expect(announcer, `the ${role} announcer is found`).not.toBe("");
-      expect(announcer, `the ${role} announcer holds no button`).not.toMatch(/<button/);
-    }
-    // …and both are MOUNTED unconditionally, above the `{#if}` that gates the
-    // visible row: a region that enters the tree with its text is the defect
-    // these two exist to fix (see the component's docblock).
-    // `lastIndexOf`: the docblock quotes the same gate sentence, and it is the
-    // MARKUP's gate that has to come after the regions.
-    const gate = source.lastIndexOf("{#if upload.imageStatus}");
-    expect(gate, "the visible row is gated").toBeGreaterThan(-1);
-    expect(
-      source.lastIndexOf('role="status"', gate),
-      "status is announced from an always-mounted region",
-    ).toBeGreaterThan(-1);
-    expect(
-      source.lastIndexOf('role="alert"', gate),
-      "errors are announced from an always-mounted region",
-    ).toBeGreaterThan(-1);
+    expectAlwaysMountedAnnouncer(source);
     // The visible message carries no role — nothing is announced twice.
     const message = /<span class="ed-grow">/.exec(source)?.[0] ?? "";
     expect(message, "the visible message is plain text").not.toMatch(/role=/);
@@ -1244,19 +1235,20 @@ describe("a live region announces TEXT, not the controls beside it", () => {
       /role="alert"/,
     );
     expect(row, "the message span is found").toMatch(/<span>\{names\.loadFailed\}<\/span>/);
-    // The region is outside every `{#if}`, so the text's arrival is a content change to a region
-    // that already exists.
-    const alertAt = source.search(/<span class="ed-sr-only" role="alert"/);
-    expect(alertAt, "errors are announced from a region").toBeGreaterThan(-1);
-    const before = source.slice(0, alertAt);
-    expect(before.match(/\{#if/g)?.length, "the region is always mounted").toBe(
-      before.match(/\{\/if\}/g)?.length,
+    expectAlwaysMountedAnnouncer(source);
+  });
+
+  it("the announcer itself is two unconditional regions with nothing but the message in them", () => {
+    const source = stripComments(
+      readSource(resolve(process.cwd(), "src/lib/editor/components/StatusAnnouncer.svelte")),
     );
-    // …and the announcer holds no button.
-    const announcer =
-      /<span class="ed-sr-only" role="alert"[\s\S]*?<\/span/.exec(source)?.[0] ?? "";
-    expect(announcer, "the alert announcer is found").not.toBe("");
-    expect(announcer, "the alert announcer holds no button").not.toMatch(/<button/);
+    const markup = source.slice(source.indexOf("</script>"));
+    expect(markup).not.toMatch(/\{#|<button|<Button/);
+    for (const role of ["status", "alert"]) {
+      expect(markup).toMatch(
+        new RegExp(`<span class="ed-sr-only" role="${role}" aria-atomic="true">\\{urgent \\?`),
+      );
+    }
   });
 });
 

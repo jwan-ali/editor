@@ -1,7 +1,7 @@
 import { observeSize } from "../menu-dom";
 import { createRafCoalescer } from "./raf-coalesce";
 
-type LayoutSize = { width: number; height: number };
+export type LayoutSize = { width: number; height: number };
 
 /** The size `el` is laid out at. A rect shrinks with the scale of the entrance animation, and
  * nothing measures again when that ends. */

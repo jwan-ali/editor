@@ -216,10 +216,8 @@ The layout viewport is the honest fallback until the visual one exists, so the t
 a mixed `{390, 0}`, and the negative values a pinch-zoom collapse can produce — alongside the
 `NaN`/`Infinity` case the check was originally written for.
 
-`placement.ts` is the one file outside the `captureVisualViewport` seam still reading
-`window.visualViewport` directly. See
-[editor-focus.md](editor-focus.md) (`listenOnVisualViewport`) for why every other site goes
-through the seam instead.
+`getViewport()` reads `window.visualViewport` afresh on every call. Listening to it is
+`followAnchor`'s: see [editor-focus.md](editor-focus.md#the-visual-viewport).
 
 ## The viewport margin has a CSS twin, and both are fenced
 

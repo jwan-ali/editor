@@ -4,6 +4,7 @@
 	import { BUTTON_PROPS } from '../constants';
 	import { useLabels } from '../labels-context';
 	import type { EditorMount } from '../state/editor-mount.svelte';
+	import StatusAnnouncer from './StatusAnnouncer.svelte';
 
 	/** What stands in for the document while the editor loads, and when it could not. */
 	let { mount, onretry }: { mount: EditorMount; onretry: () => void } = $props();
@@ -14,7 +15,7 @@
 </script>
 
 {#if mount.state === 'failed'}
-	<!-- The row is content, and the region below announces it: a region holding the Retry button
+	<!-- The row is content, and `StatusAnnouncer` announces it: a region holding the Retry button
 	     would read "The editor failed to load. Retry". The detail is the row's `title` and, for a
 	     keyboard or a screen reader, the button's description. -->
 	<div class="ed-loadfail" title={mount.failureDetail || undefined}>
@@ -41,11 +42,7 @@
 	</div>
 {/if}
 
-<!-- Always mounted, with the text conditional: a region that enters the tree with its text
-     announces nothing. See docs/details/editor-accessibility.md. -->
-<span class="ed-sr-only" role="status" aria-atomic="true"
-	>{#if mount.state === 'loading'}{names.loading}{/if}</span
->
-<span class="ed-sr-only" role="alert" aria-atomic="true"
-	>{#if mount.state === 'failed'}{names.loadFailed}{/if}</span
->
+<StatusAnnouncer
+	message={mount.state === 'loading' ? names.loading : mount.state === 'failed' ? names.loadFailed : ''}
+	urgent={mount.state === 'failed'}
+/>

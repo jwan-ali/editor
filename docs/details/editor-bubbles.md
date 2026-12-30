@@ -476,8 +476,7 @@ scrolling to a different target.
 `clear()` and `value` have no in-tree caller today. They are kept, with that stated in the
 docstring, because they are exactly what an anchor-less surface needs — retire early without
 retiring the store, and read the envelope without an identity test — and an unmentioned extra
-export is the "exposed, unfenced entry" shape `viewport-watch.svelte.ts` removed
-its own `readNow()` for. A named one with a reason is not.
+export is an entry nobody can check. A named one with a reason is not.
 
 `valueFor` puts the key test and the null test here once and takes the surface-specific part as a
 callback: `bubble-view.svelte.ts` passes its anchor element plus that anchor's "extra" identity, so a
@@ -732,11 +731,10 @@ at teardown, so the latch has one release and not two.
 ## The bubble is mounted per OPEN, and that is a decision
 
 `Editor.svelte` renders `ContextBubble` behind `{#if bubbleOpen}`, so each selection that opens
-the bubble constructs its stores: `createViewportWatch` (a `window` `resize` listener plus the
-visual-viewport pair), a rAF
-coalescer and the copy-flash timer. Teardown releases all three, so nothing leaks; the cost is a
+the bubble constructs its stores: `createBubbleSize`, with its viewport listeners, and the copy-flash
+timer. Teardown releases both, so nothing leaks; the cost is a
 handful of listener add/removes per open, paid against the tiptap transaction that opened the
 bubble in the first place. Rendering the component unconditionally was considered and rejected:
-its `{#key view.isDialog}` remount, focus latch, `observeSize` and the `bubble.el` adoption
+its `{#key view.isDialog}` remount, focus latch, measured size and the `bubble.el` adoption
 all assume a live surface, and a permanently mounted, permanently surface-less shell is a new
 state for each of them. Accepted, not overlooked.

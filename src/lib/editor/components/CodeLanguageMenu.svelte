@@ -104,7 +104,7 @@
 			})
 		);
 
-		const release = followAnchor(place, () => panel);
+		const release = followAnchor(place, { getOwnEl: () => panel });
 		return () => {
 			closed = true;
 			release();

@@ -141,10 +141,8 @@ describe("createViewportWatch", () => {
     ).not.toMatch(/\$effect\b/);
     // The positive half, so the fence cannot be satisfied by deleting the
     // subscription outright.
-    expect(source, "the listeners are opened at construction").toMatch(
-      /listenOnVisualViewport\(sync/,
-    );
-    expect(source, "and released by destroy()").toMatch(/listeners\.abort\(\)/);
+    expect(source, "it listens from construction").toMatch(/const release = followAnchor\(/);
+    expect(source, "and is released by destroy()").toMatch(/destroy: release/);
   });
 
   it("a destroy() before any resize still releases both listeners", async () => {

@@ -30,7 +30,7 @@ describe("followAnchor", () => {
   it("ignores the surface's own scrolling", async () => {
     const place = vi.fn();
     const list = scroller.appendChild(document.createElement("ul"));
-    release = followAnchor(place, () => scroller);
+    release = followAnchor(place, { getOwnEl: () => scroller });
     list.dispatchEvent(new Event("scroll"));
     await nextFrame();
     expect(place).not.toHaveBeenCalled();
@@ -47,5 +47,59 @@ describe("followAnchor", () => {
     window.dispatchEvent(new Event("resize"));
     await nextFrame();
     expect(place).not.toHaveBeenCalled();
+  });
+
+  it("reads the size alone when asked to ignore scrolling", async () => {
+    const place = vi.fn();
+    release = followAnchor(place, { scroll: false });
+    document.dispatchEvent(new Event("scroll"));
+    await nextFrame();
+    expect(place).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event("resize"));
+    await nextFrame();
+    expect(place).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the visual viewport", () => {
+    const original = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    const setViewport = (value: unknown) =>
+      Object.defineProperty(window, "visualViewport", { value, configurable: true });
+    afterEach(() => {
+      if (original) Object.defineProperty(window, "visualViewport", original);
+      else Reflect.deleteProperty(window, "visualViewport");
+    });
+
+    it.each(["resize", "scroll"])("follows its %s", async (type) => {
+      const viewport = new EventTarget();
+      setViewport(viewport);
+      const place = vi.fn();
+      release = followAnchor(place);
+      viewport.dispatchEvent(new Event(type));
+      await nextFrame();
+      expect(place).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets go of the object it listened to, though the browser has replaced it since", async () => {
+      const first = new EventTarget();
+      const second = new EventTarget();
+      setViewport(first);
+      const place = vi.fn();
+      release = followAnchor(place);
+      setViewport(second);
+      release();
+      for (const viewport of [first, second]) {
+        viewport.dispatchEvent(new Event("resize"));
+        viewport.dispatchEvent(new Event("scroll"));
+      }
+      await nextFrame();
+      expect(place).not.toHaveBeenCalled();
+    });
+
+    it("works without one, and can be released twice", () => {
+      setViewport(undefined);
+      release = followAnchor(() => {});
+      release();
+      expect(release).not.toThrow();
+    });
   });
 });

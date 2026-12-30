@@ -456,13 +456,9 @@ signal the options are written once.
 where the listener needs the capture PHASE, and it does not merge with the
 signal.
 
-**The visual-viewport half is captured once and released through the helper
-that owns the capture.** `listenOnVisualViewport` closes over the object it
-registered on, so re-reading `window.visualViewport` at teardown cannot target
-a different object and silently miss the removals.
-
-**The teardown order matters in one place only:** the coalescer's latch has to
-be set before anything can schedule a frame, and `abort()` is synchronous.
+**Following the page is `followAnchor`** (`state/follow-anchor.ts`): scroll, resize and the visual
+viewport, once a frame. The bundle, the code language menu, the Markdown offer and, for the size
+alone, `createViewportWatch` all use it, and it releases its own listeners and frame.
 
 The keydown bindings themselves — the ContextMenu key, Ctrl+K, Alt+Shift+T,
 Escape and Ctrl+F, and the modifier policy they share — are described in
@@ -510,7 +506,7 @@ panel's: Escape refocuses its trigger and Tab dismisses WITHOUT refocusing,
 because the trigger is a button inside the ProseMirror document.
 
 It stays on its trigger through `state/follow-anchor.ts`, which re-places a surface once a frame
-while the page scrolls or resizes. The Markdown offer uses the same helper.
+while the page scrolls or resizes.
 
 It therefore registers no panel hooks, never appears in `panel.openMenu`, and is
 never closed by the panel's close path. The rest of the code-block subsystem —

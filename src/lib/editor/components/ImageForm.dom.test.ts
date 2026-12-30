@@ -1,18 +1,18 @@
-/**
- */
 import { describe, expect, it, vi } from "vitest";
 import { mount, tick, unmount } from "svelte";
+import { createImageAltFormState } from "../state/image-alt-form.svelte";
 import ImageForm from "./ImageForm.svelte";
 
 function setup(result: boolean | undefined = true, active = true) {
   const updateAttributes = vi.fn(() => result ?? true);
   const onclose = vi.fn();
   const editor = { isActive: vi.fn(() => active), commands: { updateAttributes } } as never;
+  const imageAlt = createImageAltFormState({ getReadonly: () => false });
+  imageAlt.alt = "Before";
   const instance = mount(ImageForm, {
     target: document.body,
     props: {
-      alt: "Before",
-      input: null,
+      imageAlt,
       withEditor: ((fn: (value: unknown) => unknown) => fn(editor)) as never,
       onclose,
     },

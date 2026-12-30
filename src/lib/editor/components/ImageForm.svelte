@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button } from '@ja/ui';
 	import type { WithEditor } from '../actions';
+	import type { BubbleState } from '../state/bubble.svelte';
 	import { Check } from '@lucide/svelte';
 	import { BUTTON_PROPS, PROSE_INPUT_ATTRS } from '../constants';
 	import { clampImageAlt, MAX_ALT_LENGTH } from '../image-alt';
@@ -11,13 +12,12 @@
 	const controls = names.imageFormControls;
 
 	let {
-		alt = $bindable(''),
-		input = $bindable<HTMLInputElement | null>(null),
+		imageAlt,
 		withEditor,
 		onclose
 	}: {
-		alt: string;
-		input: HTMLInputElement | null;
+		/** Owns the draft and the field, as `LinkForm`'s store does. */
+		imageAlt: BubbleState['imageAlt'];
 		withEditor: WithEditor;
 		onclose: () => void;
 	} = $props();
@@ -28,7 +28,7 @@
 	const errorId = `ed-image-alt-${uid}-err`;
 	/** A hint and never a gate: an un-alt'd image is invisible to a screen reader, but an empty alt
 	 * is also how a DECORATIVE one is marked. */
-	const altIsEmpty = $derived(alt.trim().length === 0);
+	const altIsEmpty = $derived(imageAlt.alt.trim().length === 0);
 	const hintId = `ed-image-alt-${uid}-hint`;
 	// Joined, because an element carries the attribute once and a second would replace the first.
 	const describedBy = $derived(
@@ -43,7 +43,7 @@
 				if (!editor.isActive('image')) return false;
 				return editor.commands.updateAttributes('image', {
 					// The clamp every insert path uses; `maxlength` only stops the typing earlier.
-					alt: clampImageAlt(alt)
+					alt: clampImageAlt(imageAlt.alt)
 				});
 			},
 			{ mutating: true }
@@ -51,7 +51,7 @@
 		if (result === false) {
 			// Closing on a write that did not land would lose the draft silently.
 			error = messages.altSaveFailed;
-			input?.focus();
+			imageAlt.input?.focus();
 			return;
 		}
 		onclose();
@@ -70,15 +70,15 @@
 		<TextField
 			id={inputId}
 			label={controls.altLabel}
-			bind:input
-			value={alt}
+			bind:input={imageAlt.input}
+			value={imageAlt.alt}
 			placeholder={controls.altPlaceholder}
 			attrs={PROSE_INPUT_ATTRS}
 			maxlength={MAX_ALT_LENGTH}
 			invalid={!!error}
 			{describedBy}
 			oninput={(value) => {
-				alt = value;
+				imageAlt.alt = value;
 				error = null;
 			}}
 		/>

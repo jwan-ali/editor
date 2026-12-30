@@ -119,8 +119,7 @@ on screen to show for it. Ask what hides it before passing `false`.
 `polite` with `aria-atomic="true"` implied, and both of those are what this component already
 sets, so the explicit attributes say what a reader — and a screen reader's announcement cadence —
 actually depends on. A caller that needs `role="alert"` for an assertive interruption wants a
-DIFFERENT component, and `Editor.svelte`'s load-failure announcement is its own always-mounted
-`ed-sr-only` span rather than a `<LiveRegion>`.
+DIFFERENT component: `StatusAnnouncer`, below.
 
 The popup's own rules — the catalog, the filter, the keyboard contract and the unavailable
 row — are in [editor-slash-commands.md](editor-slash-commands.md).
@@ -128,9 +127,8 @@ row — are in [editor-slash-commands.md](editor-slash-commands.md).
 ### The inventory: several regions, one per channel, and the limit that comes with it
 
 One edit-mode editor mounts SIX always-mounted regions in `Editor.svelte` — four
-`<LiveRegion>`s (the panel family, the bubble, the table band, the Markdown paste offer) plus the loading
-`role="status"` and the load-failure `role="alert"` — and `ImageStatusRow` adds its own
-`role="status"`/`role="alert"` pair. That count is deliberate: each channel's sentence is
+`<LiveRegion>`s (the panel family, the bubble, the table band, the Markdown paste offer) plus
+`LoadStatus`'s `StatusAnnouncer` — and `ImageStatusRow` adds a second one. That count is deliberate: each channel's sentence is
 ticketed by its own `createLiveMessage()`, so one surface's announcement cannot retire
 another's, which a single merged region could (the newest write blanks the region for a
 task and the older sentence never speaks).
@@ -257,23 +255,20 @@ placement rather than semantics:
   available there — not on open. Both directions are fenced: `MenuPanel.svelte.dom.test.ts` asserts
   the text is exposed and that the swap still announces from the region.
 
-- **`ImageStatusRow`'s announcements are hand-written `role="status"` / `role="alert"`
-  spans**, not a `<LiveRegion>`, and that is a distinction rather than an inconsistency: a
-  semantic ROLE is what a screen reader keys its announcement cadence off, so the two
-  spellings are not interchangeable and `a11y.dom.test.ts` pins them apart.
+- **A status row speaks through `components/StatusAnnouncer.svelte`**, a `role="status"` and a
+  `role="alert"` side by side, used by the upload's row and by `LoadStatus`. The two spellings are not
+  interchangeable with a `<LiveRegion>`: a semantic ROLE is what a screen reader keys its cadence
+  off.
 
-  **They are always mounted, ONE PER URGENCY, outside the `{#if message}` that
-  gates the visible row.** That placement is the whole fix: the row mounts with its message,
-  and while `role="alert"` insertion is generally still announced, the success arm's
-  `role="status"` commonly is not — so "Image inserted." and the batch summaries were the
-  messages most likely never spoken. Two regions rather than one keyed on the kind, because a
-  keyed region re-mounts WITH its message when the kind flips; here the wrong-urgency region
-  is simply empty, so `role` never mutates in place and the visible text carries no role at
-  all (nothing is announced twice). The split is by URGENCY, not by "not success": only the
-  store's `error` kind reaches `role="alert"`, while `success` and `notice` — the cancel row —
-  share the polite region, because a notice is something the user asked for and must not
-  interrupt. `ImageStatusRow.dom.test.ts` pins the regions existing before any message and pins
-  the notice arm, and `a11y.dom.test.ts` pins that they sit above the gate.
+  **It is always mounted, outside the `{#if}` of the visible row.** A row mounts with its message, and
+  an inserted `role="status"` commonly announces nothing. Two regions rather than one keyed on the
+  kind, because a keyed region mounts again WITH its message when the kind flips; here the other
+  one is empty. The visible text carries no role, so nothing is announced twice.
+
+  The split is by URGENCY: only an error reaches `role="alert"`. A success and a cancelled upload are
+  polite, because a cancel is something the user asked for. `ImageStatusRow.dom.test.ts` pins the
+  regions existing before any message, and `a11y.dom.test.ts` that both rows mount theirs
+  unconditionally.
 
 - **A GESTURE that carries its meaning in paint gets a sentence.** The table band's drag is the
   case: `is-drop` and `is-dragging` are classes on a div and a button, so a screen-reader user
@@ -284,9 +279,6 @@ placement rather than semantics:
   compare against the previous target rather than as a timer. The keyboard path does not depend
   on it — the four `moveRow*`/`moveColumn*` band actions are the accessible route — so this is the
   gesture's channel, not its substitute.
-
-`Editor.svelte`'s load-status `role="status"` row and its always-mounted load-failure
-`role="alert"` span are likewise deliberately NOT `<LiveRegion>`.
 
 ### Keep selection state out of an `aria-atomic` region
 

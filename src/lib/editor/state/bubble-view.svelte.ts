@@ -1,12 +1,9 @@
-// What the selection/link/image bubble shows, where, and what a press on it does.
+// What the selection, link and image bubble shows, where, and what a press on it does. The store
+// (`bubble.svelte.ts`) owns what it is open on.
 //
-// `context-menu.svelte.ts` owns the TARGET and the forms; this turns them into what
-// `ContextBubble.svelte` renders: which surface, its rows, its clamped position and the copy
-// flash. One per mounted bubble, created at component init because it registers effects.
-//
-// `contextMenu` is a `$state.raw` the caret replaces per transaction, so everything here reads it
-// through a derived returning a PRIMITIVE, which is what stops a keystroke from resolving the
-// rows again. See docs/details/editor-bubbles.md §The bubble's view state.
+// `bubble.current` is replaced on every caret move, so what is read here goes through a derived that
+// returns a primitive: that is what keeps a keystroke from resolving the rows again.
+// See docs/details/editor-bubbles.md §The bubble's view state.
 
 import type { Editor } from "@tiptap/core";
 import { untrack } from "svelte";
@@ -18,16 +15,15 @@ import type { LabelsContext } from "../labels-context";
 import { composedActiveElement, isDetached } from "../menu-dom";
 import { isNodeActive } from "../node-active";
 import { makeEditorSeam } from "../panel-focus";
-import { BUBBLE_GAP_PX, clampBubbleY, clampCenter } from "../placement";
+import { BUBBLE_GAP_PX, clampBubbleY } from "../placement";
 import { BUBBLE_CARD_ROVE_SELECTOR, bubbleFocusLatchPair } from "../roving";
 import { runSignal } from "../run-signal";
 import { sameTarget } from "./bubble-geometry";
+import { createBubbleSize } from "./bubble-size.svelte";
 import type { BubbleState } from "./bubble.svelte";
 import { createCopyFlash } from "./copy-flash.svelte";
 import { fireAndForget } from "./defer";
-import { followSize } from "./follow-size";
 import { track } from "./track";
-import { createViewportWatch } from "./viewport-watch.svelte";
 
 /** One action as a surface renders it: the action row and the link card read the same rows. */
 export type BubbleRow = {
@@ -59,8 +55,6 @@ export type BubbleViewProps = {
   menus?: ActiveMenus;
 };
 
-const UNMEASURED = { width: 0, height: 0 };
-
 export function createBubbleView(options: {
   /** The component's props, read at each use so that a changed prop is seen. */
   getProps: () => BubbleViewProps;
@@ -72,7 +66,6 @@ export function createBubbleView(options: {
   const { bubble } = getProps();
   const { activeEditor, focusDocument } = makeEditorSeam(() => getProps().editor ?? null);
 
-  const viewport = createViewportWatch();
   // The payload is the anchor's identity, so a late timer cannot confirm another link's copy.
   const copyFlash = createCopyFlash<{ el: HTMLElement | null; extra: string }>();
 
@@ -129,31 +122,21 @@ export function createBubbleView(options: {
 
   // --- Placement ---------------------------------------------------------------------------------
 
-  let size = $state.raw(UNMEASURED);
-  /** Everything the measured size depends on. Ids AND labels: a `menus` swap can keep the ids and
-   * change the wording. An icon cannot change it, because every glyph is the same square. */
-  const contentKey = $derived(
-    JSON.stringify([surface.kind, ...rowActions.map((action) => [action.id, actionName(action)])]),
-  );
-  $effect(() => {
-    if (!hasMenu) {
-      size = UNMEASURED;
-      return;
-    }
-    track(contentKey);
-    const el = bubble.el;
-    if (!el) return;
-    return followSize(el, (next) => (size = next));
+  const size = createBubbleSize({
+    getEl: () => bubble.el,
+    isOpen: () => hasMenu,
+    // Ids AND labels: a `menus` swap can keep the ids and change the wording. An icon cannot change
+    // the size, because every glyph is the same square.
+    contentKey: () =>
+      JSON.stringify([
+        surface.kind,
+        ...rowActions.map((action) => [action.id, actionName(action)]),
+      ]),
   });
-
   const below = $derived(bubble.current?.below ?? false);
-  // Both halves fall back to the raw anchor while unmeasured (`clampBubbleY` does so itself).
-  const left = $derived.by(() => {
-    const x = bubble.current?.x ?? 0;
-    return size.width > 0 ? clampCenter(x, size.width, viewport.width) : x;
-  });
+  const left = $derived(size.centre(bubble.current?.x ?? 0));
   const top = $derived(
-    clampBubbleY(bubble.current?.y ?? 0, below, size.height, viewport.height, BUBBLE_GAP_PX),
+    clampBubbleY(bubble.current?.y ?? 0, below, size.height, size.viewportHeight, BUBBLE_GAP_PX),
   );
 
   // --- Rows --------------------------------------------------------------------------------------
@@ -288,7 +271,7 @@ export function createBubbleView(options: {
     },
     destroy() {
       copyFlash.destroy();
-      viewport.destroy();
+      size.destroy();
     },
   };
 }

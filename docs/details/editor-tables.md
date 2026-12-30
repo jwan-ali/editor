@@ -19,7 +19,7 @@ reorder gesture is its own store, `state/band-drag.svelte.ts` (see
 | `src/lib/editor/components/TableCellHandle.svelte` | That handle's view: the button and its one-button bubble                                                                                               |
 | `src/lib/editor/state/band-drag.svelte.ts`         | The reorder gesture: arm, threshold, drop band, commit, the click that follows, the keyboard move                                                      |
 | `src/lib/editor/state/table-surface.svelte.ts`     | What both surfaces share: the props, the editor and focus seam, the bubble, the event gates, the editor subscription, the outcome report, the teardown |
-| `src/lib/editor/state/table-bubble.svelte.ts`      | The bubble both surfaces open: rect, measured size and flip, `aria-controls`, focus latch, document Escape, close-time refocus                         |
+| `src/lib/editor/state/table-bubble.svelte.ts`      | The bubble both surfaces open: rect, flip, `aria-controls`, focus latch, document Escape, close-time refocus                                           |
 | `src/lib/editor/components/TableBubble.svelte`     | That bubble's view: `BubbleShell` wired to the controller, and the buttons, shared by both surfaces                                                    |
 | `src/lib/editor/components/TableGrid.svelte`       | The size picker's view: the 10×10 grid, the typed size form, the two cursors, the pointer-only announcement                                            |
 | `src/lib/editor/state/table-grid.svelte.ts`        | The size picker's state: the cursor, the keydown arms, the insert, the teardown latch                                                                  |
@@ -62,11 +62,14 @@ and hover cell. The components only render.
 
 **`bubbleButtons` is passed in, not derived there.** A `$derived` that reads state it does not
 own does not belong in another module, and the button set derives from `openHandle`. The
-controller takes it as `contentKey`, through the surface, read inside its measure effect, so a host swapping
-`menus.table.edit` re-measures; the effect also wraps the measure in `observeSize`, because a
-label or icon swap resizes the pill without changing its ids. `TableHandles.dom.test.ts` holds
-the chain as a shape fence: the store supplies the key, the surface passes it on, and the controller
-reads it.
+controller takes it as `contentKey`, through the surface, so a host swapping `menus.table.edit`
+measures the bubble again. `TableHandles.dom.test.ts` holds the chain as a shape fence.
+
+The size itself is `createBubbleSize` (`state/bubble-size.svelte.ts`), which the text bubble uses too:
+it follows the element's size once a frame while the bubble is open, since a label can resize the pill
+without changing its ids, and keeps the bubble's centre far enough from both edges of the screen.
+What stays with each bubble is its vertical rule: a table bubble flips to the other side of its
+trigger, and the text bubble is clamped.
 
 `close()` is not free when already closed (it cancels the focus frame and releases the
 trigger), so the per-keystroke and per-scroll callers keep their `isOpen` guard.
@@ -577,18 +580,8 @@ button has no children, so no descendant event can reach it; the tests dispatch 
 follows the same rule for the same reason: `TableGrid` clears it from `onfocusoutcapture`, not from
 `blur`, so the guard that keeps an intra-grid move from dropping the tab stop also works in WebKit.
 
-**The band bubble re-measures when the button SET changes, not only when it opens.** The
-measure effect's dependencies were the open handle, the rect and the bubble element, and none
-of those move when a host swaps `menus.table.edit` — `menus` is a live swappable prop and
-`bubbleButtons` is a `$derived` over it. So the measured width kept the old value
-(`clampCenter` then clamped a pill the bubble no longer had) and the measured flip kept a
-decision made for the old height. The effect (now in `createTableBubble`, see
-[the shared bubble](#the-shared-bubble)) reads the `contentKey` the surface passes —
-`bubbleButtons` — and wraps the measure in `observeSize`; `ContextBubble` solves the same
-problem with `observeSize` + a `contentKey`, and the observer is there because a label or icon
-swap can change the pill's size without changing its ids, which no dependency list can see.
-The anchor is read at CALL time inside the observer callback, because the observer outlives the
-frame that armed it.
+**The band bubble measures again when the button SET changes, not only when it opens**, through its
+[`contentKey`](#the-shared-bubble).
 
 `deleteTable` focuses the handle's table first, so multi-table pages delete the right one.
 

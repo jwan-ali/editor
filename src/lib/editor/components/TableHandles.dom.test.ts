@@ -1769,31 +1769,19 @@ describe("TableHandles.svelte", () => {
     });
 
     it("the measure effect re-runs when the button SET changes, not only on open", () => {
-      // The defect: the effect's dependencies were `{openHandle, openRect,
-      // bubbleEl}`, and none of those move when `menus` — a live swappable
-      // prop (`types.ts`) — resolves to a different button set through the
-      // `bubbleButtons` `$derived`. So `bubbleWidth` kept the OLD width
-      // (`clampCenter` then clamps a pill the bubble no longer has) and
-      // `measuredBelow` kept a flip decision made for the old height.
-      // `ContextBubble` already solves this with `observeSize` + `contentKey`.
+      // A swapped `menus` changes the pill's size and moves nothing else the effect reads.
       //
-      // **A shape fence, deliberately.** The behavioural version needs a
-      // `$state`-backed `menus` in the harness, and a plain accessor prop is
-      // not reactive in the way a host's computed config is — so a test written
-      // that way would fence the stub rather than the component, which is the
-      // trap `audit-lessons §16` names. The construct here is readable from the
-      // source and is what the rule is actually about; the mutation that breaks
-      // it is deleting the `contentKey` read or the `observeSize` wrapper.
-      //
-      // The effect lives in the shared controller, so the fence follows the key
-      // all the way: the band store hands over the button set, the shared
-      // surface passes it on, and the controller reads it inside its effect.
+      // **A shape fence, deliberately.** A plain accessor prop is not reactive the way a host's
+      // computed config is, so a behavioural test here would fence the stub. It follows the key
+      // all the way: the band store hands over the button set, the shared surface passes it on, and
+      // `createBubbleSize` reads it inside its effect.
       const readCode = (...segments: string[]) =>
         blankSourceComments(readSource(resolve(import.meta.dirname, ...segments)));
       const controller = readCode("..", "state", "table-bubble.svelte.ts");
-      expect(controller).toMatch(/track\(opts\.contentKey\?\.\(\)\);/);
-      expect(controller).toMatch(/observeSize\(node, \(\) => \{/);
-      expect(controller).toMatch(/if \(rect\) measure\(node, rect\)/);
+      expect(controller).toMatch(/contentKey: \(\) => opts\.contentKey\?\.\(\)/);
+      const size = readCode("..", "state", "bubble-size.svelte.ts");
+      expect(size).toMatch(/contentKey = \$derived\(opts\.contentKey\(\)\)/);
+      expect(size).toMatch(/track\(contentKey\);[\s\S]*?followSize\(el,/);
       expect(readCode("..", "state", "table-surface.svelte.ts")).toMatch(
         /createTableBubble\(\{[^}]*\bcontentKey\b[^}]*\}\)/,
       );

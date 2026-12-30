@@ -407,71 +407,15 @@ contradicted it. The gate now excludes the overlay through the same seam
 `components/TableHandles.dom.test.ts` mounts the two as siblings so the topology under test
 is the shipped one.
 
-### `listenOnVisualViewport(handler, events)` (`menu-dom.ts`)
+### The visual viewport
 
-Three sites (`doc-listeners.ts`, `state/viewport-watch.svelte.ts` and `state/follow-anchor.ts`) attach a
-`visualViewport` listener pair, and the discipline that makes the
-pair safe is that add and remove must hit the SAME object. Mobile engines **replace**
-the `VisualViewport` when the on-screen keyboard opens or the URL bar collapses, so a
-teardown that re-reads `window.visualViewport` targets a different object and leaks
-both listeners plus every handler they hold: a retired editor keeps repositioning
-panels on every scroll, a retired code-block language menu keeps two live `scroll`
-listeners per open→close cycle.
-`captureVisualViewport()` was the first answer and all three sites kept hand-writing
-the add and the remove as separate statements — which is exactly what lets them drift.
-The helper is `listenOnVisualViewport`, which closes over the captured object and
-returns an idempotent release, so the leak is **inexpressible to reintroduce**. Its
-event set stays a parameter (a real UX decision; today every site takes the
-`['resize', 'scroll']` default) and its third parameter is the `AbortSignal` all three
-sites pass, which joins the pair to a controller. The `window.resize` bridge stays each
-surface's own listener, because the window is not the object that gets replaced. The
-handler is typed `EventListener` rather than `() => void` so a site can share ONE
-handler between this and a plain `window` listener that reads the event.
+Mobile engines **replace** `window.visualViewport` when the on-screen keyboard opens or the URL bar
+collapses, so a teardown that reads it again removes from a different object and leaks its handlers.
+`followAnchor` (`state/follow-anchor.ts`) is the one place that listens to it, and adds with an
+`AbortSignal`, which stays with the object it was given to. `menu-dom.dom.test.ts` fences the one place.
 
-**The capture is MODULE-PRIVATE, and that is a fence decision rather than a tidiness
-one.** Exporting it told callers to "add conditionally and remove from the same
-captured value" — an instruction `listenOnVisualViewport` exists to make unnecessary,
-because a caller who follows it hand-writes the add and the remove as separate
-statements and the second is the half that leaks. `menu-dom.dom.test.ts` bans the call
-outside the file BY NAME (the name is what a re-introducing edit writes) and proves
-the export is not there.
-
-**`null` is a real answer, not a failure.** `captureVisualViewport()` answers `null` when
-there is no `window` (SSR) or no `visualViewport` at all, and the helper turns that into a
-no-op release rather than a fault: there is nothing to listen on, so there is nothing to
-release, and a teardown path needs no guard of its own.
-
-**No count is written beside the capture.** A stale count beside a "these are all of
-them" claim is worse than no count: it goes stale the moment a site moves, and it
-then reads as the authority while the doc disagrees. The count lives here and the
-code names the CONTRACT rather than the census.
-
-`placement.ts` is the one file outside the `captureVisualViewport` seam still reading
-`window.visualViewport` directly, and deliberately — `getViewport()` takes a FRESH
-reading per call by design (a stale width would clamp a surface against a viewport that
-no longer exists) and attaches no listener. `menu-dom.dom.test.ts` fences every other module
-in `src/lib/editor` out by walking the tree (it exempts `menu-dom.ts` and
-`placement.ts` by name), and fences BOTH spellings: `captureVisualViewport` as well as
-the raw property, since re-introducing the capture and then writing a bespoke add/remove
-around it is the same leak wearing the seam's name.
-
-## Every focus read has a home
-
-`asElement` / `asNode` (`menu-dom.ts`) are the realm-safe node accessors:
-`instanceof` compares against one realm's constructor, so a node from an `<iframe>`
-fails it while being an ordinary node — which made `eventInsideContainer` answer
-**false for a move genuinely inside the container** and `bubbleFocusLatch` clear on
-every `focusout`, both silently. `asTableCell` already carried a `nodeName` fallback;
-these are the rest of that, one home.
-
-`isDetached(el)` is "one home for the check", and it is load-bearing rather than
-tidiness: it tolerates a missing `isConnected` (a test double, a partial host polyfill)
-and a bare `!el.isConnected` does not — on such a double the bare form answers `true`
-and the guarded form `false`, which is an attached node treated as detached. One
-exception, and it is a POLARITY exception: `panel-focus.ts` asks "is this CONNECTED"
-(a positive test, to decide that focus is parked somewhere real and must be left
-alone), where `isDetached` would be a double negative on a path that reads as a
-decision about the user's focus.
+`placement.ts` reads the property too, on purpose: `getViewport()` takes a FRESH reading on every
+call and attaches nothing.
 
 ### `clickTransientAnchor`
 
@@ -523,7 +467,7 @@ has exactly one home.
 ### `observeSize`
 
 `observeSize` binds a `ResizeObserver`'s guard to its own release, the same
-argument as `listenOnVisualViewport`: **guard and release are the PAIR**, because
+argument as for the visual viewport: **guard and release are the PAIR**, because
 an observer outliving the binding it was made for measures a node nothing reads.
 A `ResizeObserver` fires on a detached node too, and an `$effect` cleanup can run
 after a re-init has already bound a new observer, so the two halves have to travel

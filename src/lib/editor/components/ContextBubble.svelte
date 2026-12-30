@@ -102,8 +102,7 @@
 				<div class="ed-bubble-form" role="group" aria-label={surface.groupLabel}>
 					{#if surface.kind === 'image'}
 						<ImageForm
-							bind:alt={bubble.imageAlt.alt}
-							bind:input={bubble.imageAlt.input}
+							imageAlt={bubble.imageAlt}
 							{withEditor}
 							onclose={view.closeImageForm}
 						/>

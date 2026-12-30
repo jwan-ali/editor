@@ -466,14 +466,7 @@ export function isDetached(el: { isConnected?: boolean } | null | undefined): bo
 /**
  * Watch `el`'s size, and hand back the release. The one ResizeObserver idiom.
  *
- * **Guard and release are the PAIR:** an observer outliving the binding it was
- * made for measures a node nothing reads, and in `ContextBubble`'s case cancels
- * a coalescer that belongs to the newer effect run. So they are INEXPRESSIBLE to
- * get wrong separately — a caller passes the element and gets one function back,
- * and there is no way to construct an observer here and tear it down somewhere
- * else. That is the same argument as `listenOnVisualViewport` below, which
- * closed the same leak for listeners: the capture is only load-bearing if the
- * release is bound to it.
+ * Guard and release are one: an observer that outlives its binding measures a node nothing reads.
  *
  * `observe` returns a no-op when `ResizeObserver` is absent rather than
  * throwing, so a caller in an environment without one (jsdom, an old webview)
@@ -556,80 +549,6 @@ export function focusedChain(editor: Editor, scrollIntoView = true): ReturnType<
 export function focusedChainIfFocused(editor: Editor): ReturnType<Editor["chain"]> {
   if (editor.isFocused === false) return editor.chain();
   return focusedChain(editor);
-}
-
-/**
- * `window.visualViewport`, read ONCE, for a listener pair that must add and
- * remove on the SAME object.
- *
- * Mobile browsers REPLACE the `VisualViewport` when the keyboard opens or the
- * URL bar collapses, so re-reading it at teardown targets a different object
- * and leaks it along with every handler it holds. What is shared is the
- * CAPTURE, and that is the half that leaks.
- *
- * `null` is a real answer, not a failure: no `window` (SSR), or no `visualViewport`.
- *
- * MODULE-PRIVATE — a fence decision, not tidiness. See
- * docs/details/editor-focus.md §`listenOnVisualViewport(handler, events)`.
- */
-function captureVisualViewport(): VisualViewport | null {
-  if (typeof window === "undefined") return null;
-  return window.visualViewport ?? null;
-}
-
-/**
- * Attach `handler` to the visual viewport and hand back the release.
- *
- * {@link captureVisualViewport}'s capture, paired with its own removal.
- * **A capture without its pairing is half a fix:** the capture is extractable on
- * its own, and then every call site writes the add and the remove as separate
- * statements — which is the half that actually leaks, because the object it must
- * remove from is the one it captured, and nothing about writing the two halves
- * far apart in the file forces them to agree. This makes the leak
- * inexpressible rather than merely documented: there is no way to add here and
- * remove from a later `window.visualViewport`.
- *
- * `events` is per-surface because that part is a real UX decision — but NO caller
- * narrows it today, so the parameter is currently a seam with no consumer. It is
- * kept because narrowing it is a plausible future edit and because removing it
- * would make that edit a signature change at three sites rather than an
- * argument.
- *
- * Two of the three sites ALSO register a plain `window.resize` bridge, which stays
- * that surface's own listener: this only owns the viewport half, because the window
- * is not replaced on mobile. That is also why the handler is typed `EventListener`
- * rather than `() => void` — those two share ONE handler between this and the
- * window listener, and it reads the event.
- *
- * The returned release is idempotent and safe when there was no viewport, so a
- * teardown path needs no guard of its own. See docs/details/editor-focus.md.
- */
-export function listenOnVisualViewport(
-  handler: EventListener,
-  events: readonly ("resize" | "scroll")[] = ["resize", "scroll"],
-  /** Abort the pair along with everything else on this surface.
-   *
-   * The pair is already safe against the leak this seam exists for — it closes
-   * over the CAPTURED object, so add and remove cannot drift onto two different
-   * `VisualViewport`s. What a bare `release` closure cannot do is join the rest
-   * of a surface's teardown — and a closure the caller has to remember to call
-   * is exactly the failure the hand-mirrored pairs keep making. With a signal,
-   * "and the rest" is one `abort()`.
-   *
-   * The returned release stays, and stays idempotent, because a caller that
-   * releases early (a menu closed by its own Escape, before the surface
-   * unmounts) must not leave the listeners live until teardown. */
-  signal?: AbortSignal,
-): () => void {
-  const viewport = captureVisualViewport();
-  if (!viewport) return () => {};
-  for (const type of events) viewport.addEventListener(type, handler, { signal });
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    for (const type of events) viewport.removeEventListener(type, handler);
-  };
 }
 
 /**
