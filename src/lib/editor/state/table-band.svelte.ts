@@ -187,9 +187,7 @@ export function createTableBand(opts: {
       if (openHandle) closeBubble();
     },
     setPreview,
-    // A closure: `announce` is a prop, and passing it by value would freeze the
-    // one it had at creation.
-    announce: (message) => announce(message),
+    announce,
     alive,
     dropHandles,
     focusDocument,

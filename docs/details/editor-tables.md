@@ -15,7 +15,8 @@ reorder gesture is its own store, `state/band-drag.svelte.ts` (see
 | `src/lib/editor/table-commands.ts`                 | The band commands, `TABLE_BAND`, the band moves, merge and split                                                               |
 | `src/lib/editor/state/table-band.svelte.ts`        | Pointer choreography: the handle set, the preview band, the band's target and its bubble's buttons                             |
 | `src/lib/editor/components/TableHandles.svelte`    | The handle buttons, the preview and the bubble's rows                                                                          |
-| `src/lib/editor/components/TableCellHandle.svelte` | The merge/split handle: its target, its one-button bubble, hover + selection sources (see §Merge and split)                    |
+| `src/lib/editor/state/table-cell-handle.svelte.ts` | The merge/split handle: its target, hover + selection sources, focus latch, dispatch (see §Merge and split)                    |
+| `src/lib/editor/components/TableCellHandle.svelte` | That handle's view: the button and its one-button bubble                                                                       |
 | `src/lib/editor/state/band-drag.svelte.ts`         | The reorder gesture: arm, threshold, drop band, commit, the click that follows, the keyboard move                              |
 | `src/lib/editor/state/table-bubble.svelte.ts`      | The bubble both surfaces open: rect, measured size and flip, `aria-controls`, focus latch, document Escape, close-time refocus |
 | `src/lib/editor/components/TableBubble.svelte`     | That bubble's view: `BubbleShell` wired to the controller, shared by both surfaces                                             |
@@ -35,9 +36,9 @@ against the CSS transform is decided in one place.
 `TableBubble` is the view both surfaces render: it takes the controller, a label, the surface's
 close and its buttons, and holds the `BubbleShell` wiring once.
 
-What stays in each component is whatever names its OWN target: the band's `openHandle`,
-`openTableEl` and preview, the cell handle's target and hover cell. Each component's
-`closeBubble` clears that state first and then calls `bubble.close()`.
+Each surface has a store of its own for whatever names its OWN target: `createTableBand` holds the
+band's `openHandle`, `openTableEl` and preview, and `createTableCellHandle` the cell handle's target
+and hover cell. The components only render.
 
 **`bubbleButtons` is passed in, not derived there.** A `$derived` that reads state it does not
 own does not belong in another module, and the button set derives from `openHandle`. The
