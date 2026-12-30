@@ -81,15 +81,7 @@ export {
   TABLE_GRID_CELLS,
   type TableGridState,
 } from "./state/table-grid.svelte";
-export {
-  createUploadState,
-  type UploadState,
-  // The return type of `uploadAndInsertFiles` / `uploadAndInsert`. A host
-  // calling either needs to name the outcome to type its own handler, and the
-  // three values ('done' | 'refused' | 'abandoned') are a contract, not an
-  // implementation detail.
-  type UploadOutcome,
-} from "./state/upload.svelte";
+export { createUploadState, type UploadState } from "./state/upload.svelte";
 export { DEFAULT_MESSAGES } from "./messages";
 export { createHoverTracker, type HoverTracker } from "./state/hover";
 // The per-frame and per-timer helpers, for a host replacing the shell with its

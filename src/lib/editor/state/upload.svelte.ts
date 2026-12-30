@@ -22,7 +22,7 @@ import {
   type UploadProgress,
   type UploadResult,
 } from "../upload";
-import { createInsertAnchor } from "../insert-anchor";
+import { createInsertAnchor, type InsertAnchor } from "../insert-anchor";
 import {
   abortUploadLock,
   acquireUploadLock,
@@ -36,22 +36,15 @@ import { createLatch, createTimeout, fireAndForget, reportDegradation } from "./
 import { composedActiveElement } from "../menu-dom";
 import type { EditorMessages } from "../messages";
 
-/** What one upload attempt did, as `retryUpload` needs to know it.
- *
- * `done` covers BOTH outcomes that reported something new — a success row
- * and a fresh retryable row — because both replaced `failedFiles` with a
- * value that is not the array the retry captured, so neither may be cleared
- * by the caller. `refused` is the lease saying no: it REPORTS and leaves the
- * retry set untouched. `abandoned` is giving up in silence (destroyed, no
- * editor, empty batch).
- *
- * The question the caller needs answered is 'did this run leave a row
- * standing', NOT 'did every file succeed' — a refusal reports and leaves
- * `failedFiles` pointing at the SAME array, so a caller that reads the
- * outcome as 'finished' clears the row, the message AND the Retry button one
- * microtask after writing them.
- */
-export type UploadOutcome = "done" | "refused" | "abandoned";
+type UploadAttempt = {
+  /** A drop point, in place of the caret. */
+  at?: number;
+  /** How many files came with these and are not images. */
+  skipped?: number;
+  editor?: Editor;
+  /** The picker's lease, handed over. */
+  lease?: AbortController;
+};
 
 export function createUploadState(opts: {
   /** Lazily read: the instance only exists after the tiptap chunk loads. */
@@ -582,7 +575,7 @@ export function createUploadState(opts: {
    * a file is chosen; `false` drops it. */
   async function pickImage(beforeUpload?: () => boolean) {
     // Every sibling async entry point opens with this guard
-    // (`uploadAndInsert`, `uploadAndInsertFiles`, `retryUpload`) and every
+    // (`uploadAndInsert`, `retryUpload`) and every
     // immediate one self-guards. Without it a post-destroy call would
     // `acquireUpload` on a torn-down editor and open a native dialog that
     // `destroy()`'s abort had already missed.
@@ -671,10 +664,7 @@ export function createUploadState(opts: {
     }
     if (file && (beforeUpload?.() ?? true)) {
       setUploadLockPhase(editor, controller, "upload");
-      // Caught here: `Toolbar` takes `pickImage` as `() => void`.
-      await uploadAndInsert(file, editor, controller).catch((error) =>
-        reportDegradation("The image upload failed.", error),
-      );
+      await uploadAndInsert([file], { editor, lease: controller });
     } else {
       releaseUpload(controller, editor);
     }
@@ -693,7 +683,7 @@ export function createUploadState(opts: {
       signal: AbortSignal;
       onProgress: (p: UploadProgress) => void;
     },
-    anchor: ReturnType<typeof createInsertAnchor> | undefined,
+    anchor: InsertAnchor,
   ) {
     return uploadAndInsertImageAt(
       editor,
@@ -703,170 +693,37 @@ export function createUploadState(opts: {
     );
   }
 
-  /** Paste/drop/toolbar shared insert path (spinner + status routing).
-   * Single-flight like the slash palette: a second upload while one is in
-   * flight reports instead of racing the caret with it. */
-  async function uploadAndInsert(
-    file: File,
-    knownEditor?: Editor,
-    existingController?: AbortController,
-    /** A drop point, in place of the caret. */
-    at?: number,
-    /** Files that came with it and are not images. */
-    skipped = 0,
-    onInserted?: () => void,
-  ): Promise<UploadOutcome> {
-    if (!latch.guard()) {
-      // Symmetric with the `!editor` branch below: an abandoned lease must
-      // not keep the per-editor upload lock held or the spinner lit. Safe
-      // after `destroy()` — that already aborted and cleared both
-      // collections, so this is a no-op in the shipped path and the
-      // release the branch would otherwise skip in a rewiring host.
-      if (existingController) releaseUpload(existingController, null);
-      return "abandoned";
-    }
-    const editor = liveEditor(knownEditor ?? opts.getEditor());
-    // No second latch read here: there is no `await` between the
-    // guard above and this check, so nothing could have set it.
-    if (!editor) {
-      if (existingController) releaseUpload(existingController, null);
-      return "abandoned";
-    }
-    const refusal = uploadRefusalFor(file, opts.getMaxBytes?.(), messages);
-    if (refusal) {
-      if (existingController) releaseUpload(existingController, editor);
-      reportRefused(refusal, skipped);
-      return "done";
-    }
-    // A pick hands its lease over with any pending Retry still standing.
-    if (existingController) clearImageStatus();
-    const controller = existingController ?? acquireUpload(editor);
-    if (!controller) return "refused";
-    const signal = controller.signal;
-    // Did the attempt REPORT anything? `uploadAndInsertImageAt` has exactly one
-    // silent failure — the `{ aborted: true }` result — and it returns the
-    // same `false` a reported failure returns, so `ok` alone cannot tell a
-    // retryable row from an unreported one. The store already OWNS the
-    // callback it hands in, so it records the call here rather than growing
-    // the uploader's return type: the pair this guards is "a file is in
-    // `failedFiles` but `imageStatus` is null", which `ImageStatusRow` gates
-    // its whole render on — so `canRetryUpload` would be true in a state the
-    // view cannot show, silently retaining the file with no message and no
-    // Retry.
-    let reported = false;
-    const report = (message: string) => {
-      reported = true;
-      showResult(message, skipped);
+  /** Upload `files` one after another and insert each, under one lease, so that they do not trip the
+   * single-flight guard against each other. Any failure reports once, at the end, with a Retry for
+   * the files that did not land. Resolves to how many did, and does not reject. */
+  async function uploadAndInsert(files: File[], attempt: UploadAttempt = {}): Promise<number> {
+    const { at, skipped = 0, lease } = attempt;
+    const editor = latch.guard() ? liveEditor(attempt.editor ?? opts.getEditor()) : null;
+    const giveUp = () => {
+      if (lease) releaseUpload(lease);
+      return 0;
     };
-    const anchor = at === undefined ? undefined : createInsertAnchor(editor, at);
-    try {
-      const ok = await insertFile(
-        editor,
-        file,
-        { onError: report, signal, onProgress: progressChannel(signal) },
-        anchor,
-      );
-      if (ok) onInserted?.();
-      // `liveEditor(editor)`, not a raw `!editor.isDestroyed`: the await
-      // above can land after teardown, and
-      // this file already speaks the module's liveness vocabulary. Live is
-      // the positive case here — a failure on a still-usable editor is the
-      // user's problem, so it earns a retryable row; a torn-down one has
-      // nowhere to show it.
-      //
-      // The latch is checked ONCE, over the whole block, because the two arms
-      // write DIFFERENT state: the success arm's `failedFiles = []` and the
-      // failure arm's `showImageStatus` are two different writes, so a
-      // per-arm guard would let one of them land on a destroyed store.
-      // Hoisted, the asymmetry is unrepresentable.
-      if (!latch.guard()) return "abandoned";
-      if (!ok && reported && !signal.aborted && liveEditor(editor)) {
-        // No Retry for a file the client gate will refuse every time.
-        failedFiles = retryable([file]);
-        // Retryable row: the fade never runs while a failed set is
-        // pending, and the budget it would have spent starts over.
-        markStatusRetryable();
-      } else if (ok) {
-        failedFiles = [];
-        showResult(messages.imageInserted, skipped, "success");
-      }
-      // The `else` is the silent arm and it is deliberately EMPTY: an
-      // unreported failure has no row to make retryable, so there is nothing
-      // to keep and nothing to show. Recording it would manufacture the
-      // impossible state above; reporting it would double-report a message
-      // `uploadAndInsertImageAt` chose to withhold.
-    } finally {
-      anchor?.release();
-      releaseUpload(controller, editor);
-    }
-    return "done";
-  }
-
-  /** `EditorHandle.insertImage`: the single-file path, answering whether the image landed.
-   * The editor is passed in, because `onready` can call before `getEditor` has one. */
-  async function insertImage(file: File, editor: Editor): Promise<boolean> {
+    if (!editor || files.length === 0) return giveUp();
     if (!opts.canUpload()) {
       refuseUnconfigured();
-      return false;
+      return giveUp();
     }
-    let inserted = false;
-    try {
-      await uploadAndInsert(file, editor, undefined, undefined, 0, () => (inserted = true));
-    } catch (error) {
-      reportDegradation("The image upload failed.", error);
-    }
-    return inserted;
-  }
-
-  /** Multi-image paste/drop batch: uploads sequentially under one lock so
-   * the files in the batch don't trip the single-flight guard against each
-   * other. A concurrent upload from another surface still reports via
-   * UPLOAD_IN_FLIGHT_MESSAGE. All-success announces a summary; any failure
-   * surfaces the first error retryably (inserted images stay inserted) and
-   * Retry re-attempts the whole failed subset, not just the first file. */
-  async function uploadAndInsertFiles(
-    files: File[],
-    at?: number,
-    skipped = 0,
-  ): Promise<UploadOutcome> {
-    if (!latch.guard() || files.length === 0) return "abandoned";
-    if (!opts.canUpload()) {
-      refuseUnconfigured();
-      return "refused";
-    }
-    const editor = liveEditor(opts.getEditor());
-    if (!editor) return "abandoned";
-    if (files.length === 1) return uploadAndInsert(files[0]!, editor, undefined, at, skipped);
     const refusals = files.map((file) => uploadRefusalFor(file, opts.getMaxBytes?.(), messages));
     if (refusals.every((refusal) => refusal !== null)) {
       reportRefused(refusals[0]!, skipped);
-      return "done";
+      return giveUp();
     }
-    const controller = acquireUpload(editor, "upload");
-    if (!controller) return "refused";
-    const signal = controller.signal;
-    // The BATCH's shape, declared after the lease: `acquireUpload` clears it
-    // (through `clearStaleStatus`) because it is the ONE place every
-    // attempt's state starts from.
+    // A pick hands its lease over with any pending Retry still standing.
+    if (lease) clearImageStatus();
+    const controller = lease ?? acquireUpload(editor);
+    if (!controller) return 0;
+    const { signal } = controller;
+    // After the lease, because taking it resets the attempt's state.
     batchTotal = files.length;
-    batchDone = 0;
-    // Declared OUTSIDE the `try`, because the catch arm reports the same
-    // batch and cannot see anything scoped to it. `inserted` is what keeps a
-    // throw on file N from putting files 1..N-1 back in the retry set: they
-    // already ran and are either in the document or in `failed`, so a retry
-    // set built from `files` re-inserts the successes a second time.
     let inserted = 0;
-    const failed: File[] = [];
-    // Index of the file the loop is working on, and the catch's retry-set
-    // start: everything BEFORE it was attempted and is accounted for above.
-    let inFlight = 0;
-    // Collect the first failure message without flashing each file's
-    // error in turn — the batch reports once at the end. `undefined` as
-    // the sentinel (not `null`) so the writer and the `??` below agree
-    // visibly: `firstError ?? IMAGE_INSERT_FAILED_MESSAGE` is the LIVE
-    // path, since `collectError` is the only thing that ever sets it.
     let firstError: string | undefined;
-    const collectError = (message: string) => {
+    const failed: File[] = [];
+    const onError = (message: string) => {
       firstError ??= message;
     };
     const keepForRetry = (left: File[], error: string) => {
@@ -878,116 +735,56 @@ export function createUploadState(opts: {
       markStatusRetryable();
     };
     const anchor = createInsertAnchor(editor, at);
+    const onProgress = progressChannel(signal);
+    // Outside the `try`, for the catch: the files before it have had their turn.
+    let current = 0;
     try {
-      // One channel for the whole BATCH, bound to the batch's signal, so the bar
-      // tracks "this batch" — which is what the row's cancel actually aborts.
-      //
-      // The bar's UNIT is the file count (`batchTotal`/`batchDone`), not the
-      // byte count: a per-file byte channel would write the same field and
-      // behave identically, and each file's transfer opens with `loaded: 0`
-      // — so the byte percentage went 100% → 0% at every file boundary and
-      // the user watched a full bar snap back to empty. A file count cannot
-      // go backwards, and it is the unit the user perceives: "3 of 5".
-      const report = progressChannel(signal);
-      for (inFlight = 0; inFlight < files.length; inFlight++) {
-        const file = files[inFlight]!;
-        if (!latch.guard() || signal.aborted) break;
-        // The CURRENT file's progress, from zero. The previous file's
-        // bytes are still on the field until its first event arrives, and
-        // the row would draw them as this file's.
+      for (; current < files.length; current++) {
+        const file = files[current]!;
+        // The previous file's bytes, until this one's first event.
         progress = null;
-        const ok = await insertFile(
-          editor,
-          file,
-          { onError: collectError, signal, onProgress: report },
-          anchor,
-        );
-        // The file is DONE either way — a failure consumed the same time a
-        // success did, and the batch moves on. Counting only the
-        // successes would leave the bar short of 100% on a batch that
-        // ended in failure, which is the one case where the user is
-        // watching the bar to see what went wrong.
-        if (signal.aborted || !latch.guard()) break;
-        // AFTER the guard: a cancel or teardown that landed during the await
-        // has already reset the batch counters.
-        batchDone++;
+        const ok = await insertFile(editor, file, { onError, signal, onProgress }, anchor);
         if (ok) inserted++;
-        else failed.push(file);
+        // A cancel is not a result: whoever gave the attempt up has reported it and reset the
+        // counters, and none of its files are for a Retry.
+        if (!latch.guard() || signal.aborted) return inserted;
+        batchDone++;
+        // A host's uploader may answer that it aborted. Alone, that file has nothing to report.
+        if (!ok && (firstError !== undefined || files.length > 1)) failed.push(file);
       }
-      if (!latch.guard()) return "abandoned";
-      // A CANCEL IS NOT A RESULT — the same rule the single-file arm states
-      // at `!ok && reported && !signal.aborted` above, and the reason it
-      // needs stating here is the shape of the batch loop: a cancel can land
-      // between two files, so the loop `break`s with `inserted > 0` and an
-      // empty `failed`, and the post-loop decision would fall into the
-      // success arm and overwrite the "Upload cancelled." row
-      // `cancelUpload` has just written with "Inserted N images.". The
-      // loop's own `signal.aborted` checks cannot carry it — they run
-      // BEFORE the post-loop decision.
-      //
-      // `cancelUpload` already reported, so the correct move is to leave its
-      // row alone and add nothing to the retry set: offering "Retry" for
-      // work the user deliberately abandoned is a second question.
-      if (signal.aborted) return "done";
       if (failed.length > 0) {
         keepForRetry(failed, firstError ?? messages.imageInsertFailed);
       } else if (inserted > 0) {
-        // No separate `inserted === files.length` branch:
-        // `imagesInsertedMessage` interpolates the count, so both
-        // cases produce a byte-identical string. Reaching here with
-        // `inserted === 0` and no failures means the loop ran out of
-        // files — every abort/destroy exit returns above.
-        showResult(messages.imagesInserted(inserted), skipped, "success");
+        const done =
+          files.length === 1 ? messages.imageInserted : messages.imagesInserted(inserted);
+        showResult(done, skipped, "success");
       }
     } catch (error) {
-      // The body above is a sequential `await` chain over host code, so a
-      // throw here is a BUG rather than a refused file — but the user must
-      // still get the row Retry lives on, and `fireAndForget` alone would
-      // only warn in DEV.
-      //
-      // The retry set is `failed` plus the file that threw and everything
-      // after it — NOT `files`: the files before `inFlight` already ran, so
-      // retrying the whole batch re-inserts the images that succeeded. The
-      // row reports the same partial count the ordinary failure arm does,
-      // because the user's question after a mid-batch throw is the same one.
-      reportDegradation("The upload batch failed.", error);
+      // A bug rather than a refused file, but the user still gets the row that Retry lives on. Not
+      // for the files that landed, which it would insert again.
+      reportDegradation("The image upload failed.", error);
       if (latch.guard() && !signal.aborted) {
-        keepForRetry([...failed, ...files.slice(inFlight)], messages.imageInsertFailed);
+        keepForRetry([...failed, ...files.slice(current)], messages.imageInsertFailed);
       }
     } finally {
       anchor.release();
       releaseUpload(controller, editor);
     }
-    return "done";
+    return inserted;
+  }
+
+  /** `EditorHandle.insertImage`: whether the image landed. The editor is passed in, because
+   * `onready` can call before `getEditor` has one. */
+  async function insertImage(file: File, editor: Editor): Promise<boolean> {
+    return (await uploadAndInsert([file], { editor })) > 0;
   }
 
   function retryUpload() {
     if (failedFiles.length === 0 || !latch.guard()) return;
     const files = failedFiles;
-    // Nothing is cleared on the arm: `uploadAndInsertFiles` has four ways to
-    // give up (destroyed, no editor, lease refused, empty batch) and the
-    // captured `files` is the last reference to a file the user asked us to
-    // try again. Clearing here instead drops it on the floor with the Retry
-    // button already gone.
-    //
-    // `fireAndForget`, which carries the handler for the same reason
-    // `Editor.svelte` does. The batch contains its own throw and reports it as
-    // a retryable row, so this is the belt for anything thrown OUTSIDE that
-    // `try` (the lease, the editor lookup) — Retry being the one control where
-    // "nothing happened" is the worst possible symptom.
-    //
-    // NOTHING is done with the outcome, and that is the whole point of this
-    // arm: `uploadAndInsertFiles` owns the row from here. `acquireUpload`
-    // cleared the stale one at the START of the attempt, so there is nothing
-    // left for a caller to clear, and clearing on `done` is actively wrong:
-    // `done` covers a success AND a fresh retryable row, and both have already
-    // REPLACED the row a clear would remove.
-    //
-    // (`refused` and `abandoned` need no handling for the same reason: both
-    // either wrote their own explanation or wrote nothing, and neither leaves
-    // `failedFiles` pointing at this capture — the retry set is re-derived
-    // inside the attempt.)
-    fireAndForget(uploadAndInsertFiles(files));
+    // Nothing is cleared here: the attempt can still be refused, and `files` would be the last
+    // reference to what the user asked to try again. The attempt clears the row when it starts.
+    fireAndForget(uploadAndInsert(files));
   }
 
   /** Component teardown: clear the timer and ignore late status writes so
@@ -1076,18 +873,7 @@ export function createUploadState(opts: {
       return imageStatusRow?.kind === "error" && failedFiles.length > 0 && !imageUploading;
     },
     pickImage,
-    /**
-     * The single-file insert path, for a host wiring its own upload trigger
-     * (a drag handle, a paste interception of its own). Both internal callers
-     * — `pickImage` and the `uploadAndInsertFiles` single-file short-circuit
-     * — go through it, so nothing in the repo calls it by name; what a
-     * replacement would otherwise re-derive is the whole single-upload policy
-     * (`UPLOAD_IN_FLIGHT_MESSAGE`), the status routing and the
-     * `knownEditor` / `existingController` threading that keeps the lease
-     * bookkeeping in one place.
-     */
     uploadAndInsert,
-    uploadAndInsertFiles,
     insertImage,
     showImageStatus,
     dismissImageStatus: retireStatusRow,

@@ -13,7 +13,7 @@ import { DEFAULT_MESSAGES } from "../messages";
 // The upload UI state extracted from Editor.svelte: status line + spinner +
 // picker flow. The editor/upload/picker-mount are injected, so this drives
 // the whole lifecycle with stubs — same idiom as the other state tests. See
-// docs/details/editor-upload.md §`state/upload.svelte.ts`.
+// docs/details/editor-upload.md `state/upload.svelte.ts`.
 
 describe("upload state", () => {
   beforeEach(() => {
@@ -119,7 +119,7 @@ describe("upload state", () => {
       getEditor: () => editor,
       doUpload: () => Promise.resolve({ error: "too big" }),
     });
-    await state.uploadAndInsert(new File([new Uint8Array(1)], "a.png", { type: "image/png" }));
+    await state.uploadAndInsert([new File([new Uint8Array(1)], "a.png", { type: "image/png" })]);
     expect(state.canRetryUpload).toBe(true);
 
     state.showImageStatus("Image inserted.", "success");
@@ -162,7 +162,7 @@ describe("upload state", () => {
         }),
     });
     const file = new File([new Uint8Array(1)], "x.png", { type: "image/png" });
-    const done = state.uploadAndInsert(file);
+    const done = state.uploadAndInsert([file]);
     await Promise.resolve();
     expect(state.imageUploading).toBe(true);
     resolveUpload({ error: "too big" });
@@ -202,7 +202,7 @@ describe("upload state", () => {
     expect(state.canCancelUpload).toBe(state.imageUploading);
     // Upload phase: both true.
     const file = new File([new Uint8Array(1)], "picked.png", { type: "image/png" });
-    const done = state.uploadAndInsert(file);
+    const done = state.uploadAndInsert([file]);
     await Promise.resolve();
     await Promise.resolve();
     expect(state.imageUploading).toBe(true);
@@ -230,7 +230,7 @@ describe("upload state", () => {
     // this file contains `pickImageFile('image/*', …)` — a string literal with
     // a slash-star in it — and a naive `/\*…\*/` pairs that `/*` with the
     // first real `*/` fifty lines later, blanking every call site between
-    // them. See docs/details/editor-testing.md §A fence's READER is a fence.
+    // them. See docs/details/editor-testing.md A fence's READER is a fence.
     const src = blankSourceComments(
       readSource(resolve(process.cwd(), "src/lib/editor/state/upload.svelte.ts")),
     );
@@ -238,9 +238,7 @@ describe("upload state", () => {
     // `yield`, or `fireAndForget`. Everything else is dropped on the floor.
     // Declarations are not calls.
     const HANDLED = /(?:await|return|yield|fireAndForget\s*\(\s*)$/;
-    const bare = [
-      ...src.matchAll(/(uploadAndInsert|uploadAndInsertFiles|uploadAndInsertImageAt)\s*\(/g),
-    ]
+    const bare = [...src.matchAll(/(uploadAndInsert|uploadAndInsertImageAt)\s*\(/g)]
       .map((m) => ({
         name: m[1],
         before: src.slice(Math.max(0, m.index - 60), m.index),
@@ -301,7 +299,7 @@ describe("upload state", () => {
 
   it("uploadAndInsert is a no-op without an editor (not yet mounted)", async () => {
     const { state, upload } = makeState();
-    await state.uploadAndInsert(new File([new Uint8Array(1)], "x.png", { type: "image/png" }));
+    await state.uploadAndInsert([new File([new Uint8Array(1)], "x.png", { type: "image/png" })]);
     expect(upload).not.toHaveBeenCalled();
     expect(state.imageUploading).toBe(false);
   });
@@ -355,7 +353,7 @@ describe("upload state", () => {
         >,
     });
     const file = new File([new Uint8Array(1)], "x.png", { type: "image/png" });
-    await state.uploadAndInsert(file);
+    await state.uploadAndInsert([file]);
     expect(state.imageStatus).toBe("too big");
     expect(state.canRetryUpload).toBe(true);
     fail = false;
@@ -376,7 +374,7 @@ describe("upload state", () => {
       doUpload: () => Promise.resolve({ error: "too big" }),
     });
     const file = new File([new Uint8Array(1)], "x.png", { type: "image/png" });
-    await state.uploadAndInsert(file);
+    await state.uploadAndInsert([file]);
     expect(state.imageStatus).toBe("too big");
     // Past the transient fade window the row (and its Retry) survives…
     await vi.advanceTimersByTimeAsync(IMAGE_STATUS_MS + 1000);
@@ -406,7 +404,7 @@ describe("upload state", () => {
         return Promise.resolve({ error: `failure ${attempt}` });
       },
     });
-    await state.uploadAndInsert(new File([new Uint8Array(1)], "a.png", { type: "image/png" }));
+    await state.uploadAndInsert([new File([new Uint8Array(1)], "a.png", { type: "image/png" })]);
     expect(state.imageStatus).toBe("failure 1");
     expect(state.canRetryUpload).toBe(true);
 
@@ -435,7 +433,7 @@ describe("upload state", () => {
       getEditor: () => editor,
       doUpload: () => Promise.resolve(fail ? { error: "too big" } : { url: "/u.png" }),
     });
-    await state.uploadAndInsert(new File([new Uint8Array(1)], "a.png", { type: "image/png" }));
+    await state.uploadAndInsert([new File([new Uint8Array(1)], "a.png", { type: "image/png" })]);
     expect(state.imageStatus).toBe("too big");
     fail = false;
     state.retryUpload();
@@ -460,7 +458,7 @@ describe("upload state", () => {
       getEditor: () => editor,
       doUpload: () => Promise.resolve({ aborted: true as const }),
     });
-    await state.uploadAndInsert(new File([new Uint8Array(1)], "a.png", { type: "image/png" }));
+    await state.uploadAndInsert([new File([new Uint8Array(1)], "a.png", { type: "image/png" })]);
     expect(state.imageStatus, "nothing was reported").toBe(null);
     expect(state.canRetryUpload, "so nothing is retryable").toBe(false);
   });
@@ -519,9 +517,9 @@ describe("upload state", () => {
         getEditor: () => editor,
         doUpload: () => new Promise<{ url: string }>(() => {}),
       });
-      void state.uploadAndInsertFiles([file(), file()]);
+      void state.uploadAndInsert([file(), file()]);
       expect(state.uploadBatch).toEqual({ done: 0, total: 2 });
-      await state.uploadAndInsert(file());
+      await state.uploadAndInsert([file()]);
       expect(state.imageStatus, "the second upload was refused").not.toBe(null);
 
       if (route === "fade") await vi.advanceTimersByTimeAsync(IMAGE_STATUS_MS);
@@ -572,7 +570,7 @@ describe("upload state", () => {
     const files = ["a.png", "b.png"].map(
       (name) => new File([new Uint8Array(1)], name, { type: "image/png" }),
     );
-    await state.uploadAndInsertFiles(files);
+    await state.uploadAndInsert(files);
     await vi.advanceTimersByTimeAsync(0);
     // The cancellation row survives the batch's completion, rather than being
     // replaced by a success message about the subset that finished first.
@@ -601,7 +599,7 @@ describe("upload state", () => {
     const files = ["a.png", "b.png"].map(
       (name) => new File([new Uint8Array(1)], name, { type: "image/png" }),
     );
-    await state.uploadAndInsertFiles(files);
+    await state.uploadAndInsert(files);
     expect(state.canRetryUpload).toBe(true);
     expect(attempts).toEqual(["a.png", "b.png"]);
     failNames = new Set();
@@ -612,8 +610,8 @@ describe("upload state", () => {
 
   it("a refused Retry keeps the row and the file, instead of dropping both", async () => {
     // `retryUpload` must not clear the status (and with it the failed set)
-    // BEFORE the retry is known to be startable: `uploadAndInsertFiles` has
-    // four ways to give up in silence — destroyed, no live editor, lease
+    // BEFORE the retry is known to be startable: `uploadAndInsert` has
+    // ways to give up in silence — destroyed, no live editor, lease
     // refused, empty batch. Only the lease reports anything, and it reports
     // about the lock rather than the retry.
     const editor = {
@@ -624,7 +622,7 @@ describe("upload state", () => {
       getEditor: () => editor,
       doUpload: () => Promise.resolve({ error: "too big" }),
     });
-    await state.uploadAndInsert(new File([new Uint8Array(1)], "a.png", { type: "image/png" }));
+    await state.uploadAndInsert([new File([new Uint8Array(1)], "a.png", { type: "image/png" })]);
     expect(state.canRetryUpload).toBe(true);
 
     // A lease the retry cannot take — the pick phase, which `imageUploading`
@@ -671,7 +669,7 @@ describe("upload state", () => {
       getEditor: () => editor,
       doUpload: () => Promise.resolve({ error: "too big" }),
     });
-    await state.uploadAndInsert(new File([new Uint8Array(1)], "a.png", { type: "image/png" }));
+    await state.uploadAndInsert([new File([new Uint8Array(1)], "a.png", { type: "image/png" })]);
     expect(state.canRetryUpload).toBe(true);
 
     // The other surface reports, and the message is adopted…
@@ -689,7 +687,7 @@ describe("upload state", () => {
     };
     const { state, upload } = makeState({ getEditor: () => editor });
     const controller = acquireUploadLock(editor as never, "pick")!;
-    await state.uploadAndInsert(new File([new Uint8Array(1)], "x.png", { type: "image/png" }));
+    await state.uploadAndInsert([new File([new Uint8Array(1)], "x.png", { type: "image/png" })]);
     expect(upload).not.toHaveBeenCalled();
     expect(state.imageStatus).toContain("picker is already open");
     releaseUploadLock(editor as never, controller);
@@ -749,7 +747,7 @@ describe("upload state", () => {
     // holding one first makes `acquireUpload` refuse — which is a second
     // thing being tested elsewhere.
     const file = new File(["x"], "a.png", { type: "image/png" });
-    const done = state.uploadAndInsert(file);
+    const done = state.uploadAndInsert([file]);
     // Two events have been delivered synchronously by the stub.
     expect(state.uploadPercent).toBe(50);
     expect(state.uploadProgressKnown).toBe(true);
@@ -782,7 +780,7 @@ describe("upload state", () => {
       }) as never,
       getWrapEl: () => null,
     });
-    const done = state.uploadAndInsert(new File(["x"], "a.png", { type: "image/png" }));
+    const done = state.uploadAndInsert([new File(["x"], "a.png", { type: "image/png" })]);
     expect(state.uploadPercent).toBe(null);
     expect(state.uploadProgressKnown).toBe(false);
     // Still cancellable: an upload the user cannot see the size of is exactly
@@ -829,7 +827,7 @@ describe("upload state", () => {
       new File(["a"], "a.png", { type: "image/png" }),
       new File(["b"], "b.png", { type: "image/png" }),
     ];
-    const done = state.uploadAndInsertFiles(files);
+    const done = state.uploadAndInsert(files);
     await Promise.resolve();
     // The bar is KNOWABLE even though the browser reported no total for
     // the bytes: the batch's denominator is a file COUNT.
@@ -858,7 +856,7 @@ describe("upload state", () => {
   it("cancel aborts the lease, keeps the row, and does NOT offer a retry", async () => {
     const { state, gate } = makeProgressState();
     const file = new File(["x"], "a.png", { type: "image/png" });
-    const done = state.uploadAndInsert(file);
+    const done = state.uploadAndInsert([file]);
     expect(state.canCancelUpload).toBe(true);
     state.cancelUpload();
     expect(state.canCancelUpload).toBe(false);
@@ -889,85 +887,83 @@ describe("upload state", () => {
   });
 });
 
-/**
- * `uploadAndInsert`'s post-await writes are ALL under one latch guard.
- *
- * The success arm writes `failedFiles = []`, one line below a `showImageStatus`
- * that guards itself — so a teardown landing across the upload's `await` would put
- * a live `$state` write on a destroyed store.
- *
- * ## Why this is a SHAPE fence, and why that is the POINT
- *
- * The write is not observable: `destroy()` already sets `failedFiles = []`, so the
- * unguarded assignment was a no-op through every public accessor. A behavioural
- * test here would pass against the broken code AND the fixed code — see
- * docs/details/editor-audit-lessons.md §"a rule with no observable consequence
- * needs a fence on its SHAPE".
- *
- * The mutation that must fail this: moving either write back below its own
- * `latch.guard()`.
- */
-describe("uploadAndInsert guards its whole post-await block", () => {
-  function body(): string {
-    const src = readSource(resolve(import.meta.dirname, "upload.svelte.ts"));
-    const start = src.indexOf("async function uploadAndInsert(");
-    expect(start, "the single-file insert path exists").toBeGreaterThan(-1);
-    // Comments stripped first, so prose naming a write cannot satisfy the match.
-    // BOTH comment forms, and the line form is here because this reader
-    // anchors the body by paren-matching the signature: anchoring on the
-    // first `=> {` in the sliced source truncates the extracted body at an
-    // inner arrow's closing brace, and the fence then reports zero guards for
-    // a function that has one. See docs/details/editor-testing.md §A fence's
-    // READER is a fence.
-    const code = src
-      .slice(start)
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
-    // Paren-match the signature to find the body opener for real: the `)` that
-    // closes the parameter list, then the first `{` after it. This is
-    // independent of the return type, of any arrow function in the body, and
-    // of a brace appearing inside a comment.
-    const params = code.indexOf("(");
-    let paren = 0;
-    let close = -1;
-    for (let i = params; i < code.length; i++) {
-      if (code[i] === "(") paren++;
-      else if (code[i] === ")" && --paren === 0) {
-        close = i;
-        break;
-      }
-    }
-    expect(close, "the signature closes").toBeGreaterThan(-1);
-    let depth = 0;
-    for (let i = code.indexOf("{", close); i < code.length; i++) {
-      if (code[i] === "{") depth++;
-      else if (code[i] === "}" && --depth === 0) return code.slice(0, i + 1);
-    }
-    throw new Error("unterminated uploadAndInsert body");
-  }
+describe("one upload flow for one file and for many", () => {
+  const png = (name: string) => new File([new Uint8Array(1)], name, { type: "image/png" });
+  const chain = () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) });
+  const make = (
+    doUpload: (file: File) => Promise<UploadResult>,
+    getMaxBytes?: () => number | undefined,
+  ) =>
+    createUploadState({
+      messages: DEFAULT_MESSAGES,
+      canUpload: () => true,
+      onUploadingChange: () => {},
+      getEditor: () => ({ isDestroyed: false, chain }) as never,
+      doUpload,
+      getMaxBytes,
+      getWrapEl: () => null,
+    });
 
-  it("hoists ONE latch guard above both arms", () => {
-    const b = body();
-    // ONE hoist, not two: a second `latch.guard()` deeper in is the asymmetry
-    // coming back, and it would satisfy a count of two just as happily. The
-    // `return 'abandoned'` spelling is the post-await one — the pre-await guard
-    // at the top of the function is a BLOCK (it also releases a handed-over
-    // controller), so the two cannot be confused.
-    const HOIST = "if (!latch.guard()) return 'abandoned';";
-    expect(b.match(/if \(!latch\.guard\(\)\) return 'abandoned';/g) ?? []).toHaveLength(1);
-    const guard = b.indexOf(HOIST);
-    expect(guard, "the guard exists").toBeGreaterThan(-1);
-    // …and it sits above BOTH writes, which is the whole claim.
-    expect(b.indexOf("failedFiles = retryable([file])"), "the retry write").toBeGreaterThan(guard);
-    expect(b.indexOf("failedFiles = [];"), "the success clear").toBeGreaterThan(guard);
-    expect(b.indexOf("showResult(messages.imageInserted"), "the success status").toBeGreaterThan(
-      guard,
+  it("answers how many landed", async () => {
+    const state = make((file) =>
+      Promise.resolve(file.name === "b.png" ? { error: "too big" } : { url: `/${file.name}` }),
     );
-    // Non-vacuity: the guard must come AFTER the await it protects, or it would
-    // be the pre-await guard that already existed and the post-await writes
-    // would again be uncovered.
-    expect(guard, "the guard is the post-await one").toBeGreaterThan(
-      b.indexOf("await insertFile("),
+    expect(await state.uploadAndInsert([png("a.png"), png("b.png"), png("c.png")])).toBe(2);
+    expect(state.canRetryUpload).toBe(true);
+    state.destroy();
+  });
+
+  it("writes nothing when the editor goes away during the upload", async () => {
+    let finish!: (result: UploadResult) => void;
+    const state = make(() => new Promise((resolve) => (finish = resolve)));
+    const done = state.uploadAndInsert([png("a.png")]);
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    state.destroy();
+    finish({ url: "/a.png" });
+    expect(await done).toBe(0);
+    expect(state.imageStatus).toBe(null);
+    expect(state.canRetryUpload).toBe(false);
+  });
+
+  it("guards every write after the await with one check", () => {
+    // A fence on the source: `destroy()` has already emptied what an unguarded write would touch,
+    // so no accessor can tell the two apart.
+    const src = blankSourceComments(readSource(resolve(import.meta.dirname, "upload.svelte.ts")));
+    const start = src.indexOf("async function uploadAndInsert(");
+    const flow = src.slice(start, src.indexOf("async function insertImage(", start));
+    const afterAwait = flow.slice(flow.indexOf("await insertFile("));
+    const guard = afterAwait.indexOf("if (!latch.guard() || signal.aborted) return inserted;");
+    expect(guard, "the guard follows the await").toBeGreaterThan(-1);
+    for (const write of ["batchDone++", "keepForRetry(failed", "showResult(done"]) {
+      expect(afterAwait.indexOf(write), write).toBeGreaterThan(guard);
+    }
+    expect(afterAwait, "and the fault path").toMatch(
+      /catch \(error\) \{[\s\S]*?if \(latch\.guard\(\) && !signal\.aborted\) \{\s*keepForRetry\(/,
     );
+  });
+
+  it("offers Retry for a single file when the attempt itself faults", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let reads = 0;
+    const state = make(
+      () => Promise.resolve({ url: "/a.png" }),
+      () => {
+        // The first read is the gate before the attempt starts, the second is inside it.
+        if (++reads === 2) throw new Error("host");
+        return undefined;
+      },
+    );
+    expect(await state.uploadAndInsert([png("a.png")])).toBe(0);
+    expect(state.imageUploading, "the lease is given back").toBe(false);
+    expect(state.canRetryUpload).toBe(true);
+    state.destroy();
+  });
+
+  it("stays silent when a host's uploader answers that it aborted one file", async () => {
+    const state = make(() => Promise.resolve({ aborted: true } as UploadResult));
+    expect(await state.uploadAndInsert([png("a.png")])).toBe(0);
+    expect(state.imageStatus).toBe(null);
+    expect(state.canRetryUpload).toBe(false);
+    state.destroy();
   });
 });

@@ -188,8 +188,8 @@ start-of-attempt case, `cancelUpload` for the cancelled one, and both are inside
 tail described above.
 
 **`retryUpload` clears on the ARM, never before the attempt, and that is why the rule is about
-ORDER.** `uploadAndInsertFiles` has four ways to give up in silence — destroyed, no live editor,
-lease refused, empty batch — and only the lease reports anything, about the lock rather than the
+ORDER.** `uploadAndInsert` can give up before it starts: destroyed, no live editor, no files,
+no uploader, lease refused. The last two write a row, which is about themselves rather than the
 retry. The captured array is the last reference to the file, so clearing the row (and the set)
 before the attempt drops it on the floor with the Retry button already gone; the attempt clears
 the stale row itself, at the start, and only a run that wrote a fresh failed set of its own
@@ -247,10 +247,9 @@ requires the row's KIND to be `error`: the kind and the retry set are separate w
 reporting a confirmation over a pending retry would otherwise show a green row beside a Retry
 that re-uploads an older, different file.
 
-`uploadAndInsertFiles` is `try`/`finally` with no `catch`, so every `void` call site attaches one —
-a future `throw` in its body must become a status row, not an unhandled rejection. That is what
-`fireAndForget` (`state/defer.ts`) exists for, and `defer.dom.test.ts` fences the module-wide
-`void promise → .catch(() => {})` rule so a fire-and-forget cannot lose its rejection handler.
+`uploadAndInsert` catches a fault of its own and reports it as a retryable row, so it does not reject.
+A fire-and-forget call still goes through `fireAndForget` (`state/defer.ts`), which
+`defer.dom.test.ts` fences for the whole module.
 
 ## The picker (`pickImageFile`)
 
@@ -495,22 +494,11 @@ made it the one user-facing sentence in the module that a host could not find, o
 localise — and it spliced a second message into the row. Every other user-facing sentence
 is a constant or a builder in `constants.ts`.
 
-**"A cancel is not a result", and the batch path has to hold to it.** The single-file arm states
-it (`!ok && reported && !signal.aborted`), and `cancelUpload` writes `UPLOAD_CANCELLED_MESSAGE`
-for the user. A BATCH can be cancelled BETWEEN two files: the loop `break`s on `signal.aborted`
-with `inserted > 0` and an empty `failed`, and the post-loop decision — which runs after every
-in-loop `aborted` check has already been passed — would fall into the success arm and write
-"Inserted N images." over the cancellation. The user asked to stop and was told their
-half-finished paste succeeded; the files that never ran were not in the retry set, so there was
-nothing to press. The loop's own guards cannot carry this rule — they run before the decision
-that needs it. The batch therefore returns early on `signal.aborted` and leaves `cancelUpload`'s
-row alone, and reaching the success arm with `inserted === 0` and no failures means the loop ran
-out of files: every abort/destroy exit returns above.
-
-The generalisable form: **a loop's in-loop guards do not constrain what happens after the loop.** The
-batch is the second implementation of a rule the single-file path already had, which is the module's
-standing duplication argument — and the reason the fence had to be timed to cancel during the SECOND
-file, since cancelling during the first aborts it before it counts and never reaches the arm.
+**A cancel is not a result.** A cancel can land BETWEEN two files, with some images in and nothing
+failed, which would read as a success and put "Inserted N images." over the cancellation. So the loop
+returns as soon as a file settles on an aborted signal: `cancelUpload` has written the row, and
+nothing goes into the retry set. The test cancels during the SECOND file, because a cancel during the
+first leaves nothing inserted to announce.
 
 In-flight uploads and the native dialog abort on teardown via the session
 `AbortSignal` threaded through `doUpload` / `uploadImageFile` / `uploadAndInsertImageAt` (custom
@@ -661,36 +649,21 @@ what an anchor-less copy affordance needs.** `clear()` retires the flash early w
 the store, and `value` reads the envelope without an identity test. A NAMED extra export with a
 stated reason is not the "exposed, unfenced entry" shape an unmentioned one is.
 
-**An upload attempt reports an OUTCOME, and the outcome answers ONE question.**
-`uploadAndInsert` / `uploadAndInsertFiles` return `UploadOutcome` — `'done' | 'refused' |
-'abandoned'`. The distinction is "did this run leave a row standing", NOT "did every file
-succeed". A lease refusal _reports_ (it writes `PICKER_OPEN_MESSAGE`) and leaves `failedFiles`
-pointing at the same array, so a caller that reads the attempt as 'finished' clears the row, the
-message AND the Retry button one microtask after writing them — the user sees the status row
-vanish with no explanation.
+**One flow serves one file and many.** `uploadAndInsert(files, { at, skipped, editor, lease })` is
+behind the picker, paste, drop, Retry and `EditorHandle.insertImage`, and resolves to how many images
+landed. The length of the list decides only the wording and the unit of the bar.
 
-`done` deliberately covers BOTH a success row and a fresh retryable row: both replaced
-`failedFiles` with a value that is not the captured array, so neither may be cleared by the
-caller. `refused` and `abandoned` must both leave the row standing, for opposite reasons —
-`refused` has just written an explanation, `abandoned` wrote nothing at all.
-
-**`retryUpload` therefore does nothing with the outcome at all**, which is the conclusion of the
-paragraph above rather than a shortcut. `acquireUpload` clears the stale row at the START of the
-attempt, so by the time the promise settles the row is already the attempt's own — and a `done`
-clear would remove it. A retry that failed AGAIN would lose the error message and the Retry
-button together, with no explanation and no announcement; a retry that SUCCEEDED would lose
-"Image inserted." instantly, making Retry the only upload path with no feedback at all.
-`acquireUpload` already owns the start-of-attempt clear, so the handler has no remaining job;
-`fireAndForget` stays for the reason its own comment gives.
+**The attempt owns the status row from its start.** `acquireUpload` clears the stale one, and a run
+that never starts leaves both the row and the retry set standing. So `retryUpload` clears nothing: a
+clear after the attempt would remove the row it had just written, an error and its Retry included.
 
 **A silent failure arms nothing, and the store has to know one happened.** `uploadAndInsertImageAt`
 returns `false` for a reported failure AND for its one unreported outcome —
 `{ aborted: true }`, which is also what a host's `uploadImage` may return. The two are
-indistinguishable through that boolean, so `uploadAndInsert` wraps the `onError` it already owns
-and records whether it fired, and the retry write is gated on a REPORTED failure. The unreported
-arm is deliberately empty: an unreported failure has no row to make retryable, and writing one
-would manufacture the state `ImageStatusRow` cannot render (it gates its whole body on
-`{#if upload.imageStatus}`) — a file retained with no message and no Retry.
+indistinguishable through that boolean, so `uploadAndInsert` looks at whether `onError` was called,
+and a lone file that failed without a message leaves no row and no Retry: `ImageStatusRow` could not
+show a retained file that has no message. In a batch it counts as a failure, because the closing
+row's count would otherwise be short with no reason given.
 
 **`cancelUpload` guards the pick phase itself, not only through the view.** `pickAbort` is
 registered in `leases` unconditionally, so `leases.size > 0` is true while the native dialog is

@@ -263,7 +263,7 @@
 				toolbar,
 				find,
 				onImageFiles: (files, at, skipped) =>
-					fireAndForget(uploadState.uploadAndInsertFiles(files, at, skipped)),
+					fireAndForget(uploadState.uploadAndInsert(files, { at, skipped })),
 				onDocumentReplace: uploadState.abandonUploads,
 				insertImage: uploadState.insertImage,
 				markdownOffer,

@@ -161,6 +161,9 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   caller ends the counter it passes with `destroy()`.
 - `internals`: `createUploadState` requires `canUpload` and `onUploadingChange`. Pass `() => true` and
   `() => {}` for the old behaviour. Call `reportUploading()` in an `$effect` to hear of changes.
+- `internals`: the upload store has one insert function, `uploadAndInsert(files, { at, skipped })`, in
+  place of `uploadAndInsert(file)` and `uploadAndInsertFiles(files, at, skipped)`. It resolves to the
+  number of images inserted, and the type `UploadOutcome` is gone.
 - `internals`: every member of `wireEditorInstance`'s argument is required. Pass a function that does
   nothing, or returns `undefined`, for one you left out.
 - The table size grid's hover announcement needs `MediaQueryList.addEventListener` (Safari 14).

@@ -237,9 +237,9 @@ describe("ImageStatusRow during an upload", () => {
       getWrapEl: () => null,
     });
     const instance = await mountRow(upload as unknown as ReturnType<typeof makeUpload>);
-    const done = upload.uploadAndInsert(
+    const done = upload.uploadAndInsert([
       new File([new Uint8Array(1)], "a.png", { type: "image/png" }),
-    );
+    ]);
     flushSync();
     const button = (name: string) =>
       [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);

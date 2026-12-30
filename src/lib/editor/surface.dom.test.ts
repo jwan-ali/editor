@@ -47,7 +47,6 @@ import type {
   ToolbarState,
   TooltipState,
   UploadLockPhase,
-  UploadOutcome,
   UploadState,
   ViewportWatch,
   WithEditor,
@@ -923,7 +922,6 @@ type PinnedTypes = [
   ToolbarState,
   TooltipState,
   UploadLockPhase,
-  UploadOutcome,
   UploadState,
   ViewportWatch,
   WithEditor,
@@ -990,7 +988,7 @@ describe("internals rewiring seam", () => {
     // if the barrel drops or renames any of them. The length assertion is
     // the runtime half — it catches a name being deleted from the tuple
     // itself, which is the only edit that would otherwise make this vacuous.
-    expectTypeOf<PinnedTypes["length"]>().toEqualTypeOf<34>();
+    expectTypeOf<PinnedTypes["length"]>().toEqualTypeOf<33>();
   });
 
   it("keeps every seam defined (a rename cannot leave a hole behind)", () => {
