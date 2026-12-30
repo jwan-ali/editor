@@ -515,10 +515,9 @@ describe("every block command runs only after a successful query delete", () => 
 });
 
 describe("the block-type vocabulary agrees with the toolbar", () => {
-  // The one vocabulary in the module that lives in TWO files, and the only one
-  // with nothing stopping it from drifting: the toolbar's `BLOCK_TYPES`
-  // (`state/toolbar.svelte.ts`) and the slash palette's block commands both
-  // spell Paragraph + H1–H4, and each re-imports the same four heading icons.
+  // The heading levels come from one table (`headings.ts`), but each surface adds
+  // its own Paragraph row and its own commands: the toolbar's `BLOCK_TYPES`
+  // (`state/toolbar.svelte.ts`) and the slash palette's block commands.
   //
   // They are NOT the same list and must not be merged — the commands differ,
   // and the Paragraph icon differs deliberately. What HAS to agree is the

@@ -4,17 +4,8 @@
 import type { Editor } from "@tiptap/core";
 import type { Component } from "svelte";
 import { createLatch } from "./defer";
-import {
-  AlignCenter,
-  AlignJustify,
-  AlignLeft,
-  AlignRight,
-  Heading1,
-  Heading2,
-  Heading3,
-  Heading4,
-  Type,
-} from "@lucide/svelte";
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Type } from "@lucide/svelte";
+import { HEADINGS } from "../headings";
 import { liveEditor } from "../panel-focus";
 
 import { focusedChain } from "../menu-dom";
@@ -159,11 +150,6 @@ export function ariaShortcut(keys: readonly string[]): string {
   return [mod, ...parts].join("+");
 }
 
-// Paragraph + H1–H4 only (not H5/H6): the schema still parses deeper
-// headings from imports, but the toolbar treats them as paragraph-active
-// (HEADING_PROBES below) rather than growing a six-deep picker. The slash
-// palette mirrors this (H1–H4 + paragraph).
-//
 // NO `keys` here, unlike the toolbar's own `SHORTCUTS` rows. `MenuPanel` renders
 // a row's `keys` as BOTH a visible `<kbd>` chip and `aria-keyshortcuts`, so a
 // declared `['Alt','0'..'4']` makes all five rows announce a binding the keymap
@@ -171,89 +157,48 @@ export function ariaShortcut(keys: readonly string[]): string {
 // Windows/Linux). Advertising is the whole contract: a row may carry `keys` only
 // once `mount-editor.ts` / `extensions.ts` actually binds it.
 //
-// Both are exported for their tests (`toolbar.test.ts` asserts each list's keys
-// and labels; `slash-command.dom.test.ts` reads `BLOCK_TYPES` for the palette), and
-// for nothing else: `kbShortcut` and `ariaShortcut` from this same module ARE on
-// the `internals` seam, so a host rewiring the toolbar can reach those but not
-// these lists — which is correct, because a host that re-skins the block-type
-// menu wants its OWN entries, not the module's.
-export const BLOCK_TYPES = [
-  {
-    key: "paragraph" as const,
-    label: "Paragraph",
-    icon: Type as Component,
-    action: (e: Editor) => focusedChain(e).setParagraph().run(),
-  },
-  {
-    key: "heading1" as const,
-    label: "Heading 1",
-    icon: Heading1 as Component,
-    action: (e: Editor) => focusedChain(e).toggleHeading({ level: 1 }).run(),
-  },
-  {
-    key: "heading2" as const,
-    label: "Heading 2",
-    icon: Heading2 as Component,
-    action: (e: Editor) => focusedChain(e).toggleHeading({ level: 2 }).run(),
-  },
-  {
-    key: "heading3" as const,
-    label: "Heading 3",
-    icon: Heading3 as Component,
-    action: (e: Editor) => focusedChain(e).toggleHeading({ level: 3 }).run(),
-  },
-  {
-    key: "heading4" as const,
-    label: "Heading 4",
-    icon: Heading4 as Component,
-    action: (e: Editor) => focusedChain(e).toggleHeading({ level: 4 }).run(),
-  },
-] as const;
+// Exported for their tests only: a host that re-skins the menu wants its own entries.
+type BlockTypeKey = "paragraph" | (typeof HEADINGS)[number]["key"];
+type AlignKey = "left" | "center" | "right" | "justify";
+type MenuOption<Key> = {
+  key: Key;
+  label: string;
+  icon: Component;
+  action: (editor: Editor) => boolean;
+};
 
-export const ALIGN_OPTIONS = [
-  {
-    key: "left" as const,
-    label: "Align left",
-    icon: AlignLeft as Component,
-    action: (e: Editor) => focusedChain(e).setTextAlign("left").run(),
-  },
-  {
-    key: "center" as const,
-    label: "Align center",
-    icon: AlignCenter as Component,
-    action: (e: Editor) => focusedChain(e).setTextAlign("center").run(),
-  },
-  {
-    key: "right" as const,
-    label: "Align right",
-    icon: AlignRight as Component,
-    action: (e: Editor) => focusedChain(e).setTextAlign("right").run(),
-  },
-  {
-    key: "justify" as const,
-    label: "Align justify",
-    icon: AlignJustify as Component,
-    action: (e: Editor) => focusedChain(e).setTextAlign("justify").run(),
-  },
-] as const;
+const PARAGRAPH: MenuOption<BlockTypeKey> = {
+  key: "paragraph",
+  label: "Paragraph",
+  icon: Type as Component,
+  action: (e) => focusedChain(e).setParagraph().run(),
+};
 
-type BlockTypeKey = (typeof BLOCK_TYPES)[number]["key"];
-type AlignKey = (typeof ALIGN_OPTIONS)[number]["key"];
+export const BLOCK_TYPES: readonly MenuOption<BlockTypeKey>[] = [
+  PARAGRAPH,
+  ...HEADINGS.map(({ key, label, icon, attrs }) => ({
+    key,
+    label,
+    icon: icon as Component,
+    action: (e: Editor) => focusedChain(e).toggleHeading(attrs).run(),
+  })),
+];
 
-// Heading level probes for readToolbar — invariant, hoisted out of the
-// rAF-coalesced refresh path.
-//
-// The `isActive` ARGUMENT is part of the table, not built per probe: a
-// `[key, level]` table with `readToolbar` doing `editor.isActive('heading', { level })`
-// hoists the table and leaves the object literal per probe — up to four
-// allocations on every keystroke, in the module's hottest loop. A hoisted table
-// whose rows allocate on read has moved the allocation, not removed it.
-const HEADING_PROBES = [
-  { key: "heading1", args: { level: 1 } },
-  { key: "heading2", args: { level: 2 } },
-  { key: "heading3", args: { level: 3 } },
-  { key: "heading4", args: { level: 4 } },
-] as const;
+const alignOption = (key: AlignKey, label: string, icon: unknown): MenuOption<AlignKey> => ({
+  key,
+  label,
+  icon: icon as Component,
+  action: (e) => focusedChain(e).setTextAlign(key).run(),
+});
+
+const ALIGN_LEFT = alignOption("left", "Align left", AlignLeft);
+
+export const ALIGN_OPTIONS: readonly MenuOption<AlignKey>[] = [
+  ALIGN_LEFT,
+  alignOption("center", "Align center", AlignCenter),
+  alignOption("right", "Align right", AlignRight),
+  alignOption("justify", "Align justify", AlignJustify),
+];
 
 // Align probe order (justify → left): hoisted so the per-frame refresh does
 // not allocate. Only consulted for MEMBERSHIP in the set `activeAligns`
@@ -492,9 +437,9 @@ export function createToolbarState(
     const hl = editor.getAttributes("highlight");
     const aligns = activeAligns(editor);
     let blockType: BlockTypeKey = "paragraph";
-    for (const probe of HEADING_PROBES) {
-      if (editor.isActive("heading", probe.args)) {
-        blockType = probe.key;
+    for (const heading of HEADINGS) {
+      if (editor.isActive("heading", heading.attrs)) {
+        blockType = heading.key;
         break;
       }
     }
@@ -594,11 +539,11 @@ export function createToolbarState(
       // template on every caret move, so a linear scan of five entries ran
       // per keystroke per read site. A lookup table next to the array it
       // indexes, built once at module load.
-      const option = BLOCK_TYPE_BY_KEY.get(tb.blockType) ?? BLOCK_TYPES[0];
+      const option = BLOCK_TYPE_BY_KEY.get(tb.blockType) ?? PARAGRAPH;
       return named(option, getLabels?.()?.blockTypes);
     },
     get currentAlign() {
-      return named(ALIGN_BY_KEY.get(tb.align) ?? ALIGN_OPTIONS[0], getLabels?.()?.alignments);
+      return named(ALIGN_BY_KEY.get(tb.align) ?? ALIGN_LEFT, getLabels?.()?.alignments);
     },
     get blockTypeItems() {
       const names = getLabels?.()?.blockTypes;

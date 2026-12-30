@@ -24,10 +24,6 @@ import { PluginKey } from "@tiptap/pm/state";
 import Suggestion, { exitSuggestion, type SuggestionProps } from "@tiptap/suggestion";
 import { mount, unmount, type Component } from "svelte";
 import {
-  Heading1,
-  Heading2,
-  Heading3,
-  Heading4,
   Image as ImageIcon,
   List,
   ListChecks,
@@ -42,6 +38,7 @@ import SlashCommandList from "./components/SlashCommandList.svelte";
 import { runSettled } from "./actions.js";
 import { runSignal } from "./run-signal.js";
 import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_HINT } from "./constants.js";
+import { HEADINGS } from "./headings.js";
 import { hostEntries } from "./host-entries.js";
 import { asElement, syncPortalTheme } from "./menu-dom.js";
 import { liveEditor } from "./panel-focus.js";
@@ -172,6 +169,14 @@ const SLASH_TABLE_SIZE = 3;
  * otherwise. */
 const IMAGE_COMMAND_ID = "ed.image";
 
+/** What the palette adds to each heading: its description and search words. */
+const HEADING_TEXT = {
+  heading1: { description: "Large section heading", keywords: ["h1", "title"] },
+  heading2: { description: "Section heading", keywords: ["h2", "subtitle"] },
+  heading3: { description: "Subsection heading", keywords: ["h3"] },
+  heading4: { description: "Minor heading", keywords: ["h4"] },
+};
+
 export const slashCommands: SlashCommandItem[] = [
   {
     name: "paragraph",
@@ -183,38 +188,14 @@ export const slashCommands: SlashCommandItem[] = [
       runBlockCommand(editor, range, () => focusedChain(editor).setParagraph().run());
     },
   },
-  {
-    name: "heading1",
-    title: "Heading 1",
-    description: "Large section heading",
-    keywords: ["h1", "title"],
-    icon: Heading1,
-    command: ({ editor, range }) => ensureHeading(editor, range, 1),
-  },
-  {
-    name: "heading2",
-    title: "Heading 2",
-    description: "Section heading",
-    keywords: ["h2", "subtitle"],
-    icon: Heading2,
-    command: ({ editor, range }) => ensureHeading(editor, range, 2),
-  },
-  {
-    name: "heading3",
-    title: "Heading 3",
-    description: "Subsection heading",
-    keywords: ["h3"],
-    icon: Heading3,
-    command: ({ editor, range }) => ensureHeading(editor, range, 3),
-  },
-  {
-    name: "heading4",
-    title: "Heading 4",
-    description: "Minor heading",
-    keywords: ["h4"],
-    icon: Heading4,
-    command: ({ editor, range }) => ensureHeading(editor, range, 4),
-  },
+  ...HEADINGS.map(({ key, label, icon, attrs }) => ({
+    name: key,
+    title: label,
+    ...HEADING_TEXT[key],
+    icon,
+    command: ({ editor, range }: { editor: Editor; range: Range }) =>
+      ensureHeading(editor, range, attrs.level),
+  })),
   {
     name: "bulletList",
     title: "Bullet list",
