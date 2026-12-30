@@ -138,7 +138,7 @@ export function createUploadState(opts: {
   // the `pick` phase, so the toolbar neither spins nor disables itself for the
   // whole duration of the OS file dialog while nothing is being uploaded — and
   // that exclusion is what keeps the `pickAbort` guard below REACHABLE, so a
-  // second press can report `PICKER_OPEN_MESSAGE`.
+  // second press can report `messages.pickerOpen`.
   const picking = $derived(pickAbort !== null);
   const imageUploading = $derived(leases.size > 0 && !picking);
 
@@ -267,7 +267,7 @@ export function createUploadState(opts: {
     // thing stopping this. So
     // any caller reaching `cancelUpload` directly would abort the pick lease —
     // settling the pick `null` and swallowing the selection the user is still
-    // browsing for — then write `UPLOAD_CANCELLED_MESSAGE` for an upload that
+    // browsing for — then write `messages.uploadCancelled` for an upload that
     // never began. The invariant belongs with the state machine, not with one
     // caller of it.
     if (!latch.guard() || picking || leases.size === 0) return;
@@ -599,7 +599,7 @@ export function createUploadState(opts: {
     // `if (file && editor)` below leaves the user with a picked image, no
     // status row, no upload and no explanation: a dialog that cannot do
     // anything is worse than a refusal, because it looks like it worked.
-    // `UPLOAD_NOT_CONFIGURED_MESSAGE` would be the wrong report — the host
+    // `messages.uploadNotConfigured` would be the wrong report — the host
     // may well have an uploader; what is missing is the editor. The shipped toolbar cannot reach this
     // (it is `inert` before mount), so a DEV warning names the wiring fault
     // rather than inventing a user-facing string for a path no user can

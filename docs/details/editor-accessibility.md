@@ -278,7 +278,7 @@ placement rather than semantics:
 - **A GESTURE that carries its meaning in paint gets a sentence.** The table band's drag is the
   case: `is-drop` and `is-dragging` are classes on a div and a button, so a screen-reader user
   could start a reorder and had no way to steer it or to learn where it was aimed — the outcome
-  was announced (`bandMovedMessage`), the aim was not. `move` (in `state/band-drag.svelte.ts`) now announces
+  was announced (`messages.bandMoved`), the aim was not. `move` (in `state/band-drag.svelte.ts`) now announces
   `bandDropTargetMessage(side, index)` whenever the destination band changes, which is the same
   debounce the region wants (one sentence per band crossed, silence inside one) expressed as a
   compare against the previous target rather than as a timer. The keyboard path does not depend
@@ -331,7 +331,7 @@ when `bandCount` says the band is already first or last, so the sentence has to 
 outcome with no spoken result at all.
 
 **A COMMITTED action says so too, and a drag needed it most.** `commitDrop` announces
-`bandMovedMessage(side)` on success, not only `ACTION_FAILED_MESSAGE` on refusal: a row that
+`messages.bandMoved(side)` on success, not only `messages.actionFailed` on refusal: a row that
 changed place is a visual outcome, and the pointer-only gesture had no keyboard sibling or spoken
 result at all. The sentence names the AXIS rather than the indices, so it cannot introduce a second
 numbering convention beside the handle labels. The DEV-diagnostic
@@ -433,7 +433,7 @@ an instruction: appending "Alt+Arrow to move" to it would break the
 Label-in-Name match voice control relies on, and it would make the name change
 with the gesture set. The band's `role="group"` therefore carries an
 `aria-describedby` pointing at one `.ed-sr-only` sentence
-(`TABLE_BAND_INSTRUCTION`), so the gesture is announced once on entering the band
+(`messages.tableBandInstruction`), so the gesture is announced once on entering the band
 while the names stay stable.
 
 ## Hover announcements are separated from focus announcements by event
@@ -778,7 +778,7 @@ since two independent spellings of one string can drift apart silently in a way 
 cannot.
 
 **A name must not become a STATUS either, and the toolbar's Image button was the counter-example.**
-It swapped its name to `UPLOADING_IMAGE_MESSAGE` (`"Uploading image…"`) for the duration of an
+It swapped its name to `messages.uploadingImage` (`"Uploading image…"`) for the duration of an
 upload, which is the same rule as the disabled reasons above with a time dimension: the control's
 IDENTITY changed twice per upload, voice control's "click Image" stopped matching while the
 upload ran, and the state was already carried twice over — `aria-busy` on the disabled proxy and
@@ -985,7 +985,7 @@ the typed form's own name, which stayed a bare constant after every sibling had 
 English error paragraph inside a localised dialog) is worse than a uniformly English one. For the
 controls, `findControls`, `imageStatusActions`, `linkFormControls` and
 `imageFormControls` are keyed records with one shipped English default each
-(`FIND_CONTROL_LABELS`, `IMAGE_STATUS_LABELS`, `LINK_FORM_LABELS`, `IMAGE_FORM_LABELS`), so a host
+(`names.findControls`, `names.imageStatusActions`, `names.linkFormControls`, `names.imageFormControls`), so a host
 translating the chrome gets a translated body for the link and alt-text forms rather than a
 translated dialog label over English fields.
 

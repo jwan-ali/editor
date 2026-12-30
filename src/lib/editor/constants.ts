@@ -17,10 +17,6 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
  */
 export const UPDATE_DEBOUNCE_MAX_MS = 5000;
 
-/** User-facing message for an editor mounted without uploadUrl/uploadImage.
- * Shared by the component wrapper, the direct uploader and the slash palette
- * so the three paths cannot drift. */
-export const UPLOAD_NOT_CONFIGURED_MESSAGE = "Images can't be uploaded here.";
 /** The developer's half of it, for the console. */
 export const UPLOAD_NOT_CONFIGURED_HINT =
   "Editor: image upload is not configured — pass uploadUrl or uploadImage.";
@@ -28,242 +24,6 @@ export const UPLOAD_NOT_CONFIGURED_HINT =
 /** Image upload status line: how long a transient message stays visible.
  * Lives here (not placement.ts) with the other upload contract values. */
 export const IMAGE_STATUS_MS = 5000;
-
-/** Single-upload policy message: concurrent inserts race the caret, so a
- * second upload while one is in flight reports instead of overlapping.
- * Shared by the toolbar/paste/drop path (upload state) and the slash
- * palette so the two surfaces cannot drift. */
-export const UPLOAD_IN_FLIGHT_MESSAGE = "An image is already uploading — wait for it to finish.";
-
-/** The user pressed Cancel on an in-flight upload.
- *
- * A distinct string from every error, and deliberately: the uploader's own
- * abort path settles `{ aborted: true }` so a teardown stays silent, which means a
- * cancelled upload would otherwise leave the spinner and no explanation at all.
- * It is not phrased as a failure because the user asked for it, and it is not
- * "Upload cancelled." either — that reads as a fault to anyone who pressed
- * Cancel by accident. */
-export const UPLOAD_CANCELLED_MESSAGE = "Image upload cancelled.";
-
-/** The link form's inline errors, here for the same reason every other user-facing
- * sentence is: a host localising the editor has to be able to reach them, and a
- * literal inside `LinkForm.svelte` is unreachable. Four distinct outcomes, so
- * four constants — a shared "something went wrong" would have told the user the
- * URL was wrong when the REMOVE had failed. */
-export const LINK_SCHEME_BLOCKED_MESSAGE =
-  "That URL scheme is blocked — try http(s)://, mailto:, or a relative link.";
-export const LINK_URL_REQUIRED_MESSAGE = "Enter a URL for the link.";
-export const LINK_APPLY_FAILED_MESSAGE = "The link could not be applied.";
-export const LINK_REMOVE_FAILED_MESSAGE = "The link could not be removed.";
-
-/** The alt-text form's write failure. */
-export const IMAGE_ALT_SAVE_FAILED_MESSAGE = "The alt text could not be saved.";
-
-/** A command menu with no rows. Announced through the panel family's live
- * region AND rendered as the panel's only content, so one constant feeds both. */
-export const MENU_EMPTY_MESSAGE = "No options";
-
-/** The slash popup's menu name, and the ONE empty-state sentence it renders
- * twice (the always-mounted live region and the visible empty row). */
-export const SLASH_MENU_LABEL = "Commands";
-export const SLASH_EMPTY_MESSAGE = "No matching commands — press Esc to dismiss";
-
-/** The selection bubble's four accessible names — its action row, its link
- * preview, and the two forms it can show. Host-overridable via `EditorLabels`. */
-export const BUBBLE_ACTIONS_LABEL = "Editor actions";
-export const LINK_PREVIEW_LABEL = "Link preview";
-export const LINK_FORM_LABEL = "Edit link";
-export const LINK_FORM_GROUP_LABEL = "Link details";
-/** The toolbar's link PANEL — not the bubble's Edit form (`LINK_FORM_LABEL`). */
-export const LINK_PANEL_LABEL = "Add or edit link";
-
-/** Read by BOTH the toolbar trigger and the panel it opens, so a rename cannot
- * leave the trigger and its dialog disagreeing about their name. */
-export const BLOCK_TYPE_LABEL = "Block type";
-export const ALIGN_LABEL = "Align text";
-export const IMAGE_FORM_LABEL = "Edit image alt text";
-
-/** The link form's control names and placeholders, overridable through
- * `EditorLabels.linkFormControls`. They were literals inside `LinkForm.svelte`,
- * so the one surface a host could NAME (`labels.linkForm`) still had an English
- * body. `openUnavailableTip` is a separate key because WCAG 2.5.3 keeps the
- * reason out of the name; its default is the full shipped sentence. */
-export const LINK_FORM_LABELS = Object.freeze({
-  textLabel: "Display text",
-  textPlaceholder: "Display text",
-  urlLabel: "Link URL",
-  urlPlaceholder: "Link URL (https://…)",
-  cancel: "Cancel",
-  apply: "Apply",
-  open: "Open link",
-  openUnavailableTip: "Open link — unavailable until the URL is valid",
-  openCurrent: "Open current link",
-  remove: "Remove link",
-});
-
-/** The alt-text form's controls and its empty-alt hint, overridable through
- * `EditorLabels.imageFormControls`. The hint is keyed beside the controls
- * because it reaches AT through the field's `aria-describedby`, like a name. */
-export const IMAGE_FORM_LABELS = Object.freeze({
-  altLabel: "Image alt text",
-  altPlaceholder: "Describe the image",
-  emptyAltHint:
-    "No alt text — a screen reader will skip this image. Leave it empty only if the image is decorative.",
-  cancel: "Cancel",
-  save: "Save",
-});
-export const IMAGE_FORM_GROUP_LABEL = "Image alt text";
-
-/** The copy confirmation and its failure, for the ambient live region. The
- * failure is its own sentence rather than `ACTION_FAILED_MESSAGE` because the
- * user asked to copy: "Could not copy" names the verb that did not happen. */
-export const COPY_DONE_MESSAGE = "Copied";
-export const COPY_FAILED_MESSAGE = "Could not copy";
-
-/** The user-facing line for a dispatched action that DECLINED — a stale table
- * band (`bandCommand(...) === false`), a host action that returned `false`, or
- * a rejected promise. Shared by the bubble and the table band, which are the
- * two surfaces that dispatch the same registry, so one failure cannot be
- * phrased two ways. The DEV-only console breadcrumbs are separate, id-carrying
- * strings (`editor-menus.ts#contextActionFailedMessage`); this one is what the
- * live region says. */
-export const ACTION_FAILED_MESSAGE = "Action could not be completed";
-
-/** The live-region confirmation for a COMMITTED table band drag.
- *
- * A success notice, not a diagnostic: a drag's only feedback until now was that
- * the row stopped being where it was, which a screen-reader user cannot see and
- * a pointer user reads as "something moved". The two sentences name the AXIS
- * rather than the indices because `TableHandles`' own handle labels carry them
- * and a second numbering convention in the same surface is the drift this file
- * exists to prevent. */
-export function bandMovedMessage(side: "row" | "column"): string {
-  return side === "row" ? "Row moved." : "Column moved.";
-}
-
-/** The live-region confirmation for a band command that CHANGES the document
- * (a row or column leaving it) — {@link bandMovedMessage}'s counterpart. The
- * band's own menu closes on the same press, so nothing else reports it. */
-export const BAND_ACTION_DONE_MESSAGE = "Table updated.";
-
-/** The live-region notice for the band a DRAG is currently over.
- *
- * The mid-gesture counterpart of {@link bandMovedMessage}: the drop preview is a
- * painted div, so a screen-reader user had no way to steer a reorder at all —
- * only to discover afterwards where the band had landed. It names the
- * DESTINATION, not the source (the source is the button they are on), and it is
- * emitted once per band crossed rather than per `pointermove`, so it reads as a
- * position rather than as a stream. */
-export function bandDropTargetMessage(side: "row" | "column", index: number): string {
-  return `${side === "row" ? "Row" : "Column"} ${index}`;
-}
-
-/** The live-region notice for a keyboard band move that hit its EDGE.
- *
- * The pointer gesture cannot reach an edge silently (`dropTargetIndex` clamps
- * inside the table), but `Alt+Arrow` on the first or last band used to return
- * with nothing said at all — indistinguishable from a key that never arrived,
- * and the band preview is a painted div. One sentence, so the answer is the
- * same whichever direction was pressed past the end. */
-export function bandEdgeMessage(side: "row" | "column", edge: "start" | "end"): string {
-  return `${side === "row" ? "Row" : "Column"} is already ${edge === "start" ? "first" : "last"}.`;
-}
-
-/** The find bar's report for a completed replace-all.
- *
- * A builder rather than a literal because the count is the whole message, and the
- * singular case is the one a template string gets wrong: "Replaced 1 matches"
- * beside a button labelled "Replace all" is a grammar error a screen reader
- * user hears and a sighted user reads. `find.svelte.ts` owns the COUNT and this
- * owns the SENTENCE, which is the module's rule for a user-facing string — two
- * copies of one sentence is how a host's UI ends up with two dialects.
- *
- * It reports MATCHES replaced, not edits made, and the distinction is the honest
- * one: `replaceAll` that rewrites text with identical text changes nothing an
- * edit count would see, and a user told "3 replacements" after replacing 38
- * identical matches would be right to distrust the number. */
-export function replaceAllMessage(count: number): string {
-  return count === 1 ? "Replaced 1 match." : `Replaced ${count} matches.`;
-}
-
-/** The two sentences the find bar shows for an unusable pattern. Distinct on
- * purpose: a term past the shape ceiling is never compiled, so calling it
- * invalid was a false claim about input the user can see. */
-export const FIND_PATTERN_INVALID_MESSAGE = "That pattern is not a valid regular expression.";
-export const FIND_PATTERN_TOO_LONG_MESSAGE =
-  "That pattern is too long to use as a regular expression.";
-
-/** Why the replace controls are refused when the mounted editor carries no
- * `setReplaceTerm` command. A host wired without the extension's replace half
- * would otherwise keep the two controls live while Replace inserted the
- * extension's own (invisible) term — a wrong edit rather than a missing one. */
-export const FIND_REPLACE_UNAVAILABLE_REASON =
-  "Replacing unavailable — this editor has no replace command";
-
-/** Why the match steppers are refused — the sibling of the reason above. */
-export const FIND_STEP_INVALID_PATTERN_REASON = "Stepping unavailable until the pattern is valid";
-export const FIND_STEP_NO_TERM_REASON = "Stepping unavailable without a search term";
-
-/** The find bar's dialog name — with every other panel default, here rather than
- * inline in the component. */
-export const FIND_PANEL_LABEL = "Find and replace";
-
-/** The find bar's CONTROL names and placeholders, overridable per key through
- * `EditorLabels.findControls`. Where the visible word IS the name, one key
- * serves both, so a rename keeps the name containing the label (WCAG 2.5.3);
- * the replace and undo verbs keep a short visible word (`replaceVisible`,
- * `undoVisible`) beside their longer name (`replaceOne`, `undoReplaceAll`). */
-export const FIND_CONTROL_LABELS = Object.freeze({
-  find: "Find",
-  findPlaceholder: "Find…",
-  matchCase: "Match case",
-  wholeWord: "Whole word",
-  wholeWordUnavailable: "Whole word (unavailable with regex)",
-  regex: "Use regular expression",
-  /** The three option toggles' GROUP name (`FindPanel`'s `.ed-findopts`). */
-  findOptions: "Search options",
-  previous: "Previous match",
-  next: "Next match",
-  close: "Close",
-  closeName: "Close find and replace",
-  toggleReplace: "Toggle replace",
-  replaceWith: "Replace with",
-  replacePlaceholder: "Replace…",
-  replaceOne: "Replace current match",
-  replaceAll: "Replace all matches",
-  replaceVisible: "Replace",
-  replaceAllVisible: "Replace all",
-  undoReplaceAll: "Undo replace all",
-  undoVisible: "Undo",
-  /** The counter's MISS word. The store composes its numbers (`"3/12"`); the
-   * word belongs here with the bar's other user-facing text, or a localising
-   * host gets a translated counter that says "No results" in English. */
-  noResults: "No results",
-  /** The counter as it is announced, since "1/3" is read as a fraction or a slash. */
-  matchPosition: "{index} of {total}",
-});
-
-/** Toolbar picker pressed while the native dialog is still open. The first
- * dialog stays alive (aborting it would swallow the user's selection), so
- * the second press reports instead of silently doing nothing. */
-export const PICKER_OPEN_MESSAGE =
-  "The image picker is already open — finish the current selection.";
-
-/** Transient success notice after an image insert (announced via the same
- * polite status row as errors, with success styling). */
-export const IMAGE_INSERTED_MESSAGE = "Image inserted.";
-
-/** Label while an upload is in flight. The toolbar's Image button, its
- * tooltip, and the slash palette's Image row all name this fact. Spelling
- * the same ternary four times (tip, TipWrap `label`, `aria-label`, the slash
- * popup) is how the surfaces drift — and it is an announced string. */
-export const UPLOADING_IMAGE_MESSAGE = "Uploading image…";
-
-/** `aria-label` for the slash palette's Image row while uploading — distinct
- * from `UPLOADING_IMAGE_MESSAGE` so the announced name matches the visible
- * row title ("Image") with the state as the description, rather than replacing
- * the title with a phrase that has no visible counterpart. */
-export const UPLOADING_IMAGE_ROW_LABEL = "Image (uploading…)";
 
 /** The slash palette's Image row title.
  *
@@ -275,13 +35,6 @@ export const UPLOADING_IMAGE_ROW_LABEL = "Image (uploading…)";
  * predicate matches the catalog item by a STRING `id` rather than by title, and
  * this constant is only the label. */
 export const IMAGE_COMMAND_TITLE = "Image";
-
-export const IMAGE_INSERT_FAILED_MESSAGE = "Image could not be inserted.";
-
-/** The status row's progress-bar names. Accessible names are user-facing text: a
- * host that translates the row's buttons through `labels` could not reach these. */
-export const IMAGE_PROGRESS_LABEL = "Image upload progress";
-export const IMAGE_PROGRESS_INDETERMINATE_LABEL = "Image upload in progress";
 
 /** The determinate bar's `aria-valuetext`: `aria-valuenow` is a PERCENTAGE, while
  * every sentence beside the bar counts FILES. */
@@ -346,78 +99,6 @@ export const FIND_SEED_MAX_CHARS = 100;
  * rejected, while still refusing `Ctrl+A` on a large document before
  * `textBetween` walks it. */
 export const SEED_POSITIONS_PER_CHAR = 4;
-
-/** Non-2xx from the upload endpoint. `status` only — the response body is
- * server-controlled and unbounded, and this string lands in a polite live
- * region, so an arbitrary server message must not be concatenated into an
- * a11y announcement. The raw response is the server's own log to keep. */
-export function imageUploadHttpMessage(status: number): string {
-  return `Image upload failed (HTTP ${status}).`;
-}
-
-export const IMAGE_UPLOAD_TIMEOUT_MESSAGE = "Image upload timed out.";
-export const IMAGE_UPLOAD_FAILED_MESSAGE = "Image upload failed.";
-export const IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE = "Image upload failed: unexpected server response.";
-
-/** The toolbar's disabled reasons: the tip, never the name (WCAG 2.5.3). The find
- * bar's `FIND_STEP_*_REASON` pair is the same channel. */
-export const TOOLBAR_UNDO_UNAVAILABLE_REASON = "Nothing to undo.";
-export const TOOLBAR_REDO_UNAVAILABLE_REASON = "Nothing to redo.";
-export const TOOLBAR_REMOVE_IMAGE_UNAVAILABLE_REASON = "No image selected.";
-
-/** Summary notice after a multi-image paste/drop batch that fully succeeds. */
-export function imagesInsertedMessage(count: number): string {
-  return `${count} ${count === 1 ? "image" : "images"} inserted.`;
-}
-
-/**
- * Summary notice after a multi-image paste/drop batch that PARTLY succeeded —
- * some images were inserted and at least one failed.
- *
- * **A builder here, not a template literal at the call site.** Every other
- * user-facing sentence in the module is a constant or a builder in this file,
- * and the one that was not — a `${inserted} of ${total} images inserted — ${error}`
- * assembled in the upload state — could not be found, overridden or localised
- * by a host, and it spliced a second message into the row.
- */
-export function partialImagesInsertedMessage(
-  inserted: number,
-  total: number,
-  error: string,
-): string {
-  return `${inserted} of ${total} images inserted — ${error}`;
-}
-
-/** Rejected non-image file (client MIME check is UX-only; the server sniffs).
- * Named here with the other upload contract values so the picker, the
- * direct uploader and their tests cannot drift. */
-export const NON_IMAGE_MESSAGE = "Only image files can be uploaded.";
-
-/** Files that came in one paste or drop with images, and are not images. */
-export function skippedFilesMessage(count: number): string {
-  return count === 1
-    ? "1 other file was skipped — only images can be uploaded."
-    : `${count} other files were skipped — only images can be uploaded.`;
-}
-
-/** Ends a message shown beside a Retry it is not about. */
-export function retryPendingMessage(count: number): string {
-  return count === 1
-    ? "The earlier image can still be retried."
-    : `The ${count} earlier images can still be retried.`;
-}
-
-/** Pasted `<img>`s whose source cannot be stored. */
-export function droppedImagesMessage(count: number): string {
-  return count === 1
-    ? "1 pasted image could not be included — add it as a file."
-    : `${count} pasted images could not be included — add them as files.`;
-}
-
-/** SVG uploads are rejected client-side: inline SVG can carry scripts and
- * the image pipeline serves files without sanitization. */
-export const SVG_NOT_SUPPORTED_MESSAGE = "SVG images are not supported.";
-export const UNSUPPORTED_IMAGE_MESSAGE = "Only PNG, JPEG, or WebP images are supported.";
 
 /**
  * Mirror of the tiptap Link extension's default `protocols` list — copied
@@ -672,28 +353,10 @@ export const PALETTE_LABELS = Object.freeze({
   highlight: "Highlight",
 } as const);
 
-/** The swatch menu's default accessible name — the palette's own name plus the
- * noun that says what the menu IS.
- *
- * A FUNCTION, and the whole string rather than a suffix constant, because the
- * name and the noun have to be replaced TOGETHER: a host that translated
- * `Text color` and got an English ` options` appended would ship the exact
- * partial translation the name seam exists to prevent. `EditorLabels.paletteGroup`
- * replaces the result outright. */
-export function paletteGroupLabel(name: string): string {
-  return `${name} options`;
-}
-
 /** The palette panel's "no colour" control name — a control NAME (it is both the
  * `aria-label` and the visible text), kept with the palette names it belongs
  * with rather than at the component that happens to render it. */
 export const SWATCH_CLEAR_LABEL = "None";
-
-/** A swatch whose colour is NOT in the palette: a NAME, not the raw hex a screen
- * reader spells out. The hex stays inside it to tell two custom swatches apart. */
-export function customColorLabel(hex: string): string {
-  return `Custom colour (${hex})`;
-}
 
 /**
  * The class the code-block language menu's PORTAL carries.
@@ -722,52 +385,7 @@ export const CODE_LANG_MENU_CLASS = "code-lang-menu";
  */
 export const EDITOR_OWNER_ATTR = "data-ed-editor-owner";
 
-/** Fallback accessible names for the table band overlay, kept with the module's
- * other user-facing text so a localising host can find every string it may
- * replace. */
-export const TABLE_CONTROLS_LABEL = "Table controls";
-export const TABLE_ACTIONS_LABEL = "Table actions";
-/** The cell handle (merge/split, on demand): the bubble's name, the handle's name
- * per arm, and the one action's name per arm. The ACTION's label in the registry
- * stays state-independent ("Merge or split cells"); the handle knows which arm
- * the selection supports, so it names it. */
-export const CELL_ACTIONS_LABEL = "Cell actions";
-export const CELL_HANDLE_LABELS = {
-  merge: "Selected cells actions",
-  split: "Merged cell actions",
-} as const;
-export const CELL_ACTION_LABELS = { merge: "Merge cells", split: "Split cell" } as const;
-/** The typed-size form's accessible name, beside the other table labels. */
-export const TABLE_SIZE_FORM_LABEL = "Insert a table by size";
-/** The typed-size form's field labels and its size-agnostic hint. */
-export const TABLE_ROWS_LABEL = "Rows";
-export const TABLE_COLUMNS_LABEL = "Columns";
-export const TABLE_SIZE_HINT = "Choose table size";
-/** The size panel's own two defaults — the dialog's name and the grid's
- * `role="group"` name — beside their siblings above. */
-export const TABLE_PANEL_LABEL = "Insert table";
-export const TABLE_GRID_GROUP_LABEL = "Table size";
-/** A size-grid cell's fallback accessible name. A `by` sentence rather than
- * `tableInsertLabel`'s `×`, because it is prose a screen reader speaks. */
-export function tableGridCellLabel(rows: number, cols: number): string {
-  return `Insert ${rows} by ${cols} table`;
-}
-/** The submit label (it names the size it inserts) and the pointer-only strip. */
-export function tableInsertLabel(rows: number, cols: number): string {
-  return `Insert ${rows} × ${cols}`;
-}
-export function tablePreviewLabel(rows: number, cols: number): string {
-  return `Insert ${rows} × ${cols} table`;
-}
-/** The handles' `aria-roledescription`: what the control IS, which its name
- * (`Row 2 actions`) cannot say. A role description, not a name. */
-export const ROW_HANDLE_ROLE = "row handle";
-export const COLUMN_HANDLE_ROLE = "column handle";
-/** The band's announced instruction: reordering has no discoverable
- * pointer-free equivalent, so the shortcut travels with the group. */
-export const TABLE_BAND_INSTRUCTION =
-  "Alt+Arrow moves this row or column; Enter opens its actions.";
-/** The chord `TABLE_BAND_INSTRUCTION` names, in `aria-keyshortcuts` grammar.
+/** The chord `messages.tableBandInstruction` names, in `aria-keyshortcuts` grammar.
  *
  * BESIDE the instruction sentence, so the shortcut a handle announces and the
  * instruction its group announces cannot disagree. It is deliberately not a
@@ -781,22 +399,6 @@ export const TABLE_BAND_KEYSHORTCUTS = Object.freeze({
   column: "Alt+ArrowLeft Alt+ArrowRight",
 } as const);
 
-/** The mount-failure row's announcement. The visible Retry control beside it is
- * the host's verb, so this is only the sentence. */
-export const EDITOR_LOAD_FAILED_MESSAGE = "The editor failed to load.";
-/** The load status's always-mounted announcement, the Retry control's visible
- * verb, and the below-the-fold hint. */
-export const EDITOR_LOADING_MESSAGE = "Loading editor…";
-export const EDITOR_RETRY_LABEL = "Retry";
-export const EDITOR_MORE_BELOW_LABEL = "More below";
-/** The editing surface's description: Tab is taken inside code blocks and tables. */
-export const EDITOR_TAB_EXIT_HINT = "Press Escape, then Tab, to move focus out of the text.";
-
-/** The surface's description of the two shortcuts nothing else announces. */
-export const EDITOR_MENU_SHORTCUT_HINT =
-  "Press Shift+F10 for actions on the selection, a link or an image.";
-export const EDITOR_TABLE_SHORTCUT_HINT = "In a table, press Alt+Shift+T for table actions.";
-
 /** The status row's ROOT class, shared by the component that renders it and the
  * store that asks "does the row hold focus or the pointer?"
  * (`state/upload.svelte.ts#isStatusFocused`). One spelling, so the state layer
@@ -807,88 +409,3 @@ export const EDITOR_TABLE_SHORTCUT_HINT = "In a table, press Alt+Shift+T for tab
  * those selectors, so dropping the class fails a test instead of silently
  * disarming the fade guard. */
 export const IMAGE_STATUS_ROW_CLASS = "ed-imgstatus";
-
-/** The image status row's controls and three Dismiss tips, overridable through
- * `EditorLabels.imageStatusActions`. `retry` reuses {@link EDITOR_RETRY_LABEL}
- * rather than restating the word; the tips are keyed by kind because one word
- * would describe none of the three. */
-export const IMAGE_STATUS_LABELS = Object.freeze({
-  cancel: "Cancel",
-  retry: EDITOR_RETRY_LABEL,
-  dismiss: "Dismiss",
-  dismissSuccessTip: "Dismiss upload confirmation",
-  dismissErrorTip: "Dismiss upload error",
-  dismissNoticeTip: "Dismiss upload message",
-});
-
-/** The "Looks like Markdown" offer's text, buttons and announcements, overridable
- * through `EditorLabels.markdownOffer`. */
-export const MARKDOWN_OFFER_LABELS = Object.freeze({
-  message: "Looks like Markdown",
-  convert: "Convert",
-  dismiss: "Dismiss",
-  announcement: "Pasted text looks like Markdown. Press Shift+F10 to convert it.",
-  converted: "Converted from Markdown.",
-  failed: "The text could not be converted.",
-});
-
-/** The formatting toolbar's `aria-label` default, overridable through
- * `EditorLabels.toolbar`.
- *
- * A constant rather than the prop's literal default for the same reason as
- * every sibling (`TABLE_PANEL_LABEL`, `IMAGE_PROGRESS_LABEL`): a host building
- * its own label catalogue can import the string it is replacing, and
- * `EditorLabels.toolbar`'s "falls back to today's English" has a value to name.
- * Two editors on one page still have to override it — the default is one name. */
-export const EDITOR_TOOLBAR_LABEL = "Editor toolbar";
-
-/** The formatting toolbar's control names, overridable through
- * `EditorLabels.toolbarActions`. One record, like {@link IMAGE_STATUS_LABELS},
- * so the English defaults have one home instead of twenty literals in the bar. */
-export const TOOLBAR_ACTION_LABELS = Object.freeze({
-  undo: "Undo",
-  redo: "Redo",
-  bold: "Bold",
-  italic: "Italic",
-  strike: "Strikethrough",
-  inlineCode: "Inline code",
-  textColor: PALETTE_LABELS.color,
-  highlight: PALETTE_LABELS.highlight,
-  link: "Link",
-  blockquote: "Blockquote",
-  codeBlock: "Code block",
-  bulletList: "Bullet list",
-  orderedList: "Numbered list",
-  taskList: "Task list",
-  insertTable: TABLE_PANEL_LABEL,
-  divider: "Divider",
-  image: "Image",
-  removeImage: "Remove image",
-  clearFormatting: "Clear marks and nodes",
-  find: "Find & replace",
-});
-
-export function rowHandleLabel(index: number): string {
-  return `Row ${index} actions`;
-}
-export function columnHandleLabel(index: number): string {
-  return `Column ${index} actions`;
-}
-
-/** The URL failed `isRenderableHref`. The link card and the bubble row both say this. */
-export const UNSAFE_TARGET_REASON = "Unsafe link — not opened";
-
-/** The action's label cannot follow the selection shape, so the reason does. */
-export const MERGE_SPLIT_REASON = "Select several cells to merge, or one merged cell to split.";
-
-/** The text area's name when the host gives none. */
-export const EDITOR_SURFACE_LABEL = "Rich text editor";
-
-/** The name of a pressed toolbar button that is not a toggle. */
-export function activeControlLabel(label: string): string {
-  return `${label} (active)`;
-}
-
-export function slashPositionMessage(title: string, index: number, total: number): string {
-  return `${title}, ${index} of ${total}`;
-}

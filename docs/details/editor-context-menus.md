@@ -430,7 +430,7 @@ menu + editor close it. A divider renders before `danger` actions. Copy actions
 (`copy`/`copyText`) keep the bubble open and announce success or failure via
 the editor-owned polite live region with a stable button label (no visual
 flip to bare "Copied"); Open on an unsafe href renders disabled ("Unsafe link — not opened")
-instead of silent no-op. The failure sentence is `ACTION_FAILED_MESSAGE` on every surface
+instead of silent no-op. The failure sentence is `messages.actionFailed` on every surface
 that dispatches the registry (menu, bubble, table band); `contextActionFailedMessage` is
 the DEV breadcrumb, never the announcement.
 The palette actions render as dropdown panels in the component's shared

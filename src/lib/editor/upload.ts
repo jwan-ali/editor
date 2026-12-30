@@ -17,7 +17,7 @@ import { DEFAULT_MESSAGES, type EditorMessages } from "./messages.js";
  *
  * The empty `error` is the ABORT/TEARDOWN sentinel, not the non-image path: a
  * non-image file is rejected up front by the picker with a non-empty
- * `NON_IMAGE_MESSAGE`, and `''` comes only from the abort paths — a cancelled
+ * `messages.notAnImage`, and `''` comes only from the abort paths — a cancelled
  * transfer, a torn-down editor, or the `signal?.aborted` guards in both
  * transports.
  *
@@ -639,7 +639,7 @@ type UploadAndInsertOptions = {
  * both wrap it with their own status/spinner glue. Upload failures are routed
  * to `onError`; an ABORTED or torn-down attempt returns `{ aborted: true }` and
  * stays silent — a non-image file never reaches here, because the picker
- * rejects it with the non-empty `NON_IMAGE_MESSAGE` before an upload starts.
+ * rejects it with the non-empty `messages.notAnImage` before an upload starts.
  *
  * The contract for `upload` is a resolved `UploadResult`, but a host-supplied
  * `uploadImage` that *throws* must not escape as an unhandled rejection — a

@@ -2,7 +2,7 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ACTION_FAILED_MESSAGE, SLASH_EMPTY_MESSAGE } from "./constants";
+import { DEFAULT_MESSAGES } from "./messages";
 import ModeHost from "./testing/ModeHost.svelte";
 import type { EditorHandle, EditorProps, SlashCommandAction } from "./types";
 import { acquireUploadLock, releaseUploadLock } from "./upload-lock";
@@ -83,7 +83,7 @@ describe("the menu's announcement", () => {
     }
     await vi.waitFor(() => expect(region()).toMatch(/^Heading 1, 1 of/));
     observer.disconnect();
-    expect(said).not.toContain(SLASH_EMPTY_MESSAGE);
+    expect(said).not.toContain(DEFAULT_MESSAGES.slashEmpty);
   });
 });
 
@@ -204,7 +204,7 @@ describe("the `slashCommands` prop", () => {
       m.type("/sig");
       await vi.waitFor(() => expect(titles()).toEqual(["Signature"]));
       row("Signature")!.click();
-      await vi.waitFor(() => expect(m.target.textContent).toContain(ACTION_FAILED_MESSAGE));
+      await vi.waitFor(() => expect(m.target.textContent).toContain(DEFAULT_MESSAGES.actionFailed));
       expect(m.editor.getText()).toBe("");
     });
   }
@@ -215,7 +215,7 @@ describe("the `slashCommands` prop", () => {
     await vi.waitFor(() => expect(titles()).toEqual(["Signature"]));
     row("Signature")!.click();
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(m.target.textContent).not.toContain(ACTION_FAILED_MESSAGE);
+    expect(m.target.textContent).not.toContain(DEFAULT_MESSAGES.actionFailed);
   });
 });
 

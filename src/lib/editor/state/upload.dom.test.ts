@@ -4,7 +4,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { resolve } from "node:path";
 import { createUploadState } from "./upload.svelte";
 import type { UploadResult } from "../upload";
-import { IMAGE_STATUS_MS, UPLOAD_CANCELLED_MESSAGE } from "../constants";
+import { IMAGE_STATUS_MS } from "../constants";
 import { acquireUploadLock, releaseUploadLock } from "../upload-lock";
 import { blankSourceComments } from "../testing/fence-blank";
 import { readSource } from "../testing/read-source";
@@ -574,7 +574,7 @@ describe("upload state", () => {
     await vi.advanceTimersByTimeAsync(0);
     // The cancellation row survives the batch's completion, rather than being
     // replaced by a success message about the subset that finished first.
-    expect(state.imageStatus).toBe(UPLOAD_CANCELLED_MESSAGE);
+    expect(state.imageStatus).toBe(DEFAULT_MESSAGES.uploadCancelled);
     expect(state.imageStatusKind).toBe("notice");
     expect(state.imageStatus).not.toContain("nserted");
     // And nothing became retryable: the user did not ask to try again.
@@ -860,7 +860,7 @@ describe("upload state", () => {
     expect(state.canCancelUpload).toBe(true);
     state.cancelUpload();
     expect(state.canCancelUpload).toBe(false);
-    expect(state.imageStatus).toBe(UPLOAD_CANCELLED_MESSAGE);
+    expect(state.imageStatus).toBe(DEFAULT_MESSAGES.uploadCancelled);
     // It is a NOTICE, not an error: the row stays non-fault, so the view draws
     // it neutrally and announces it politely.
     expect(state.imageStatusKind).toBe("notice");

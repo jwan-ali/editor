@@ -2,7 +2,8 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { UPLOAD_NOT_CONFIGURED_HINT, UPLOAD_NOT_CONFIGURED_MESSAGE } from "./constants";
+import { UPLOAD_NOT_CONFIGURED_HINT } from "./constants";
+import { DEFAULT_MESSAGES } from "./messages";
 import ModeHost from "./testing/ModeHost.svelte";
 import type { EditorProps } from "./types";
 
@@ -80,7 +81,7 @@ describe("with no uploader", () => {
     const fetching = vi.spyOn(globalThis, "fetch");
     const m = await open();
     m.pasteImage();
-    expect(m.target.textContent).toContain(UPLOAD_NOT_CONFIGURED_MESSAGE);
+    expect(m.target.textContent).toContain(DEFAULT_MESSAGES.uploadNotConfigured);
     const buttons = [...m.target.querySelectorAll("button")].map((b) => b.textContent?.trim());
     expect(buttons).toContain("Dismiss");
     expect(buttons).not.toContain("Retry");

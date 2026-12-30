@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, tick, unmount } from "svelte";
 import ImageStatusRow from "./ImageStatusRow.svelte";
 import { createUploadState, type UploadState } from "../state/upload.svelte";
-import { UPLOADING_IMAGE_MESSAGE } from "../constants";
 import { DEFAULT_MESSAGES } from "../messages";
 
 // The row is a view over `UploadState`: it reads a handful of fields and calls
@@ -210,14 +209,14 @@ describe("ImageStatusRow during an upload", () => {
     const instance = await mountRow(silent() as unknown as ReturnType<typeof makeUpload>);
 
     const row = document.body.querySelector(".ed-imgstatus");
-    expect(row?.textContent).toContain(UPLOADING_IMAGE_MESSAGE);
+    expect(row?.textContent).toContain(DEFAULT_MESSAGES.uploadingImage);
     expect(row?.querySelector('[role="progressbar"]')).not.toBeNull();
     // Nothing to dismiss: the row lasts as long as the upload.
     expect([...row!.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual([
       "Cancel",
     ]);
     expect(document.body.querySelector('[role="status"]')?.textContent).toBe(
-      UPLOADING_IMAGE_MESSAGE,
+      DEFAULT_MESSAGES.uploadingImage,
     );
     await unmount(instance);
   });

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { mount, unmount, tick } from "svelte";
 import SlashCommandList from "./SlashCommandList.svelte";
-import { UPLOADING_IMAGE_MESSAGE, UPLOADING_IMAGE_ROW_LABEL } from "../constants";
+import { DEFAULT_MESSAGES } from "../messages";
 import { slashCommands } from "../slash-command.svelte";
 import type { SlashCommandPopupState } from "../slash-command.svelte";
 import { blankSourceComments } from "../testing/fence-blank";
@@ -371,10 +371,10 @@ describe("a command description is announced once, as the description", () => {
       );
       expect(image, "the Image row is the uploading one").toBeTruthy();
       expect(image?.getAttribute("aria-label"), "label replaces name-from-content").toBe(
-        UPLOADING_IMAGE_ROW_LABEL,
+        DEFAULT_MESSAGES.slashUploadingRow,
       );
       expect(image?.querySelector(".sc-desc")?.getAttribute("aria-hidden")).toBeNull();
-      expect(image?.querySelector(".sc-desc")?.textContent).toBe(UPLOADING_IMAGE_MESSAGE);
+      expect(image?.querySelector(".sc-desc")?.textContent).toBe(DEFAULT_MESSAGES.uploadingImage);
       // The other row is untouched by the upload state.
       const other = items.find((el) => el !== image);
       expect(other?.getAttribute("aria-label")).toBe("Paragraph");

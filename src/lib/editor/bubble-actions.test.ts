@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Editor } from "@tiptap/core";
 import { createBubbleActionPredicates, isEditorReadingAction } from "./bubble-actions";
-import { MERGE_SPLIT_REASON, UNSAFE_TARGET_REASON } from "./constants";
 import { contextMenuRegistry, type MenuAction } from "./editor-menus";
 import type { ContextMenuTarget } from "./state/context-menu.svelte";
 import { DEFAULT_MESSAGES } from "./messages";
@@ -194,8 +193,8 @@ describe("disabledReason — WHY a control is unavailable", () => {
     // `Open` announced "Open, unavailable" and nothing more, so a screen
     // reader user was left guessing what would make it available.
     const { disabledReason } = makePredicates({ targetUrl: "javascript:alert(1)" });
-    expect(disabledReason("open")).toBe(UNSAFE_TARGET_REASON);
-    expect(disabledReason("copy")).toBe(UNSAFE_TARGET_REASON);
+    expect(disabledReason("open")).toBe(DEFAULT_MESSAGES.unsafeLink);
+    expect(disabledReason("copy")).toBe(DEFAULT_MESSAGES.unsafeLink);
   });
 
   it("has no reason for a live action", () => {
@@ -215,7 +214,7 @@ describe("disabledReason — WHY a control is unavailable", () => {
 
   it("explains merge/split outside a multi-cell selection", () => {
     const { disabledReason } = makePredicates({ editor: stubEditor({ isActive: () => false }) });
-    expect(disabledReason("mergeOrSplit")).toBe(MERGE_SPLIT_REASON);
+    expect(disabledReason("mergeOrSplit")).toBe(DEFAULT_MESSAGES.mergeSplitUnavailable);
   });
 
   it("agrees with `disabled` on every action — a reason implies a disabled control", () => {
@@ -456,6 +455,6 @@ describe("a host action's own flags", () => {
   it("disables a `needsSafeHref` action on an unsafe link", () => {
     const unsafe = makePredicates({ targetUrl: "javascript:alert(1)" });
     expect(unsafe.predicates.disabled(own)).toBe(true);
-    expect(unsafe.predicates.disabledReason(own)).toBe(UNSAFE_TARGET_REASON);
+    expect(unsafe.predicates.disabledReason(own)).toBe(DEFAULT_MESSAGES.unsafeLink);
   });
 });

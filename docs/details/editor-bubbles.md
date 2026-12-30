@@ -647,7 +647,7 @@ did not, so a disabled `Open` on an unsafe target announced _"Open, unavailable"
 explanation while the card a few pixels away said exactly why.
 
 So the reason is a PREDICATE rather than a per-surface sentence: `disabledReason(id)`
-answers it, and both surfaces read it. `UNSAFE_TARGET_REASON` and `MERGE_SPLIT_REASON` are
+answers it, and both surfaces read it. `messages.unsafeLink` and `messages.mergeSplitUnavailable` are
 the module's own constants, so the two surfaces cannot drift — which is the point, since
 the drift WAS the defect.
 

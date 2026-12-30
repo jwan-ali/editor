@@ -2,7 +2,7 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ACTION_FAILED_MESSAGE } from "./constants";
+import { DEFAULT_MESSAGES } from "./messages";
 import type { ContextMenuAction } from "./editor-menus";
 import ModeHost from "./testing/ModeHost.svelte";
 import type { EditorHandle, EditorProps, SlashCommandAction } from "./types";
@@ -151,7 +151,7 @@ describe("the signal an action gets", () => {
     await select(m).catch(() => {});
     work.fail(work.ctx().signal.reason);
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(document.body.textContent).not.toContain(ACTION_FAILED_MESSAGE);
+    expect(document.body.textContent).not.toContain(DEFAULT_MESSAGES.actionFailed);
     expect([...error.mock.calls, ...warn.mock.calls]).toEqual([]);
   });
 });
@@ -222,6 +222,6 @@ describe("the signal a slash command gets", () => {
     m.handle.setValue(docOf("record B"));
     release();
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(document.body.textContent).not.toContain(ACTION_FAILED_MESSAGE);
+    expect(document.body.textContent).not.toContain(DEFAULT_MESSAGES.actionFailed);
   });
 });

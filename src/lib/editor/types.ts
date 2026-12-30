@@ -22,15 +22,7 @@ import type { HTMLAttributes } from "svelte/elements";
 import type { ContextMenuAction, EditorMenusConfig } from "./editor-menus.js";
 import type { UploadProgress, UploadResult } from "./upload.js";
 import type { EditorMessages } from "./messages.js";
-// Type-only (erased): the id unions below are `keyof typeof` the label objects.
-import type {
-  FIND_CONTROL_LABELS,
-  IMAGE_FORM_LABELS,
-  IMAGE_STATUS_LABELS,
-  MARKDOWN_OFFER_LABELS,
-  LINK_FORM_LABELS,
-  TOOLBAR_ACTION_LABELS,
-} from "./constants.js";
+import type { DEFAULT_NAMES } from "./names.js";
 
 /** A host's own row in the slash menu, passed to one editor through its `slashCommands` prop. */
 export type SlashCommandAction = {
@@ -81,22 +73,22 @@ export type EditorHandle = {
  * A formatting-toolbar control's name, as `EditorLabels.toolbarActions` keys
  * it — derived from the label record, like the two id unions below.
  */
-export type ToolbarActionLabelId = keyof typeof TOOLBAR_ACTION_LABELS;
+export type ToolbarActionLabelId = keyof (typeof DEFAULT_NAMES)["toolbarActions"];
 
 /** A find-bar control's name, as `EditorLabels.findControls` keys it. */
-export type FindControlLabelId = keyof typeof FIND_CONTROL_LABELS;
+export type FindControlLabelId = keyof (typeof DEFAULT_NAMES)["findControls"];
 
 /** A status-row control's name, as `EditorLabels.imageStatusActions` keys it. */
-type ImageStatusLabelId = keyof typeof IMAGE_STATUS_LABELS;
+type ImageStatusLabelId = keyof (typeof DEFAULT_NAMES)["imageStatusActions"];
 
 /** A string of the Markdown paste offer, as `EditorLabels.markdownOffer` keys it. */
-export type MarkdownOfferLabelId = keyof typeof MARKDOWN_OFFER_LABELS;
+export type MarkdownOfferLabelId = keyof (typeof DEFAULT_NAMES)["markdownOffer"];
 
 /** A link-form control's name, as `EditorLabels.linkFormControls` keys it. */
-type LinkFormLabelId = keyof typeof LINK_FORM_LABELS;
+type LinkFormLabelId = keyof (typeof DEFAULT_NAMES)["linkFormControls"];
 
 /** An alt-text form control's name, as `EditorLabels.imageFormControls` keys it. */
-type ImageFormLabelId = keyof typeof IMAGE_FORM_LABELS;
+type ImageFormLabelId = keyof (typeof DEFAULT_NAMES)["imageFormControls"];
 
 /** A built-in bubble or table menu button, as `EditorLabels.menuActions` keys it. */
 export type MenuActionLabelId =
@@ -217,7 +209,7 @@ export type EditorLabels = {
   /** The find/replace dialog's `aria-label`. */
   find?: string;
   /** The find bar's field labels, placeholders, toggles, steppers and
-   * replace/undo verbs. Defaults from `FIND_CONTROL_LABELS`. */
+   * replace/undo verbs. */
   findControls?: Partial<Record<FindControlLabelId, string>>;
   /** The status row's Retry / Cancel / Dismiss names and its three tips. */
   imageStatusActions?: Partial<Record<ImageStatusLabelId, string>>;
@@ -242,7 +234,7 @@ export type EditorLabels = {
   linkForm?: string;
   linkFormGroup?: string;
   /** The link form's field labels, placeholders and its Cancel / Open / Remove /
-   * Apply verbs. Defaults from `LINK_FORM_LABELS`. */
+   * Apply verbs. */
   linkFormControls?: Partial<Record<LinkFormLabelId, string>>;
   imageForm?: string;
   imageFormGroup?: string;
@@ -251,10 +243,10 @@ export type EditorLabels = {
    * because the name and the module's " options" noun have to be replaced
    * together — a suffix left in English survives a translated
    * `toolbarActions.textColor` and is the partial translation this seam exists
-   * to remove. Defaults to `paletteGroupLabel(name)`. */
+   * to remove. Defaults to `Text color options`. */
   paletteGroup?: (name: string) => string;
   /** The alt-text form's label, placeholder, empty-alt hint and its Cancel /
-   * Save verbs. Defaults from `IMAGE_FORM_LABELS`. */
+   * Save verbs. */
   imageFormControls?: Partial<Record<ImageFormLabelId, string>>;
   /** The table band's `role="group"` label. */
   tableControls?: string;

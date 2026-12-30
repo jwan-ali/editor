@@ -7,14 +7,14 @@ upload surface — toolbar picker, paste, drop, slash palette — goes through t
 
 ## The single-upload policy
 
-All upload surfaces share one policy (`UPLOAD_IN_FLIGHT_MESSAGE`): a second upload while one
+All upload surfaces share one policy (`messages.uploadInFlight`): a second upload while one
 is in flight reports ("already uploading") instead of racing the caret. The lease is held
 across toolbar, paste/drop and the slash pick+upload.
 
 **Image upload has no portable default.** With neither `uploadImage` nor `uploadUrl`,
 `Editor.svelte` derives `canUploadImage` as `false`: the toolbar leaves its Image button out, the
 slash menu leaves its Image row out (read per keystroke, like the host's commands), and a pasted
-or dropped image gets `UPLOAD_NOT_CONFIGURED_MESSAGE` in the status row without being queued, so
+or dropped image gets `messages.uploadNotConfigured` in the status row without being queued, so
 there is nothing to Retry. The developer's sentence (`UPLOAD_NOT_CONFIGURED_HINT`) goes to the DEV
 console. `uploadImageFile`, called directly with an empty URL, answers the same way.
 
@@ -107,7 +107,7 @@ written without it.
 **`imageUploading` is "a lease is held AND the pick is done", not "a lease is held".** Counting
 the `pick` phase makes the toolbar show a spinner and "Uploading image…" for the whole duration of
 the OS file dialog while nothing is uploading, and because the button is `disabled={imageUploading}`
-that also makes the `PICKER_OPEN_MESSAGE` guard unreachable, so a second press cannot report. The
+that also makes the `messages.pickerOpen` guard unreachable, so a second press cannot report. The
 reactive half is a `picking` flag rather than a read of `getUploadLockPhase`, because that reads a
 plain `WeakMap` and so is not a legal `$derived` input. `destroy()` aborts the picker and any
 in-flight upload and is what stops a late-resolving upload from re-arming a timer against a dead
@@ -170,7 +170,7 @@ here.
 
 **The row shows for the whole upload, message or not.** The store clears the status when an
 attempt starts and writes none until it ends, so `ImageStatusRow` falls back to
-`UPLOADING_IMAGE_MESSAGE` while `imageUploading`; gated on `imageStatus` alone, the progress bar
+`messages.uploadingImage` while `imageUploading`; gated on `imageStatus` alone, the progress bar
 and Cancel were unreachable. That fallback row has no Dismiss. When the upload ends Cancel
 leaves the row, and focus that was on it moves to the next button.
 
@@ -199,7 +199,7 @@ leaves one standing.
 the pick is a no-op by definition. Falling through with a bare `AbortController` opens
 the OS file browser anyway, then drops the chosen file with no status row and no explanation — a
 dialog that cannot do anything is worse than a refusal, because it looks like it worked.
-`UPLOAD_NOT_CONFIGURED_MESSAGE` would be the wrong report (the host may well have an uploader;
+`messages.uploadNotConfigured` would be the wrong report (the host may well have an uploader;
 what is missing is the editor), and the shipped toolbar cannot reach
 this at all since it is `inert` pre-mount, so it DEV-warns to name the wiring fault rather than
 inventing a user-facing string for a path no user can take.
@@ -271,7 +271,7 @@ and aborts it in `destroy()`, so unmounting with the native dialog open releases
 listeners instead of waiting out the ceiling timer.
 
 **A second toolbar press while the native dialog is still open reports**
-(`PICKER_OPEN_MESSAGE` — the first dialog stays alive; aborting it would swallow the user's
+(`messages.pickerOpen` — the first dialog stays alive; aborting it would swallow the user's
 eventual selection). That guard is only reachable because `imageUploading` excludes the pick
 phase.
 
@@ -320,9 +320,9 @@ that builds the URL from user input owns that validation.
 Empty `file.type` is accepted everywhere (picker, paste, drop — the server sniffs; the client MIME
 check is UX-only), the size message derives from `MAX_IMAGE_BYTES` via `imageTooLargeMessage`, and
 the format gate is the shared allow-list `SAFE_IMAGE_MIME_RE` from `safe-content.ts` — not a local
-deny-list. SVG is the one format with its own message, `SVG_NOT_SUPPORTED_MESSAGE`, because inline
+deny-list. SVG is the one format with its own message, `messages.svgNotSupported`, because inline
 SVG can carry scripts and the pipeline serves files without sanitization; every other `image/*`
-outside the allow-list (GIF, BMP, AVIF, TIFF, HEIC) gets `UNSUPPORTED_IMAGE_MESSAGE` before any
+outside the allow-list (GIF, BMP, AVIF, TIFF, HEIC) gets `messages.unsupportedImage` before any
 POST, instead of being uploaded and coming back as a generic 415.
 
 **Both gates live in `uploadRefusalFor`, ABOVE the transport split — so they cover the HOST
@@ -488,11 +488,11 @@ upload. Accumulating bytes would have made the batch's bar permanently indetermi
 is a worse answer than a stepped one. The bar is KNOWABLE for a batch even when every
 individual transfer reports no total, because its denominator is a count.
 
-**A partial batch's message is a BUILDER in `constants.ts`, not a template literal at the
+**A partial batch's message is a BUILDER in `messages.ts`, not a template literal at the
 call site.** "3 of 5 images inserted — <error>" was assembled in the upload state, which
 made it the one user-facing sentence in the module that a host could not find, override or
 localise — and it spliced a second message into the row. Every other user-facing sentence
-is a constant or a builder in `constants.ts`.
+is a string or a builder in `messages.ts`.
 
 **A cancel is not a result.** A cancel can land BETWEEN two files, with some images in and nothing
 failed, which would read as a success and put "Inserted N images." over the cancellation. So the loop
@@ -557,7 +557,7 @@ default paste. Non-images that come with images are counted, and the attempt's c
 how many were skipped, as an error row. Retry re-sends images only and does not repeat it.
 
 **A dropped file never reaches the browser,** which would open it and leave the page. In the text,
-a file that is not an image is consumed with `NON_IMAGE_MESSAGE`; on the toolbar and the rest of
+a file that is not an image is consumed with `messages.notAnImage`; on the toolbar and the rest of
 the chrome, `dragover` refuses the drop.
 
 **Office's bitmap is ignored when text comes with it.** Word and Excel put a picture of the copied
@@ -669,7 +669,7 @@ row's count would otherwise be short with no reason given.
 registered in `leases` unconditionally, so `leases.size > 0` is true while the native dialog is
 open and `canCancelUpload === false` is the only thing preventing it. A caller reaching `cancelUpload` directly would abort the pick lease —
 settling the pick `null` and swallowing the selection the user is still browsing for — then write
-`UPLOAD_CANCELLED_MESSAGE` for an upload that never began. The invariant belongs with the state
+`messages.uploadCancelled` for an upload that never began. The invariant belongs with the state
 machine rather than with one caller of it.
 
 **The post-await writes are all under ONE latch guard.** The success arm's `failedFiles = []` and

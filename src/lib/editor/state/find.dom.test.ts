@@ -5,7 +5,6 @@ import type { Editor } from "@tiptap/core";
 import { tick } from "svelte";
 import { createFindState, FIND_DEBOUNCE_MS } from "./find.svelte";
 import { createPanelState } from "./panel.svelte";
-import { replaceAllMessage } from "../constants";
 import { setFindRegexValidator } from "../find-regex";
 import { DEFAULT_MESSAGES } from "../messages";
 
@@ -2108,15 +2107,15 @@ describe("find bar lifecycle", () => {
   }
 
   it("reports the singular form for one match", () => {
-    // The sentence lives in `constants.ts` beside every other user-facing
+    // The sentence lives in `messages.ts` beside every other user-facing
     // string, and the singular is the case a template gets wrong: "Replaced 1
     // matches" beside a button labelled "Replace all" is a grammar error a
     // screen-reader user hears. Pinned here because the state owns the COUNT
     // and the constants own the WORDING, so nothing else would catch a change
     // to one half.
-    expect(replaceAllMessage(1)).toBe("Replaced 1 match.");
-    expect(replaceAllMessage(0)).toBe("Replaced 0 matches.");
-    expect(replaceAllMessage(38)).toBe("Replaced 38 matches.");
+    expect(DEFAULT_MESSAGES.replaced(1)).toBe("Replaced 1 match.");
+    expect(DEFAULT_MESSAGES.replaced(0)).toBe("Replaced 0 matches.");
+    expect(DEFAULT_MESSAGES.replaced(38)).toBe("Replaced 38 matches.");
   });
 
   it("clears the outcome when a single replace supersedes it", () => {
@@ -2616,7 +2615,7 @@ describe("undo for replace-all", () => {
 
     find.replaceAll();
 
-    expect(find.replaceOutcome).toBe(replaceAllMessage(2));
+    expect(find.replaceOutcome).toBe(DEFAULT_MESSAGES.replaced(2));
     expect(find.canUndoReplaceAll).toBe(true);
 
     find.undoReplaceAll();

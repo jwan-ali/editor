@@ -1330,7 +1330,7 @@ describe("an accessible name and the tip that describes it are one value", () =>
     // the tip/label rule cannot ask them to match. (The tag-to-tag rule above
     // already accepts the same pair for the same reason.)
     //
-    // Both branches now come from `LINK_FORM_LABELS` — the name, and the
+    // Both branches now come from `names.linkFormControls` — the name, and the
     // name-plus-reason sentence a host can translate — which is why the fence
     // cannot tell this split from a drift: it compares the SOURCE expressions,
     // and the two sides read as one identifier against one ternary.

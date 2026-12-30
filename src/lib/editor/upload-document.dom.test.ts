@@ -6,7 +6,7 @@ import Editor from "./Editor.svelte";
 import ModeHost from "./testing/ModeHost.svelte";
 import type { EditorHandle } from "./types";
 import type { UploadResult } from "./upload";
-import { UPLOAD_CANCELLED_MESSAGE } from "./constants";
+import { DEFAULT_MESSAGES } from "./messages";
 
 type Call = { name: string; signal: AbortSignal; settle: (result?: UploadResult) => Promise<void> };
 
@@ -277,7 +277,7 @@ describe("setValue during an upload", () => {
     m.fns.setValue(docOf(p("record B")));
     flushSync();
     expect(m.calls[0]!.signal.aborted).toBe(true);
-    expect(m.row()).toContain(UPLOAD_CANCELLED_MESSAGE);
+    expect(m.row()).toContain(DEFAULT_MESSAGES.uploadCancelled);
     await m.calls[0]!.settle();
     expect(m.outline()).toEqual(["record B"]);
   });

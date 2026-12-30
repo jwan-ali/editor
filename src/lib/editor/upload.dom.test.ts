@@ -9,14 +9,8 @@ import {
   uploadFailedMessage,
   uploadImageFile,
 } from "./upload";
-import {
-  IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE,
-  NON_IMAGE_MESSAGE,
-  SVG_NOT_SUPPORTED_MESSAGE,
-  UNSUPPORTED_IMAGE_MESSAGE,
-  UPLOAD_NOT_CONFIGURED_HINT,
-  UPLOAD_NOT_CONFIGURED_MESSAGE,
-} from "./constants";
+import { UPLOAD_NOT_CONFIGURED_HINT } from "./constants";
+import { DEFAULT_MESSAGES } from "./messages";
 
 describe("uploadImageFile", () => {
   let origFetch: typeof fetch;
@@ -32,7 +26,7 @@ describe("uploadImageFile", () => {
   it("rejects non-image types", async () => {
     const file = new File(["hi"], "a.txt", { type: "text/plain" });
     await expect(uploadImageFile(file, "/api/kb/images")).resolves.toEqual({
-      error: NON_IMAGE_MESSAGE,
+      error: DEFAULT_MESSAGES.notAnImage,
     });
   });
 
@@ -59,7 +53,7 @@ describe("uploadImageFile", () => {
       .fn()
       .mockResolvedValue({ ok: true, json: async () => ({ url: "#x" }) } as Response);
     await expect(uploadImageFile(file, "/api/kb/images")).resolves.toEqual({
-      error: IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE,
+      error: DEFAULT_MESSAGES.uploadBadResponse,
     });
 
     // And the positive control on the same predicate, so the pair cannot be
@@ -75,7 +69,7 @@ describe("uploadImageFile", () => {
   it("rejects GIF before the server rejects its unsupported format", async () => {
     const file = new File(["hi"], "a.gif", { type: "image/gif" });
     await expect(uploadImageFile(file, "/api/kb/images")).resolves.toEqual({
-      error: UNSUPPORTED_IMAGE_MESSAGE,
+      error: DEFAULT_MESSAGES.unsupportedImage,
     });
   });
 
@@ -96,7 +90,7 @@ describe("uploadImageFile", () => {
       globalThis.fetch = fetchSpy as never;
       const file = new File(["hi"], "a.bin", { type: mime });
       await expect(uploadImageFile(file, "/api/kb/images"), mime).resolves.toEqual({
-        error: UNSUPPORTED_IMAGE_MESSAGE,
+        error: DEFAULT_MESSAGES.unsupportedImage,
       });
       expect(fetchSpy, `${mime} must not reach the network`).not.toHaveBeenCalled();
     }
@@ -105,14 +99,14 @@ describe("uploadImageFile", () => {
   it("still gives SVG its own message", async () => {
     const file = new File(["hi"], "a.svg", { type: "image/svg+xml" });
     await expect(uploadImageFile(file, "/api/kb/images")).resolves.toEqual({
-      error: SVG_NOT_SUPPORTED_MESSAGE,
+      error: DEFAULT_MESSAGES.svgNotSupported,
     });
   });
 
   it("still separates a non-image from an unsupported image", async () => {
     const file = new File(["hi"], "a.txt", { type: "text/plain" });
     await expect(uploadImageFile(file, "/api/kb/images")).resolves.toEqual({
-      error: NON_IMAGE_MESSAGE,
+      error: DEFAULT_MESSAGES.notAnImage,
     });
   });
 
@@ -199,7 +193,7 @@ describe("uploadImageFile", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     await expect(uploadImageFile(file, "")).resolves.toEqual({
-      error: UPLOAD_NOT_CONFIGURED_MESSAGE,
+      error: DEFAULT_MESSAGES.uploadNotConfigured,
     });
     expect(warn).toHaveBeenCalledWith(UPLOAD_NOT_CONFIGURED_HINT);
     warn.mockRestore();
@@ -464,7 +458,7 @@ describe("uploadImageFile", () => {
     // Short-circuiting on `'url' in result` means the natural shape a host
     // reaches for — `{ url: undefined, error: '…' }` — takes the url branch,
     // fails the string check, and is reported as
-    // `IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE`: the size-specific message the
+    // `DEFAULT_MESSAGES.uploadBadResponse`: the size-specific message the
     // uploader produced was discarded. The converse dropped the error on
     // `{url: '/ok.png', error: '…'}` and inserted anyway.
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
@@ -649,7 +643,7 @@ describe("uploadImageFile (XHR transport)", () => {
       req.response = { url: "#x" };
       req.onload?.();
       await expect(pending).resolves.toEqual({
-        error: IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE,
+        error: DEFAULT_MESSAGES.uploadBadResponse,
       });
     } finally {
       xhr.restore();

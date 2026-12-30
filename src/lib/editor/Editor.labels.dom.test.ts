@@ -307,20 +307,18 @@ describe("labels", () => {
     expect(surface()).toBe("Texteditor");
   });
 
-  it.each(["messages.ts", "names.ts"])("are read through %s, never from the constants", (rel) => {
+  it("are read through `useLabels`, never from the defaults", () => {
+    // `DEFAULT_MESSAGES` is also the fallback of the two functions that run without an editor.
+    const readers = {
+      DEFAULT_NAMES: ["names.ts", "types.ts"],
+      DEFAULT_MESSAGES: ["messages.ts", "upload-lock.ts", "upload.ts"],
+    };
     const sources = moduleSources(["ts", "svelte"], { includeServer: false });
-    const table = sources.find((file) => file.rel === rel)!.source;
-    const imported = table.match(/import \{([^}]*)\} from '\.\/constants\.js'/)![1]!.match(/\w+/g)!;
-    const elsewhere = sources
-      // `types.ts` derives the label ids from the defaults, as types only.
-      .filter((file) => ![rel, "constants.ts", "types.ts"].includes(file.rel))
-      .flatMap((file) => {
-        // A re-export hands the function to apps; the editor itself does not read it there.
-        const code = blankSourceComments(file.source).replace(/export \{[^}]*\} from [^;]*;/g, "");
-        return imported
-          .filter((name) => new RegExp(`\\b${name}\\b`).test(code))
-          .map((name) => `${file.rel}: ${name}`);
-      });
-    expect(elsewhere).toEqual([]);
+    for (const [defaults, allowed] of Object.entries(readers)) {
+      const found = sources
+        .filter((file) => new RegExp(`\\b${defaults}\\b`).test(blankSourceComments(file.source)))
+        .map((file) => file.rel);
+      expect(found.sort(), defaults).toEqual(allowed);
+    }
   });
 });

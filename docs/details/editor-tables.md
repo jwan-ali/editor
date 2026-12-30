@@ -671,7 +671,7 @@ the capability reachable without one.
 **Alt+Arrow on a focused handle is the direct keyboard path.** The handle button takes
 `Alt+ArrowUp`/`Alt+ArrowDown` on a row handle and `Alt+ArrowLeft`/`Alt+ArrowRight` on a column
 handle (exposed with `aria-keyshortcuts`), and dispatches the SAME `moveBandTo` the drag commits,
-announcing the drag's own `bandMovedMessage`/`ACTION_FAILED_MESSAGE`. A destination outside the
+announcing the drag's own `messages.bandMoved`/`messages.actionFailed`. A destination outside the
 grid is checked first: `moveBandTo` clamps and answers `true`, so without the bounds check the
 first row's Move up would announce a move that did not happen. The edge therefore announces
 `bandEdgeMessage(side, 'start' | 'end')` and returns — the band preview is paint, so a silent
@@ -751,7 +751,7 @@ row covered by a `rowspan` owns no cell of its own and the hit test would name t
 COVERING cell starts in. The column axis takes the hit test and answers `null` for a gap between
 cells, which keeps the previous target rather than snapping to an edge. A completed drop calls
 `dropHandles()` — the buttons still name the pre-move indices — then reclaims focus, and announces
-BOTH outcomes: `bandMovedMessage(side)` for a commit and `ACTION_FAILED_MESSAGE` for a refusal. A
+BOTH outcomes: `messages.bandMoved(side)` for a commit and `messages.actionFailed` for a refusal. A
 release with no target at all (the pointer left every band) is a CANCEL — the band is torn down and
 focus reclaimed with no failure sentence, because nothing was attempted. The
 success half is not decoration — "the row stopped being where it was" is unobservable to a
@@ -765,7 +765,7 @@ one sentence per band crossed, silent while the pointer moves inside one.
 
 **A scroll or resize ENDS the drag.** `onWindowScrollOrResize` used to tear the overlay down and
 leave the gesture armed: `dropHandles()` nulls `handlesTableEl` while `drag.activated` stayed
-true, so the release took the `!tableEl` branch and announced `ACTION_FAILED_MESSAGE` for a drag
+true, so the release took the `!tableEl` branch and announced `messages.actionFailed` for a drag
 the scroll had already cancelled — and `dragging` stayed set until some later `pointermove`
 cleared it. `end()` now runs before the teardown, so no arm below can observe an armed
 gesture against a table that is no longer mounted, and the release is a no-op instead of a
@@ -878,7 +878,7 @@ the only input that is right for both.
 
 **A failed insert is ANNOUNCED, and the store's answer is what says so.**
 `insertTableFromGrid` returns whether the document changed; both `TableGrid` call sites (a
-cell click and the typed submit) announce `ACTION_FAILED_MESSAGE` on `false`. It used to
+cell click and the typed submit) announce `messages.actionFailed` on `false`. It used to
 return nothing, so a press with no live editor — or a readonly document — cleared the
 preview, left the panel open and said nothing at all.
 
@@ -994,7 +994,7 @@ bypass it.
 `tableCell` existed because it was "the one string in the module a host could not
 reach" — while the `Rows`/`Columns` labels, the `Insert R × C` submit and the
 `Choose table size` strip beside it were literals in the template. All four now
-live in `constants.ts` and arrive as props (`labels.tableRows`,
+live in `names.ts` and arrive through `labels` (`labels.tableRows`,
 `tableColumns`, `tableInsert`, `tableSizeHint`, `tablePreview`), so the panel
 translates as one unit. `tableSizeForm` is the same treatment for the FORM's own name, the
 last hard-coded surface name in the panel. `tablePreview` is the strip's visible sentence and
@@ -1138,7 +1138,7 @@ closes the bubble and re-anchors the handle to where the cell now is (rAF-coales
 `selectionUpdate` closes an open bubble and recomputes; a `transaction` that leaves the selection
 alone (undoing a merge) recomputes on the next frame, never while the bubble is open (an open
 bubble freezes its handle). The texts are host-reachable (`labels.cellActions`, `labels.cellHandle`,
-`labels.cellAction`, defaults in `constants.ts`).
+`labels.cellAction`, defaults in `names.ts`).
 
 `Mod+Shift+M` dispatches the same `mergeOrSplit` from `mount-editor.ts`'s keydown, so the action
 is reachable without any selection anywhere. It is not an `extensions.ts` keymap row because

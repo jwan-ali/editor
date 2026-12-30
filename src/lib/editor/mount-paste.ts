@@ -10,7 +10,7 @@ import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
 /** Image files in a paste/drop payload. Every image in the payload is queued
  * for sequential insert (one lock for the whole batch, so files in the same
  * paste don't trip the single-flight guard against each other). A concurrent
- * upload from another surface still reports via UPLOAD_IN_FLIGHT_MESSAGE.
+ * upload from another surface still reports via messages.uploadInFlight.
  * Empty `file.type` is accepted (same contract as the picker in upload.ts:
  * some OS/browser combos report no MIME for legitimate images — the server
  * sniffs; the client check is UX-only). */

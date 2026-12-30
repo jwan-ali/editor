@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Editor } from "@tiptap/core";
 import { createBandDrag } from "./band-drag.svelte";
 import { onEditorError } from "./defer";
-import { ACTION_FAILED_MESSAGE, bandEdgeMessage, bandMovedMessage } from "../constants";
 import { DEFAULT_MESSAGES } from "../messages";
 import type { HandlePosition } from "../table-handles";
 
@@ -137,7 +136,7 @@ describe("a committed move", () => {
     await settle();
     expect(s.deps.dropHandles).toHaveBeenCalledTimes(1);
     expect(s.deps.focusDocument).toHaveBeenCalledTimes(1);
-    expect(s.deps.announce).toHaveBeenLastCalledWith(bandMovedMessage("row"));
+    expect(s.deps.announce).toHaveBeenLastCalledWith(DEFAULT_MESSAGES.bandMoved("row"));
   });
 
   it("is superseded by a new drag that starts while it settles: stale, not torn down", async () => {
@@ -156,7 +155,7 @@ describe("a committed move", () => {
       s.deps.dropHandles,
       "the new drag's band is not this call's to drop",
     ).not.toHaveBeenCalled();
-    expect(s.deps.announce).not.toHaveBeenCalledWith(bandMovedMessage("row"));
+    expect(s.deps.announce).not.toHaveBeenCalledWith(DEFAULT_MESSAGES.bandMoved("row"));
   });
 
   it("says nothing after the surface is gone", async () => {
@@ -171,7 +170,7 @@ describe("a committed move", () => {
     await settle();
     expect(s.deps.dropHandles).not.toHaveBeenCalled();
     expect(s.deps.focusDocument).not.toHaveBeenCalled();
-    expect(s.deps.announce).not.toHaveBeenCalledWith(bandMovedMessage("row"));
+    expect(s.deps.announce).not.toHaveBeenCalledWith(DEFAULT_MESSAGES.bandMoved("row"));
   });
 
   it("reports a failed chunk load, announces the failure, and leaves the band truthful", async () => {
@@ -186,7 +185,7 @@ describe("a committed move", () => {
       s.drag.release(ev({ clientX: FAR }));
       await settle();
       expect(sink).toHaveBeenCalledWith("table move failed.", expect.any(Error));
-      expect(s.deps.announce).toHaveBeenLastCalledWith(ACTION_FAILED_MESSAGE);
+      expect(s.deps.announce).toHaveBeenLastCalledWith(DEFAULT_MESSAGES.actionFailed);
       // No transaction applied, so unlike a supersession the band is not stale.
       expect(s.deps.markStale).not.toHaveBeenCalled();
     } finally {
@@ -201,9 +200,9 @@ describe("the keyboard move", () => {
     tables.bandCount.mockReturnValue(3);
     await s.drag.moveByKeyboard(handle(1), -1);
     expect(tables.moveBandTo).not.toHaveBeenCalled();
-    expect(s.deps.announce).toHaveBeenCalledWith(bandEdgeMessage("row", "start"));
+    expect(s.deps.announce).toHaveBeenCalledWith(DEFAULT_MESSAGES.bandEdge("row", "start"));
     await s.drag.moveByKeyboard(handle(3), 1);
-    expect(s.deps.announce).toHaveBeenLastCalledWith(bandEdgeMessage("row", "end"));
+    expect(s.deps.announce).toHaveBeenLastCalledWith(DEFAULT_MESSAGES.bandEdge("row", "end"));
   });
 
   it("hands the band back instead of dropping it, so the key can be pressed again", async () => {
@@ -213,6 +212,6 @@ describe("the keyboard move", () => {
     await s.drag.moveByKeyboard(handle(1), 1);
     expect(s.deps.resumeBand).toHaveBeenCalledWith(editor, "row");
     expect(s.deps.dropHandles).not.toHaveBeenCalled();
-    expect(s.deps.announce).toHaveBeenLastCalledWith(bandMovedMessage("row"));
+    expect(s.deps.announce).toHaveBeenLastCalledWith(DEFAULT_MESSAGES.bandMoved("row"));
   });
 });

@@ -79,7 +79,7 @@ itself uses when a result set has no current index; `-1` is the answer when ther
 are none. The invariant is one line: **`findTotal > 0` implies
 `0 <= findIndex < findTotal`**, and the counter is built on it. The counter's WORDS are not the store's: `findCountLabel`
 renders the numbers alone, and `FindPanel` composes the miss word from
-`FIND_CONTROL_LABELS.noResults` (overridable through `EditorLabels.findControls`), so the one
+`names.findControls.noResults` (overridable through `EditorLabels.findControls`), so the one
 string in the bar that is not a count is reachable like every other find string.
 
 **`commitFindTerm` is the one place a term reaches the extension**, and both entry
@@ -420,7 +420,7 @@ Splitting them into `state/find-pattern.svelte.ts` would take ~200 lines out of 
 
 The panel's control strings (`Find`, `Replace with`, `Match case`, `Whole word`,
 `Search options` — the name of the three toggles' `role="group"` — `Previous match`,
-`Replace all`, `Undo`, `Close`) live in `FIND_CONTROL_LABELS`
+`Replace all`, `Undo`, `Close`) live in `names.findControls`
 and are overridable per key through `EditorLabels.findControls`. They used to be
 literals here, justified as "a fixed label inside one bar rather than a name a
 host composes" — but that is not the line the rest of the module draws:

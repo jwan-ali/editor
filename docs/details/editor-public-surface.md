@@ -142,7 +142,7 @@ production it stays a silent no-op. Every other prop is live.
 Four rules keep `labels` complete, and `Editor.labels.dom.test.ts` checks the first three: it marks
 every key of `EditorLabels`, opens the editor's surfaces and fails on any English left over.
 
-- **A status or error sentence is read through `messages.ts`**, never from `constants.ts` at its
+- **A status or error sentence is read through `messages.ts`**, never as a literal at its
   site. The table there gives `labels.messages` its type, so a new sentence gets its key by being
   added to it. It is read at each use, so a new `labels` object shows.
 - **A new surface is added to the walk** in that test. The walk only proves what it opens.

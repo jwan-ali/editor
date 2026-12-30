@@ -157,7 +157,7 @@ export function createTableGridState(
   /**
    * Insert the table for `cursor`, or for the pointer preview when the caller
    * names no cell. Returns whether the DOCUMENT changed, which is how a failed
-   * attempt reaches the user: `TableGrid` announces `ACTION_FAILED_MESSAGE` on
+   * attempt reaches the user: `TableGrid` announces `messages.actionFailed` on
    * `false`. `cursor` is the ACTIVATED cell, so a keyboard user's click
    * inserts their cell rather than whatever the pointer rests on; the keydown
    * arm passes nothing, because focus is on no cell and the preview IS the

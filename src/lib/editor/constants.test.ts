@@ -9,10 +9,9 @@ import {
   PROSE_INPUT_ATTRS,
   SAFE_PROTOCOLS,
   TEXT_COLORS,
-  bandMovedMessage,
   imageTooLargeMessage,
-  imagesInsertedMessage,
 } from "./constants";
+import { DEFAULT_MESSAGES } from "./messages";
 
 describe("palette ramp invariant", () => {
   it("text and highlight palettes walk the same hues in the same order", () => {
@@ -23,8 +22,8 @@ describe("palette ramp invariant", () => {
   });
 
   it("uses singular and plural image summaries", () => {
-    expect(imagesInsertedMessage(1)).toBe("1 image inserted.");
-    expect(imagesInsertedMessage(2)).toBe("2 images inserted.");
+    expect(DEFAULT_MESSAGES.imagesInserted(1)).toBe("1 image inserted.");
+    expect(DEFAULT_MESSAGES.imagesInserted(2)).toBe("2 images inserted.");
   });
 
   it("every swatch hex has an accessible name", () => {
@@ -101,9 +100,9 @@ describe("the band-move confirmation", () => {
     // two surfaces that read it (a row drag and a column drag) differ only by
     // this string — a copy that returned one arm for both would still read
     // plausibly and would announce the wrong thing to a screen-reader user.
-    expect(bandMovedMessage("row")).toBe("Row moved.");
-    expect(bandMovedMessage("column")).toBe("Column moved.");
-    expect(bandMovedMessage("row")).not.toBe(bandMovedMessage("column"));
+    expect(DEFAULT_MESSAGES.bandMoved("row")).toBe("Row moved.");
+    expect(DEFAULT_MESSAGES.bandMoved("column")).toBe("Column moved.");
+    expect(DEFAULT_MESSAGES.bandMoved("row")).not.toBe(DEFAULT_MESSAGES.bandMoved("column"));
   });
 });
 

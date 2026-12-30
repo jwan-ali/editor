@@ -360,7 +360,7 @@ exported from the package), and `reportDegradation` calls its handlers **before*
 `esm-env`) gate — the ordering is the property, because a call below the gate would only ever fire
 under Vitest. Without it the DEV-only console meant exactly what it was trying to avoid for the
 silent class: a shipped build threw the failure away and the user got only the live region's
-`ACTION_FAILED_MESSAGE`.
+`messages.actionFailed`.
 
 Three constraints on that channel, all stated where it is defined:
 

@@ -117,7 +117,7 @@ export function fireAndForget(promise: Promise<unknown>): void {
  * and buries the first occurrence of the config mistake that caused it.
  *
  * The host channel is what keeps the DEV-only console from meaning "no
- * breadcrumb anywhere": a production user gets `ACTION_FAILED_MESSAGE` in a
+ * breadcrumb anywhere": a production user gets `messages.actionFailed` in a
  * live region and a developer gets nothing at all, so the class of failure this
  * seam exists for was invisible after deploy. The sink is OPT-IN and silent by
  * default, so the console policy above is unchanged.

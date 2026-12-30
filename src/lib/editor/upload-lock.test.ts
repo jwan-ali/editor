@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PICKER_OPEN_MESSAGE, UPLOAD_IN_FLIGHT_MESSAGE } from "./constants";
+import { DEFAULT_MESSAGES } from "./messages";
 import {
   abortUploadLock,
   acquireUploadLock,
@@ -66,13 +66,13 @@ describe("upload lock coordinator", () => {
     expect(pickLock).not.toBeNull();
     expect(uploadLock).not.toBeNull();
 
-    expect(uploadLockRefusedMessage(picking)).toBe(PICKER_OPEN_MESSAGE);
-    expect(uploadLockRefusedMessage(uploading)).toBe(UPLOAD_IN_FLIGHT_MESSAGE);
+    expect(uploadLockRefusedMessage(picking)).toBe(DEFAULT_MESSAGES.pickerOpen);
+    expect(uploadLockRefusedMessage(uploading)).toBe(DEFAULT_MESSAGES.uploadInFlight);
     // No lock at all: the "upload in flight" reading is the safe default.
-    expect(uploadLockRefusedMessage(idle)).toBe(UPLOAD_IN_FLIGHT_MESSAGE);
+    expect(uploadLockRefusedMessage(idle)).toBe(DEFAULT_MESSAGES.uploadInFlight);
 
     // A picker that moves to the upload phase must move the message with it.
     setUploadLockPhase(picking, pickLock!, "upload");
-    expect(uploadLockRefusedMessage(picking)).toBe(UPLOAD_IN_FLIGHT_MESSAGE);
+    expect(uploadLockRefusedMessage(picking)).toBe(DEFAULT_MESSAGES.uploadInFlight);
   });
 });
