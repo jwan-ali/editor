@@ -738,12 +738,12 @@ describe("the render-side gate covers every codeBlock.language sink", () => {
   }
 
   it("renderHTML drops a hostile class, on the server/DOCX extension set", async () => {
-    // The path with no node view to fall back on: `createExportExtensions`
+    // The path with no node view to fall back on: `createContentExtensions`
     // installs plain `CodeBlock` and `generateHTML` never calls
     // `hasSafeContentAttributes`.
-    const { createExportExtensions } = await import("./extensions");
+    const { createContentExtensions } = await import("./extensions");
     const { generateHTML } = await import("@tiptap/html");
-    const extensions = await createExportExtensions();
+    const extensions = await createContentExtensions();
     const html = generateHTML({ type: "doc", content: [node(CLASS_INJECTION)] }, extensions);
     expect(html, "no ed-panel class reaches the exported HTML").not.toContain("ed-panel");
     expect(html).toContain("<code>");
@@ -754,8 +754,8 @@ describe("the render-side gate covers every codeBlock.language sink", () => {
     // so the manager is built here exactly as `server/to-json.ts` builds it —
     // headless, same extensions, no editor instance.
     const { MarkdownManager } = await import("@tiptap/markdown");
-    const { createExportExtensions } = await import("./extensions");
-    const extensions = await createExportExtensions();
+    const { createContentExtensions } = await import("./extensions");
+    const extensions = await createContentExtensions();
     const manager = new MarkdownManager({ extensions });
     const md = manager.serialize({ type: "doc", content: [node(FENCE_BREAKOUT)] });
     // The fence must still be closed, and the injected markup must not be a

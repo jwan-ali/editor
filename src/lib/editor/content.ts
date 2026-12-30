@@ -1,6 +1,6 @@
 // `@ja/editor/content`: the schema, the stored-content checks and HTML rendering, for a server
 // that validates, shows or converts documents. No Svelte and no CSS, so it loads in Node.
-export { createImportExtensions, createExportExtensions } from "./extensions.js";
+export { createContentExtensions } from "./extensions.js";
 export { checkStoredContent } from "./load-check.js";
 export { contentToHtml } from "./content-html.js";
 export {

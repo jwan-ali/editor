@@ -4,7 +4,7 @@ import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig, type Plugin } from "vite-plus";
 
 export default defineConfig({
-  fmt: { ignorePatterns: [] },
+  fmt: { ignorePatterns: ["**/*.svelte"] },
   resolve: {
     // @ja/ui is a symlink to a sibling checkout: without this it brings its own Svelte.
     dedupe: ["svelte", "@lucide/svelte"],

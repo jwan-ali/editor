@@ -49,15 +49,15 @@ shared between editors and a new array shows on the next keystroke.
 - **An unusable or repeated entry is dropped with a warning.** A plain-JS host can
   pass anything, and one bad `keywords` would otherwise throw in the filter and
   empty the menu.
-- **The rows carry no `id`,** so an app's `ed.image` cannot become the Image row
-  (see below).
+- **The rows carry no `name`,** the built-in rows' key, so no app command can become
+  the Image row (see below).
 - **The query is deleted before `run`,** through the block commands' own helper.
   `runSettled` contains a throw or a rejection, and a failure is announced in the
   panel's live region: the menu is gone by then. `run` gets the editor's abort
   `signal` ([editor-context-menus.md](editor-context-menus.md#a-hosts-own-actions)),
   and an aborted run announces nothing.
-- **The list is rebuilt only for a new array,** because rows are keyed by identity
-  and the filter's cache by the list's. It is held per editor, not per array: two
+- **The list is rebuilt only for a new array,** because rows are keyed by identity.
+  It is held per editor, not per array: two
   editors may share one array, and each row reports its failure to its own editor.
 - **The Image row is left out while there is no uploader** (`canUploadImage`, read with the
   commands), and comes back when `uploadImage` or `uploadUrl` is set.
@@ -68,38 +68,35 @@ shared between editors and a new array shows on the next keystroke.
 
 - **The catalog is an EXTENSION point, so the resolver has to be defensive.**
   `filterCommands` de-duplicates repeated OBJECTS and the Image row is matched
-  by a string `id` rather than by identity or title — see the two sections
+  by its string `name` rather than by identity or title — see the two sections
   below.
 
-**The `id` field is a STRING, and that is the whole point.** The popup state is
+**`name` is a STRING, and that is the whole point.** The popup state is
 a `$state` object, so `state.items[i]` is a Proxy wrapping the catalog entry and
 is never `===` the raw object the host handed in. `isImageUploadingRow`
-therefore matches on `id === 'ed.image'`, a primitive read off the proxied item,
+therefore matches on `name === 'image'`, a primitive read off the proxied item,
 which the proxy leaves untouched.
 
 **That is a fact about a proxy against its TARGET, and it says nothing about the
 `{#each}` key.** Svelte caches one proxy per target, so two reads of the same
 entry are `===` to each other — which is why keying rows `(item)` is stable
-across keystrokes and was never the defect. Only one catalog entry carries an
-`id`, so a key of `item.id ?? item.title` would put two host commands with the
-same label on ONE key and throw `each_key_duplicate`, unmounting the popup.
+across keystrokes and was never the defect. A host's rows have only a
+title, so a key derived from it would put two host commands with the same label
+on ONE key and throw `each_key_duplicate`, unmounting the popup.
 
 Matching on TITLE instead would break a host command that happens to be called
 "Image": the catalog is an extension point, so two rows could share a title and
-the second one would go dead during an unrelated upload. The `id` the host opts
-into fixes that without reintroducing the collision.
+the second one would go dead during an unrelated upload. `name` is set on the
+built-in rows only, so there is nothing to collide with.
 
 ## The filter
 
-`filterCommands(items, query)` is called on every keystroke of the query, so
-its cost is on the palette's hot path.
+`filterCommands(items, query)` is called on every keystroke of the query.
 
-**Queries normalise before they match.** `normalizeFilterQuery` lowercases,
+**Queries normalise before they match.** `searchable` lowercases,
 collapses whitespace runs, and strips diacritics (`normalize('NFD')` then a
 combining-mark range). So `cafe` matches `Café`, and a pasted query with
-several spaces between words still filters. `normalize('NFD')` can throw on
-exotic lone surrogates in older webviews, so the raw lowercased query is the
-fallback rather than a broken palette.
+several spaces between words still filters.
 
 **Matches are RANKED best-first, and the ranking is three tiers:**
 
@@ -115,18 +112,9 @@ ES2019) provides. A blank query returns the catalog in its own order.
 **There is no result cap.** The catalog is ~13 rows and the popup scrolls;
 truncating would hide commands with no scroll affordance.
 
-**The normalisation is cached against the ORIGINAL array identity.** `catalogCache`
-is a `WeakMap` keyed on the array, so a discarded catalog is collectable, and
-two editors on a page with different catalogs cannot read each other's entry.
-The cached value is both the normalised index and the de-duplicated row list,
-because both are functions of the original array alone.
-
-**An item the cache has not seen falls back to computing ALL THREE of its
-fields,** through `normalizedItem`. A fallback that normalised only the title
-would match a fresh entry on its title and not at all on its description or
-keywords — and the cache is a `WeakMap` keyed on the ARRAY, so a host that
-pushes onto the array after the first keystroke leaves the new entry uncached
-for the rest of the popup's life.
+**Nothing is cached.** The catalog is ~13 built-in rows plus the app's, so
+normalising it per keystroke is microseconds, and a row that was added or renamed
+in place is matched as it is now.
 
 **The de-duplication runs at the RESOLVER, not in the template.** A keyed
 `{#each}` throws `each_key_duplicate` in production as well as in dev when two

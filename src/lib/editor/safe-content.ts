@@ -136,6 +136,9 @@ export const MAX_CONTENT_WALK_DEPTH = 100;
  * {@link clampTableSpans} degrades to it, and `extensions.ts` clamps on the way out. */
 export const MAX_TABLE_SPAN = 256;
 
+/** The most cells a table may cover when an import or the Word export lays out its grid. */
+export const MAX_TABLE_GRID_CELLS = 50_000;
+
 /** Whether a `colspan` / `rowspan` value is in range and of the right type — `true`
  * means the caller keeps the stored value. Deliberately NOT a coercion: that loop has
  * no `parseInt`, so the only safe reader refuses a value rather than reinterprets it. */

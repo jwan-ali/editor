@@ -39,17 +39,9 @@ describe("isImageUploadingRow through a real $state proxy", () => {
     return state;
   }
 
-  it("the shipped catalog carries a sentinel id on exactly the Image row", () => {
-    // Deriving the sentinel with an unchecked `.find()` cast leaves
-    // a rename holding `undefined` while its type says `SlashCommandItem`.
-    // Asserting the id EXISTS is what makes the predicate's answer mean
-    // something: with no id on the row, every case below would pass
-    // vacuously by matching nothing.
-    expect(image, "shipped catalog must still have an Image row").toBeDefined();
-    expect(image!.id, "the Image row must carry the sentinel id").toBeTruthy();
-    const withIds = slashCommands.filter((item) => item.id !== undefined);
-    expect(withIds, "exactly one shipped row is the sentinel").toHaveLength(1);
-    expect(withIds[0]).toBe(image);
+  it("names exactly one shipped row `image`", () => {
+    // Without it every case below would pass by matching nothing.
+    expect(slashCommands.filter((item) => item.name === "image")).toEqual([image]);
   });
 
   it("finds the uploading Image row even though $state proxies every element", () => {
@@ -64,7 +56,7 @@ describe("isImageUploadingRow through a real $state proxy", () => {
   });
 
   it("answers the same on a plain literal, so the two shapes cannot disagree", () => {
-    // The pairing the fix rests on: a string `id` is proxy-transparent, so the
+    // The pairing the fix rests on: a string `name` is proxy-transparent, so the
     // literal and the `$state` answers are identical. If this ever diverges,
     // the predicate has picked up a shape-dependent read again.
     const state = stateFor(slashCommands);

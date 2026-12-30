@@ -18,7 +18,7 @@
 	import { isComposing } from '../roving';
 	import TextField from './TextField.svelte';
 	import { BUTTON_PROPS, PLAIN_TEXT_INPUT_ATTRS } from '../constants';
-	import type { FindControlLabelId } from '../types';
+	import type { EditorNames } from '../names';
 	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import IconToggle from './IconToggle.svelte';
@@ -137,8 +137,8 @@
 <!-- The `kbd` chip is on the single replace only: the steppers withhold theirs because
      their binding is input-scoped. -->
 {#snippet replaceButton(
-	name: FindControlLabelId,
-	visible: FindControlLabelId,
+	name: keyof EditorNames['findControls'],
+	visible: keyof EditorNames['findControls'],
 	action: () => void,
 	kbd: string | null = null
 )}

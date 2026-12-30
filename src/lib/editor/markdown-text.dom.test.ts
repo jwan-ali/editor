@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Editor, type JSONContent } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
-import { createClientExtensions, createImportExtensions } from "./extensions";
+import { createClientExtensions, createContentExtensions } from "./extensions";
 import { markdownToPageContent } from "./server/to-json";
 
 vi.mock("@ja/ui", () => ({ claimEscape: () => {} }));
@@ -21,7 +21,7 @@ let manager: MarkdownManager;
 // The first load of the extension graph is a transform-cache cost, not a test's.
 beforeAll(async () => {
   editor = new Editor({ extensions: await createClientExtensions() });
-  manager = new MarkdownManager({ extensions: await createImportExtensions() });
+  manager = new MarkdownManager({ extensions: await createContentExtensions() });
 }, 120_000);
 afterAll(() => editor.destroy());
 

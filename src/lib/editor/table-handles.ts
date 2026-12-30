@@ -4,7 +4,7 @@
 import type { Editor } from "@tiptap/core";
 import { bubbleFlipFor, rectMidX, rectMidY, TABLE_BUBBLE_HEIGHT_PX } from "./placement.js";
 
-import { canHitTestFromPoint, elementFromPointFor, isDetached } from "./menu-dom.js";
+import { canHitTestFromPoint, elementFromPointFor } from "./menu-dom.js";
 
 // Re-exported for TableHandles.svelte: the bubble's flip decision lives with
 // the other placement math. Measured height wins when the caller has it —

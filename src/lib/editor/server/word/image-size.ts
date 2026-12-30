@@ -1,7 +1,9 @@
 // The format and pixel size of an embedded image, read from its header. Word needs both
 // stated. See docs/details/editor-docx.md.
 
-type ImageInfo = { type: "png" | "jpg" | "gif" | "webp"; width: number; height: number };
+import { sniffImage, type SniffedImage } from "./image-type.js";
+
+type ImageInfo = { type: SniffedImage["ext"]; width: number; height: number };
 
 function jpegSize(bytes: Buffer): ImageInfo | null {
   let at = 2;
@@ -41,13 +43,13 @@ function webpSize(bytes: Buffer): ImageInfo | null {
 }
 
 function header(bytes: Buffer): ImageInfo | null {
-  if (bytes.length >= 24 && bytes.readUInt32BE(0) === 0x89504e47)
-    return { type: "png", width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-  if (bytes.length >= 10 && bytes.toString("latin1", 0, 4) === "GIF8")
-    return { type: "gif", width: bytes.readUInt16LE(6), height: bytes.readUInt16LE(8) };
-  if (bytes[0] === 0xff && bytes[1] === 0xd8) return jpegSize(bytes);
-  if (bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP")
-    return webpSize(bytes);
+  const type = sniffImage(bytes)?.ext;
+  if (type === "png" && bytes.length >= 24)
+    return { type, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+  if (type === "gif" && bytes.length >= 10)
+    return { type, width: bytes.readUInt16LE(6), height: bytes.readUInt16LE(8) };
+  if (type === "jpg") return jpegSize(bytes);
+  if (type === "webp") return webpSize(bytes);
   return null;
 }
 

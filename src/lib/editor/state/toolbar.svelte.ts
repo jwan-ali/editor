@@ -6,11 +6,11 @@ import type { Component } from "svelte";
 import { createLatch } from "./defer";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Type } from "@lucide/svelte";
 import type { FormatId } from "../formats.js";
-import { HEADINGS } from "../headings";
+import { HEADINGS, type BlockTypeKey } from "../headings";
 import { liveEditor } from "../panel-focus";
 
 import { focusedChain } from "../menu-dom";
-import type { EditorLabels } from "../types";
+import type { AlignKey, EditorLabels } from "../types";
 // Platform sniff, evaluated lazily and memoized per module lifetime (not
 // once at module load): shortcut labels render on every rAF-coalesced
 // toolbar refresh, and a module-load sniff bakes the SSR host's platform into
@@ -157,8 +157,6 @@ export function ariaShortcut(keys: readonly string[]): string {
 // once `mount-editor.ts` / `extensions.ts` actually binds it.
 //
 // Exported for their tests only: a host that re-skins the menu wants its own entries.
-type BlockTypeKey = "paragraph" | (typeof HEADINGS)[number]["key"];
-type AlignKey = "left" | "center" | "right" | "justify";
 type MenuOption<Key> = {
   key: Key;
   label: string;

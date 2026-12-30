@@ -7,7 +7,7 @@ import { SAFE_PROTOCOLS } from "./constants";
 import { SafeLink } from "./safe-link";
 import { normalizeUrl, safeHrefOrNull } from "./link-url";
 import { generateHTML } from "@tiptap/html";
-import { createImportExtensions } from "./extensions";
+import { createContentExtensions } from "./extensions";
 import { hasSafeContentAttributes } from "./safe-content";
 
 describe("SAFE_PROTOCOLS pin", () => {
@@ -187,7 +187,7 @@ describe("SafeLink.parseMarkdown", () => {
           },
         ],
       },
-      await createImportExtensions(),
+      await createContentExtensions(),
     );
     expect(html).not.toContain('href="file:');
     expect(html).not.toContain("file:///tmp/x");
@@ -248,7 +248,7 @@ describe("SafeLink.parseMarkdown", () => {
           },
         ],
       } as never,
-      await createImportExtensions(),
+      await createContentExtensions(),
     );
     // No throw, and the text survives with an inert anchor.
     expect(html).toContain("numeric");
@@ -278,7 +278,7 @@ describe("SafeLink.parseMarkdown", () => {
           },
         ],
       },
-      await createImportExtensions(),
+      await createContentExtensions(),
     );
     expect(html).toContain('href="https://example.com/a"');
   });
@@ -304,7 +304,7 @@ describe("SafeLink.parseMarkdown", () => {
             },
           ],
         } as never,
-        await createImportExtensions(),
+        await createContentExtensions(),
       );
       expect(html, hostile).not.toContain("ed-panel");
       expect(html, hostile).not.toContain("class=");
@@ -335,7 +335,7 @@ describe("SafeLink.parseMarkdown", () => {
           },
         ],
       } as never,
-      await createImportExtensions(),
+      await createContentExtensions(),
     );
     expect(html).not.toContain("kb-link");
     expect(html).toContain('href="/ok"');
@@ -357,7 +357,7 @@ describe("SafeLink.parseMarkdown", () => {
             },
           ],
         } as never,
-        await createImportExtensions(),
+        await createContentExtensions(),
       );
     // **The `rel` ATTRIBUTE, not the string.** `not.toContain('opener')` cannot
     // tell "the attribute was dropped" from "the attribute was replaced by the
@@ -407,7 +407,7 @@ describe("SafeLink.parseMarkdown", () => {
           },
         ],
       } as never,
-      await createImportExtensions(),
+      await createContentExtensions(),
     );
     expect(html).toContain('rel="noopener noreferrer nofollow"');
     expect(html).not.toContain('rel="opener"');
@@ -430,7 +430,7 @@ describe("SafeLink.parseMarkdown", () => {
           },
         ],
       } as never,
-      await createImportExtensions(),
+      await createContentExtensions(),
     );
     expect(html).not.toContain("evilframe");
   });
@@ -512,7 +512,7 @@ describe("store/render parity for the link `rel`", () => {
   });
 
   async function renderedRel(attrs: Record<string, unknown>) {
-    const html = await generateHTML(link(attrs) as never, await createImportExtensions());
+    const html = await generateHTML(link(attrs) as never, await createContentExtensions());
     return /<a\b[^>]*\brel="([^"]*)"/.exec(html)?.[1] ?? null;
   }
 
@@ -591,7 +591,7 @@ describe("store/render parity for the link `rel`", () => {
     return Promise.all(
       shapes.map(async (stored) => {
         if (!hasSafeContentAttributes(link(stored) as never)) return;
-        const html = await generateHTML(link(stored) as never, await createImportExtensions());
+        const html = await generateHTML(link(stored) as never, await createContentExtensions());
         const anchor = /<a\b[^>]*>/.exec(html)?.[0] ?? "";
         const opensNewContext = /target="_blank"/.test(anchor);
         const rel = /rel="([^"]*)"/.exec(anchor)?.[1] ?? "";

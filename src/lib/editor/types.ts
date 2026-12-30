@@ -22,7 +22,9 @@ import type { HTMLAttributes } from "svelte/elements";
 import type { ContextMenuAction, EditorMenusConfig } from "./editor-menus.js";
 import type { UploadProgress, UploadResult } from "./upload.js";
 import type { EditorMessages } from "./messages.js";
-import type { DEFAULT_NAMES } from "./names.js";
+import type { BlockTypeKey } from "./headings.js";
+import type { NameOverrides } from "./names.js";
+import type { TABLE_BAND } from "./table-commands.js";
 
 /** A host's own row in the slash menu, passed to one editor through its `slashCommands` prop. */
 export type SlashCommandAction = {
@@ -69,29 +71,9 @@ export type EditorHandle = {
   insertImage: (file: File) => Promise<boolean>;
 };
 
-/**
- * A formatting-toolbar control's name, as `EditorLabels.toolbarActions` keys
- * it — derived from the label record, like the two id unions below.
- */
-export type ToolbarActionLabelId = keyof (typeof DEFAULT_NAMES)["toolbarActions"];
-
-/** A find-bar control's name, as `EditorLabels.findControls` keys it. */
-export type FindControlLabelId = keyof (typeof DEFAULT_NAMES)["findControls"];
-
-/** A status-row control's name, as `EditorLabels.imageStatusActions` keys it. */
-type ImageStatusLabelId = keyof (typeof DEFAULT_NAMES)["imageStatusActions"];
-
-/** A string of the Markdown paste offer, as `EditorLabels.markdownOffer` keys it. */
-export type MarkdownOfferLabelId = keyof (typeof DEFAULT_NAMES)["markdownOffer"];
-
-/** A link-form control's name, as `EditorLabels.linkFormControls` keys it. */
-type LinkFormLabelId = keyof (typeof DEFAULT_NAMES)["linkFormControls"];
-
-/** An alt-text form control's name, as `EditorLabels.imageFormControls` keys it. */
-type ImageFormLabelId = keyof (typeof DEFAULT_NAMES)["imageFormControls"];
-
 /** A built-in bubble or table menu button, as `EditorLabels.menuActions` keys it. */
 export type MenuActionLabelId =
+  | keyof typeof TABLE_BAND
   | "open"
   | "copy"
   | "copyText"
@@ -99,20 +81,6 @@ export type MenuActionLabelId =
   | "removeLink"
   | "editImage"
   | "removeImage"
-  | "addRowBefore"
-  | "addRowAfter"
-  | "addColumnBefore"
-  | "addColumnAfter"
-  | "moveRowUp"
-  | "moveRowDown"
-  | "moveColumnLeft"
-  | "moveColumnRight"
-  | "deleteRow"
-  | "deleteColumn"
-  | "deleteTable"
-  | "toggleHeaderRow"
-  | "toggleHeaderColumn"
-  | "mergeOrSplit"
   | "bold"
   | "italic"
   | "strike"
@@ -123,11 +91,7 @@ export type MenuActionLabelId =
   | "clear";
 
 export type CommandLabelId =
-  | "paragraph"
-  | "heading1"
-  | "heading2"
-  | "heading3"
-  | "heading4"
+  | BlockTypeKey
   | "bulletList"
   | "numberedList"
   | "taskList"
@@ -136,9 +100,6 @@ export type CommandLabelId =
   | "table"
   | "image"
   | "divider";
-
-type BlockTypeLabelId = "paragraph" | "heading1" | "heading2" | "heading3" | "heading4";
-type AlignmentLabelId = "left" | "center" | "right" | "justify";
 
 type Hue =
   | "Red"
@@ -170,121 +131,25 @@ type CodeBlockLabelId =
   | "ops"
   | "other";
 
+export type AlignKey = "left" | "center" | "right" | "justify";
+
 /**
- * The module's own accessible NAMES, as host overrides — the strings a screen-reader
- * user navigates by, and the ones that must differ when a page carries two editors.
- * Every field is optional and falls back to today's English. Deliberately NOT every
- * user-facing string: status sentences and error copy stay at their sites pending a
- * message catalogue, because a partial translation is worse than a uniform one.
- * Keep the object (and each function field) IDENTITY-STABLE, like `menus`:
- * `TableGrid` builds 100 cell names from `tableCell` in one `$derived`.
+ * The editor's own words, as overrides: `names.ts` lists the names and their defaults, and
+ * what is not given stays English. Keep the object and its functions the same between renders,
+ * like `menus`: the size grid builds 100 cell names from `tableCell`.
  * See docs/details/editor-accessibility.md §"Two editors on one page".
  */
-export type EditorLabels = {
-  /** Announced while the editor's code loads. */
-  loading?: string;
-  /** Shown if it fails to load, beside the `retry` button. */
-  loadFailed?: string;
-  retry?: string;
-  /** The hint under a scrolling document. */
-  moreBelow?: string;
+export type EditorLabels = NameOverrides & {
   /** An empty document that cannot be edited. */
   emptyDocument?: string;
-  /** The editing surface's description: how to Tab out of it. */
-  tabExitHint?: string;
-  /** In the same description, while menus are on: the Shift+F10 sentence. */
-  menuShortcutHint?: string;
-  /** And, while tables have their menu: the Alt+Shift+T sentence. */
-  tableShortcutHint?: string;
-  /** The formatting toolbar's `aria-label`. */
-  toolbar?: string;
-  /** The bar's CONTROL names, keyed by control. The two SURFACE keys below
-   * cover only the triggers that own a panel, so before this the trigger said
-   * `Bold` in English beside a translated `blockType` menu. */
-  toolbarActions?: Partial<Record<ToolbarActionLabelId, string>>;
-  /** The block-type menu's `aria-label`. */
-  blockType?: string;
-  /** The alignment menu's `aria-label`. */
-  align?: string;
-  /** The find/replace dialog's `aria-label`. */
-  find?: string;
-  /** The find bar's field labels, placeholders, toggles, steppers and
-   * replace/undo verbs. */
-  findControls?: Partial<Record<FindControlLabelId, string>>;
-  /** The status row's Retry / Cancel / Dismiss names and its three tips. */
-  imageStatusActions?: Partial<Record<ImageStatusLabelId, string>>;
-  /** The "Looks like Markdown" offer after a plain-text paste. */
-  markdownOffer?: Partial<Record<MarkdownOfferLabelId, string>>;
-  /** The table-size panel's `aria-label`. */
-  table?: string;
-  /** The size grid's `role="group"` label, inside that panel. Separate from
-   * `table`: the dialog and the grid it contains are two names, and the grid's
-   * was the one string in the module a host could not reach. */
-  tableSize?: string;
-  /** The typed size FORM's name, inside that panel (`labels.tableSizeForm`). */
-  tableSizeForm?: string;
-  /** The toolbar link form's dialog label. */
-  link?: string;
-  /** The selection bubble's four surfaces: its action row (`role="toolbar"`),
-   * its link preview, and the two forms it can show — each form's surface name
-   * and its field-group name. The bubble is the module's most-used floating
-   * surface, so it is the one place an untranslatable name is most visible. */
-  bubbleActions?: string;
-  linkPreview?: string;
-  linkForm?: string;
-  linkFormGroup?: string;
-  /** The link form's field labels, placeholders and its Cancel / Open / Remove /
-   * Apply verbs. */
-  linkFormControls?: Partial<Record<LinkFormLabelId, string>>;
-  imageForm?: string;
-  imageFormGroup?: string;
-  /** A palette's swatch-menu name, WHOLE: it receives the palette's own name
-   * and returns the menu's label. A function, and no separate suffix field,
-   * because the name and the module's " options" noun have to be replaced
-   * together — a suffix left in English survives a translated
-   * `toolbarActions.textColor` and is the partial translation this seam exists
-   * to remove. Defaults to `Text color options`. */
-  paletteGroup?: (name: string) => string;
-  /** The alt-text form's label, placeholder, empty-alt hint and its Cancel /
-   * Save verbs. */
-  imageFormControls?: Partial<Record<ImageFormLabelId, string>>;
-  /** The table band's `role="group"` label. */
-  tableControls?: string;
-  /** The table band's action bubble label. */
-  tableActions?: string;
-  /** The cell handle's bubble label. Defaults to `Cell actions`. */
-  cellActions?: string;
-  /** The cell handle's accessible name per arm, and its one action's name.
-   * Default to `Selected cells actions` / `Merged cell actions` and
-   * `Merge cells` / `Split cell`. */
-  cellHandle?: Partial<Record<"merge" | "split", string>>;
-  cellAction?: Partial<Record<"merge" | "split", string>>;
-  /** A row handle's accessible name. Defaults to `Row N actions`. */
-  rowHandle?: (index: number) => string;
-  /** A column handle's accessible name. Defaults to `Column N actions`. */
-  columnHandle?: (index: number) => string;
-  /** A table-size cell's accessible name. Defaults to `Insert R by C table`. */
-  tableCell?: (rows: number, cols: number) => string;
-  /** The typed size form's controls. Default to `Rows` / `Columns` /
-   * `Insert R × C` / `Choose table size`. */
-  tableRows?: string;
-  tableColumns?: string;
-  tableInsert?: (rows: number, cols: number) => string;
-  tableSizeHint?: string;
-  /** The size grid's pointer strip — the visible twin of `tableCell`'s sentence. */
-  tablePreview?: (rows: number, cols: number) => string;
-  /** A handle's `aria-roledescription`, the role DESCRIPTION beside its name
-   * (`rowHandle`): without it a translated name is followed by an English role. */
-  rowHandleRole?: string;
-  columnHandleRole?: string;
   /** Built-in bubble and table buttons; a host's own action keeps its label. */
   menuActions?: Partial<Record<MenuActionLabelId, string>>;
   /** Built-in slash commands. `keywords` replaces the extra search words. */
   commands?: Partial<
     Record<CommandLabelId, { label?: string; description?: string; keywords?: string[] }>
   >;
-  blockTypes?: Partial<Record<BlockTypeLabelId, string>>;
-  alignments?: Partial<Record<AlignmentLabelId, string>>;
+  blockTypes?: Partial<Record<BlockTypeKey, string>>;
+  alignments?: Partial<Record<AlignKey, string>>;
   colors?: Partial<Record<ColorLabelId, string>>;
   codeBlock?: Partial<Record<CodeBlockLabelId, string>>;
   /** Status and error sentences. Those with a number or a name in them are functions. */

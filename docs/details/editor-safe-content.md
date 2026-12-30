@@ -119,7 +119,7 @@ Neither is overridable from the node view, because the node view is not in those
 code paths. `@tiptap/extension-code-block` declares `language` with
 `default: null` and **no `validate`**, so `computeAttrs` passes any string
 through, and its `renderHTML` / `renderMarkdown` interpolate it raw;
-`-lowlight` overrides neither. `createExportExtensions` deliberately installs
+`-lowlight` overrides neither. `createContentExtensions` deliberately installs
 **plain** `CodeBlock` — no node view at all — so the DOCX path has no `renderHTML`
 to install the gate on either, which is why `code-block-language.ts` is a separate
 module all three sinks can import.
@@ -383,7 +383,7 @@ This is the editor's gate. It is not `hasSafeContentAttributes`, which audits va
 
 **`contentToHtml` (`content-html.ts`) shows a document without the editor.** It runs this gate
 first and rejects with the same error, so a page never shows part of a document the editor would
-refuse. It renders with `createExportExtensions`, whose `renderHTML` drops unsafe values. It is in
+refuse. It renders with `createContentExtensions`, whose `renderHTML` drops unsafe values. It is in
 the package so that an app needs no tiptap import of its own, whose `@tiptap/core` could differ
 from the schema's. `@tiptap/html` loads on the first call, so the other checks in the entry need no
 `happy-dom`.

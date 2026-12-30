@@ -745,15 +745,12 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
   return extensions;
 }
 
-// Server: markdown → JSON (WordPress / Word import) and JSON → HTML → .docx
-// (Word export). One shared factory — the two sets are intentionally
-// identical (plain `CodeBlock`, not the client's `CodeBlockHighlight`: the
-// lowlight plugin is render-only and the stored `language` attr is identical,
-// so code blocks round-trip without server grammars). Two named aliases keep
-// the call sites readable; a styling/schema change lands in both at once.
-
-/** Base + styling delta shared by the import and export surfaces. */
-async function createServerExtensions(): Promise<Extensions> {
+/**
+ * The extensions that read and write stored content without an editor: Markdown and Word
+ * import, static HTML and the load check. The same schema as the client's, with a plain
+ * `CodeBlock` in place of the highlighted one.
+ */
+export async function createContentExtensions(): Promise<Extensions> {
   const [core, shared, { CodeBlock }, { TextAlign }, { TextStyle }, { Color }, { Highlight }] =
     await Promise.all([
       loadCore(),
@@ -796,12 +793,4 @@ async function createServerExtensions(): Promise<Extensions> {
     ...stylingExtensions({ TextStyle, Color, Highlight, TextAlign }, core.getStyleProperty),
     ...markdownReaders(core.Extension),
   ];
-}
-
-export async function createImportExtensions(): Promise<Extensions> {
-  return createServerExtensions();
-}
-
-export async function createExportExtensions(): Promise<Extensions> {
-  return createServerExtensions();
 }

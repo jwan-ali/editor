@@ -20,6 +20,7 @@ import {
   isRecord,
 } from "../../safe-content.js";
 import { MAX_DOCX_IMAGE_BYTES, MAX_DOCX_IMAGES, truncateWordTitle } from "./convert.js";
+import { sniffImage } from "./image-type.js";
 import {
   DEFAULT_UPLOADS_BASE,
   DEFAULT_UPLOADS_DIR,
@@ -41,24 +42,11 @@ function exportImageName(src: string, uploadPrefix: string): string | null {
   return name && basename(name) === name && name !== "." && name !== ".." ? name : null;
 }
 
+/** The type of an uploaded file, or `null` when its name says another one. */
 function exportImageMime(name: string, bytes: Buffer): string | null {
-  const lower = name.toLowerCase();
-  if (
-    lower.endsWith(".png") &&
-    bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-  )
-    return "image/png";
-  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
-    return bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" : null;
-  }
-  if (lower.endsWith(".gif") && bytes.subarray(0, 4).toString() === "GIF8") return "image/gif";
-  if (
-    lower.endsWith(".webp") &&
-    bytes.subarray(0, 4).toString() === "RIFF" &&
-    bytes.subarray(8, 12).toString() === "WEBP"
-  )
-    return "image/webp";
-  return null;
+  const image = sniffImage(bytes);
+  const extension = name.toLowerCase().split(".").at(-1);
+  return image && image.ext === (extension === "jpeg" ? "jpg" : extension) ? image.mime : null;
 }
 
 async function inlineLocalExportImages(

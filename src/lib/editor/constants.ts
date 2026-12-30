@@ -25,23 +25,6 @@ export const UPLOAD_NOT_CONFIGURED_HINT =
  * Lives here (not placement.ts) with the other upload contract values. */
 export const IMAGE_STATUS_MS = 5000;
 
-/** The slash palette's Image row title.
- *
- * This is PURELY the visible string, and it must not double as the SENTINEL
- * `isImageUploadingRow` matches on. Matching on a display LABEL means any host
- * command that shares the label matches too, and the catalog is a documented
- * extension point: during an upload, a second row titled `Image` renders
- * disabled, is skipped by the keyboard navigation, and refuses to run. So the
- * predicate matches the catalog item by a STRING `id` rather than by title, and
- * this constant is only the label. */
-export const IMAGE_COMMAND_TITLE = "Image";
-
-/** The determinate bar's `aria-valuetext`: `aria-valuenow` is a PERCENTAGE, while
- * every sentence beside the bar counts FILES. */
-export function imageBatchProgressLabel(done: number, total: number): string {
-  return `${done} of ${total} images`;
-}
-
 /** Oversized file. A function so the size and the cap cannot drift apart
  * (the message names the cap the guard used). */
 export function imageTooLargeMessage(bytes: number, maxBytes = MAX_IMAGE_BYTES): string {

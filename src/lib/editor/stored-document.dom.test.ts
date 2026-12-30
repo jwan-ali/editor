@@ -4,7 +4,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { getSchema, type JSONContent } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
-import { createClientExtensions, createImportExtensions } from "./extensions";
+import { createClientExtensions, createContentExtensions } from "./extensions";
 import { wireEditorInstance } from "./mount-editor";
 import { markdownToPageContent } from "./server/to-json";
 import { checkStoredContent } from "./content";
@@ -164,7 +164,7 @@ describe("a document that loads", () => {
         "---",
       ].join("\n\n"),
     );
-    const schema = getSchema(await createImportExtensions());
+    const schema = getSchema(await createContentExtensions());
     expect(schemaFault(JSON.parse(imported) as JSONContent, schema)).toBeNull();
     const { fns, onContentError } = await mount(imported);
     expect(onContentError).not.toHaveBeenCalled();

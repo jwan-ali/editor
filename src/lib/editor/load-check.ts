@@ -4,6 +4,7 @@
 
 import type { JSONContent } from "@tiptap/core";
 import type { Schema } from "@tiptap/pm/model";
+import { retryable } from "./retryable.js";
 import { clampTableSpans, emptyDoc, isRecord } from "./safe-content.js";
 
 // Hosts render these verbatim.
@@ -71,18 +72,13 @@ export function schemaFault(doc: JSONContent, schema: Schema): unknown {
   }
 }
 
-let schemaPromise: Promise<Schema> | null = null;
-
-function loadSchema(): Promise<Schema> {
-  schemaPromise ??= Promise.all([import("@tiptap/core"), import("./extensions.js")])
-    .then(async ([{ getSchema }, m]) => getSchema(await m.createImportExtensions()))
-    .catch((error) => {
-      // A failed chunk load is not cached.
-      schemaPromise = null;
-      throw error;
-    });
-  return schemaPromise;
-}
+const loadSchema = retryable(async () => {
+  const [{ getSchema }, { createContentExtensions }] = await Promise.all([
+    import("@tiptap/core"),
+    import("./extensions.js"),
+  ]);
+  return getSchema(await createContentExtensions());
+});
 
 /**
  * Why the editor would refuse `json`, or `null` when it loads. The message is the one

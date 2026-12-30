@@ -5,7 +5,7 @@
 	import { asNode, composedActiveElement, isContainingShadowHost } from '../menu-dom';
 	import { fireAndForget } from '../state/defer';
 	import type { UploadState } from '../state/upload.svelte';
-	import { BUTTON_PROPS, imageBatchProgressLabel, IMAGE_STATUS_ROW_CLASS } from '../constants';
+	import { BUTTON_PROPS, IMAGE_STATUS_ROW_CLASS } from '../constants';
 	import { useLabels } from '../labels-context';
 	const { names, messages } = useLabels();
 	const controls = names.imageStatusActions;
@@ -47,7 +47,7 @@
 	 * `undefined` outside a batch, where the percentage IS the whole story. */
 	const batchValueText = $derived(
 		upload.uploadBatch
-			? imageBatchProgressLabel(upload.uploadBatch.done, upload.uploadBatch.total)
+			? messages.uploadBatchProgress(upload.uploadBatch.done, upload.uploadBatch.total)
 			: undefined
 	);
 

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { getSchema, type JSONContent } from "@tiptap/core";
 import { TableMap } from "@tiptap/pm/tables";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createImportExtensions } from "../../extensions";
+import { createContentExtensions } from "../../extensions";
 import { decodeEntities } from "./html-entities";
 import { htmlToMarkdown } from "./html-to-markdown";
 import { sniffImage } from "./image-type";
@@ -75,7 +75,7 @@ describe("merged cells through a Word import", () => {
   it.each(LAYOUTS)("comes back with %s", async (_name, rows) => {
     const [restored] = tablesIn(await reimport(table(rows)));
     expect(shape(restored!)).toEqual(filled(rows));
-    const schema = getSchema(await createImportExtensions());
+    const schema = getSchema(await createContentExtensions());
     // Nothing for the editor's table repair to change.
     expect(TableMap.get(schema.nodeFromJSON(restored)).problems).toBeNull();
   });

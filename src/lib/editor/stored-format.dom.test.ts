@@ -12,7 +12,7 @@ import type { Schema } from "@tiptap/pm/model";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkStoredContent } from "./content";
-import { createClientExtensions, createImportExtensions } from "./extensions";
+import { createClientExtensions, createContentExtensions } from "./extensions";
 import ModeHost from "./testing/ModeHost.svelte";
 import type { EditorHandle } from "./types";
 
@@ -133,7 +133,7 @@ async function open(initialValue: string) {
 
 describe("the stored schema", () => {
   it("is the pinned one on a server", async () => {
-    const schema = getSchema(await createImportExtensions());
+    const schema = getSchema(await createContentExtensions());
     expect(format(schema)).toEqual(FORMAT);
     expect(Object.keys(schema.marks)).toEqual(FORMAT.marks.map((mark) => mark.name));
   });

@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
   COLOR_NAMES,
   HIGHLIGHT_COLORS,
-  IMAGE_COMMAND_TITLE,
   MAX_IMAGE_BYTES,
   PALETTE_IDS,
   PLAIN_TEXT_INPUT_ATTRS,
@@ -103,18 +102,5 @@ describe("the band-move confirmation", () => {
     expect(DEFAULT_MESSAGES.bandMoved("row")).toBe("Row moved.");
     expect(DEFAULT_MESSAGES.bandMoved("column")).toBe("Column moved.");
     expect(DEFAULT_MESSAGES.bandMoved("row")).not.toBe(DEFAULT_MESSAGES.bandMoved("column"));
-  });
-});
-
-describe("the slash Image row sentinel", () => {
-  it("IMAGE_COMMAND_TITLE is a non-empty, trimmed, single-line title", () => {
-    // The slash row's title is also the SENTINEL `isImageUploadingRow` matches,
-    // so a host that relabels the row breaks the disabled-mid-upload state.
-    // This pins the constant's own shape, since a trailing space or a newline
-    // in the label would make the sentinel comparison fail at runtime with no
-    // type error.
-    expect(IMAGE_COMMAND_TITLE).toBe(IMAGE_COMMAND_TITLE.trim());
-    expect(IMAGE_COMMAND_TITLE.length).toBeGreaterThan(0);
-    expect(IMAGE_COMMAND_TITLE).not.toMatch(/[\r\n]/);
   });
 });

@@ -27,6 +27,7 @@ import {
   occupiedColumnsByRow,
   type HandleSide,
 } from "./table-handles.js";
+import { retryable } from "./retryable.js";
 import { repairTableAround } from "./table-repair.js";
 
 /**
@@ -43,11 +44,7 @@ import { repairTableAround } from "./table-repair.js";
  * pays one `import()`, and the band bubble already settles a promise result
  * (`settleActionResult`).
  */
-let moveCommands: Promise<typeof import("@tiptap/pm/tables")> | null = null;
-function loadMoveCommands(): Promise<typeof import("@tiptap/pm/tables")> {
-  moveCommands ??= import("@tiptap/pm/tables");
-  return moveCommands;
-}
+const loadMoveCommands = retryable(() => import("@tiptap/pm/tables"));
 
 // Band-aware when the handle supplies its index/table (focus the band
 // first so the command hits the handle's row/column, not the caret's);

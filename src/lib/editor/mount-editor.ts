@@ -23,7 +23,7 @@ import { createRafCoalescer } from "./state/raf-coalesce";
 import { callHostCallback, reportDegradation } from "./state/defer";
 import { createUpdateDelivery } from "./state/update-delivery";
 import { reseatCaret } from "./reseat-caret";
-import { createStoredDocument, isBlankDocument } from "./stored-document";
+import { createStoredDocument } from "./stored-document";
 import { EDITOR_OWNER_ATTR, UPDATE_DEBOUNCE_MAX_MS } from "./constants";
 import { liveEditor } from "./panel-focus";
 import { asElement } from "./menu-dom";

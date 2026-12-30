@@ -8,15 +8,21 @@ const INSERT_TABLE = "Insert table";
 const RETRY = "Retry";
 
 export const DEFAULT_NAMES = {
+  /** Announced while the editor loads. */
   loading: "Loading editor…",
+  /** Shown beside `retry` when loading fails. */
   loadFailed: "The editor failed to load.",
   retry: RETRY,
+  /** The hint under a scrolling document. */
   moreBelow: "More below",
-  /** Tab is taken inside code blocks and tables. */
+  /** The document's description. Tab is taken inside code blocks and tables. */
   tabExitHint: "Press Escape, then Tab, to move focus out of the text.",
+  /** Added to the document's description while menus are on. */
   menuShortcutHint: "Press Shift+F10 for actions on the selection, a link or an image.",
+  /** Added to it while tables have their menu. */
   tableShortcutHint: "In a table, press Alt+Shift+T for table actions.",
 
+  /** The formatting toolbar as a whole; `toolbarActions` names its buttons. */
   toolbar: "Editor toolbar",
   toolbarActions: {
     undo: "Undo",
@@ -40,11 +46,14 @@ export const DEFAULT_NAMES = {
     clearFormatting: "Clear marks and nodes",
     find: "Find & replace",
   },
+  /** The block-type button and its menu. */
   blockType: "Block type",
+  /** The alignment button and its menu. */
   align: "Align text",
   /** The whole name, not a suffix: a host has to replace the name and the noun together. */
   paletteGroup: (name: string) => `${name} options`,
 
+  /** The find panel; `findControls` names what is in it. */
   find: "Find and replace",
   /** Where the visible word IS the name, one key serves both, so a rename keeps the name
    * containing the label (WCAG 2.5.3). Replace and undo have a short visible word beside
@@ -85,6 +94,7 @@ export const DEFAULT_NAMES = {
     dismissErrorTip: "Dismiss upload error",
     dismissNoticeTip: "Dismiss upload message",
   },
+  /** The offer to convert after a plain-text paste. */
   markdownOffer: {
     message: "Looks like Markdown",
     convert: "Convert",
@@ -96,6 +106,7 @@ export const DEFAULT_NAMES = {
 
   /** The toolbar's link panel; `linkForm` is the bubble's. */
   link: "Add or edit link",
+  /** The selection bubble's button row, link preview and two forms. */
   bubbleActions: "Editor actions",
   linkPreview: "Link preview",
   linkForm: "Edit link",
@@ -124,8 +135,11 @@ export const DEFAULT_NAMES = {
     save: "Save",
   },
 
+  /** The table-size panel. */
   table: INSERT_TABLE,
+  /** The grid inside that panel. */
   tableSize: "Table size",
+  /** The typed size beside the grid. */
   tableSizeForm: "Insert a table by size",
   tableSizeHint: "Choose table size",
   tableRows: "Rows",
@@ -133,7 +147,9 @@ export const DEFAULT_NAMES = {
   /** "by" where the others have "×": a screen reader speaks this one. */
   tableCell: (rows: number, cols: number) => `Insert ${rows} by ${cols} table`,
   tableInsert: (rows: number, cols: number) => `Insert ${rows} × ${cols}`,
+  /** The visible twin of `tableCell`. */
   tablePreview: (rows: number, cols: number) => `Insert ${rows} × ${cols} table`,
+  /** The row and column handles as a group. */
   tableControls: "Table controls",
   tableActions: "Table actions",
   rowHandle: (index: number) => `Row ${index} actions`,
@@ -142,18 +158,27 @@ export const DEFAULT_NAMES = {
   rowHandleRole: "row handle",
   columnHandleRole: "column handle",
   cellActions: "Cell actions",
+  /** The cell handle and its one action, for a selection and for a merged cell. */
   cellHandle: { merge: "Selected cells actions", split: "Merged cell actions" },
   cellAction: { merge: "Merge cells", split: "Split cell" },
-} satisfies Partial<Record<keyof EditorLabels, unknown>>;
+};
 
-type Named<T> = T extends string
-  ? string
-  : T extends (...args: infer A) => string
-    ? (...args: A) => string
-    : { readonly [K in keyof T]: string };
+type NameTable = typeof DEFAULT_NAMES;
 
+/** Every name as the editor reads it, with the host's overrides applied. */
 export type EditorNames = {
-  readonly [K in keyof typeof DEFAULT_NAMES]: Named<(typeof DEFAULT_NAMES)[K]>;
+  readonly [K in keyof NameTable]: NameTable[K] extends string
+    ? string
+    : NameTable[K] extends (...args: infer A) => string
+      ? (...args: A) => string
+      : { readonly [J in keyof NameTable[K]]: string };
+};
+
+/** What a host may replace: any name, and any one name of a group. */
+export type NameOverrides = {
+  -readonly [K in keyof EditorNames]?: EditorNames[K] extends string | ((...args: never) => string)
+    ? EditorNames[K]
+    : Partial<EditorNames[K]>;
 };
 
 type NameFunction = (...args: unknown[]) => string;

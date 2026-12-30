@@ -1,7 +1,7 @@
 // A stored string as HTML, without the editor. No Svelte, so it loads in Node; `@tiptap/html` and
 // `happy-dom` load on the first call. See docs/details/editor-safe-content.md.
 
-import { createExportExtensions } from "./extensions.js";
+import { createContentExtensions } from "./extensions.js";
 import { checkStoredContent, parseStored } from "./load-check.js";
 
 /**
@@ -14,7 +14,7 @@ export async function contentToHtml(json: string | null): Promise<string> {
   if (!json?.trim()) return "";
   const [{ generateHTML }, extensions] = await Promise.all([
     import("@tiptap/html"),
-    createExportExtensions(),
+    createContentExtensions(),
   ]);
   return generateHTML(parseStored(json).doc, extensions);
 }

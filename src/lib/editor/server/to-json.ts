@@ -13,57 +13,25 @@
 // See docs/details/editor-docx.md.
 // ---------------------------------------------------------------------------
 
-import type { MarkdownManager } from "@tiptap/markdown";
-import type { Extensions } from "@tiptap/core";
 import { createNodeFromContent, getSchema } from "@tiptap/core";
-import type { Schema } from "@tiptap/pm/model";
 import type { JSONContent } from "@tiptap/core";
 import { hasSafeContentAttributes, isContentShape } from "../safe-content.js";
 import { describe, malformedImport, normaliseForSchema, wrapLoose } from "../schema-repair.js";
 import { MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from "../constants.js";
+import { retryable } from "../retryable.js";
 
-let managerPromise: Promise<MarkdownManager> | null = null;
-let schemaPromise: Promise<Schema> | null = null;
-// The extension SET, memoized once and shared. Building the manager and the
-// validation schema from two separate `createImportExtensions()` calls makes
-// `errorOnInvalidContent` validate against a DIFFERENT schema instance than the
-// one that produced the document — invisible drift until `createServerExtensions`
-// stops being deterministic. The dynamic import is cached by the bundler; the set
-// construction is not, and now happens once.
-let extensionsPromise: Promise<Extensions> | null = null;
-
-function getImportExtensions(): Promise<Extensions> {
-  extensionsPromise ??= import("../extensions.js")
-    .then((m) => m.createImportExtensions())
-    .catch((err) => {
-      // Transient failure (chunk load, cold start) must not poison every
-      // later import until restart — same reset pattern as
-      // code-grammars' extrasPromise.
-      extensionsPromise = null;
-      throw err;
-    });
-  return extensionsPromise;
-}
-
-async function getImportSchema(): Promise<Schema> {
-  schemaPromise ??= getImportExtensions()
-    .then(getSchema)
-    .catch((err) => {
-      schemaPromise = null;
-      throw err;
-    });
-  return schemaPromise;
-}
-
-async function getManager(): Promise<MarkdownManager> {
-  managerPromise ??= Promise.all([import("@tiptap/markdown"), getImportExtensions()])
-    .then(([{ MarkdownManager }, extensions]) => new MarkdownManager({ extensions }))
-    .catch((err) => {
-      managerPromise = null;
-      throw err;
-    });
-  return managerPromise;
-}
+// One extension set for the parser and for the schema that validates its output.
+const getExtensions = retryable(async () =>
+  (await import("../extensions.js")).createContentExtensions(),
+);
+const getImportSchema = retryable(async () => getSchema(await getExtensions()));
+const getManager = retryable(async () => {
+  const [{ MarkdownManager }, extensions] = await Promise.all([
+    import("@tiptap/markdown"),
+    getExtensions(),
+  ]);
+  return new MarkdownManager({ extensions });
+});
 
 /**
  * Cap for markdown imports (bytes): the .docx import rejects inputs over

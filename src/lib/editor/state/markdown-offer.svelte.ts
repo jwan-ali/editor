@@ -5,7 +5,6 @@ import type { Editor } from "@tiptap/core";
 import type { Selection, Transaction } from "@tiptap/pm/state";
 import { markdownFromClipboard, markdownSlice, pastedRange } from "../markdown-paste";
 import type { EditorNames } from "../names";
-import type { MarkdownOfferLabelId } from "../types";
 import { reportDegradation } from "./defer";
 import { createLiveMessage } from "./live-message.svelte";
 
@@ -31,7 +30,7 @@ export function createMarkdownOfferState(opts: { names: EditorNames }) {
   let pending: string | null = null;
   let element: HTMLElement | null = null;
 
-  const name = (id: MarkdownOfferLabelId) => opts.names.markdownOffer[id];
+  const name = (id: keyof EditorNames["markdownOffer"]) => opts.names.markdownOffer[id];
 
   function onTransaction({
     transaction,

@@ -25,6 +25,8 @@ const defaults = {
   uploadBadResponse: "Image upload failed: unexpected server response.",
   uploadingImage: "Uploading image…",
   uploadProgress: "Image upload progress",
+  /** Read out while several images upload, where a percentage would hide which one. */
+  uploadBatchProgress: (done: number, total: number) => `${done} of ${total} images`,
   uploadProgressUnknown: "Image upload in progress",
   pickerOpen: "The image picker is already open — finish the current selection.",
   imageInserted: "Image inserted.",

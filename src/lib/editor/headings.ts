@@ -11,3 +11,6 @@ export const HEADINGS = [
   { key: "heading3", label: "Heading 3", icon: Heading3, attrs: { level: 3 } },
   { key: "heading4", label: "Heading 4", icon: Heading4, attrs: { level: 4 } },
 ] as const;
+
+/** What the block-type menu sets, and its keys in `labels.blockTypes`. */
+export type BlockTypeKey = "paragraph" | (typeof HEADINGS)[number]["key"];

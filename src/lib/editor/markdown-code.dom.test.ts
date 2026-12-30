@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Editor, type JSONContent } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
-import { createClientExtensions, createImportExtensions } from "./extensions";
+import { createClientExtensions, createContentExtensions } from "./extensions";
 import { codeFence, prepareCodeForMarkdown } from "./markdown-code";
 
 vi.mock("@ja/ui", () => ({ claimEscape: () => {} }));
@@ -39,7 +39,7 @@ async function markdownOf(node: JSONContent): Promise<string> {
 }
 
 async function reparse(markdown: string): Promise<JSONContent> {
-  return new MarkdownManager({ extensions: await createImportExtensions() }).parse(markdown);
+  return new MarkdownManager({ extensions: await createContentExtensions() }).parse(markdown);
 }
 
 /** Every text node under `node`, with whether the `code` mark or block holds it. */

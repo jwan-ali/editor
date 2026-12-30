@@ -321,9 +321,9 @@ describe("a command description is announced once, as the description", () => {
   async function mountUploading(uploading: boolean) {
     const state = {
       items: [
-        { id: "ed.text", title: "Paragraph", description: "Plain text block", command() {} },
+        { name: "paragraph", title: "Paragraph", description: "Plain text block", command() {} },
         {
-          id: "ed.image",
+          name: "image",
           title: "Image",
           description: "Insert an image",
           command() {},

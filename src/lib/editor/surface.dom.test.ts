@@ -998,38 +998,7 @@ describe("the focus reclaim uses the module seam, not a raw DOM focus", () => {
   });
 });
 
-/**
- * A reactive collection is a per-site decision, not a module-wide rule — but each
- * site has to be a DECISION, and the two this fence names are the ones where the
- * answer is "no", for the same documented reason.
- */
-describe("scratch state uses a plain collection, with the disable that says so", () => {
-  it("the slash palette’s catalog cache is a plain Map", () => {
-    // A `SvelteMap` here is justified by "the lint rule is about the type, not
-    // the intent" — which is the reasoning `state/panel.svelte.ts` (on
-    // `triggerEls`) and `state/toolbar.svelte.ts` (on `activeAligns`) give for
-    // the OPPOSITE answer, and both of those took a plain `Map` plus an
-    // explicit `eslint-disable`. This cache is read from `items()` inside the
-    // suggestion plugin's update on the palette's PER-KEYSTROKE path, so the
-    // reactive version built a source per catalog row for nothing — and its
-    // writes go through Svelte's rune-aware `set()`, which throws
-    // `state_unsafe_mutation` inside an active reaction.
-    //
-    // Narrow on purpose: `state/upload.svelte.ts`'s lease map IS read by a
-    // `$derived` and is correctly a `SvelteMap`, so "no reactive collections"
-    // would be the wrong fence. This asserts the one site's answer.
-    const file = walkModule([".ts"], { includeServer: false }).find(
-      (f) => f.rel === "slash-command.svelte.ts",
-    );
-    expect(file, "slash-command.svelte.ts is walked").toBeTruthy();
-    expect(file!.source, "it imports no reactive collection").not.toContain(
-      "from 'svelte/reactivity'",
-    );
-    expect(file!.source, "and the disable that documents the decision").toContain(
-      "// eslint-disable-next-line svelte/prefer-svelte-reactivity",
-    );
-  });
-
+describe("the shortcut label has one spelling", () => {
   it("the neutral shortcut label is spelled in exactly one module", () => {
     // `Toolbar`'s `memoShortcut` answered "what does a label look like before the
     // platform is known" with a local `'Ctrl+' + keys.join('+')` — which

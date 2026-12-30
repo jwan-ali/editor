@@ -216,7 +216,7 @@ nobody is checking.** `COMMENT_GRAMMAR` was exported, read by neither code nor t
 comment claiming it "states the assumption". The fix is to delete it and inline the prose.
 
 And a half-applied fix is worse than either: an incomplete hoist in the Word export left
-`await createExportExtensions()` — a dozen dynamic imports' worth — inside a `try` that the hoist was
+`await createContentExtensions()` — a dozen dynamic imports' worth — inside a `try` that the hoist was
 supposed to close, so a stale deploy produced a valid, empty `.docx` at HTTP 200.
 
 ## 12. A fence producing a false positive is grounds for distrusting the next one

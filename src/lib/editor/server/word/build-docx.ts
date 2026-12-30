@@ -27,7 +27,12 @@ import {
 } from "docx";
 import JSZip from "jszip";
 import { safeRenderableHrefOrNull } from "../../link-url.js";
-import { TABLE_ALIGNMENTS, TEXT_ALIGNMENTS, isSafeColwidth } from "../../safe-content.js";
+import {
+  MAX_TABLE_GRID_CELLS,
+  TABLE_ALIGNMENTS,
+  TEXT_ALIGNMENTS,
+  isSafeColwidth,
+} from "../../safe-content.js";
 import { cssColorToHex } from "./css-color.js";
 import { imageInfo } from "./image-size.js";
 
@@ -48,7 +53,6 @@ const LIST_LEVELS = 9;
 
 /** A table's grid is columns × rows, which spans make far larger than the stored cells. */
 const MAX_TABLE_COLUMNS = 1000;
-export const MAX_TABLE_GRID_CELLS = 50_000;
 
 const CODE_FONT = "Courier New";
 const CODE_FILL = "F2F2F2";

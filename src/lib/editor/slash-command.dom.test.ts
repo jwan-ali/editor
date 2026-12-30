@@ -127,89 +127,6 @@ describe("filterCommands", () => {
     expect(filterCommands([items[0]!, twin], items[0]!.title)).toEqual([items[0], twin]);
   });
 
-  it("hands back the catalog array itself when nothing repeats", () => {
-    // `catalogEntry` is a `WeakMap` keyed on the array identity, so allocating a
-    // copy per keystroke would miss the cache on every keystroke and redo the
-    // normalisation the cache exists to avoid.
-    expect(filterCommands(items, "")).toBe(items);
-    // The filtered path always allocates (it sorts and maps), so what it must
-    // preserve is the CACHE KEY: it indexes `items` itself, not a copy.
-    expect(filterCommands(items, items[0]!.title)).toEqual([items[0]]);
-  });
-
-  it("does not re-normalise on the repeated-object path either", () => {
-    // The de-duplication must NOT allocate a FRESH array per call and index
-    // THAT: a fresh array can never hit a `WeakMap` keyed on identity, so the
-    // cache would be silently defeated on exactly the path that allocates most.
-    // Nothing above can see it: every dedupe test asserts the RESULT, and the
-    // result is always right.
-    const once = items[0]!;
-    const repeated = [once, items[1]!, once, items[1]!, once];
-    const spy = vi.spyOn(String.prototype, "normalize");
-    try {
-      // NON-VACUITY: the first keystroke really does normalise every field of
-      // every distinct item, so the small counts below are a cache hit rather
-      // than a spy that cannot see the work.
-      spy.mockClear();
-      filterCommands(repeated, "head");
-      expect(spy.mock.calls.length).toBeGreaterThan(3);
-      // Every keystroke after that is the QUERY alone — one
-      // `normalizeFilterQuery` call, one `String.prototype.normalize`.
-      spy.mockClear();
-      for (const q of ["h", "he", "hea", "head", "b", "di"]) filterCommands(repeated, q);
-      expect(spy.mock.calls.length).toBe(6);
-      // …including the blank path, which returns the cached de-duplicated rows
-      // rather than rebuilding them (that is what `unique` exists for).
-      spy.mockClear();
-      filterCommands(repeated, "");
-      expect(spy.mock.calls.length).toBe(1);
-      expect(filterCommands(repeated, "")).toEqual([once, items[1]]);
-      // A DIFFERENT array is a different catalog and gets its own entry, so the
-      // cache cannot quietly become a module-level one.
-      spy.mockClear();
-      filterCommands([...repeated], "head");
-      expect(spy.mock.calls.length).toBeGreaterThan(3);
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it("normalises each catalog entry once, not once per keystroke", () => {
-    // The cache is keyed on the ARRAY (the catalog is host-overridable, so a
-    // module-level constant would be wrong), and the point of it is that the
-    // normalisation is not redone for every query. Counted by spying on
-    // `String.prototype.normalize`, which is the expensive half and the only
-    // one reachable from outside the module.
-    const spy = vi.spyOn(String.prototype, "normalize");
-    try {
-      spy.mockClear();
-      filterCommands(items, "head");
-      const afterFirst = spy.mock.calls.length;
-      expect(afterFirst).toBeGreaterThan(0);
-      // A second query over the SAME array does no per-item work at all —
-      // only the query itself is normalised.
-      spy.mockClear();
-      filterCommands(items, "hor");
-      expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
-      // A different array is a different catalog and gets its own index.
-      spy.mockClear();
-      filterCommands([...items], "head");
-      expect(spy.mock.calls.length).toBeGreaterThan(1);
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it("gives a swapped catalog its own index rather than the cached one", () => {
-    // The failure a module-level constant would have: the second call sees the
-    // FIRST call's normalised fields.
-    const first: SlashCommandItem[] = [{ title: "Alpha", description: "a", command: () => {} }];
-    const second: SlashCommandItem[] = [{ title: "Beta", description: "b", command: () => {} }];
-    expect(filterCommands(first, "alpha").map((i) => i.title)).toEqual(["Alpha"]);
-    expect(filterCommands(second, "alpha")).toEqual([]);
-    expect(filterCommands(second, "beta").map((i) => i.title)).toEqual(["Beta"]);
-  });
-
   it("ranks title-prefix above title-substring above description/keyword", () => {
     const ranked: SlashCommandItem[] = [
       { title: "Alpha", description: "mentions zebra here", command: () => {} },
@@ -242,84 +159,25 @@ describe("filterCommands", () => {
     expect(filterCommands(items, "bullet   list").map((i) => i.title)).toEqual(["Bullet list"]);
   });
 
-  it("an item added to an ALREADY-CACHED array still matches on all three fields", () => {
-    // The reachable shape of the cache miss. `catalogCache` is a `WeakMap` keyed
-    // on the ARRAY, so the index is built on the first call and never rebuilt —
-    // a caller that pushes onto its catalog
-    // after the first keystroke leaves the new entry uncached for the rest of the
-    // popup's life.
-    //
-    // The fallback must compute ALL THREE of the uncached entry's fields: a
-    // title-only fallback matched on neither description nor keywords, and
-    // compared the title RAW, breaking the diacritic normalization
-    // `filterCommands`'s own docstring promises.
-    const hostCatalog: SlashCommandItem[] = [
+  it("reads the catalog as it is now, whatever was filtered before", () => {
+    const catalog: SlashCommandItem[] = [
       { title: "Alpha", description: "first", command: () => {} },
     ];
-    // Populate the cache for this array identity.
-    expect(filterCommands(hostCatalog, "alpha")).toHaveLength(1);
-    // Now the caller extends it in place, the one shape the cache cannot see.
-    hostCatalog.push({
+    expect(filterCommands(catalog, "alpha")).toHaveLength(1);
+    catalog.push({
       title: "Café callout",
       description: "Quoted block",
       keywords: ["quote"],
       command: () => {},
     });
+    for (const query of ["cafe", "quoted", "quote"])
+      expect(filterCommands(catalog, query).map((i) => i.title)).toEqual(["Café callout"]);
 
-    // All THREE fields, not just the title.
-    expect(filterCommands(hostCatalog, "cafe").map((i) => i.title)).toEqual(["Café callout"]);
-    expect(filterCommands(hostCatalog, "quoted").map((i) => i.title)).toEqual(["Café callout"]);
-    expect(filterCommands(hostCatalog, "quote").map((i) => i.title)).toEqual(["Café callout"]);
-    // …and the uncached entry must not disturb the cached one's answers.
-    expect(filterCommands(hostCatalog, "alpha").map((i) => i.title)).toEqual(["Alpha"]);
-  });
-
-  it("a command edited IN PLACE is re-normalised, not answered from the stale cache", () => {
-    // The other reachable shape of the same hazard: the host EDITS a command
-    // rather than adding one. `catalogCache` is a `WeakMap` keyed on the ARRAY,
-    // so the index is built on the first call and never rebuilt — the cached
-    // normalisation of the edited item kept pointing at the OLD title, and the
-    // popup stopped matching the command the user can see.
-    //
-    // The array is host-overridable (`addOptions`), so
-    // this is reachable rather than theoretical.
-    const hostCatalog: SlashCommandItem[] = [
-      { title: "Alpha", description: "first", command: () => {} },
-    ];
-    // Populate the cache for this array identity.
-    expect(filterCommands(hostCatalog, "alpha")).toHaveLength(1);
-
-    hostCatalog[0]!.title = "Beta";
-    hostCatalog[0]!.description = "second";
-
-    expect(filterCommands(hostCatalog, "alpha"), "the old title no longer matches").toEqual([]);
-    expect(filterCommands(hostCatalog, "beta").map((i) => i.title)).toEqual(["Beta"]);
-    expect(filterCommands(hostCatalog, "second").map((i) => i.title)).toEqual(["Beta"]);
-  });
-
-  it("the cached and uncached paths normalize identically (differential)", () => {
-    // The property the rule actually rests on, stated as a difference between two
-    // arrays that differ only in cache state. Every other test in this file
-    // builds a fresh array, so it exercises the UNCACHED path throughout — and
-    // nothing here would notice the two paths disagreeing.
-    const build = (): SlashCommandItem[] => [
-      {
-        title: "Café callout",
-        description: "Quoted  block",
-        keywords: ["Quote"],
-        command: () => {},
-      },
-    ];
-    const queries = ["cafe", "CAFÉ", "quoted", "quote", "callout", "  café  "];
-    const cold = build();
-    const warm = build();
-    filterCommands(warm, "warm the cache"); // populate only `warm`
-    for (const q of queries) {
-      expect(
-        filterCommands(cold, q).map((i) => i.title),
-        `cold, q=${q}`,
-      ).toEqual(filterCommands(warm, q).map((i) => i.title));
-    }
+    catalog[0]!.title = "Beta";
+    catalog[0]!.description = "second";
+    expect(filterCommands(catalog, "alpha")).toEqual([]);
+    expect(filterCommands(catalog, "beta").map((i) => i.title)).toEqual(["Beta"]);
+    expect(filterCommands(catalog, "second").map((i) => i.title)).toEqual(["Beta"]);
   });
 });
 

@@ -6,12 +6,7 @@ import { Editor, type JSONContent } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
 import { isSafeCssColor } from "./constants";
 import { blankSourceComments } from "./testing/fence-blank";
-import {
-  createClientExtensions,
-  safeTextAlign,
-  createExportExtensions,
-  createImportExtensions,
-} from "./extensions";
+import { createClientExtensions, safeTextAlign, createContentExtensions } from "./extensions";
 import { readSource } from "./testing/read-source";
 
 // Keep the real slash-command module (the factory's dynamic import is what we
@@ -72,10 +67,10 @@ describe("extensions factories", () => {
     expect(names(exts as { name: string }[])).toContain("edTaskListKeymap");
   });
 
-  it("server sets stay keymap-free (no edit affordances)", async () => {
-    const [i, e] = await Promise.all([createImportExtensions(), createExportExtensions()]);
-    expect(names(i as { name: string }[])).not.toContain("edTaskListKeymap");
-    expect(names(e as { name: string }[])).not.toContain("edTaskListKeymap");
+  it("the content set stays keymap-free (no edit affordances)", async () => {
+    expect(names((await createContentExtensions()) as { name: string }[])).not.toContain(
+      "edTaskListKeymap",
+    );
   });
 
   it("placeholder advertises slash only where the palette works", async () => {
@@ -107,7 +102,7 @@ describe("extensions factories", () => {
   });
 
   it("renders authored colors with a theme-adjustable marker", async () => {
-    const extensions = await createImportExtensions();
+    const extensions = await createContentExtensions();
     const host = document.createElement("div");
     document.body.appendChild(host);
     const editor = new Editor({
@@ -139,7 +134,7 @@ describe("extensions factories", () => {
   });
 
   it("drops unsafe table alignment values before rendering", async () => {
-    const extensions = await createImportExtensions();
+    const extensions = await createContentExtensions();
     const host = document.createElement("div");
     document.body.append(host);
     const editor = new Editor({
@@ -188,7 +183,7 @@ describe("extensions factories", () => {
   // `safe-content.ts` accepts it on the way in. See
   // docs/details/editor-safe-content.md §The cell `align` gate, in name only.
   it("keeps a safe table alignment on the way OUT, not just drops the unsafe one", async () => {
-    const extensions = await createImportExtensions();
+    const extensions = await createContentExtensions();
     const host = document.createElement("div");
     document.body.append(host);
     const editor = new Editor({
@@ -226,7 +221,7 @@ describe("extensions factories", () => {
   });
 
   it("renders a header cell alignment as well as a body cell (th twin of the gate)", async () => {
-    const extensions = await createImportExtensions();
+    const extensions = await createContentExtensions();
     const host = document.createElement("div");
     document.body.append(host);
     const editor = new Editor({
@@ -265,7 +260,7 @@ describe("extensions factories", () => {
   it("re-derives alignment from the allow-list, so an unsafe value fails closed", async () => {
     // A smuggled SECOND declaration drops the whole value: upstream's attribute takes only an
     // exact alignment, and `safeTableCell` re-derives from `TABLE_ALIGNMENTS` behind it.
-    const extensions = await createImportExtensions();
+    const extensions = await createContentExtensions();
     const host = document.createElement("div");
     document.body.append(host);
     const editor = new Editor({
@@ -313,7 +308,7 @@ describe("extensions factories", () => {
   it("emits no style at all when the alignment itself is not allow-listed", async () => {
     // The other half of "fails closed": an alignment the set does not contain
     // must produce NO style attribute, rather than a sanitised near-miss.
-    const extensions = await createImportExtensions();
+    const extensions = await createContentExtensions();
     const host = document.createElement("div");
     document.body.append(host);
     const editor = new Editor({
@@ -356,7 +351,7 @@ describe("extensions factories", () => {
     expect(isSafeCssColor("rgb(1 2 3 / 50%)")).toBe(true);
     expect(isSafeCssColor("red; position: fixed")).toBe(false);
     expect(isSafeCssColor("url(https://example.com/x)")).toBe(false);
-    const extensions = await createImportExtensions();
+    const extensions = await createContentExtensions();
     const host = document.createElement("div");
     document.body.appendChild(host);
     const editor = new Editor({
@@ -389,25 +384,14 @@ describe("extensions factories", () => {
     }
   });
 
-  it("export set includes TextStyle (setColor guard)", async () => {
-    const exts = await createExportExtensions();
-    expect(names(exts as { name: string }[])).toContain("textStyle");
+  it("the content set has what stored content needs", async () => {
+    const set = names((await createContentExtensions()) as { name: string }[]);
+    // `textStyle` carries the text colour.
+    expect(set).toEqual(expect.arrayContaining(["textStyle", "image", "link"]));
   });
 
-  it("import set does NOT need TextStyle (no color)", async () => {
-    const exts = await createImportExtensions();
-    expect(names(exts as { name: string }[])).toContain("image");
-  });
-
-  it("all three sets contain SafeLink (no raw link)", async () => {
-    const [c, i, e] = await Promise.all([
-      createClientExtensions(),
-      createImportExtensions(),
-      createExportExtensions(),
-    ]);
-    for (const set of [c, i, e]) {
-      expect(names(set as { name: string }[])).toContain("link");
-    }
+  it("the client set links through SafeLink too", async () => {
+    expect(names((await createClientExtensions()) as { name: string }[])).toContain("link");
   });
 
   // TrailingNode (StarterKit default) appends an empty paragraph after a
@@ -522,7 +506,7 @@ describe("extensions factories", () => {
   });
 
   it("rejects unsafe markdown image destinations and escapes image markdown", async () => {
-    const extensions = await createImportExtensions();
+    const extensions = await createContentExtensions();
     const manager = new MarkdownManager({ extensions });
     const parsed = manager.parse("![x](javascript:alert(1))");
     expect(JSON.stringify(parsed)).not.toContain("javascript:");
@@ -546,7 +530,7 @@ describe("extensions factories", () => {
     // Reachable without a hostile host: `EditorHandle.setValue` only checks
     // `type === 'doc'` (`mount-editor.ts`), so any document that did not come
     // through `hasSafeContentAttributes` — a Word import, say — serializes through here.
-    const extensions = await createImportExtensions();
+    const extensions = await createContentExtensions();
     const manager = new MarkdownManager({ extensions });
     const escape = (alt: string) => alt.replace(/\\/g, "\\\\").replace(/[[\]]/g, "\\$&");
     for (const alt of ["](x) ![y", "a]b", "](javascript:alert(1))"]) {
@@ -577,7 +561,7 @@ describe("extensions factories", () => {
   });
 
   it("exports only the alt text of an image whose source could not be stored", async () => {
-    const manager = new MarkdownManager({ extensions: await createImportExtensions() });
+    const manager = new MarkdownManager({ extensions: await createContentExtensions() });
     // All but the last would be a safe LINK, but an image is fetched without a click.
     for (const src of ["//evil.example/x.png", "/\\evil.example/x.png", "mailto:a@b.co", "#x"]) {
       const rendered = manager.serialize({
@@ -589,7 +573,7 @@ describe("extensions factories", () => {
   });
 
   it("writes no HTML for the alt text of an image without a usable source", async () => {
-    const manager = new MarkdownManager({ extensions: await createImportExtensions() });
+    const manager = new MarkdownManager({ extensions: await createContentExtensions() });
     const alt = "<img src=x onerror=alert(1)> &lt; >";
     for (const src of ["javascript:alert(1)", "data:image/png;base64,AA", ""]) {
       const rendered = manager.serialize({
@@ -886,7 +870,7 @@ describe("the code block slot", () => {
 describe("table column render gate", () => {
   const html = async (attrs: Record<string, unknown>) => {
     const editor = new Editor({
-      extensions: await createExportExtensions(),
+      extensions: await createContentExtensions(),
       content: {
         type: "doc",
         content: [

@@ -38,7 +38,7 @@ A predicate written inside the node-view factory re-gates ONE sink, and the othe
 two stay inherited and unwritten.
 
 **A server render needs the gate without the grammars.** `generateHTML` over
-`createExportExtensions` renders through `renderHTML` and has no node view, so it
+`createContentExtensions` renders through `renderHTML` and has no node view, so it
 needs the predicate — and it must not pull `lowlight` (and its whole `common` grammar
 set) into the server path to get it. A module that imports only `safe-content.ts` is
 importable from both sides. The DOCX export writes no language at all.
@@ -95,7 +95,7 @@ halves.
 Text that is not code is [editor-markdown.md](editor-markdown.md).
 
 Only the editor's `getMarkdown()` has the inline half. A `MarkdownManager` a host
-builds from `createExportExtensions()` gets the fence sizing alone.
+builds from `createContentExtensions()` gets the fence sizing alone.
 
 Inside the block Tab indents and Shift+Tab outdents; leaving takes
 [Escape first](editor-keyboard.md#escape-then-tab-leaves-the-document).

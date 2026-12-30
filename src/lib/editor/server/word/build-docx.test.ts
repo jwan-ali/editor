@@ -5,8 +5,8 @@ import { getSchema } from "@tiptap/core";
 import JSZip from "jszip";
 import mammoth from "mammoth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createExportExtensions } from "../../extensions";
-import { MAX_TABLE_GRID_CELLS } from "./build-docx";
+import { createContentExtensions } from "../../extensions";
+import { MAX_TABLE_GRID_CELLS } from "../../safe-content";
 import { cssColorToHex } from "./css-color";
 import { pageContentToDocx } from "./export";
 import { imageInfo } from "./image-size";
@@ -304,7 +304,7 @@ describe("the package", () => {
 
   // A node or mark added to the editor fails here until the writer handles it.
   it("handles every node and mark in the editor's schema", async () => {
-    const schema = getSchema(await createExportExtensions());
+    const schema = getSchema(await createContentExtensions());
     const every = [
       withAttrs(node("heading", text("h")), { level: 1 }),
       node("paragraph", ...MARKS.map(([, m]) => text("m", m)), text("c", mark("code"))),

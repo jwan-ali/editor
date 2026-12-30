@@ -350,8 +350,6 @@ export async function docxToPageContent(
   let saved = 0;
   let imageBytes = 0;
   const writtenFiles: string[] = [];
-  // Both failure paths below remove the files this run wrote. One helper so
-  // the list cannot grow a second un-removed file when a branch is added.
   // An `unlink` that fails — the file is already gone, or the directory
   // vanished — must not mask the error that triggered the cleanup.
   const cleanupWritten = () =>
@@ -361,9 +359,8 @@ export async function docxToPageContent(
   // write below — the import still succeeds. (Empty src, not a data-URI
   // fallback: embedding multi-MB data-URIs would trip the markdown cap.)
   await mkdir(uploadsDir, { recursive: true }).catch(() => {});
-  let result: Awaited<ReturnType<typeof convertToHtml>>;
   try {
-    result = await convertToHtml(
+    const result = await convertToHtml(
       { buffer },
       {
         convertImage: images.imgElement(async (image) => {
@@ -419,14 +416,7 @@ export async function docxToPageContent(
         }),
       },
     );
-  } catch (error) {
-    await cleanupWritten();
-    throw error;
-  }
 
-  let content: string;
-  let title: string | null;
-  try {
     // ORDER IS LOAD-BEARING, and the HTML cap is the one that protects
     // memory rather than merely bounding output: it is turndown's INPUT
     // budget, so checking it before `htmlToMarkdown` is what bounds turndown's
@@ -438,22 +428,17 @@ export async function docxToPageContent(
     assertByteLimit(result.value, MAX_DOCX_HTML_BYTES, "Converted Word document HTML");
     const markdown = toMarkdown(result.value);
     assertByteLimit(markdown, MAX_DOCX_CONTENT_BYTES, "Converted Word document");
-    content = await markdownToPageContent(markdown);
-    content = restoreMergedCells(content, result.value, decode);
+    const imported = await markdownToPageContent(markdown);
+    const content = restoreMergedCells(imported, result.value, decode);
     assertByteLimit(content, MAX_DOCX_CONTENT_BYTES, "Converted Word document");
-    // `extractTitle` is INSIDE the guarded block, and that is the whole point
-    // of its position. It may call the host's `decodeEntities`, so a
-    // throw rejects `docxToPageContent` after `writtenFiles` were written and
-    // BEFORE the caller ever receives them — which makes `cleanupWritten`'s
-    // list unreachable and strands every image from the run in
-    // `static/uploads`. Computing the title into a local first is what keeps the
-    // cleanup list reachable for every failure after the images land.
-    title = extractTitle(result.value, decode);
+    // Inside the `try`: it may call the host's `decodeEntities`, and a throw there must
+    // still remove the images written above.
+    const title = extractTitle(result.value, decode);
+    return { content, title, imagesSaved: saved, writtenFiles };
   } catch (error) {
     await cleanupWritten();
     throw error;
   }
-  return { content, title, imagesSaved: saved, writtenFiles };
 }
 
 /** Title truncation for Word import/export (headings + core-properties):

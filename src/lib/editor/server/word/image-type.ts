@@ -1,21 +1,17 @@
-type SniffedImage = { mime: "image/png" | "image/jpeg" | "image/gif" | "image/webp"; ext: string };
+// An image's format, from its first bytes: a file name or a declared type can say anything.
+export type SniffedImage = {
+  mime: "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+  ext: "png" | "jpg" | "gif" | "webp";
+};
 
-export function sniffImage(buf: Buffer): SniffedImage | null {
-  if (buf.length >= 8 && buf.toString("hex", 0, 8) === "89504e470d0a1a0a") {
-    return { mime: "image/png", ext: "png" };
-  }
-  if (buf.length >= 3 && buf.toString("hex", 0, 3) === "ffd8ff") {
-    return { mime: "image/jpeg", ext: "jpg" };
-  }
-  if (buf.length >= 6 && /^GIF8[79]a$/.test(buf.toString("ascii", 0, 6))) {
-    return { mime: "image/gif", ext: "gif" };
-  }
-  if (
-    buf.length >= 12 &&
-    buf.toString("ascii", 0, 4) === "RIFF" &&
-    buf.toString("ascii", 8, 12) === "WEBP"
-  ) {
-    return { mime: "image/webp", ext: "webp" };
-  }
-  return null;
+const SIGNATURES: [RegExp, SniffedImage][] = [
+  [/^\x89PNG\r\n\x1A\n/, { mime: "image/png", ext: "png" }],
+  [/^\xFF\xD8\xFF/, { mime: "image/jpeg", ext: "jpg" }],
+  [/^GIF8[79]a/, { mime: "image/gif", ext: "gif" }],
+  [/^RIFF[^]{4}WEBP/, { mime: "image/webp", ext: "webp" }],
+];
+
+export function sniffImage(bytes: Buffer): SniffedImage | null {
+  const start = bytes.toString("latin1", 0, 12);
+  return SIGNATURES.find(([signature]) => signature.test(start))?.[1] ?? null;
 }

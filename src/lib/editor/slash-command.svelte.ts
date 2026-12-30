@@ -27,7 +27,7 @@ import { Image as ImageIcon, Minus, Table2, Text } from "@lucide/svelte";
 import SlashCommandList from "./components/SlashCommandList.svelte";
 import { runSettled } from "./actions.js";
 import { runSignal } from "./run-signal.js";
-import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_HINT } from "./constants.js";
+import { UPLOAD_NOT_CONFIGURED_HINT } from "./constants.js";
 import { FORMATS, type FormatId } from "./formats.js";
 import { HEADINGS } from "./headings.js";
 import { hostEntries } from "./host-entries.js";
@@ -43,27 +43,13 @@ import { fireAndForget } from "./state/defer.js";
 import type { SlashCommandAction } from "./types.js";
 
 export type SlashCommandItem = {
-  /** A built-in row's key in `labels.commands`. */
+  /** A built-in row's key in `labels.commands`. A host's rows have none. */
   name?: CommandLabelId;
   title: string;
   /** `""` for a host command without one: the row then has no second line. */
   description: string;
   keywords?: string[];
   icon?: Component;
-  /**
-   * Stable identity for this row, used by {@link isImageUploadingRow}.
-   *
-   * A STRING, and that is the whole point — see that function's docstring.
-   * Object identity cannot survive Svelte 5's `$state`: the popup state is a
-   * deep proxy, so `state.items[i]` is a Proxy wrapping the catalog entry and
-   * never `===` a raw object. A string survives the proxy untouched.
-   *
-   * Hosts should give their commands an `id` too, so the two can be told apart
-   * by construction rather than by title. Optional rather than required: it is
-   * only consulted for the one sentinel, and every host command so far works
-   * without one.
-   */
-  id?: string;
   command: (props: { editor: Editor; range: Range }) => void;
 };
 
@@ -145,16 +131,6 @@ function ensureToggle(editor: Editor, range: Range, format: FormatId): void {
  * same number written twice. */
 const SLASH_TABLE_SIZE = 3;
 
-/** The shipped Image entry's `id` — the one sentinel `isImageUploadingRow`
- * matches on. Named here rather than derived, so renaming the row's title or
- * reordering the catalog cannot silently unhook the sentinel.
- *
- * Declared ABOVE `slashCommands` because the catalog entry reads it at module
- * init; deriving it from the catalog instead is the same dependency spelled
- * backwards, and a `.find()` cast can hold `undefined` while its type says
- * otherwise. */
-const IMAGE_COMMAND_ID = "ed.image";
-
 /** What the palette adds to each heading: its description and search words. */
 const HEADING_TEXT = {
   heading1: { description: "Large section heading", keywords: ["h1", "title"] },
@@ -220,13 +196,10 @@ export const slashCommands: SlashCommandItem[] = [
   },
   {
     name: "image",
-    title: IMAGE_COMMAND_TITLE,
+    title: "Image",
     description: "Insert an image from your device",
     keywords: ["picture", "photo", "upload", "img"],
     icon: ImageIcon,
-    // The sentinel `isImageUploadingRow` matches on, declared HERE on the
-    // row rather than looked up from the catalog afterwards.
-    id: IMAGE_COMMAND_ID,
     command: ({ editor, range }) => {
       if (!liveEditor(editor)) return;
       const pick = getSlashImageHandler(editor);
@@ -270,9 +243,6 @@ function renamed(item: SlashCommandItem, names: EditorLabels["commands"]): Slash
 /**
  * A host's `slashCommands` as catalog rows. A plain-JS host can pass anything, and one bad entry
  * must not take the menu down, so an unusable one is dropped with a warning.
- *
- * The rows carry no `id`: that field is the Image row's sentinel, and a host may well call its
- * own command `ed.image`.
  */
 function hostCommandRows(
   list: readonly SlashCommandAction[],
@@ -301,207 +271,40 @@ function hostCommandRows(
   }));
 }
 
-/** Matched against title, description and keywords; exported for tests.
- * Ranked best-first so keyboard selection lands on the closest match:
- * title-prefix beats title-substring beats description/keyword hits.
- * Stable within a rank (catalog order), blank query keeps catalog order.
- * Queries normalize (case, diacritics, whitespace runs) so `cafe` matches
- * `Café` and pasted multi-space queries still filter. No result cap: the
- * catalog is ~13 rows and the popup scrolls — truncating would hide
- * commands with no scroll affordance.
- *
- * The de-duplication runs BEFORE the blank-query shortcut, so the blank path
- * cannot hand the template a list the keyed `{#each}` would refuse: an exact
- * repeat of one OBJECT is collapsed (rendering it twice is indistinguishable
- * from rendering it once, and it is the shape that throws `each_key_duplicate`
- * in production), while two DISTINCT objects sharing a title are both kept —
- * they are two commands a host chose to offer.
- *
- * The fix belongs at the RESOLVER rather than next to the assertion that broke:
- * the resolver is the one place that knows a repeated object is ONE command
- * rather than two. See docs/details/editor-slash-commands.md §"The filter".
+/**
+ * The rows that match `query`, best first: a title that starts with it, then a title that
+ * contains it, then a description or keyword. Catalog order within a rank, and for a blank
+ * query. A repeated object is one row: the list is keyed by object, and Svelte throws on a
+ * repeated key. See docs/details/editor-slash-commands.md §The filter.
  */
 export function filterCommands(items: SlashCommandItem[], query: string): SlashCommandItem[] {
-  const q = normalizeFilterQuery(query);
-  const { index, unique } = catalogEntry(items);
-  const rows = unique ?? items;
+  const q = searchable(query);
+  const rows = [...new Set(items)];
   if (!q) return rows;
-  return scoreCommands(rows, q, index);
+  return rows
+    .map((item) => ({ item, rank: matchRank(item, q) }))
+    .filter(({ rank }) => rank > 0)
+    .sort((a, b) => b.rank - a.rank)
+    .map(({ item }) => item);
 }
 
-function scoreCommands(
-  items: SlashCommandItem[],
-  q: string,
-  index: Map<SlashCommandItem, NormalizedItem>,
-): SlashCommandItem[] {
-  const scored: { item: SlashCommandItem; score: number }[] = [];
-  for (const item of items) {
-    // ONE lookup, and ONE place that knows how to normalize. A per-field
-    // fallback splits the answer: an item the cache has not seen matches on its
-    // RAW title (breaking the `cafe` → `Café` normalization this function's
-    // docstring promises) and not at all on description or keywords, because
-    // `?.description.includes(q)` short-circuits to `undefined`.
-    //
-    // That is reachable rather than theoretical: the cache is a `WeakMap` keyed
-    // on the ARRAY, so a caller that pushes onto
-    // its catalog after the first keystroke leaves the new entry uncached
-    // for the rest of the popup's life.
-    const normalized = normalizedItem(index, item);
-    if (normalized.title.startsWith(q)) {
-      scored.push({ item, score: 3 });
-      continue;
-    }
-    if (normalized.title.includes(q)) {
-      scored.push({ item, score: 2 });
-      continue;
-    }
-    if (normalized.description.includes(q) || normalized.keywords?.some((k) => k.includes(q))) {
-      scored.push({ item, score: 1 });
-    }
-  }
-  // Stable: equal scores keep catalog order (spec-guaranteed since ES2019).
-  return scored.sort((a, b) => b.score - a.score).map((s) => s.item);
+function matchRank(item: SlashCommandItem, q: string): number {
+  const title = searchable(item.title);
+  if (title.startsWith(q)) return 3;
+  if (title.includes(q)) return 2;
+  return [item.description, ...(item.keywords ?? [])].some((text) => searchable(text).includes(q))
+    ? 1
+    : 0;
 }
 
-/**
- * One item's normalized fields, from the cache when it has them and computed
- * when it does not.
- *
- * The single fallback for all three fields, which is what makes the cached and
- * uncached paths answer the same question.
- *
- * The cache is VALIDATED against the item's current fields, and that is the
- * half the original comment waved away: `catalogEntry` is keyed on the ARRAY,
- * and a caller that edits a command IN PLACE — `slashCommands[3].title = '…'` —
- * leaves the cached normalisation
- * pointing at the OLD title, so the popup filters against a title the user
- * can no longer see. The array is host-overridable, so this is reachable
- * rather than theoretical.
- */
-function normalizedItem(
-  index: Map<SlashCommandItem, NormalizedItem>,
-  item: SlashCommandItem,
-): NormalizedItem {
-  const cached = index.get(item);
-  if (cached && sourceUnchanged(cached.source, item)) return cached;
-  // The fields CHANGED, so the cached normalisation is stale: recompute, and
-  // write it back so the next keystroke does not recompute again. The write
-  // is safe where the original "not a cache write" rule was not: the entry is
-  // COMPLETE for the item (all three fields at once), so the index can never
-  // be half-populated.
-  const fresh = normalizeNow(item);
-  index.set(item, fresh);
-  return fresh;
-}
-
-/** The fields a normalisation was computed FROM — what the cache is checked
- * against before it is trusted. */
-type NormalizedSource = {
-  title: string;
-  description: string;
-  keywords?: readonly string[];
-};
-
-/** One item's normalised fields, so the filter does not re-normalise the whole
- * catalog per keystroke. */
-type NormalizedItem = {
-  /** The fields this normalisation was computed from. */
-  source: NormalizedSource;
-  title: string;
-  description: string;
-  keywords?: string[];
-};
-
-/** The normalisation, computed now. */
-function normalizeNow(item: SlashCommandItem): NormalizedItem {
-  return {
-    source: { title: item.title, description: item.description, keywords: item.keywords },
-    title: normalizeFilterQuery(item.title),
-    description: normalizeFilterQuery(item.description),
-    keywords: item.keywords?.map(normalizeFilterQuery),
-  };
-}
-
-/**
- * Whether the cached entry was computed from the item's CURRENT fields.
- *
- * A comparison and not a re-normalisation: the whole point of the cache is to
- * avoid normalising the catalog on every keystroke, and comparing a few
- * strings is far cheaper than lowercasing, folding diacritics and collapsing
- * whitespace runs for every field of every item.
- */
-function sourceUnchanged(source: NormalizedSource, item: SlashCommandItem): boolean {
-  if (source.title !== item.title) return false;
-  if (source.description !== item.description) return false;
-  const cached = source.keywords;
-  const live = item.keywords;
-  if (!cached || !live) return cached === live;
-  return cached.length === live.length && cached.every((k, i) => k === live[i]);
-}
-
-/** One catalog's cache entry: its normalised index, plus the de-duplicated row
- * list when it repeats an object.
- *
- * `unique` is `null` for the common case (nothing repeats), and `filterCommands`
- * reads that as "hand back the caller's own array" rather than as a second
- * answer to the same question. BOTH halves belong in ONE entry because both are
- * functions of the original array alone — see `catalogCache`. */
-type CatalogEntry = {
-  index: Map<SlashCommandItem, NormalizedItem>;
-  unique: SlashCommandItem[] | null;
-};
-
-/** Normalised fields for a catalog, keyed by ITEM IDENTITY and cached against
- * the ORIGINAL ARRAY identity.
- *
- * The ORIGINAL array is the key, and that is load-bearing twice over: the
- * de-duplicated copy is allocated per call, so a `WeakMap` keyed on it could
- * never hit; and `items` is host-overridable, so a host that swaps the catalog
- * gets its own entry and two editors with different catalogs cannot read each
- * other's. A `WeakMap` so a discarded catalog is collectable.
- *
- * A PLAIN `Map` inside, not a `SvelteMap`: scratch built and discarded inside
- * one call, read by no template, no `$derived` and no effect.
- *
- * See docs/details/editor-slash-commands.md §The filter.
- */
-const catalogCache = new WeakMap<SlashCommandItem[], CatalogEntry>();
-
-function catalogEntry(items: SlashCommandItem[]): CatalogEntry {
-  const cached = catalogCache.get(items);
-  if (cached) return cached;
-  // The `Set` and the row list are LOCAL to this one build, and deliberately
-  // plain: nothing renders from them and no reactive collection builds a source
-  // per key and routes writes through Svelte's rune-aware `set()`.
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity
-  const index = new Map<SlashCommandItem, NormalizedItem>();
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity
-  const seen = new Set<SlashCommandItem>();
-  const unique: SlashCommandItem[] = [];
-  for (const item of items) {
-    // `seen` first, so a repeat costs one `Set` probe rather than a second
-    // normalisation of an item the index already holds.
-    if (seen.has(item)) continue;
-    seen.add(item);
-    index.set(item, normalizeNow(item));
-    unique.push(item);
-  }
-  const built: CatalogEntry = { index, unique: unique.length === items.length ? null : unique };
-  catalogCache.set(items, built);
-  return built;
-}
-
-/** Lowercase + strip diacritics + collapse whitespace runs. `normalize('NFD')`
- * may throw on exotic lone surrogates in older webviews — fall back to the
- * raw lowercased query rather than breaking the palette. */
-function normalizeFilterQuery(s: string): string {
-  const lowered = s.trim().toLowerCase().replace(/\s+/g, " ");
-  try {
-    return lowered.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  } catch {
-    return lowered;
-  }
-}
+/** Without case, diacritics or repeated spaces, so `cafe` finds `Café`. */
+const searchable = (text: string): string =>
+  text
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
 
 /** Live popup state shared by the suggestion renderer and the list component.
  * `uploading` flips while the Image pick+upload is in flight (see
@@ -523,37 +326,17 @@ export type SlashCommandPopupState = {
   announcedIndex?: number;
 };
 
-/** True when the row is the Image command mid-upload — keyboard and
- * pointer selection must skip it (a second pick would hit the
- * single-flight guard). Self-contained so the list component and the
- * keydown handler share one predicate.
- *
- * **A STRING `id`, not object identity — and object identity cannot work
- * here.** The popup state is a `$state` object, so `state.items` and every
- * element read out of it go through Svelte's deep-proxy `get` trap and come
- * back wrapped. `state.items[i] === IMAGE_COMMAND_ITEM` is therefore `false`
- * for every row, always: not in a test, not in jsdom, and not in a browser.
- *
- * Every consumer was dead with it: the row rendered live with no spinner and no
- * `aria-disabled` mid-upload, arrow/Home/End never skipped it, and `onSelect` /
- * Tab / Enter never refused — so pressing Enter on Image surfaced a lock-refused
- * *error* where the design says the row should have been visibly unavailable.
- *
- * A string is immune to all of it: the proxy wraps the ITEM, never a primitive
- * property read off it. Title matching has to be rejected too, because the
- * catalog is a host extension point (the `slashCommands` prop), so a host command titled `Image` matched too and
- * both rows went dead during an unrelated upload. An `id` the host must opt into
- * fixes that without reintroducing the collision.
- *
+/**
+ * Whether the row is the built-in Image command while an upload runs: it is shown, but
+ * cannot be chosen. Matched by `name`, which a host's rows do not have; the rows come out of
+ * `$state` as proxies, so comparing objects would never match.
  * See docs/details/editor-slash-commands.md §"The unavailable row".
  */
 export function isImageUploadingRow(
   state: Pick<SlashCommandPopupState, "items" | "uploading">,
   index: number,
 ): boolean {
-  if (!state.uploading) return false;
-  const id = state.items[index]?.id;
-  return id !== undefined && id === IMAGE_COMMAND_ID;
+  return state.uploading === true && state.items[index]?.name === "image";
 }
 
 /** Keep keyboard + live-region indices together — one setter so a future
@@ -670,7 +453,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
         names = nextNames;
         const offered = images
           ? this.options.commands
-          : this.options.commands.filter((item) => item.id !== IMAGE_COMMAND_ID);
+          : this.options.commands.filter((item) => item.name !== "image");
         const builtIn = names ? offered.map((item) => renamed(item, names)) : offered;
         catalog = Array.isArray(next)
           ? [...builtIn, ...hostCommandRows(next, this.options.onHostCommandFailed)]

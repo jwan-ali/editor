@@ -143,9 +143,8 @@
 		</div>
 	{:else}
 		<div class="sc-pop" bind:this={listEl} role="menu" aria-label={messages.slashMenu}>
-			<!-- Rows key by OBJECT IDENTITY, not `id`/`title`. Only one catalog
-			     entry carries an `id` (`ed.image`), and `items` is host-overridable,
-			     so a title-derived key collides the moment a host offers two
+			<!-- Rows key by OBJECT IDENTITY, not by title: `items` holds the host's
+			     commands too, so a title-derived key collides the moment a host offers two
 			     commands under one label — Svelte throws `each_key_duplicate` in
 			     PRODUCTION too and unmounts the whole popup. `filterCommands` keeps
 			     exactly those twins apart (two objects, two commands), so identity is

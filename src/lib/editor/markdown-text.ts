@@ -3,6 +3,7 @@
 
 import type { AnyExtension, Extension, Extensions, JSONContent, MarkdownToken } from "@tiptap/core";
 import { safeHrefOrNull } from "./link-url.js";
+import { MAX_TABLE_GRID_CELLS } from "./safe-content.js";
 
 // Noncharacters. A document can still hold them, so `stripPlaceholders` removes them first.
 const BACKSLASH = "\uFDD0";
@@ -507,9 +508,6 @@ type ParseHelpers = {
   applyMark: (mark: string, content: JSONContent[]) => unknown;
 };
 
-/** A widened table past this is refused: one long row pads every other one. */
-const MAX_WIDENED_CELLS = 50_000;
-
 /** One table row's cells, split the way `marked` splits them. */
 function cellsOf(row: string): string[] {
   const cells = row
@@ -539,7 +537,8 @@ export function keepExtraCells(table: AnyExtension): AnyExtension {
     const added = extra.reduce((most, cells) => Math.max(most, cells.length), 0);
     if (!added) return parse(token, helpers);
     const width = token.header.length + added;
-    if (width * (token.rows.length + 1) > MAX_WIDENED_CELLS) {
+    // One long row pads every other one.
+    if (width * (token.rows.length + 1) > MAX_TABLE_GRID_CELLS) {
       // The import's message carries an error's name, not its text.
       throw Object.assign(new Error("table too large"), { name: "TableTooLarge" });
     }

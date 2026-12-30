@@ -332,32 +332,11 @@ id, a missing editor or an unsafe-URL reject; `true` for a void dispatch; the Pr
 an async copy action. The registry half is in
 [editor-public-surface.md](editor-public-surface.md).
 
-## A host-supplied list: one cache, one resolver
+## The other host-supplied list
 
-The slash palette's catalog (`slash-command.svelte.ts`) is the module's other host-extensible
-list, and it answers the menu resolver's two questions — which entries are in scope, and what
-happens to a repeat — the same way. The surface itself is described in
-[editor-slash-commands.md](editor-slash-commands.md); what follows is the general rule.
-
-**The cache is keyed on the ORIGINAL array, and that is load-bearing twice over.** The
-de-duplicated copy is allocated per call, so a `WeakMap` keyed on it could never hit and every
-keystroke of a catalog containing a repeated object would redo the whole normalisation. The
-invariant the key exists to hold is untouched by this: the list is host-overridable
-(`addOptions`), so a host that swaps the catalog gets its own entry, and two editors on a page
-with different catalogs cannot read each other's. A `WeakMap` so a discarded catalog is
-collectable.
-
-**The normalisation is not free, and the values it normalises never change.**
-`normalizeFilterQuery` is two regex executions plus a `String.normalize` plus a handful of
-intermediate strings per field, and `filterCommands` runs on every keystroke of the query —
-over rows that are module constants.
-
-**A plain `Map` inside, deliberately not a `SvelteMap`** (hence the eslint disable), and the
-reasoning `state/panel.svelte.ts`'s `triggerEls` and `state/toolbar.svelte.ts`'s `activeAligns`
-already give for scratch built and discarded inside one call: a reactive collection builds a
-source per key and routes writes through Svelte's rune-aware `set()`, which buys nothing here
-AND throws `state_unsafe_mutation` inside an active reaction. Nothing reads it from a
-template, a `$derived` or an effect.
+The slash palette's catalog is host-extensible too, and answers a repeated entry the same way:
+the resolver drops it, not the template. It caches nothing. See
+[editor-slash-commands.md](editor-slash-commands.md#the-filter).
 
 ## Trigger mechanics (Editor)
 

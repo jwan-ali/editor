@@ -38,7 +38,8 @@ import { createTableGridState } from "./table-grid.svelte";
 import { createLiveMessage } from "./live-message.svelte";
 import { fireAndForget } from "./defer";
 import type { EditorMessages } from "../messages";
-import type { EditorLabels, ToolbarActionLabelId } from "../types";
+import type { EditorNames } from "../names";
+import type { EditorLabels } from "../types";
 
 /** Config for one swatch palette panel (toolbar slot and bubble slot share it).
  *
@@ -48,7 +49,7 @@ import type { EditorLabels, ToolbarActionLabelId } from "../types";
  * map exists to stop. */
 export type PaletteConfig = {
   /** The toolbar control that opens it: the panel is called what that button is. */
-  action: ToolbarActionLabelId;
+  action: keyof EditorNames["toolbarActions"];
   icon: Component;
   colors: readonly string[];
   current: () => string | null;

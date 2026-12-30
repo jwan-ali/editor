@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { Editor } from "@tiptap/core";
 import { TextAlign } from "@tiptap/extension-text-align";
-import { createImportExtensions } from "../extensions";
+import { createContentExtensions } from "../extensions";
 import { createToolbarState } from "./toolbar.svelte";
 
 /**
@@ -21,7 +21,7 @@ async function buildEditor(content: string): Promise<Editor> {
   return new Editor({
     element: document.createElement("div"),
     extensions: [
-      ...(await createImportExtensions()),
+      ...(await createContentExtensions()),
       TextAlign.configure({ types: ["heading", "paragraph"] }),
     ],
     content,

@@ -3,11 +3,8 @@
 // it stays as imported, with every cell. See docs/details/editor-docx.md §Merged cells.
 
 import type { JSONContent } from "@tiptap/core";
-import { isSafeTableSpan } from "../../safe-content.js";
+import { isSafeTableSpan, MAX_TABLE_GRID_CELLS } from "../../safe-content.js";
 import { isImageLinkCaption } from "../to-json.js";
-
-/** A larger merged area is left alone: the check below is work per covered cell. */
-const MAX_GRID_CELLS = 50_000;
 
 type Cell = { colspan: number; rowspan: number; text: string };
 
@@ -60,7 +57,7 @@ function fillsGrid(rows: Cell[][]): boolean {
   const cells = rows.flat();
   if (!cells.every((c) => isSafeTableSpan(c.colspan) && isSafeTableSpan(c.rowspan))) return false;
   const area = cells.reduce((sum, c) => sum + c.colspan * c.rowspan, 0);
-  if (area > MAX_GRID_CELLS) return false;
+  if (area > MAX_TABLE_GRID_CELLS) return false;
   const taken = rows.map(() => new Set<number>());
   for (const [r, row] of rows.entries()) {
     let column = 0;

@@ -19,7 +19,7 @@
 	} from '@lucide/svelte';
 	import { menuPanelRole, type MenuId, type PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
-	import type { ToolbarActionLabelId } from '../types';
+	import type { EditorNames } from '../names';
 	import { SHORTCUTS, ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
 	import {
 		ROVE_BUTTON_SELECTOR,
@@ -103,7 +103,7 @@
 
 	/** One row per plain toggle: the bar renders each group from its list. */
 	type Toggle = {
-		id: ToolbarActionLabelId;
+		id: keyof EditorNames['toolbarActions'];
 		shortcut: keyof typeof SHORTCUTS;
 		format: FormatId;
 		action: () => void;

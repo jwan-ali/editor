@@ -8,10 +8,14 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Fixed
 
+- "2 of 5 images", which assistive tech reads while a batch uploads, can be translated:
+  `labels.messages.uploadBatchProgress`.
+- A failed download of the table code no longer disables moving rows and columns until the page
+  is reloaded.
 - A backslash in a link or image title no longer leaves HTML live in `getMarkdown()` output, where
   `marked` ran the title on into the text after it. Titles now write `\`, `&`, `<` and `>` as
   references, which the server import and the Markdown paste read back.
-- `contentToHtml` and `createExportExtensions` write a refused link without an `href`. It was
+- `contentToHtml` and `createContentExtensions` write a refused link without an `href`. It was
   `href=""`, which opened the current page again.
 - A pasted task item's checked state is always stored as `true` or `false`. Forged clipboard data
   could store any value, and `"false"` showed as checked.
@@ -148,6 +152,8 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Breaking
 
+- `createImportExtensions` and `createExportExtensions` on `@ja/editor/content` are one function,
+  `createContentExtensions`. They returned the same set.
 - An empty string in `labels` now always means the default name. In the single names (`toolbar`,
   `link`, `retry` and so on) it used to be written as it was, which left a control without an
   accessible name. To hide a hint such as `tabExitHint`, there is no replacement.
@@ -210,7 +216,7 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   the colour tables and `isSafeCssColor`, `SwatchHex`, `MAX_IMAGE_MB`,
   `MAX_SHAPE_TEST_LENGTH`, the language catalog (`buildLanguageOptions`,
   `compareLanguageLabels`, `GROUP_ORDER` and their types) and `createClientExtensions` with
-  `ClientExtensionOpts`. `createImportExtensions` and `createExportExtensions` are on
+  `ClientExtensionOpts`. `createContentExtensions` is on
   `@ja/editor/content`; `REVOKE_OBJECT_URL_MS` and `COPY_FLASH_MS` are on `@ja/editor/pure`.
 - Callback props are lowercase: `onReady` → `onready`, `onUpdate` → `onchange`,
   `onContentError` → `oncontenterror`, `onUploadingChange` → `onuploadingchange`,
@@ -336,8 +342,7 @@ Fixed:
   backslash escapes, numeric character references and `<br>` where needed, so compare
   documents, not Markdown strings. README lists what Markdown still cannot keep.
 - Markdown import reads `<br>`, `<em>`, `<strong>`, `<del>` and numeric character references
-  on a server. They were literal text. The readers are part of `createImportExtensions()` and
-  `createExportExtensions()`.
+  on a server. They were literal text. The readers are part of `createContentExtensions()`.
 - Markdown import no longer refuses a whole file over an empty quote or numbered item.
 
 ### Added
