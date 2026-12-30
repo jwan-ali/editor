@@ -316,6 +316,7 @@ describe("labels", () => {
     const sources = moduleSources(["ts", "svelte"], { includeServer: false });
     for (const [defaults, allowed] of Object.entries(readers)) {
       const found = sources
+        .filter((file) => !file.rel.startsWith("testing/"))
         .filter((file) => new RegExp(`\\b${defaults}\\b`).test(blankSourceComments(file.source)))
         .map((file) => file.rel);
       expect(found.sort(), defaults).toEqual(allowed);

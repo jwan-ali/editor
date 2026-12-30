@@ -90,7 +90,6 @@ const defaults = {
   findInvalidPattern: "That pattern is not a valid regular expression.",
   /** Too long is never compiled, so it is not called invalid. */
   findPatternTooLong: "That pattern is too long to use as a regular expression.",
-  findReplaceUnavailable: "Replacing unavailable — this editor has no replace command",
   findStepInvalidPattern: "Stepping unavailable until the pattern is valid",
   findStepNoTerm: "Stepping unavailable without a search term",
 };

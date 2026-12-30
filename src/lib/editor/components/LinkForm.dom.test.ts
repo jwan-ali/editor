@@ -258,7 +258,7 @@ describe("LinkForm", () => {
     expect(urlIds.every((id) => id.length > 0)).toBe(true);
   });
 
-  /** The REAL store the form edits, seeded the way `openLinkForm` leaves it. */
+  /** The REAL store the form edits, seeded the way `openForm` leaves it. */
   function makeBubble(url: string, hasLink = false) {
     const bubble = createBubbleState({
       getEditor: () => null,

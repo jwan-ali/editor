@@ -4,10 +4,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mount, unmount, tick } from "svelte";
 import { resolve } from "node:path";
 import FindPanel from "./FindPanel.svelte";
-import { createFindState } from "../state/find.svelte";
+import { createTestFindState } from "../testing/find-state";
 import { createPanelState } from "../state/panel.svelte";
 import { readSource } from "../testing/read-source";
-import { DEFAULT_MESSAGES } from "../messages";
 
 /**
  * `TipWrap` is the module's one "a control that can disable" wrapper, and the
@@ -59,8 +58,7 @@ async function mountFindPanel() {
     isDestroyed: false,
   } as unknown as import("@tiptap/core").Editor;
   const panel = createPanelState({ getReadonly: () => false });
-  const find = createFindState({
-    messages: DEFAULT_MESSAGES,
+  const find = createTestFindState({
     getEditor: () => ed,
     getContainerEl: () => null,
     getReadonly: () => false,
@@ -202,8 +200,7 @@ describe("a control that merely disables keeps focus", () => {
       isDestroyed: false,
     } as unknown as import("@tiptap/core").Editor;
     const panel = createPanelState({ getReadonly: () => false });
-    const find = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const find = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,

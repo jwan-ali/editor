@@ -151,7 +151,7 @@ already `null` while it is open, and the close is what clears the flag that woul
 **The same target with a new position resets nothing.** `reposition` rewrites it on every
 capture-phase window scroll, and a form must survive that.
 
-**The forms are closed last**, because a panel's close hook can call `openLinkForm` synchronously
+**The forms are closed last**, because a panel's close hook can call `link.openForm` synchronously
 and set the flag again.
 
 The reset arms and the subordination rules they exist for are in
@@ -337,8 +337,8 @@ twice per click, the outer application was the one whose result the announce rea
 outer one could never log because the inner had already folded a rejection to `false`. The
 component now awaits the returned boolean directly.
 
-**The link form's seed is bounded the way the find bar's is.** `openLinkForm` reads
-`doc.textBetween(sel.from, sel.to)` with no pre-bound, where `find.svelte.ts#seedFromSelection`
+**The link form's seed is bounded the way the find bar's is.** `link.openForm` reads
+`doc.textBetween(sel.from, sel.to)` with no pre-bound, where `find.svelte.ts`
 caps the RANGE before the read — the cap has to bound the work, not only the string it
 returns. `Ctrl+A` then `Cmd+K` on a large document walked the whole doc and assigned the
 result into a `$state` a bound `<input>` holds. Both sites now share
@@ -348,7 +348,7 @@ The find side of that cap is in
 
 `markHref(editor)` is the mark side, and it is a READER rather than a writer on purpose:
 the two mark call sites have genuinely different write policies, not different reads —
-`openLinkForm` always writes (`markHref() || seedHref`, a fresh form takes the seed) and
+`link.openForm` always writes (`markHref() || seedHref`, a fresh form takes the seed) and
 the `editLink` reseed writes only on a non-empty mark, so a stale draft is not clobbered
 by an empty read.
 

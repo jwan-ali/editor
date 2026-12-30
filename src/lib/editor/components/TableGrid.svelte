@@ -334,7 +334,7 @@
 		{previewText}
 	</div>
 	<!-- A FORM, so Enter in either field submits on its own. The wrapper's
-	     `onkeydown` defers to fields (`tableGridKeys`), which is what keeps an
+	     `onkeydown` defers to fields (`grid.keys`), which is what keeps an
 	     arrow inside a number input moving the caret instead of the grid cursor.
 
      `stopPropagation` for the same reason `FormShell` states: the editor is

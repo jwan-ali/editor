@@ -963,23 +963,10 @@ as a bug, unlike menu roving. `clampCell` is `wrapIndex`'s counterpart and carri
 non-finite rule: `Math.min(10, NaN)` is `NaN` and the `Math.max` does not rescue it, so an
 unfinite preview row became a `[data-row="NaN"]` selector that matched nothing.
 
-**The store's latch guards EVERY exported writer, not only the mutating one.**
-`state/table-grid.svelte.ts` holds a `createLatch()` and every entry point it returns
-refuses after teardown: `setHover`, `clearHover`, `insertTableFromGrid`, `tableGrid.keys`
-and the `set gridEl` setter. The one that matters most is `insertTableFromGrid`: it is
-the only editor-MUTATING call in the state layer, so it dispatches through
-`withEditor(…, { mutating: true })` rather than running
-`focusedChain(editor).insertTable(...)` directly. Both refusals then land on the same `false`
-arm — the latch stops a keydown landing after teardown, and the declaration stops a write to a
-non-editable document. Without them a table appears after the editor went away or in view
-mode: nothing throws, nothing warns. That is reachable rather than theoretical, because the
-panel slot tears down asynchronously and a keydown in the frame after the unmount is
-ordinary.
-
-`destroy()` runs the resets FIRST and closes the latch LAST, and the order is load-bearing:
-`clearHover` is the mechanism doing the releasing, and it reads the latch — so it has to
-run while the store is still live. `surface.dom.test.ts` fences the SHAPE of the guard,
-because a behavioural test would have to win a race to observe it.
+**Every entry point of the store refuses after teardown** (`latch.whileOpen`). It matters most for
+`insertTableFromGrid`, which changes the document: the panel goes away asynchronously, and a key in
+the frame after it would add a table once the editor has gone. It also dispatches through
+`withEditor(…, { mutating: true })`, which refuses a document that is not editable.
 
 **The `set hover` setter routes through the two verbs rather than assigning.**
 The equality compare is part of the value, not part of the writer: `$state.raw` compares
@@ -999,9 +986,7 @@ live in `names.ts` and arrive through `labels` (`labels.tableRows`,
 translates as one unit. `tableSizeForm` is the same treatment for the FORM's own name, the
 last hard-coded surface name in the panel. `tablePreview` is the strip's visible sentence and
 `tableCell` the cells' accessible one for the same button, so the pair is what
-keeps a translated grid from announcing one language and painting another. The find bar's control names stay English by contrast, and
-[editor-find-replace.md](editor-find-replace.md#the-store-is-two-subjects-and-the-panels-text-is-one-policy)
-records why that is a decision rather than an omission.
+keeps a translated grid from announcing one language and painting another.
 
 ## Decomposition candidates
 
@@ -1012,10 +997,6 @@ records why that is a decision rather than an omission.
   remains — the handle set, its focus latch, the pointer and caret paths that write
   it — is one subject, and the drag borrows its exits from it rather than the other
   way round.
-- `state/find.svelte.ts` is two subjects: the session/command ladder, and the
-  pattern-verdict records (`patternErrorInput`, `regexToggleRefusal`,
-  `verdictDescribes`, `refusalDescribes`, `isInvalidRegex`, `isPatternTooLong`),
-  which are pure and editor-free.
 
 ## Refused: two grid decisions
 

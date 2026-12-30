@@ -239,8 +239,8 @@ the previous instance.
 Every `.ts` module reads the instance through the seam, which made the rule look
 universal — and three surfaces did not: `ContextBubble` read `getEditor()` raw in five
 places (two of them `$derived`s on a per-keystroke path), `TableHandles`' `activeEditor`
-accessor skipped it, and `find.svelte.ts`'s `findStorage` sat directly beside the
-`findCommands` that uses it. **Every one of them degrades quietly**, which is what kept
+accessor skipped it, and `find.svelte.ts` read the storage without it, directly beside the
+commands that it did check. **Every one of them degrades quietly**, which is what kept
 them alive: a destroyed instance is non-`null`, so `?.` reads fine and a surrounding
 `try` never fires, and the cost is a snapshot of a torn-down document rather than a
 visible error.

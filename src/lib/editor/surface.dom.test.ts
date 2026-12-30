@@ -1040,7 +1040,7 @@ describe("the shortcut label has one spelling", () => {
  *
  * The failure it protects against is silent in the worst way. A post-teardown
  * `insertTableFromGrid` reaches `focusedChain(editor).insertTable(...)` and
- * mutates a document; a post-teardown `openLinkForm` continuation focuses an
+ * mutates a document; a post-teardown `openForm` continuation focuses an
  * input on a destroyed store; a post-destroy `setPanelHooks` pushes into
  * registries nothing will dispatch. None of them throws.
  *
@@ -1099,136 +1099,60 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
     }
   });
 
-  it("table-grid guards EVERY exported writer, not most of them", () => {
-    // The fence above proves the latch EXISTS and that `destroy()` closes it.
-    // It does not prove any individual member consults it.
-    //
-    // A SHAPE fence, and it has to be — the write is only ever `null`, and
-    // `$state.raw` compares with `===`, so re-assigning `null` over `null`
-    // invalidates nothing. There is no observable consequence to test; this is
-    // the module's own rule ("a rule with no observable consequence needs a
-    // fence on its SHAPE, or it should not be claimed"). The value of the
-    // guard is that the family's invariant is uniform, so a future writer is
-    // guarded by construction rather than by a reader noticing the member that
-    // was missing.
-    //
-    // The ordering constraint is the other half and the reason this is not a
-    // per-site `expect`: `destroy()` calls `clearHover()` BEFORE
-    // `latch.close()`, so its own release must still run. The guard inside
-    // `clearHover` is what makes that ordering load-bearing, and asserting
-    // both together is what stops someone "fixing" it the other way round.
-    const file = walkModule([".ts"], { includeServer: false }).find(
-      (f) => f.rel === "state/table-grid.svelte.ts",
-    );
-    const body = blankSourceComments(file!.source);
-
-    // Every function whose body ASSIGNS `tableGrid.hover` must consult the latch
-    // first. Read per function body rather than as a whole-file count, so one
-    // guarded member cannot cover an unguarded neighbour.
-    //
-    // The two members are `setHover` and `clearHover`; `insertTableFromGrid`
-    // is not one because it releases through `clearHover` rather than
-    // assigning, and it guards itself on its own account (it is the only
-    // editor-MUTATING call in the state layer).
-    const writers = [...body.matchAll(/function\s+(\w+)\s*\([^)]*\)\s*\{([\s\S]*?)\n\t\}/g)]
-      .filter(([, , fnBody]) => /\btableHover\s*=/.test(fnBody ?? ""))
-      .map(([, name, fnBody]) => ({ name: name as string, fnBody: fnBody as string }));
-    expect(writers.map((w) => w.name).sort(), "the writers of tableHover").toEqual([
-      "clearHover",
-      "setHover",
-    ]);
-    for (const { name, fnBody } of writers) {
-      expect(fnBody, `${name} consults the latch`).toMatch(/latch\.guard\(\)/);
-    }
-
-    // The public setter is a writer too, and it is not a `function`. It
-    // DELEGATES to `setHover`/`clearHover` rather than assigning directly,
-    // because the equality compare is part of the VALUE rather than of the
-    // writer — `$state.raw` compares with `===`, so an equal-valued
-    // assignment through the setter still invalidated every one of the grid's
-    // cells. Asserting the delegation is what keeps the compare from
-    // drifting out of the setter a second time; the latch is then inherited
-    // from both callees rather than spelled a fourth time.
-    expect(body, "the hover setter delegates rather than assigning").toMatch(
-      /set\s+hover\s*\([^)]*\)\s*\{[^}]*clearHover\(\)[^}]*setHover\(/,
-    );
-    expect(body, "and never assigns the raw field directly from the setter").not.toMatch(
-      /set\s+hover\s*\([^)]*\)\s*\{\s*if\s*\(!latch\.guard\(\)\)\s*return;\s*tableHover\s*=/,
-    );
-
-    // …and `destroy()` releases through `clearHover` while still live.
-    const destroyBody = /destroy\s*\(\s*\)\s*\{([\s\S]*?)\n\t{1,2}\}/.exec(body)?.[1] ?? "";
-    expect(destroyBody, "destroy() releases via clearHover").toMatch(/\bclearHover\(\)/);
-    expect(
-      destroyBody.indexOf("clearHover()"),
-      "clearHover runs before latch.close(), or destroy() releases nothing",
-    ).toBeLessThan(destroyBody.indexOf("latch.close()"));
-  });
-
-  it("context-menu guards EVERY public accessor, not the bindable ones", () => {
-    // `editor-shell.md` states the rule flatly — "every public accessor latches,
-    // including the bindable ones" — and `context-menu.svelte.ts` had that
-    // shape for HALF the class: the four `bind:this` setters consulted the
-    // latch, and the public accessors did not. The omission was invisible
-    // precisely BECAUSE its siblings refused.
-    //
-    // A SHAPE fence, for the reason the `table-grid` one above is: the writes
-    // are `$state` values already sitting at their post-teardown values, so
-    // re-assigning them invalidates nothing observable. The value is that the
-    // family's invariant is UNIFORM, so the next accessor added is guarded by
-    // construction rather than by a reader noticing the member that was missed.
-    //
-    // The set is DERIVED from the accessors themselves, never enumerated: an
-    // enumeration is satisfied by the members that happen to be on it today,
-    // which is how this defect survived next to four correct neighbours.
-    const read = (rel: string): string => {
+  /**
+   * What a store hands out after teardown must do nothing. Most of it has no observable consequence
+   * (the fields already hold their final values), so this reads the returned object: a member is a
+   * getter, a setter that asks the latch, `latch.whileOpen(...)`, or named here with the reason it
+   * needs neither. A new member is therefore a decision and not an omission.
+   */
+  it.each([
+    [
+      "state/bubble.svelte.ts",
+      {
+        link: "a store with a latch of its own",
+        imageAlt: "a store with a latch of its own",
+        announce: "`live` refuses once it is destroyed",
+        focus: "asks the latch itself, on both sides of its `tick()`",
+        close: "goes through `setCurrent`, which asks the latch",
+        dropDocument: "`close`, and a draft that is already gone",
+        onWindowPointerMove: "`hover` has a latch of its own",
+        runAction: "needs an open bubble, and there is none",
+      },
+    ],
+    ["state/find.svelte.ts", { panelHooks: "both hooks are wrapped" }],
+    [
+      "state/link-form.svelte.ts",
+      {
+        markHref: "reads only",
+        resolveDisplayHref: "reads only",
+        close: "clears flags, and the bubble's teardown calls it",
+        panelHooks: "the close hook is wrapped, the open hook asks the latch",
+        forgetDraft: "drops a reference",
+      },
+    ],
+    ["state/image-alt-form.svelte.ts", { close: "clears a flag, in the bubble's teardown too" }],
+    ["state/table-grid.svelte.ts", {}],
+  ] as [string, Record<string, string>][])(
+    "%s guards every member it returns",
+    (rel, unguarded) => {
       const file = walkModule([".ts"], { includeServer: false }).find((f) => f.rel === rel);
-      expect(file, `${rel} is walked`).toBeTruthy();
-      return blankSourceComments(file!.source);
-    };
-    const body = read("state/bubble.svelte.ts");
-    // The forms' stores are handed out as `bubble.link` / `bubble.imageAlt`, so
-    // their setters are public accessors of this surface too.
-    const linkBody = read("state/link-form.svelte.ts");
-    const imageBody = read("state/image-alt-form.svelte.ts");
-
-    const setters = [body, linkBody, imageBody].flatMap((source) =>
-      [...source.matchAll(/\n\t\tset\s+(\w+)\s*\([^)]*\)\s*\{([\s\S]*?)\n\t\t\},/g)].map(
-        ([, name, fnBody]) => ({ name: name as string, fnBody: fnBody as string }),
-      ),
-    );
-    expect(setters.length, "the setter accessors this fence reads").toBeGreaterThan(4);
-    for (const { name, fnBody } of setters) {
-      expect(fnBody, `set ${name} consults the latch`).toMatch(/latch\.guard\(\)/);
-    }
-
-    // The public methods that write. Each is driven from outside the store, by a listener that can
-    // outlive it, so the object that hands them out is where they are made to refuse.
-    for (const name of [
-      "blockSelectionMenu",
-      "clearSelectionBlock",
-      "bumpCaretTick",
-      "open",
-      "openTableMenu",
-      "refresh",
-      "reposition",
-      "onDocPointerDown",
-      "onDocPointerUp",
-    ]) {
-      expect(body, `${name} refuses after teardown`).toMatch(
-        new RegExp(`\\b${name}: latch\\.whileOpen\\(`),
-      );
-    }
-    // The link form's own writers are driven from outside too. They are function
-    // declarations with a return type, so the pattern assumes neither shape.
-    for (const name of ["closeToCard", "setMirrorHref", "syncHrefFromAnchor"]) {
-      const fnBody = new RegExp(
-        `\\n\\tfunction ${name}\\([\\s\\S]*?\\)[^{]*\\{([\\s\\S]*?)\\n\\t\\}`,
-      ).exec(linkBody)?.[1];
-      expect(fnBody, `${name} is a writer this fence reads`).toBeDefined();
-      expect(fnBody!, `${name} consults the latch`).toMatch(/latch\.guard\(\)/);
-    }
-  });
+      const returned = /\n\treturn \{\n([\s\S]*?)\n\t\};/.exec(
+        blankSourceComments(file!.source),
+      )?.[1];
+      expect(returned, `${rel} returns an object`).toBeDefined();
+      const members = returned!.split(/\n(?=\t\t[\w$])/).filter((part) => /\S/.test(part));
+      expect(members.length, "the members this reads").toBeGreaterThan(5);
+      const found: string[] = [];
+      for (const member of members) {
+        const text = member.trim();
+        if (/^get \w+\(/.test(text) || text.startsWith("destroy()")) continue;
+        if (/^set \w+\(/.test(text) && text.includes("latch.guard()")) continue;
+        if (/^\w+: latch\.whileOpen\(/.test(text)) continue;
+        found.push(/^(?:set )?(\w+)/.exec(text)![1]!);
+      }
+      expect(found.sort()).toEqual(Object.keys(unguarded).sort());
+    },
+  );
 
   /**
    * The shared action ladder reports through the one DEV-gated seam.
@@ -1347,7 +1271,7 @@ describe("FormShell hands both rows the same Escape handler", () => {
  * So the bump is a decoupling, not a fix: it removes a dependency of "this form
  * may not focus itself after teardown" on the field list of a function that has
  * nothing to do with focus. That is only worth having if it is pinned, because
- * the next edit to `closeSubordinateForms` is exactly when it would silently stop
+ * the next edit to the form is exactly when it would silently stop
  * mattering and nobody would notice it was gone.
  */
 describe("an epoch guard is bumped on teardown, not left to a flag someone else clears", () => {
@@ -1362,21 +1286,21 @@ describe("an epoch guard is bumped on teardown, not left to a flag someone else 
     expect(body).toMatch(/\bopenEpoch\+\+\s*;/);
   });
 
-  it("the link form's teardown bumps linkFormEpoch", () => {
+  it("the link form's teardown bumps openEpoch", () => {
     // The link form's state — and the epoch with it — lives in its own
     // store, so the fence reads THAT file.
     const body = destroyBodyOf("state/link-form.svelte.ts");
-    expect(body).toMatch(/\blinkFormEpoch\+\+\s*;/);
+    expect(body).toMatch(/\bopenEpoch\+\+\s*;/);
     // The POSITIVE half, so the fence above cannot be satisfied by an
     // increment somewhere unrelated in the file — the teardown is the only
-    // place that may take one, and `openLinkForm` is the only other writer.
-    // Both SPELLINGS count: `++linkFormEpoch` (a ticket taken) and
-    // `linkFormEpoch++` (an invalidation), because a reader checking one
+    // place that may take one, and `openForm` is the only other writer.
+    // Both SPELLINGS count: `++openEpoch` (a ticket taken) and
+    // `openEpoch++` (an invalidation), because a reader checking one
     // form would miss the other.
-    const writes = [...body.matchAll(/(?:\+\+linkFormEpoch\b|\blinkFormEpoch\+\+)/g)];
-    expect(writes, "linkFormEpoch is written in exactly two places").toHaveLength(2);
-    expect(body, "one bump is in openLinkForm, one in the teardown").toMatch(
-      /const epoch = \+\+linkFormEpoch;[\s\S]*\bdestroy\(\) \{[\s\S]*?linkFormEpoch\+\+;/,
+    const writes = [...body.matchAll(/(?:\+\+openEpoch\b|\bopenEpoch\+\+)/g)];
+    expect(writes, "openEpoch is written in exactly two places").toHaveLength(2);
+    expect(body, "one bump is in openForm, one in the teardown").toMatch(
+      /const epoch = \+\+openEpoch;[\s\S]*\bdestroy\(\) \{[\s\S]*?openEpoch\+\+;/,
     );
   });
 });

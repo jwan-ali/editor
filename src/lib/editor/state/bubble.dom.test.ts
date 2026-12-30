@@ -184,7 +184,7 @@ describe("context-menu state", () => {
     s.link.textInput = document.createElement("input");
     s.imageAlt.input = document.createElement("input");
     // …and the three user-entered drafts, bound and NON-default for the same
-    // reason the four nodes above were: `closeSubordinateForms` clears the form
+    // reason the four nodes above were: `link.close` clears the form
     // FLAGS and the link mirror and deliberately leaves what the user TYPED
     // alone, because `accumulate` mode depends on a draft surviving a re-open.
     // Correct for a close, wrong for a TEARDOWN — there is nothing left to
@@ -216,7 +216,7 @@ describe("context-menu state", () => {
 
   it("a CLOSE keeps the drafts (the non-vacuity half of destroy releasing them)", () => {
     // The other half of the fence in the destroy test above. `close()` must NOT
-    // clear the drafts: `openLinkForm(…, 'accumulate')` exists precisely to keep
+    // clear the drafts: `openForm(…, 'accumulate')` exists precisely to keep
     // what the user typed across a re-open, so clearing them here would open an
     // empty form after an Escape. Only a TEARDOWN releases them, because only a
     // teardown ends the component that owns them.
@@ -245,7 +245,7 @@ describe("context-menu state", () => {
     // the funnel did not, because it was only reached from paths that
     // happened to no-op once the state was empty — an accident of ordering,
     // not a guard. Each opener needs its own too, since `openContextMenu`
-    // and `openLinkForm` write `activeContextEl` / the form flags BEFORE
+    // and `openForm` write `activeContextEl` / the form flags BEFORE
     // reaching the funnel.
     const s = makeState();
     const el = document.createElement("a");
@@ -281,7 +281,7 @@ describe("context-menu state", () => {
     expect(s.current, "the funnel never re-opened it").toBeNull();
 
     // The form flags are written directly, not through the funnel.
-    s.link.openLinkForm("https://example.com");
+    s.link.openForm("https://example.com");
     expect(s.link.open).toBe(false);
     expect(s.link.hasLink).toBe(false);
     expect(s.link.url).toBe("");
@@ -1038,33 +1038,33 @@ describe("context-menu state", () => {
     expect(s.current?.type).toBe("link");
   });
 
-  it("openLinkForm refuses in readonly mode", async () => {
+  it("openForm refuses in readonly mode", async () => {
     const s = makeState({ getReadonly: () => true });
-    await s.link.openLinkForm("https://x");
+    await s.link.openForm("https://x");
     expect(s.link.open).toBe(false);
     expect(s.link.url).toBe("");
   });
 
-  it("openLinkForm replace mode seeds fresh; accumulate keeps the draft", async () => {
+  it("openForm replace mode seeds fresh; accumulate keeps the draft", async () => {
     const s = makeState();
-    await s.link.openLinkForm("https://seed", "replace");
+    await s.link.openForm("https://seed", "replace");
     expect(s.link.url).toBe("https://seed");
     s.link.url = "https://draft";
-    await s.link.openLinkForm("https://seed", "accumulate");
+    await s.link.openForm("https://seed", "accumulate");
     expect(s.link.url).toBe("https://draft");
   });
 
-  it("openLinkForm seeds display text from the selection; accumulate keeps the draft", async () => {
+  it("openForm seeds display text from the selection; accumulate keeps the draft", async () => {
     const editor = {
       getAttributes: () => ({}),
       isActive: () => false,
       state: { selection: { from: 0, to: 4, empty: false }, doc: { textBetween: () => "Docs" } },
     } as never;
     const s = makeState({ getEditor: () => editor });
-    await s.link.openLinkForm("", "replace");
+    await s.link.openForm("", "replace");
     expect(s.link.text).toBe("Docs");
     s.link.text = "Draft label";
-    await s.link.openLinkForm("", "accumulate");
+    await s.link.openForm("", "accumulate");
     expect(s.link.text).toBe("Draft label");
   });
 
@@ -1094,7 +1094,7 @@ describe("context-menu state", () => {
         s.runAction({ id: "editLink", label: "Edit link", hook: "editLink" }),
         "the hook opened the form",
       ).toBe(true);
-      // The reseed runs after `openLinkForm`'s `tick()`.
+      // The reseed runs after `openForm`'s `tick()`.
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(s.link.text).toBe(seeded ? label : "");
     } finally {
@@ -1136,7 +1136,7 @@ describe("context-menu state", () => {
     }
   });
 
-  it("openLinkForm focuses the label field on an empty fresh form, else the URL", async () => {
+  it("openForm focuses the label field on an empty fresh form, else the URL", async () => {
     const urlInput = document.createElement("input");
     const textInput = document.createElement("input");
     const urlFocus = vi.spyOn(urlInput, "focus");
@@ -1150,7 +1150,7 @@ describe("context-menu state", () => {
     const s = makeState({ getEditor: () => emptyEditor });
     s.link.input = urlInput;
     s.link.textInput = textInput;
-    await s.link.openLinkForm("", "replace");
+    await s.link.openForm("", "replace");
     expect(textFocus).toHaveBeenCalled();
     // Non-empty selection → URL field (the paste target).
     textFocus.mockClear();
@@ -1163,7 +1163,7 @@ describe("context-menu state", () => {
     const s2 = makeState({ getEditor: () => rangeEditor });
     s2.link.input = urlInput;
     s2.link.textInput = textInput;
-    await s2.link.openLinkForm("", "replace");
+    await s2.link.openForm("", "replace");
     expect(urlFocus).toHaveBeenCalled();
     expect(textFocus).not.toHaveBeenCalled();
   });
@@ -1175,16 +1175,16 @@ describe("context-menu state", () => {
       state: { selection: { from: 0, to: 0, empty: true }, doc: { textBetween: () => "" } },
     } as never;
     const s = makeState({ getEditor: () => editor });
-    const first = s.link.openLinkForm("https://a", "replace");
-    const second = s.link.openLinkForm("https://b", "replace");
+    const first = s.link.openForm("https://a", "replace");
+    const second = s.link.openForm("https://b", "replace");
     await Promise.all([first, second]);
     expect(s.link.url).toBe("https://b");
   });
 
-  it("openLinkForm resolves false when it declines or is superseded", async () => {
+  it("openForm resolves false when it declines or is superseded", async () => {
     // The RETURN is the fence for the supersede check living inside the
-    // function rather than at its callers. `openLinkForm` has two early
-    // returns above the `++linkFormEpoch` that takes its ticket
+    // function rather than at its callers. `openForm` has two early
+    // returns above the `++openEpoch` that takes its ticket
     // (`destroyed`, `getReadonly()`), so "whatever the counter holds after
     // the call" is not reliably this open's ticket — the `editLink` caller
     // reading it back that way inherits the PREVIOUS open's.
@@ -1197,21 +1197,21 @@ describe("context-menu state", () => {
 
     // Declined in readonly.
     const ro = makeState({ getEditor: () => editor, getReadonly: () => true });
-    await expect(ro.link.openLinkForm("https://x", "replace")).resolves.toBe(false);
+    await expect(ro.link.openForm("https://x", "replace")).resolves.toBe(false);
 
     // Won.
     const ok = makeState({ getEditor: () => editor });
-    await expect(ok.link.openLinkForm("https://x", "replace")).resolves.toBe(true);
+    await expect(ok.link.openForm("https://x", "replace")).resolves.toBe(true);
 
     // Superseded: `a` takes a ticket, `b` bumps it, `a` settles second.
     const s = makeState({ getEditor: () => editor });
-    const a = s.link.openLinkForm("https://a", "replace");
-    const b = s.link.openLinkForm("https://b", "replace");
+    const a = s.link.openForm("https://a", "replace");
+    const b = s.link.openForm("https://b", "replace");
     await expect(Promise.all([a, b])).resolves.toEqual([false, true]);
   });
 
   it("a link-form open still awaiting its tick cannot focus after destroy()", async () => {
-    // The `linkFormEpoch++` in `destroy()`.
+    // The `openEpoch++` in `destroy()`.
     //
     // The positive half that fences the epoch is the epoch's own reach: an open
     // that has already passed `setMenu`/the flag writes and is parked on the
@@ -1232,7 +1232,7 @@ describe("context-menu state", () => {
     const s = makeState({ getEditor: () => editor });
     s.link.input = input;
     s.link.textInput = textInput;
-    const opening = s.link.openLinkForm("", "replace");
+    const opening = s.link.openForm("", "replace");
     s.destroy();
     await opening;
     expect(urlFocus).not.toHaveBeenCalled();
@@ -1464,7 +1464,7 @@ describe("context-menu state", () => {
     } as never;
     const s = makeState({ getEditor: () => editor });
     // A stale anchor attribute — what a sanitising renderer leaves behind.
-    await s.link.openLinkForm("https://stale-attr.example", "replace");
+    await s.link.openForm("https://stale-attr.example", "replace");
     expect(s.link.href, "the mirror reads the mark").toBe("https://mark.example/doc");
     expect(
       s.link.url,
@@ -1481,7 +1481,7 @@ describe("context-menu state", () => {
       state: { selection: { from: 0, to: 0, empty: true }, doc: { textBetween: () => "" } },
     } as never;
     const s = makeState({ getEditor: () => editor });
-    await s.link.openLinkForm("https://seed.example", "replace");
+    await s.link.openForm("https://seed.example", "replace");
     expect(s.link.href).toBe("https://seed.example");
     expect(s.link.url).toBe("https://seed.example");
   });
@@ -1493,7 +1493,7 @@ describe("context-menu state", () => {
       state: { selection: { from: 0, to: 4, empty: false }, doc: { textBetween: () => "Docs" } },
     } as never;
     const s = makeState({ getEditor: () => editor });
-    await s.link.openLinkForm("", "replace");
+    await s.link.openForm("", "replace");
     expect(s.link.hasLink).toBe(true);
   });
 
@@ -1509,10 +1509,10 @@ describe("context-menu state", () => {
     const second = document.createElement("a");
     second.href = "https://b.example";
     s.open("link", first);
-    await s.link.openLinkForm(first.href, "replace");
+    await s.link.openForm(first.href, "replace");
     s.link.url = "draft-a";
     s.open("link", second);
-    await s.link.openLinkForm(second.href, "accumulate");
+    await s.link.openForm(second.href, "accumulate");
     expect(s.link.url).toBe(second.href);
   });
 
@@ -1541,7 +1541,7 @@ describe("the link mark has one reader", () => {
   // and the document's link mark — and the two are genuinely different
   // questions, so it needs one writer per source rather than one rule. The mark
   // side had THREE readers, and they disagreed about the only thing a read of
-  // `getAttributes` can disagree about: `openLinkForm` read the href inside a
+  // `getAttributes` can disagree about: `openForm` read the href inside a
   // `try` whose catch also covered an unrelated `isActive` probe, so a throw
   // there discarded the `isActive` answer too; the `editLink` reseed used its
   // own `try`; and the bubble form's own close used a third that set both

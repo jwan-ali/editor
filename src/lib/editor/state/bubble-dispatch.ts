@@ -47,7 +47,7 @@ export function createBubbleDispatch(opts: {
     }
     opts.cancelHover();
     fireAndForget(
-      link.openLinkForm(bubble.href ?? "", "accumulate").then((opened) => {
+      link.openForm(bubble.href ?? "", "accumulate").then((opened) => {
         // Only while the form is still this link's, in this editor: another surface or a rebuilt
         // editor may own it by now.
         if (!opened || !link.open) return;
@@ -99,7 +99,7 @@ export function createBubbleDispatch(opts: {
     if (action.hook) {
       if (opts.getReadonly()) return false;
       if (action.hook === "editLink") return editLink(editor, bubble);
-      fireAndForget(link.openLinkForm("", "replace"));
+      fireAndForget(link.openForm("", "replace"));
       return true;
     }
     const href =

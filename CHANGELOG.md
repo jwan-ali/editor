@@ -154,6 +154,8 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 - `createImportExtensions` and `createExportExtensions` on `@ja/editor/content` are one function,
   `createContentExtensions`. They returned the same set.
+- `labels.messages.findReplaceUnavailable` is gone. It explained a Replace button in an editor
+  without the find extension, which every editor has. Remove the key; there is no replacement.
 - An empty string in `labels` now always means the default name. In the single names (`toolbar`,
   `link`, `retry` and so on) it used to be written as it was, which left a control without an
   accessible name. To hide a hint such as `tabExitHint`, there is no replacement.

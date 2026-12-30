@@ -148,7 +148,6 @@
 		label={controls[name]}
 		{kbd}
 		disabled={find.replaceDisabled}
-		reason={find.replaceReason ?? undefined}
 		onclick={action}
 	>
 		{#snippet iconContent()}{controls[visible]}{/snippet}

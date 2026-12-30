@@ -18,9 +18,8 @@ import Toolbar from "./Toolbar.svelte";
 import FindPanel from "./FindPanel.svelte";
 import { createPanelState } from "../state/panel.svelte";
 import { createToolbarState, markPlatformKnown, resetPlatformMemo } from "../state/toolbar.svelte";
-import { createFindState } from "../state/find.svelte";
+import { createTestFindState } from "../testing/find-state";
 import { Bold, Undo2 } from "@lucide/svelte";
-import { DEFAULT_MESSAGES } from "../messages";
 
 const GLYPH = "svg";
 
@@ -162,12 +161,11 @@ describe("a component passed in an `icon` prop reaches the DOM", () => {
     // The other half of the blast radius: `FindPanel`'s steppers and toggles go
     // through `IconToggle` too, so they were blank in exactly the same way.
     const panel = createPanelState({ getReadonly: () => false });
-    const find = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const find = createTestFindState({
       getEditor: () => null,
       getContainerEl: () => null,
       getReadonly: () => false,
-      getPanel: () => panel,
+      panel,
     });
     const instance = mount(FindPanel, {
       target: document.body,

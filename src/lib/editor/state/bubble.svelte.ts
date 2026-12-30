@@ -121,7 +121,7 @@ export function createBubbleState(opts: {
     // Not for the same target moved by a scroll, or a form would close while being typed in. Last,
     // so that a hook which opens the form above cannot leave it open.
     if (!next || replaced || takesOverForm) {
-      link.closeSubordinateForms();
+      link.close();
       imageAlt.close();
     }
   }

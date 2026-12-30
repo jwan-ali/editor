@@ -70,8 +70,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 import { createPanelState } from "./state/panel.svelte";
-import { createFindState } from "./state/find.svelte";
-import { DEFAULT_MESSAGES } from "./messages";
+import { createTestFindState } from "./testing/find-state";
 import { idleMountDeps } from "./testing/idle-mount-deps";
 
 function makeDeps(overrides: Record<string, unknown> = {}) {
@@ -103,12 +102,11 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
   // `*Deferred` state helper is called from here — the states' own coalescers
   // are the rewiring seam, exercised in their own state tests.
   const toolbar = { refreshToolbar: vi.fn() };
-  const find = createFindState({
-    messages: DEFAULT_MESSAGES,
+  const find = createTestFindState({
     getEditor: () => null,
     getContainerEl: () => null,
     getReadonly: () => false,
-    getPanel: () => panel,
+    panel,
   });
   return {
     ...idleMountDeps(),

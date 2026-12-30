@@ -3,7 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Editor } from "@tiptap/core";
 import { tick } from "svelte";
-import { createFindState, FIND_DEBOUNCE_MS } from "./find.svelte";
+import { FIND_DEBOUNCE_MS } from "./find.svelte";
+import { createTestFindState } from "../testing/find-state";
 import { createPanelState } from "./panel.svelte";
 import { setFindRegexValidator } from "../find-regex";
 import { DEFAULT_MESSAGES } from "../messages";
@@ -106,8 +107,7 @@ describe("find state", () => {
     // binds the node FIRST — binding nothing would make it trivially null and
     // the check vacuous.
     const ed = mockEditor({ results: [], currentIndex: -1 });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -127,7 +127,7 @@ describe("find state", () => {
     //
     // An epoch guards ONE continuation — `afterOpened`, which awaits `tick()`
     // and then focuses — so every exported HANDLER still ran after teardown
-    // and still reached `findCommands()`, i.e. the document. `replaceAll` on a
+    // and still reached `getCommands()`, i.e. the document. `replaceAll` on a
     // destroyed store rewrote the user's text.
     //
     // Invisible in-repo only because of an accident of ORDER in `Editor.svelte`:
@@ -136,8 +136,7 @@ describe("find state", () => {
     // throw looks like the guard working. See docs/details/editor-find-replace.md § "The
     // teardown latch".
     const ed = mockEditor({ results: [], currentIndex: -1 });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -225,8 +224,7 @@ describe("find state", () => {
       commands: { clearSearch },
       chain: () => ({ focus: () => ({ run }) }),
     } as unknown as import("@tiptap/core").Editor;
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -259,8 +257,7 @@ describe("find state", () => {
       commands: { clearSearch },
       chain: () => ({ focus: () => ({ run }) }),
     } as unknown as import("@tiptap/core").Editor;
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -282,8 +279,7 @@ describe("find state", () => {
       wholeWord: false,
       useRegex: true,
     });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -298,8 +294,7 @@ describe("find state", () => {
 
   it("syncFindState defaults currentIndex to -1 when missing", () => {
     const ed = mockEditor({ results: [], caseSensitive: false, wholeWord: false, useRegex: false });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -328,8 +323,7 @@ describe("find state", () => {
       wholeWord: false,
       useRegex: false,
     });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -349,8 +343,7 @@ describe("find state", () => {
       wholeWord: false,
       useRegex: false,
     });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -361,8 +354,7 @@ describe("find state", () => {
   });
 
   it("syncFindState is no-op without editor or storage", () => {
-    const s1 = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s1 = createTestFindState({
       getEditor: () => null,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -370,8 +362,7 @@ describe("find state", () => {
     expect(() => s1.sync()).not.toThrow();
     const ed = mockEditor(undefined);
     (ed as unknown as { storage: unknown }).storage = {};
-    const s2 = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s2 = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -385,8 +376,7 @@ describe("find state", () => {
       { currentIndex: 0, results: [], caseSensitive: false, wholeWord: false, useRegex: false },
       { setCaseSensitive, setWholeWord: vi.fn(), setUseRegex: vi.fn() },
     );
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -402,8 +392,7 @@ describe("find state", () => {
       { currentIndex: 0, results: [1], caseSensitive: false, wholeWord: false, useRegex: false },
       { goToNextResult, goToPreviousResult },
     );
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -420,8 +409,7 @@ describe("find state", () => {
       { currentIndex: -1, results: [], caseSensitive: false, wholeWord: false, useRegex: false },
       { replace },
     );
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -434,8 +422,7 @@ describe("find state", () => {
   it("clearSearch delegates to editor", () => {
     const clearSearch = vi.fn();
     const ed = mockEditor({}, { clearSearch });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -469,8 +456,7 @@ describe("find state", () => {
         return true;
       },
     });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -512,11 +498,10 @@ describe("find state", () => {
           useRegex: false,
         },
       },
-      commands: {},
+      commands: { clearSearch: vi.fn() },
       view: { coordsAtPos },
     } as unknown as import("@tiptap/core").Editor;
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => container,
       getReadonly: () => false,
@@ -550,11 +535,10 @@ describe("find state", () => {
             useRegex: false,
           },
         },
-        commands: {},
+        commands: { clearSearch: vi.fn() },
         view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) },
       } as unknown as import("@tiptap/core").Editor;
-      const s = createFindState({
-        messages: DEFAULT_MESSAGES,
+      const s = createTestFindState({
         getEditor: () => ed,
         getContainerEl: () => container,
         getReadonly: () => false,
@@ -596,11 +580,10 @@ describe("find state", () => {
             useRegex: false,
           },
         },
-        commands: {},
+        commands: { clearSearch: vi.fn() },
         view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) },
       } as unknown as import("@tiptap/core").Editor;
-      const s = createFindState({
-        messages: DEFAULT_MESSAGES,
+      const s = createTestFindState({
         getEditor: () => ed,
         getContainerEl: () => container,
         getReadonly: () => false,
@@ -632,8 +615,7 @@ describe("find state", () => {
       commands: {},
       view: { coordsAtPos },
     } as unknown as import("@tiptap/core").Editor;
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -657,8 +639,7 @@ describe("find state", () => {
       useRegex: false,
     };
     const ed = mockEditor(storage, { setSearchTerm });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -687,7 +668,7 @@ describe("find state", () => {
     // transaction, and every result command records the generation it was
     // built over.
     //
-    // The order under test is the one in `withFindCommand`: flush FIRST, then
+    // The order under test is the one in `run`: flush FIRST, then
     // read `editor.commands`. Read before the flush and the command acts on
     // the PREVIOUS term's results — the caret steps to a match the counter
     // does not show, and on the first search after opening the bar the
@@ -728,8 +709,7 @@ describe("find state", () => {
       state: { doc: { content: { size: 50 } } },
       view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) },
     } as unknown as import("@tiptap/core").Editor;
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -753,7 +733,7 @@ describe("find state", () => {
   it("commits a PROGRAMMATIC term before a command acts on the result set", () => {
     // A caller other than the bar's input
     // assigns `find.term` and then calls a command. The setter arms no
-    // debounce, so a flush gated on `findDebounceTimer.pending` did nothing
+    // debounce, so a flush gated on `debounce.pending` did nothing
     // and `replaceAll` rewrote the PREVIOUS term's matches — with the counter
     // already blanked by `find.pending`, so nothing on screen disagreed.
     //
@@ -770,8 +750,7 @@ describe("find state", () => {
         termSeen = storage.searchTerm;
       },
     });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -785,8 +764,8 @@ describe("find state", () => {
   });
 
   it("dispatches the option toggles onto the post-flush command snapshot", () => {
-    // Same ordering rule as `withFindCommand`, and the same reason a static
-    // mock cannot see it: a snapshot taken before `flushFindTerm()` dispatches
+    // Same ordering rule as `run`, and the same reason a static
+    // mock cannot see it: a snapshot taken before `the search` dispatches
     // its `setPluginMeta` onto a transaction rooted in the pre-flush state.
     let generation = 0;
     const ranAt: Record<string, number> = {};
@@ -820,8 +799,7 @@ describe("find state", () => {
       state: { doc: { content: { size: 50 } } },
       view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) },
     } as unknown as import("@tiptap/core").Editor;
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -854,8 +832,7 @@ describe("find state", () => {
     // Never synced by hand: find.total is 0 going in and stays 0 after the
     // flush reads this empty result set.
     const ed = mockEditor(storage, { goToNextResult, replace, replaceAll });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -902,16 +879,14 @@ describe("find state", () => {
       empty: true,
     };
     const panel = createPanelState({ getReadonly: () => false });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
-      getPanel: () => panel,
+      panel,
     });
     // Registered the way `shell.ts` does, so the close below really is
     // the path Escape and the ✕ button take rather than a direct call.
-    panel.setPanelHooks(s.panelHooks);
     s.setReplaceTerm("draft replacement");
     expect(s.replaceTerm).toBe("draft replacement");
     expect(storage.replaceTerm, "the term is pushed on write").toBe("draft replacement");
@@ -963,12 +938,11 @@ describe("find state", () => {
       storage.results = [];
     });
     const ed = mockEditor(storage, { replaceAll, goToNextResult });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
-      getPanel: () => panel,
+      panel,
     });
     // Nothing is open, and the transaction-driven mirror has never run: the
     // mirrors are exactly what `afterClosed` left behind.
@@ -1001,8 +975,7 @@ describe("find state", () => {
       { currentIndex: 0, results: [1], caseSensitive: false, wholeWord: false, useRegex: true },
       { setUseRegex },
     );
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -1026,8 +999,7 @@ describe("find state", () => {
       { currentIndex: 0, results: [1], caseSensitive: false, wholeWord: false, useRegex: false },
       { setUseRegex },
     );
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -1052,8 +1024,7 @@ describe("find state", () => {
       wholeWord: false,
     };
     const ed = mockEditor(storage as never, { setUseRegex });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -1077,7 +1048,7 @@ describe("find state", () => {
     // re-enters the whole per-transaction path (the code-block grammar probe,
     // find's own sync, a coalesced toolbar + bubble refresh).
     // `setUseRegex` writes through to the extension's storage, because
-    // `afterFindCommand` re-syncs the bar's mirror from it — a stub that only
+    // `showResult` re-syncs the bar's mirror from it — a stub that only
     // records the call would leave the mirror reading `false` and make the
     // next toggle compute the wrong direction.
     const storage = {
@@ -1091,8 +1062,7 @@ describe("find state", () => {
       storage.useRegex = v;
     });
     const ed = mockEditor(storage, { setUseRegex });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: makeContainer,
       getReadonly: () => false,
@@ -1140,8 +1110,7 @@ describe("find state", () => {
       replaceAll,
       clearSearch: vi.fn(),
     });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1166,7 +1135,7 @@ describe("find state", () => {
     // The regression, and it is a window rather than a state: the error row
     // describes the term as of the last COMMIT, so for the whole
     // `FIND_DEBOUNCE_MS` after a fix the bar is showing an error for a
-    // pattern that is not the one in the box. `withFindCommand` reading
+    // pattern that is not the one in the box. `run` reading
     // that stale value FIRST and returned, so Enter / Shift+Enter / both
     // replace keys were dead for that window.
     //
@@ -1192,8 +1161,7 @@ describe("find state", () => {
         clearSearch: vi.fn(),
       },
     );
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1241,8 +1209,7 @@ describe("find state", () => {
       },
       { setSearchTerm: vi.fn(), setReplaceTerm: vi.fn(), setUseRegex: vi.fn() },
     );
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1263,7 +1230,7 @@ describe("find state", () => {
   });
 
   it("keeps the replace draft when the extension cannot take it, and never throws", () => {
-    // THE MUTATION THIS GUARDS: `findCommands()?.setReplaceTerm(term)` with no
+    // THE MUTATION THIS GUARDS: `getCommands()?.setReplaceTerm(term)` with no
     // `try` and no `typeof`. This command is the one call site that is not
     // guarded, and both callers sit outside a `try` — the panel's `oninput` and
     // `afterOpened`, whose remaining steps (apply, focus) a throw skips.
@@ -1280,8 +1247,7 @@ describe("find state", () => {
         },
       },
     );
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => throwing,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1293,8 +1259,7 @@ describe("find state", () => {
     // …and a host that wired the editor without the extension has no command at
     // all, which must be the same answer rather than a TypeError per keystroke.
     const missing = mockEditor({ results: [], currentIndex: -1 }, { setReplaceTerm: undefined });
-    const s2 = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s2 = createTestFindState({
       getEditor: () => missing,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1314,8 +1279,7 @@ describe("find state", () => {
       { currentIndex: 0, results: [], caseSensitive: false, wholeWord: false, useRegex: true },
       { setSearchTerm: vi.fn(), setReplaceTerm: vi.fn(), setUseRegex: vi.fn() },
     );
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1335,8 +1299,7 @@ describe("find state", () => {
       { currentIndex: 0, results: [], caseSensitive: false, wholeWord: false, useRegex: true },
       { setSearchTerm, setReplaceTerm: vi.fn(), setUseRegex: vi.fn() },
     );
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1383,8 +1346,7 @@ describe("find state", () => {
         clearSearch: vi.fn(),
       },
     );
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1414,7 +1376,7 @@ describe("find state", () => {
     );
     try {
       const setSearchTerm = vi.fn();
-      // A STATEFUL storage: `reconcileFindState` mirrors `useRegex` back out
+      // A STATEFUL storage: `reconcile` mirrors `useRegex` back out
       // of it, so a mock whose `setUseRegex` does not write would flip
       // regex mode off again before the term is committed.
       const storage = {
@@ -1440,8 +1402,7 @@ describe("find state", () => {
         replaceAll: vi.fn(),
         clearSearch: vi.fn(),
       });
-      const s = createFindState({
-        messages: DEFAULT_MESSAGES,
+      const s = createTestFindState({
         getEditor: () => ed,
         getContainerEl: () => null,
         getReadonly: () => false,
@@ -1489,8 +1450,7 @@ describe("find state", () => {
       replaceAll: vi.fn(),
       clearSearch: vi.fn(),
     });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1523,8 +1483,7 @@ describe("find state", () => {
           clearSearch: vi.fn(),
         },
       );
-      const s = createFindState({
-        messages: DEFAULT_MESSAGES,
+      const s = createTestFindState({
         getEditor: () => ed,
         getContainerEl: () => makeContainer(),
         getReadonly: () => false,
@@ -1554,8 +1513,7 @@ describe("find state", () => {
         { currentIndex: 0, results: [1], caseSensitive: false, wholeWord: false, useRegex: false },
         { setSearchTerm, goToNextResult },
       );
-      const s = createFindState({
-        messages: DEFAULT_MESSAGES,
+      const s = createTestFindState({
         getEditor: () => ed,
         getContainerEl: () => null,
         getReadonly: () => false,
@@ -1572,8 +1530,7 @@ describe("find state", () => {
   });
 
   it("setters work", () => {
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => null,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1588,7 +1545,7 @@ describe("find state", () => {
     expect(s.replaceOpen).toBe(false);
   });
 
-  it("close without a panel still clears search and refocuses the editor", async () => {
+  it("close clears the search and refocuses the editor", async () => {
     const clearSearch = vi.fn();
     const run = vi.fn();
     const ed = {
@@ -1596,8 +1553,7 @@ describe("find state", () => {
       commands: { clearSearch },
       chain: () => ({ focus: () => ({ run }) }),
     } as unknown as import("@tiptap/core").Editor;
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1616,8 +1572,7 @@ describe("find state", () => {
     } as unknown as import("@tiptap/core").Editor;
     const hostField = document.createElement("input");
     document.body.appendChild(hostField);
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -1678,15 +1633,13 @@ describe("find bar lifecycle", () => {
     const panel = createPanelState({
       getReadonly: () => readonly,
     });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => readonly,
-      getPanel: () => panel,
+      panel,
     });
     // Hooks must be registered BEFORE any open fires them — as in Editor.svelte.
-    panel.setPanelHooks(s.panelHooks);
     return { s, panel };
   }
 
@@ -1731,90 +1684,18 @@ describe("find bar lifecycle", () => {
     expect(panel.openMenu).toBe("find");
   });
 
-  it("a host with NO panel still gets the input focused", async () => {
-    // `getPanel` is OPTIONAL — "a host that drives the bar itself (tests, a
-    // custom shell)" — and defaults to `() => null`. The focus gate read
-    // `getPanel()?.openMenu !== 'find'`, so for exactly that configuration
-    // `null?.openMenu` is `undefined`, `undefined !== 'find'`, and the input was
-    // never focused. The gate exists to suppress focus after a DISPLACEMENT, so
-    // it should ask "did anything take the slot?", not "does something own it?".
-    const ed = mockSelectableEditor("hello world");
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
-      getEditor: () => ed,
-      getContainerEl: () => null,
-      getReadonly: () => false,
-    });
-    const input = document.createElement("input");
-    document.body.append(input);
-    s.input = input;
-    try {
-      // The host drives the bar itself, so it fires the hook itself rather
-      // than going through a `PanelState`. It has no slot to report, which is
-      // exactly what the default says.
-      s.panelHooks.onOpen("find");
-      // Two flushes: `onOpen` fires the hook FORGET, and the hook's own
-      // `await tick()` has to resolve before the focus it guards lands.
-      await tick();
-      await tick();
-      expect(document.activeElement).toBe(input);
-    } finally {
-      input.remove();
-      s.destroy();
-    }
-  });
-
-  it("open() with NO panel still seeds, searches and focuses (the documented host)", async () => {
-    // `getPanel` is OPTIONAL precisely for "a host that drives the bar itself
-    // (tests, a custom shell)", and `open()` was `getPanel()?.openMenuForced(
-    // 'find', …)` and nothing else — the optional chain WAS the whole body. So
-    // for exactly that configuration Ctrl/Cmd+F did nothing at all: no seed,
-    // no `find.applyTerm`, no focus.
-    //
-    // The fix reuses `afterOpened` — which is what the panel path runs through
-    // `panelHooks.onOpen` — so the seed → apply → `tick` → focus order and the
-    // epoch ticket stay one implementation rather than a second spelling.
-    const setSearchTerm = vi.fn();
-    const ed = mockSelectableEditor("hello world", { setSearchTerm });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
-      getEditor: () => ed,
-      getContainerEl: () => null,
-      getReadonly: () => false,
-    });
-    const input = document.createElement("input");
-    document.body.append(input);
-    s.input = input;
-    try {
-      s.open();
-      // The synchronous half, matching the panel path exactly: `afterOpened`
-      // seeds and commits the term before its first `await`.
-      expect(s.term).toBe("hello world");
-      expect(setSearchTerm).toHaveBeenCalledWith("hello world");
-      // …and the focus half, which lands a tick later.
-      await tick();
-      await tick();
-      expect(document.activeElement).toBe(input);
-    } finally {
-      input.remove();
-      s.destroy();
-    }
-  });
-
   it("still refuses focus when the slot moved to another panel", async () => {
     // The half that must keep working: this is the DISPLACEMENT the gate was
     // written for, and dropping it would focus an input the user has already
     // navigated away from.
     const ed = mockSelectableEditor("hello world");
     const panel = createPanelState({ getReadonly: () => false });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
-      getPanel: () => panel,
+      panel,
     });
-    panel.setPanelHooks(s.panelHooks);
     const input = document.createElement("input");
     document.body.append(input);
     s.input = input;
@@ -1951,15 +1832,14 @@ describe("find bar lifecycle", () => {
       storage.useRegex = value;
     });
     const ed = mockEditor(storage, { setUseRegex, setSearchTerm: vi.fn() });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
     });
     s.term = "(unclosed";
     s.toggleOption("regex");
-    expect(s.patternRefused).toBe(true);
+    expect(s.patternUnusable).toBe(true);
     expect(s.regex).toBe(false);
     expect(setUseRegex).not.toHaveBeenCalled();
     s.destroy();
@@ -1983,8 +1863,7 @@ describe("find bar lifecycle", () => {
       storage.useRegex = value;
     });
     const ed = mockEditor(storage, { setUseRegex, setSearchTerm: vi.fn() });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -2014,8 +1893,7 @@ describe("find bar lifecycle", () => {
       storage.useRegex = value;
     });
     const ed = mockEditor(storage, { setUseRegex, setSearchTerm: vi.fn() });
-    const s = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const s = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -2037,8 +1915,7 @@ describe("find bar lifecycle", () => {
   // set".
 
   it("reports nothing until a replace-all has run", () => {
-    const state = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const state = createTestFindState({
       getEditor: () => null,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -2122,8 +1999,7 @@ describe("find bar lifecycle", () => {
     // Otherwise the bar would sit on "Replaced 38 matches" beside a counter
     // that has moved on — a claim about a document state that does not
     // hold, and the exact failure the module's stale-copy rules exist for.
-    const state = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const state = createTestFindState({
       getEditor: () => null,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -2172,14 +2048,12 @@ describe("find bar lifecycle", () => {
       state: { doc: { content: { size: 50 } } },
       isDestroyed: false,
     } as never;
-    const state = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const state = createTestFindState({
       getEditor: () => editor,
       getContainerEl: () => null,
       getReadonly: () => false,
-      getPanel: () => panel,
+      panel,
     });
-    panel.setPanelHooks(state.panelHooks);
     state.open();
     state.sync();
     expect(state.total).toBe(2);
@@ -2234,17 +2108,15 @@ describe("find bar lifecycle", () => {
       state: { doc: { content: { size: 50 } } },
       isDestroyed: false,
     } as never;
-    const state = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const state = createTestFindState({
       getEditor: () => editor,
       getContainerEl: () => null,
       getReadonly: () => false,
-      getPanel: () => panel,
+      panel,
     });
     // The shell wires the bar's hooks onto the panel; a test that does not is
     // not a rewiring host, it is a bar whose CLOSE path nothing calls — and
     // `afterClosed` is what forgets the count.
-    panel.setPanelHooks(state.panelHooks);
     // The bar skips its storage read entirely while closed (see
     // `find.sync`), so it has to be OPEN before the count means anything.
     state.open();
@@ -2263,9 +2135,9 @@ describe("find bar lifecycle", () => {
     // nothing pending, so the pre-flush and post-flush counts coincided and
     // the assertion passed vacuously).
     //
-    // `replaceAll` read `find.total` for its "before", but `withFindCommand`
-    // flushes the pending term FIRST (`flushForCommand` → `flushFindTerm` →
-    // `commitFindTerm` → `setSearchTerm` → a transaction → `find.sync`),
+    // `replaceAll` read `find.total` for its "before", but `run`
+    // flushes the pending term FIRST (`prepare` → `applyTerm` →
+    // `commit` → `setSearchTerm` → a transaction → `find.sync`),
     // which rewrites `find.total` to the NEW term's count. So the reported
     // number belonged to the PREVIOUS search. Type "alpha" (25), type "gamma"
     // (19), hit Replace-All inside the 150ms window: the bar announced
@@ -2273,8 +2145,7 @@ describe("find bar lifecycle", () => {
     vi.useFakeTimers();
     try {
       const editor = makeReplaceAllEditor();
-      const state = createFindState({
-        messages: DEFAULT_MESSAGES,
+      const state = createTestFindState({
         getEditor: () => editor,
         getContainerEl: () => null,
         getReadonly: () => false,
@@ -2315,8 +2186,7 @@ describe("find bar lifecycle", () => {
     vi.useFakeTimers();
     try {
       const editor = makeReplaceAllEditor();
-      const state = createFindState({
-        messages: DEFAULT_MESSAGES,
+      const state = createTestFindState({
         getEditor: () => editor,
         getContainerEl: () => null,
         getReadonly: () => false,
@@ -2357,8 +2227,7 @@ describe("find bar lifecycle", () => {
     vi.useFakeTimers();
     try {
       const editor = makeReplaceAllEditor();
-      const state = createFindState({
-        messages: DEFAULT_MESSAGES,
+      const state = createTestFindState({
         getEditor: () => editor,
         getContainerEl: () => null,
         getReadonly: () => false,
@@ -2403,10 +2272,9 @@ describe("find bar lifecycle", () => {
   it("clears the outcome when an option changes the result set", () => {
     // `case` / `word` change which results the extension holds, so a sentence
     // about the previous result set is equally stale. `regex` goes through
-    // `commitFindTerm`, which clears for the term reason.
+    // `commit`, which clears for the term reason.
     const editor = makeReplaceAllEditor();
-    const state = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const state = createTestFindState({
       getEditor: () => editor,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -2429,7 +2297,7 @@ describe("find bar lifecycle", () => {
  *
  * The defect is an ORDERING one, which is why no assertion of the shape "the
  * error is still shown" would have caught it: `find.toggleOption` snapshotted
- * `find.patternRefused` BEFORE `flushForCommand` and re-asserted it AFTER, so
+ * `find.patternRefused` BEFORE `prepare` and re-asserted it AFTER, so
  * fixing an invalid regex and pressing a toggle inside `FIND_DEBOUNCE_MS`
  * validated the term (the flush) and then put `true` back. The user was left
  * staring at "That pattern is not a valid regular expression" over a search
@@ -2470,8 +2338,7 @@ describe("a find option toggle does not resurrect a cleared pattern error", () =
       view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) },
       isDestroyed: false,
     } as unknown as import("@tiptap/core").Editor;
-    const find = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const find = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => null,
       getReadonly: () => false,
@@ -2539,7 +2406,7 @@ describe("a find option toggle does not resurrect a cleared pattern error", () =
   });
 
   it("leaves the mirror agreeing with the extension when the dispatch throws", () => {
-    // `findCommands`' own docstring states this hazard for exactly this
+    // `getCommands`' own docstring states this hazard for exactly this
     // shape, and these two calls were the last two callers outside a try.
     // The mirror must not be flipped before a failing dispatch.
     const { find, cmds } = harness();
@@ -2596,14 +2463,12 @@ describe("undo for replace-all", () => {
     });
     ed.commands.replaceAll = replaceAll;
     ed.commands.undo = undo;
-    const find = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const find = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => makeContainer(),
       getReadonly: () => false,
-      getPanel: () => panel,
+      panel,
     });
-    panel.setPanelHooks(find.panelHooks);
     find.open();
     find.sync();
     return { find, ed, undo, replaceAll, before };
@@ -2670,18 +2535,16 @@ describe("undo for replace-all", () => {
   });
 
   it("offers nothing when the commit was refused", () => {
-    // No matches, so `withFindCommand` never runs the batch: there is no step
+    // No matches, so `run` never runs the batch: there is no step
     // to undo, and an Undo here would revert whatever came before the press.
     const panel = createPanelState({ getReadonly: () => false });
     const ed = mockEditor({ results: [], currentIndex: -1 });
-    const find = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const find = createTestFindState({
       getEditor: () => ed,
       getContainerEl: () => makeContainer(),
       getReadonly: () => false,
-      getPanel: () => panel,
+      panel,
     });
-    panel.setPanelHooks(find.panelHooks);
     find.open();
     find.sync();
     find.replaceAll();

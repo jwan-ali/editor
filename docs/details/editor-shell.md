@@ -73,64 +73,8 @@ the palette picks in `state/shell.ts` are the shipped case, and the bubble's
 shell keeps none: `panel.destroy()` drains both registries itself. `shell.destroy()`
 fans teardown out over every child it created, so Editor teardown is one call.
 
-### The find panel's commit ordering
-
-`withFindCommand` tested `find.patternRefused` FIRST and returned, so the flush below it
-never ran: Enter/Shift+Enter in the find input and both replace keys did nothing for
-the debounce window, and the corrected term was not committed either. The flush is
-now first and the post-flush read is the only check.
-
-**The error gate is a function of the last COMMIT, not of what is in the box.** The
-error row describes the term as of the last commit, so for the whole
-`FIND_DEBOUNCE_MS` after the user fixes a pattern the bar is still showing an error
-for a pattern that is no longer on screen. That is the identical defect the
-`requireMatch` note in the same docstring says stepping must NOT have — "gating
-there would make Enter/Shift+Enter a dead key for that frame" — reintroduced one
-line earlier, for the same key.
-
-**The case/whole-word toggles must not RE-ASSERT the error, which is the half of
-that rule that reads like a contradiction.** `find.toggleOption` acts on a FLAG, and
-a stale pattern error (which is about the TERM) is no reason to refuse it — hence
-`refuseIfNew` rather than `refuseIfStands`. Snapshotting `find.patternRefused`
-before the flush and writing it back afterwards is the same ordering bug with
-the opposite sign: the flush validates the term, and the write-back puts `true` back
-over it. Nothing now re-asserts the pre-flush value.
-
-The mirror (`find.caseSensitive` / `find.wholeWord`) is written AFTER the dispatch and
-both calls share one `try` — a throw here would escape through Svelte's dispatch with
-no status row and no log, and a mirror flipped before a failing call disagrees with
-`storage.findAndReplace` until some later transaction's `find.sync` re-syncs it.
-
-**The transaction-driven mirror is gated on the panel owning the slot; the COMMAND
-path is not, and the two have to be different functions.** `find.sync` is wired to
-every editor transaction, so skipping the storage read while the bar is closed is
-correct — `afterClosed` cleared the search, so there is nothing to sync. But
-`flushForCommand` and `replaceAll` read the same mirrors to decide whether a command
-has anything to act on, and reading them through the gated `find.sync` made
-`replaceAll()` / `replaceCurrent()` refuse outright and `find.step` blind whenever the
-bar was closed. So the read is split:
-`reconcileFindState()` publishes the storage unconditionally and both the command prologue
-and `afterFindCommand` call it, while the hot path keeps its gate. `flushForCommand`
-reads it UNCONDITIONALLY rather than only after a flush, because a caller that assigned
-`find.term` programmatically and called `replaceAll()` with nothing pending has
-exactly as stale a mirror as one inside the debounce window.
-
-An invalid regex never reaches the extension: the bar keeps the previous highlights
-and shows an inline hint. The hint reads `find.patternUnusable`, not the committed
-`find.patternRefused`, because the box is up to one debounce ahead of the last commit
-and a hint about a pattern the user has already fixed is a lie the same keystroke
-disproved. The hint owns its own `role="alert"` and the count live region is left
-EMPTY on a pattern error, so the message speaks once rather than twice.
-
-Typing searches through `find.applyTermDebounced` (`FIND_DEBOUNCE_MS`, so a large
-document pays one scan per burst, not per keystroke); programmatic paths stay
-immediate. **A debounced keystroke costs three transactions instead of one** if
-`commitFindTerm` re-pushes `setUseRegex` on every committed term even though only
-the regex toggle can have changed the flag, and that is a plugin-meta set — a
-dispatch, which re-enters the whole per-transaction path for a value it was setting
-to what it already was. The guard now reads the extension's own storage
-(`findStorage()?.useRegex`, and **not** a memo variable) against the requested value,
-starting from `null` so the first commit always pushes.
+The order in which a find term is searched, and what refuses it, is in
+[editor-find-replace.md](editor-find-replace.md#the-stores-shape).
 
 ## Subordination invariants (context menu)
 
@@ -154,7 +98,7 @@ panel slot in `Editor.svelte` and the bubble's own `link.open` — and neither
 was aware of the other, so both could be true at once: two visible "Edit link"
 dialogs editing one URL, with the form's two drafts and two inputs
 bound twice. Whichever unmounted first wrote `null` over the survivor's node, and
-`openLinkForm`'s post-tick focus landed in an arbitrary one — or nowhere, leaving the
+`link.openForm`'s post-tick focus landed in an arbitrary one — or nowhere, leaving the
 caret on `<body>`. This is reachable with **no document `pointerdown`**: Ctrl/Cmd+K
 over a selection, or a tap on a link while the toolbar link panel is already open.
 `panelHooks.onOpen` now closes the bubble first, and the order is load-bearing —
@@ -193,13 +137,13 @@ reintroduced by forgetting an argument.
 
 Escape in the mount wiring's keydown and the editor-blur handler both call
 `bubble.close()` (not a raw null assignment) for the same reason. The shared link
-form has one entry point, `bubble.link.openLinkForm(seedHref, mode)` — `replace` (the
+form has one entry point, `bubble.link.openForm(seedHref, mode)` — `replace` (the
 ADD-LINK path, `bubbleLink`: nothing to accumulate, the selection is not a link yet) vs
 `accumulate` (the EDIT path — `editLink`, the preview card's Edit — and the toolbar form
 keep a typed draft only for the same anchor/selection of the same document: `setValue` forgets
 it) — covering `bubbleLink`, `editLink`,
 the toolbar trigger and the preview card's Edit. Opens are generation-guarded
-(`linkFormEpoch`, the same pattern as find's `openEpoch`), so a rapid A → B re-open
+(`openEpoch`, the same pattern as find's `openEpoch`), so a rapid A → B re-open
 never lets A's tick focus or reseed B.
 
 **The shared link form takes the link form's store, not one binding per field.**
@@ -236,7 +180,7 @@ omitted paths are the ones that change what it describes.** Nothing cleared it w
 SEARCH changed, so search `cat` → Replace all → type one more character and the bar
 renders `role="status"` "Replaced 38 matches." directly beneath a counter that has moved to
 `3/12`. The clearing list is now every path that makes the sentence false — both replace
-verbs, `commitFindTerm`'s success tail, `find.toggleOption`, and the close/teardown pair —
+verbs, `commit`'s success tail, `find.toggleOption`, and the close/teardown pair —
 and what deliberately does **not** clear it is `find.step`, because stepping moves the cursor
 without changing the document or the result set, so the sentence is still true. The fence is
 `find.dom.test.ts`'s "clears the outcome when the TERM changes, and keeps it across a step",
@@ -258,7 +202,7 @@ rather than through setters — so the policy for resolving them stays in one pl
 a third writer cannot spell a different one.
 
 **BOTH mirror fields are reset by the FUNNEL, and this file said otherwise for long
-enough to be believed.** `setCurrent` routes through `closeSubordinateForms`, which calls
+enough to be believed.** `setCurrent` routes through `link.close`, which calls
 `writeMirror('', false)` — so it clears `link.href` too, on every close and on
 every target replacement. The claim that it "never touches `link.href`" appeared here and
 on the field's own docstring, and sites hand-wrote a `link.href = …` while citing it. Those
@@ -269,7 +213,7 @@ link's URL into its Open/Copy gate. **The clear therefore lives in the funnel to
 target that is not a link** (`setMirrorHref('')`), and no opener writes it. What is left in
 the field's own file are WRITERS, not clears: the mirror verb (`writeMirror`, reached by
 `closeToCard` and `setMirrorHref`), the anchor read (`syncHrefFromAnchor`), the form seed
-(`openLinkForm`) and the `editLink` mark re-seed.
+(`link.openForm`) and the `editLink` mark re-seed.
 
 The distinction worth keeping straight is still _last-writer-wins_ (`link.href`, re-seeded
 per open) versus _funnel-reset_ (`link.hasLink`, cleared on the way out) — but only
@@ -392,16 +336,9 @@ assertion against a field nothing ever set is trivially true — that is how the
 original `el` claim ("`setCurrent(null)` clears it", which it does not)
 survived uncontested.
 
-**A `destroy()` that releases FIELDS is not the same as one that retires SIDE EFFECTS,
-and the second is the one that was missing.** `find.destroy()` hand-wrote nine fields and
-claimed the set was "a strict superset" of what `afterClosed` touches — but `afterClosed`
-ends with `clearSearch()`, which is not a field, and `clearSearch` is LATCH-GUARDED, so
-it cannot be reached from inside `destroy()` after the latch closes. `shell.destroy()`
-runs `find.destroy()` BEFORE `panel.destroy()`, whose `closeMenu()` dispatches
-`afterClosed()`, which also refuses. Had `shell.destroy()` run against a LIVE editor, the bar's mirrors would have read zeroed while the extension still held its results, its decorations and four flags.
-The store now has a `retireSearch()` verb: unguarded, called only from `destroy()`, so
-the close path and the teardown path are two named spellings of one line rather than one
-function trying to be both.
+**A `destroy()` also has to end what the store started elsewhere.** `find.destroy()` ends the
+extension's search, whose highlights would otherwise outlive the bar in a live editor. The close hook
+cannot do it: by then the latch refuses it.
 
 **A store that REPORTS state has to stop reporting it.** `toolbar.destroy()` closed its
 latch and left `tb` and `platformReady` exactly as they were, and every
@@ -418,7 +355,7 @@ are in `createBubbleState`'s teardown.** Those are user-typed DRAFTS, and a clos
 must not clear them — the palette's accumulate mode depends on a draft surviving a
 re-open. A teardown ends the component that owns them, so there is nothing left to
 accumulate into. The distinction is worth stating because it is not visible in either
-list: `closeSubordinateForms` clears the two OPEN FLAGS and the mirror, and every one of
+list: `link.close` clears the two OPEN FLAGS and the mirror, and every one of
 those is a flag.
 
 **`createBubbleState` closes its latch AFTER teardown's own final `close()`.** Closed first, the
@@ -481,36 +418,19 @@ exemption, because it fans out over the children that each latch themselves and 
 nothing of its own — apart from the caret tick, whose latch travels with the counter it
 owns (see the paragraph above).
 
-**Every public accessor latches, including the bindable ones — and the one that
-did not was the one the ORDER made matter.** `set gridEl` wrote straight through while
-`set hover`, `setHover` and `clearHover` all carried `if (!latch.guard()) return`. It is
-the only setter a `bind:this` drives, and `destroy()` nulls the field BEFORE closing the latch
-(release first, because `clearHover` is the mechanism doing the releasing), so Svelte's unmount
-write lands in exactly that window and hands the store a DETACHED node it still believes it
-owns — which `tableGrid.keys` and `focusCell` then operate on. A sibling accessor that refuses
-teardown writes makes the omission visible without reading the destroy order.
+**Every member a store returns refuses after `destroy()`.** A setter starts with
+`if (!latch.guard()) return`, including the ones a `bind:this` drives: `destroy()` clears the node
+before the latch closes, and Svelte's own unmount write would hand it back. A method that writes is
+`latch.whileOpen(fn)` in the returned object, so an unguarded one shows in the list.
+`surface.dom.test.ts` reads that object for the bubble, find, link-form, alt-text and grid stores; a
+member with neither has to be named there with its reason.
 
-**The bubble store states the rule in its returned object.** Every setter starts with
-`if (!latch.guard()) return`, and every public method that writes is `latch.whileOpen(fn)`, so an
-unguarded one is visible in the list. `surface.dom.test.ts` reads the accessors themselves rather
-than a list of names, and names the wrapped methods.
-
-Two boundaries are worth stating, because both look like gaps:
-
-- `find.svelte.ts`'s close HOOK (`afterClosed`) now latches too. It did not, and the
-  docstring claimed it was correct because "`destroy()` calls into the same cleanup from
-  inside the latch's own `close()`" — which it does not: `destroy()` hand-writes a _larger_
-  reset and never calls `refocusIfSlotFree`. The claim was false and the two paths had
-  drifted. It is a latch rather than an epoch because it is an entry point (§27), and
-  `destroy()` therefore cannot delegate to it — the guard would refuse.
-- `caret-tick.svelte.ts#destroy` _writes_ `tick = 0` rather than releasing anything. It is
-  the opposite shape from every other `destroy()` in the family and is called mid-teardown
-  from `bubble.svelte.ts`. Harmless, but a teardown verb that mutates is worth
-  knowing about when reading the epoch-tick chain.
+`caret-tick.svelte.ts#destroy` is the one teardown that _writes_ (`tick = 0`). It is called while the
+bubble store is torn down.
 
 **A `destroy()` that ignores its latch's answer is not idempotent, and only one store's was.**
 `upload.svelte.ts` called `latch.close()` for its side effect; a second call re-ran the whole body
-(the abort loop, `clearImageStatus()`, `progress = null`). Every resource released happens to be
+(the abort loop, `status.destroy()`, `progress = null`). Every resource released happens to be
 idempotent, which is exactly why nothing noticed. `find.destroy()` already used the conditional
 form (`if (!latch.close()) return;`) so a caller can release conditionally on being first; upload
 matches it now, and `upload.dom.test.ts` asserts the property rather than the absence of a throw.
@@ -597,22 +517,6 @@ never closed by the panel's close path. The rest of the code-block subsystem —
 the shared `language` render-gate, the node view, the grammar load and the
 language catalog — has its own home:
 [editor-code-blocks.md](editor-code-blocks.md).
-
-## Two stores read an OPTIONAL dependency as though it were required
-
-`getPanel` is optional on `createFindState` — "a host that drives the bar itself (tests, a custom
-shell)" — and defaults to `() => null`. The focus gate after open read
-`getPanel()?.openMenu !== 'find'`, so in exactly that configuration `null?.openMenu` is
-`undefined`, `undefined !== 'find'`, and the input could never be focused. The gate exists to
-suppress focus after a DISPLACEMENT, so it asks "did anything take the slot?", not "does something
-own it?"; the two-fact form (`panel && panel.openMenu !== 'find'`) is what makes both correct.
-The same shape in `resolveBubbleButtons` was worse — see
-[editor-context-menus.md](editor-context-menus.md), where a partial `menus.table` threw a
-`TypeError` from inside a `$derived`.
-
-**The general form: a dependency declared optional is a question you may not be able to ask, and
-the code that treats "absent" as "answers no" has silently inverted an answer.** Read the
-dependency, then branch on its presence, before asking it anything.
 
 ## `$state` vs `$state.raw`
 

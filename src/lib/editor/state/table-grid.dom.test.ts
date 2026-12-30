@@ -108,7 +108,7 @@ describe("table-grid state", () => {
     own.remove();
   });
 
-  it("tableGridKeys Escape closes and refocuses trigger", () => {
+  it("keys Escape closes and refocuses trigger", () => {
     const close = vi.fn();
     const focus = vi.fn();
     const trigger = { focus } as unknown as HTMLElement;
@@ -123,7 +123,7 @@ describe("table-grid state", () => {
     expect(focus).toHaveBeenCalled();
   });
 
-  it("tableGridKeys Enter inserts table", () => {
+  it("keys Enter inserts table", () => {
     const close = vi.fn();
     const insertTable = vi.fn(() => ({ run: vi.fn() }));
     const editor = {
@@ -612,11 +612,6 @@ describe("the table-grid cursor", () => {
     // were added to `clearHover` ahead of it the release would go inert and
     // the preview would outlive the store.
     //
-    // The GUARD itself is fenced on SHAPE in `surface.dom.test.ts`, and this file
-    // cannot test it: `clearHover` writes only `null` and `tableGrid.hover` is
-    // `$state.raw`, so re-assigning `null` over `null` invalidates nothing —
-    // there is no observable consequence either way. That is the module's own
-    // rule for a rule with no observable consequence.
     const { s } = harness();
     s.setHover(3, 4);
     expect(s.hover).toEqual({ rows: 3, cols: 4 });

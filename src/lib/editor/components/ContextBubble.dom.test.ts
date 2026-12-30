@@ -416,7 +416,7 @@ describe("ContextBubble table section", () => {
   it("does not steal arrow keys while editing the link form", async () => {
     const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
     try {
-      await bubble.link.openLinkForm("", "replace");
+      await bubble.link.openForm("", "replace");
       await tick();
       const input = document.body.querySelector(
         'input[placeholder^="Link URL"]',
@@ -443,7 +443,7 @@ describe("ContextBubble table section", () => {
   const escapeClosesOnlyTheForm = async (label: string) => {
     const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
     try {
-      await bubble.link.openLinkForm("https://example.com", "replace");
+      await bubble.link.openForm("https://example.com", "replace");
       await tick();
       const buttons = [
         ...(document.body.querySelectorAll(".ed-bubble button") as NodeListOf<HTMLButtonElement>),
@@ -480,7 +480,7 @@ describe("ContextBubble table section", () => {
     const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
     try {
       // An EMPTY url, so the open-link control is unavailable.
-      await bubble.link.openLinkForm("", "replace");
+      await bubble.link.openForm("", "replace");
       await tick();
       const proxy = [
         ...document.body.querySelectorAll<HTMLElement>('.ed-bubble .ed-tbc[role="button"]'),
@@ -1220,7 +1220,7 @@ describe("the bubble surface ladder has ONE precedence", () => {
     // reads as a stutter. The group names what is INSIDE it.
     const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
     try {
-      await bubble.link.openLinkForm("https://example.com", "replace");
+      await bubble.link.openForm("https://example.com", "replace");
       await tick();
       const dialog = document.body.querySelector('[role="dialog"]');
       const group = document.body.querySelector('.ed-bubble-form[role="group"]');

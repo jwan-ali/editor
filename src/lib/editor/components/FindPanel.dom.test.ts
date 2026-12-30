@@ -3,21 +3,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { mount, unmount, tick } from "svelte";
 import FindPanel from "./FindPanel.svelte";
-import { createFindState } from "../state/find.svelte";
+import { createTestFindState } from "../testing/find-state";
 import { createPanelState } from "../state/panel.svelte";
-import { DEFAULT_MESSAGES } from "../messages";
 
 // Match navigation (prev/next/close) is mode-agnostic; only the replace
 // fold is edit-only. These tests pin that split with editor-less stores.
 
 async function mountPanelWithStore(readonly: boolean) {
   const panel = createPanelState({ getReadonly: () => readonly });
-  const find = createFindState({
-    messages: DEFAULT_MESSAGES,
+  const find = createTestFindState({
     getEditor: () => null,
     getContainerEl: () => null,
     getReadonly: () => readonly,
-    getPanel: () => panel,
+    panel,
   });
   const instance = mount(FindPanel, {
     target: document.body,
@@ -111,12 +109,11 @@ describe("FindPanel count announcement", () => {
   it("shows 1/3 and says 1 of 3", async () => {
     const panel = createPanelState({ getReadonly: () => false });
     const find = {
-      ...createFindState({
-        messages: DEFAULT_MESSAGES,
+      ...createTestFindState({
         getEditor: () => null,
         getContainerEl: () => null,
         getReadonly: () => false,
-        getPanel: () => panel,
+        panel,
       }),
       countState: "hits",
       countLabel: "1/3",
@@ -317,12 +314,11 @@ describe("FindPanel Enter reaches the Replace button", () => {
     // Mounted here rather than through `mountPanel` because the assertion is
     // about the CLOSE callback, which that helper does not hand back.
     const panel = createPanelState({ getReadonly: () => false });
-    const find = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const find = createTestFindState({
       getEditor: () => null,
       getContainerEl: () => null,
       getReadonly: () => false,
-      getPanel: () => panel,
+      panel,
     });
     const closeFindBar = vi.spyOn(find, "close");
     const instance = mount(FindPanel, {
@@ -489,12 +485,11 @@ describe("FindPanel replace-all undo", () => {
       view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) },
       isDestroyed: false,
     } as never;
-    const find = createFindState({
-      messages: DEFAULT_MESSAGES,
+    const find = createTestFindState({
       getEditor: () => editor,
       getContainerEl: () => null,
       getReadonly: () => false,
-      getPanel: () => panel,
+      panel,
     });
     panel.setPanelHooks(find.panelHooks);
     find.replaceAll();

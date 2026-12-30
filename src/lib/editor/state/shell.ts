@@ -91,7 +91,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
     getEditor,
     getContainerEl: opts.getContainerEl,
     getReadonly,
-    getPanel: () => panel,
+    panel,
     getHeaderHeight: opts.getHeaderHeight,
   });
   panel.setPanelHooks(find.panelHooks);

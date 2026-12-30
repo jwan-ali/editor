@@ -321,8 +321,8 @@ case, but a fixture that omits a _behaviour of a dependency_.
 its input.** `state/find.dom.test.ts`'s shared `mockEditor` gives every command a bare `vi.fn()`, and
 `setUseRegex` is one of them — it records the call and returns `undefined`. The real command WRITES
 THROUGH: it sets `storage.findAndReplace.useRegex`. The bar reads that flag back twice —
-`commitFindTerm` compares the requested mode against `findStorage()?.useRegex`, and
-`afterFindCommand` re-syncs the mirror (`reconcileFindState`) from the same storage — so a spy that only
+`commit` compares the requested mode against the storage's own, and
+`showResult` re-reads the mirror (`reconcile`) from the same storage — so a spy that only
 records leaves the extension's own state at its old value, and the post-command sync rewinds the
 bar's `find.regex` to what the spy never wrote. The toggle then reads as if it never happened, and
 the NEXT toggle computes its direction from the stale mirror. The cases whose assertions depend on
@@ -575,7 +575,7 @@ property whose absence has an observable consequence.
 invalidates the tickets an outstanding continuation holds — which is what `afterOpened` needs, since
 it awaits `tick()` and then focuses. It does nothing to the METHODS: after `destroy()`,
 `find.applyTerm`, `find.step`, `replaceAll` and the rest still ran and still reached the editor
-through `findCommands()`.
+through `editor.commands`.
 
 Invisible in-repo because of an accident of ORDER: `Editor.svelte` tears the instance down before
 the shell, so the editor is already dead by the time this store's teardown lands, and the swallowed
@@ -855,8 +855,8 @@ describes a past state must say so in the first sentence") is the fallback for a
 has to stay.
 
 The second half is cheaper and nastier: **a comment that names a RENAMED identifier cannot be read
-by any tool.** `withFindCommand` described clearing `find.patternRefused`, which is now a public
-getter over `patternErrorInput` — so the sentence describes an assignment that no longer exists,
+by any tool.** A comment described clearing `find.patternRefused`, which had become a public
+getter over another field — so the sentence describes an assignment that no longer exists,
 and the name still resolves, which is what makes it survive. Renames have to grep comments, and a
 comment that names code should name something a reader can find.
 
