@@ -298,9 +298,12 @@ describe("panel fields", () => {
     expect(KIT_CSS).toMatch(
       /\.ui-raised-fields\s*\{\s*--color-field:\s*var\(--color-field-raised\);/,
     );
-    for (const shell of ["PanelShell", "BubbleShell"])
+    for (const [shell, own] of [
+      ["PanelShell", "ed-panel"],
+      ["BubbleShell", "ed-bubble"],
+    ])
       expect(readSource(resolve(import.meta.dirname, `components/${shell}.svelte`))).toMatch(
-        /class="ed-(panel|bubble) ui-raised-fields /,
+        new RegExp(`class=\\{\\[\\s*'${own} ui-raised-fields'`),
       );
   });
 });

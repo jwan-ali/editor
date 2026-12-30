@@ -146,7 +146,7 @@
 
 <div
 	bind:this={element}
-	class="ed-panel ui-raised-fields {extraClass}"
+	class={['ed-panel ui-raised-fields', extraClass]}
 	{role}
 	aria-label={label}
 	{id}
