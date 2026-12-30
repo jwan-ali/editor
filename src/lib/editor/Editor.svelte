@@ -262,19 +262,13 @@
 				bubble,
 				toolbar,
 				find,
-				onImageFiles: (files, at, skipped) =>
-					fireAndForget(uploadState.uploadAndInsert(files, { at, skipped })),
-				onDocumentReplace: uploadState.abandonUploads,
-				insertImage: uploadState.insertImage,
+				uploads: uploadState,
 				markdownOffer,
-				pickImage: (beforeUpload) => uploadState.pickImage(beforeUpload),
 				isAlive,
 				// The callbacks are read per event, so a host can swap one after mount.
 				getOnChange: () => props.onchange,
-				onLeaveEdit: uploadState.abandonUploads,
 				getChangeDebounceMs: () => props.changeDebounceMs ?? 0,
 				onReady: (handle) => props.onready?.(handle),
-				showImageStatus: uploadState.showImageStatus,
 				getOnContentError: () => props.oncontenterror,
 				onLockChange: (locked) => (contentLocked = locked)
 			});

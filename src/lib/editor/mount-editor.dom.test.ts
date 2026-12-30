@@ -120,9 +120,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     bubble: ctx as never,
     toolbar: toolbar as never,
     find,
-    onImageFiles: vi.fn(),
     onReady: vi.fn(),
-    showImageStatus: vi.fn(),
     onTabStuck: vi.fn(),
     ...rest,
   };
@@ -1716,10 +1714,11 @@ describe("handlePaste / handleDrop", () => {
 
   async function wire(overrides: Record<string, unknown> = {}) {
     const deps = makeDeps(overrides);
+    const uploadAndInsert = vi.spyOn(deps.uploads, "uploadAndInsert");
     await trackedWireEditorInstance(deps);
     return {
       deps,
-      onImageFiles: deps.onImageFiles as ReturnType<typeof vi.fn>,
+      uploadAndInsert,
       props: editorStub.opts.editorProps as EditorProps,
     };
   }
@@ -1728,33 +1727,33 @@ describe("handlePaste / handleDrop", () => {
     // One lock for the whole batch is the point (docs: "so files in the same
     // paste don't trip the single-flight guard against each other"), and it
     // only holds if all of them are handed over at once.
-    const { onImageFiles, props } = await wire();
+    const { uploadAndInsert, props } = await wire();
     const files = [image("a.png"), image("b.png"), image("c.png")];
     const handled = props.handlePaste({}, { clipboardData: payload(files) });
     expect(handled).toBe(true);
-    expect(onImageFiles).toHaveBeenCalledTimes(1);
-    expect(onImageFiles.mock.calls[0]![0]).toHaveLength(3);
+    expect(uploadAndInsert).toHaveBeenCalledTimes(1);
+    expect(uploadAndInsert.mock.calls[0]![0]).toHaveLength(3);
   });
 
   it("accepts an empty file.type (the server sniffs; the client check is UX-only)", async () => {
-    const { onImageFiles, props } = await wire();
+    const { uploadAndInsert, props } = await wire();
     const handled = props.handlePaste(
       {},
       { clipboardData: payload([new File(["x"], "no-type.png", { type: "" })]) },
     );
     expect(handled).toBe(true);
-    expect(onImageFiles).toHaveBeenCalledTimes(1);
+    expect(uploadAndInsert).toHaveBeenCalledTimes(1);
   });
 
   it("ignores non-image files and defers to the default paste", async () => {
-    const { onImageFiles, props } = await wire();
+    const { uploadAndInsert, props } = await wire();
     const pdf = new File(["x"], "doc.pdf", { type: "application/pdf" });
     expect(props.handlePaste({}, { clipboardData: payload([pdf]) })).toBe(false);
-    expect(onImageFiles).not.toHaveBeenCalled();
+    expect(uploadAndInsert).not.toHaveBeenCalled();
   });
 
   it("lets a MIXED payload insert its text (uploads queued, text not swallowed)", async () => {
-    const { onImageFiles, props } = await wire();
+    const { uploadAndInsert, props } = await wire();
     // `false` = "not handled", so ProseMirror performs the default paste and
     // the copied text lands in the document.
     const handled = props.handlePaste(
@@ -1763,7 +1762,7 @@ describe("handlePaste / handleDrop", () => {
     );
     expect(handled).toBe(false);
     // …and the upload is STILL queued, which is the half that matters.
-    expect(onImageFiles).toHaveBeenCalledTimes(1);
+    expect(uploadAndInsert).toHaveBeenCalledTimes(1);
   });
 
   it("an images-only payload is fully handled, so nothing else is inserted", async () => {
@@ -1791,13 +1790,13 @@ describe("handlePaste / handleDrop", () => {
     // matters: the answer is depth-INDEPENDENT. The cap's own bound is pinned
     // exactly, and cheaply, by the read-count test below. It was never a
     // stack-overflow probe and does not need to be one: no affordable depth is.
-    const { onImageFiles, props } = await wire();
+    const { uploadAndInsert, props } = await wire();
     const deep = `${"<div>".repeat(2000)}deep text${"</div>".repeat(2000)}`;
     // Text found ⇒ mixed payload ⇒ default paste still runs. (`body`'s own
     // `textContent` sees the whole subtree, so this returns on the first
     // node — the point here is that it does not throw.)
     expect(props.handlePaste({}, { clipboardData: payload([image("a.png")], deep) })).toBe(false);
-    expect(onImageFiles).toHaveBeenCalledTimes(1);
+    expect(uploadAndInsert).toHaveBeenCalledTimes(1);
   });
 
   it("costs ONE textContent read whatever the payload, in DEPTH and in BREADTH", async () => {
@@ -1824,13 +1823,13 @@ describe("handlePaste / handleDrop", () => {
     try {
       async function countReads(html: string) {
         reads = 0;
-        const { props, onImageFiles } = await wire();
+        const { props, uploadAndInsert } = await wire();
         // No text anywhere, so the walk — had there still been one — would
         // have had to descend the whole tree instead of short-circuiting.
         expect(props.handlePaste({}, { clipboardData: payload([image("a.png")], html) })).toBe(
           true,
         );
-        expect(onImageFiles).toHaveBeenCalledTimes(1);
+        expect(uploadAndInsert).toHaveBeenCalledTimes(1);
         return reads;
       }
       const depth = 140;
@@ -1846,19 +1845,19 @@ describe("handlePaste / handleDrop", () => {
   });
 
   it("drop: queues the batch, and a drag WITHIN the document is not an upload", async () => {
-    const { onImageFiles, props } = await wire();
+    const { uploadAndInsert, props } = await wire();
     const files = [image("a.png"), image("b.png")];
     expect(props.handleDrop({}, { dataTransfer: payload(files) }, null, false)).toBe(true);
-    expect(onImageFiles.mock.calls[0]![0]).toHaveLength(2);
+    expect(uploadAndInsert.mock.calls[0]![0]).toHaveLength(2);
 
-    onImageFiles.mockClear();
+    uploadAndInsert.mockClear();
     // `moved` is an internal drag (moving existing content), not a file drop.
     expect(props.handleDrop({}, { dataTransfer: payload(files) }, null, true)).toBe(false);
-    expect(onImageFiles).not.toHaveBeenCalled();
+    expect(uploadAndInsert).not.toHaveBeenCalled();
   });
 
   it("drop: a mixed payload lets the text in too", async () => {
-    const { onImageFiles, props } = await wire();
+    const { uploadAndInsert, props } = await wire();
     expect(
       props.handleDrop(
         {},
@@ -1867,14 +1866,14 @@ describe("handlePaste / handleDrop", () => {
         false,
       ),
     ).toBe(false);
-    expect(onImageFiles).toHaveBeenCalledTimes(1);
+    expect(uploadAndInsert).toHaveBeenCalledTimes(1);
   });
 
   it("readonly ignores both entirely", async () => {
-    const { onImageFiles, props } = await wire({ readonly: true });
+    const { uploadAndInsert, props } = await wire({ readonly: true });
     const files = [image("a.png")];
     expect(props.handlePaste({}, { clipboardData: payload(files) })).toBe(false);
     expect(props.handleDrop({}, { dataTransfer: payload(files) }, null, false)).toBe(false);
-    expect(onImageFiles).not.toHaveBeenCalled();
+    expect(uploadAndInsert).not.toHaveBeenCalled();
   });
 });

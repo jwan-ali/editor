@@ -46,12 +46,10 @@ async function mount(initialValue = "", readonly = false) {
     bubble: quiet(),
     toolbar: quiet(),
     find: quiet(),
-    onImageFiles: noop,
     getOnChange: () => () => onUpdate(fns.getMarkdown()),
     getOnContentError: () => onContentError,
     onLockChange,
     onReady: (ready) => (fns = ready),
-    showImageStatus: noop,
     onTabStuck: noop,
   });
   teardowns.push(instance!.teardown);

@@ -6,11 +6,12 @@
 // Escape/Ctrl+F keydown, and the `onready` handoff.
 //
 // The splitting line is deliberate: everything that needs component $state
-// (upload spinner, status messages) stays in Editor.svelte and is injected as
-// callbacks; everything tiptap-shaped lives here. See docs/editor.md.
+// (upload spinner, status messages) stays in Editor.svelte and arrives as the
+// stores; everything tiptap-shaped lives in the `mount-*` modules, with the host's
+// handle in `mount-handle.ts` and the DOM listeners in `mount-listeners.ts`.
+// See docs/editor.md.
 
 import { abortRuns } from "./run-signal.js";
-import { claimEscape } from "@ja/ui";
 import { DEV } from "esm-env";
 import { untrack } from "svelte";
 import type { Editor, EditorOptions } from "@tiptap/core";
@@ -23,23 +24,33 @@ import { callHostCallback, reportDegradation } from "./state/defer";
 import { createUpdateDelivery } from "./state/update-delivery";
 import { reseatCaret } from "./reseat-caret";
 import { createStoredDocument, isBlankDocument } from "./stored-document";
-import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR, UPDATE_DEBOUNCE_MAX_MS } from "./constants";
+import { EDITOR_OWNER_ATTR, UPDATE_DEBOUNCE_MAX_MS } from "./constants";
 import { liveEditor } from "./panel-focus";
-import { asElement, closestEditorWrap, composedElementFromEvent } from "./menu-dom";
+import { asElement } from "./menu-dom";
 import { warnUnreachableMenus } from "./editor-menus";
 import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
 import { createPressHandlers } from "./mount-pointer.js";
 import { createClipboardHandlers } from "./mount-paste.js";
 import { createTaskBoxLock } from "./mount-task-boxes.js";
-import {
-  claimReadonlyOwner,
-  releaseReadonlyOwner,
-  createEditorKeydown,
-  isModCombo,
-  inTextField,
-} from "./mount-keyboard.js";
+import { createEditorHandle } from "./mount-handle.js";
+import { createModeListeners } from "./mount-listeners.js";
 
 let editorOwnerUid = 0;
+
+/** Mark the view DOM as this editor's, for its portalled menu to name. `null` when the stamp did
+ * not land: a host with a frozen or proxied `view.dom` loses the stamp, not the editor. */
+function stampOwner(editor: Editor): string | null {
+  const id = `ed-editor-${++editorOwnerUid}`;
+  const viewDom = editor.view.dom as HTMLElement | undefined;
+  try {
+    if (typeof viewDom?.setAttribute !== "function") return null;
+    viewDom.setAttribute(EDITOR_OWNER_ATTR, id);
+    return id;
+  } catch (error) {
+    if (DEV) console.warn("Editor: could not stamp the editor owner attribute.", error);
+    return null;
+  }
+}
 
 /** The created editor plus everything teardown needs for it. */
 export type EditorInstance = {
@@ -156,11 +167,71 @@ function buildEditorOptions(
   };
 }
 
+/** Editor events to the stores. Returns the release of what they schedule. */
+function wireEditorEvents(deps: EditorInstanceDeps, editor: Editor): () => void {
+  const { bubble, find, panel, toolbar } = deps;
+  // One shared rAF for bubble + toolbar refreshes: selectionUpdate always
+  // arrives on a transaction in tiptap, so separate deferreds would schedule
+  // two frames (two coordsAtPos + mark-probe passes) per keystroke. Uses the
+  // module's `createRafCoalescer` like every other per-frame site; hand-rolling
+  // the same pending-flag + cancel pair here is what it exists to prevent. Both
+  // reads land in the same frame.
+  const refreshCoalescer = createRafCoalescer();
+  function scheduleUiRefresh() {
+    refreshCoalescer.schedule(() => {
+      // FIRST, so a consumer that depends on it re-reads against the frame the
+      // rest of this block is about to produce — see `caret-tick.svelte.ts`.
+      bubble.bumpCaretTick();
+      bubble.refreshContextMenu();
+      if (!deps.getReadonly()) toolbar.refreshToolbar();
+    });
+  }
+  editor.on("transaction", scheduleUiRefresh);
+  editor.on("selectionUpdate", () => {
+    // Clears the `outside` reason ONLY. A drag inside the editor is
+    // released by `pointerup`, and a `selectionUpdate` mid-drag must not cancel
+    // it — which a plain boolean setter could not have expressed.
+    bubble.clearSelectionBlock("outside");
+    scheduleUiRefresh();
+  });
+  // blur keeps the immediate read — it can fire without a transaction.
+  editor.on("transaction", () => {
+    if (!deps.getReadonly()) find.syncFindState();
+  });
+  editor.on("blur", ({ event }) => {
+    if (deps.getReadonly()) return;
+    // A focus move INSIDE the editable DOM is not the editor losing
+    // focus. The code block's scroll container is `tabindex="0"` so a
+    // keyboard user can scroll it, and Chrome focuses that <pre> on a
+    // press inside the block before returning focus to the editable
+    // root. Reading that intermediate blur as an outside press armed
+    // the selection block for the rest of the drag; the next
+    // `selectionUpdate` clears that reason, so the selection bubble
+    // opened mid-drag instead of on release. Only a focus target
+    // outside the editable DOM — or no target at all, which is how a
+    // blur to the page arrives — ends the session.
+    const next = asElement((event as FocusEvent).relatedTarget);
+    if (next && editor.view.dom.contains(next)) return;
+    // Nor is focus going into the bubble: a failed action hands it back to its button.
+    if (next && bubble.contextMenuEl?.contains(next)) return;
+    // Opening a bubble palette is exempt: its trigger's press is
+    // preventDefault'd by the bubble, so focus should never leave.
+    if (
+      isPaletteMenu(panel.openMenu) ||
+      bubble.link.contextLinkOpen ||
+      bubble.imageAlt.open ||
+      bubble.shouldKeepOpenOnBlur
+    )
+      return;
+    // bubble.close() (not a raw null): subordinates die with the bubble.
+    bubble.close();
+    bubble.blockSelectionMenu("outside");
+  });
+  return refreshCoalescer.destroy;
+}
+
 export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<EditorInstance | null> {
-  // Local alias `bubble` avoids colliding with the dispatch-target `ctx`
-  // vocabulary in actions.ts.
-  const { containerEl, wrapEl, panel, toolbar, find } = deps;
-  const bubble = deps.bubble;
+  const { bubble, containerEl, panel, toolbar } = deps;
   // DEV-only, once per wire: report a section whose own `event` can never open it
   // (known ids that became unreachable). HERE rather than in a resolver, because
   // the fault is precisely that nothing ever resolves that section — every other
@@ -232,59 +303,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
       deps.onLockChange(locked);
     },
   });
-  /** Writes only: reads stay open, so a host can still save from its `onDestroy`. */
   const alive = () => !tornDown && deps.isAlive() && liveEditor(editor) !== null;
   let tornDown = false;
-  // True inside `setValue`: its handlers run before the document is swapped, so an image
-  // they asked for would land in the incoming one.
-  let replacing = false;
-  const handle: EditorHandle = {
-    getValue: () => {
-      if (stored.held !== null) return stored.held;
-      return isBlankDocument(editor.state.doc) ? "" : JSON.stringify(editor.getJSON());
-    },
-    getMarkdown: () => editor.getMarkdown(),
-    setValue: (json) => {
-      if (!alive()) return;
-      const outer = replacing;
-      replacing = true;
-      try {
-        // Uploads end first: a host that holds its save during one hears `false` while the
-        // outgoing document can still be read. `untrack`: a caller's effect must not subscribe.
-        untrack(() => deps.onDocumentReplace());
-        if (!alive()) return;
-        // Then report the outgoing edit.
-        untrack(updates.flush);
-        if (!alive()) return;
-        // Last before the load, so it also reaches a run the handlers above started.
-        untrack(() => abortRuns(editor));
-        if (!alive()) return;
-        // All of it: loading runs host callbacks and reads props.
-        untrack(() => {
-          deps.markdownOffer.dismiss();
-          // These act on the old document, and would write its content into the new one.
-          panel.closeIfMenu("link");
-          bubble.dropDocument();
-          stored.load(editor, json ?? "");
-        });
-      } finally {
-        replacing = outer;
-      }
-    },
-    insertImage: (file) => {
-      const editable = alive() && editorMode(deps) === "edit" && stored.held === null;
-      if (!editable || replacing || !deps.insertImage) return Promise.resolve(false);
-      // `untrack`: a caller's effect must not subscribe to the upload state.
-      return untrack(() => deps.insertImage!(file, editor));
-    },
-    isEmpty: () => stored.held === null && isBlankDocument(editor.state.doc),
-    focus: () => {
-      if (!alive() || deps.getDisabled()) return;
-      // tiptap's command does not focus a surface that is not editable.
-      if (editor.isEditable) editor.commands.focus();
-      else editor.view.dom.focus();
-    },
-  };
+  const handle = createEditorHandle({ deps, getEditor: () => editor, stored, updates, alive });
   const editorOptions = buildEditorOptions(
     deps,
     [...extensions, stored.lockExtension(Extension, state.Plugin)],
@@ -313,23 +334,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     applySurface();
     deps.onLockChange(true);
   }
-  const editorOwnerId = `ed-editor-${++editorOwnerUid}`;
-  const viewDom = editor.view.dom as HTMLElement | undefined;
-  let ownerStamped = false;
-  try {
-    if (viewDom && typeof viewDom.setAttribute === "function") {
-      viewDom.setAttribute(EDITOR_OWNER_ATTR, editorOwnerId);
-      ownerStamped = true;
-    }
-  } catch (error) {
-    // Best-effort — a host with a frozen or proxied `view.dom` loses the
-    // stamp, not the editor. Which is why the READ below fails CLOSED:
-    // `ownerStamped` is what makes "the attribute is absent" mean "not mine"
-    // rather than "anyone's".
-    if (DEV) {
-      console.warn("Editor: could not stamp the editor owner attribute.", error);
-    }
-  }
+  const ownerId = stampOwner(editor);
 
   const taskBoxes = createTaskBoxLock(containerEl, () => mode !== "edit");
   taskBoxes.sync();
@@ -348,191 +353,13 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     return null;
   }
 
-  if (deps.pickImage) setSlashImageHandler(editor, deps.pickImage);
+  setSlashImageHandler(editor, deps.uploads.pickImage);
   const detachMarkdownOffer = deps.markdownOffer.attach(editor, history.closeHistory);
 
-  // One shared rAF for bubble + toolbar refreshes: selectionUpdate always
-  // arrives on a transaction in tiptap, so separate deferreds would schedule
-  // two frames (two coordsAtPos + mark-probe passes) per keystroke. Uses the
-  // module's `createRafCoalescer` like every other per-frame site; hand-rolling
-  // the same pending-flag + cancel pair here is what it exists to prevent. Both
-  // reads land in the same frame.
-  const refreshCoalescer = createRafCoalescer();
-  function scheduleUiRefresh() {
-    refreshCoalescer.schedule(() => {
-      // FIRST, so a consumer that depends on it re-reads against the frame the
-      // rest of this block is about to produce — see `caret-tick.svelte.ts`.
-      bubble.bumpCaretTick();
-      bubble.refreshContextMenu();
-      if (!deps.getReadonly()) toolbar.refreshToolbar();
-    });
-  }
-  editor.on("transaction", scheduleUiRefresh);
-  editor.on("selectionUpdate", () => {
-    // Clears the `outside` reason ONLY. A drag inside the editor is
-    // released by `pointerup`, and a `selectionUpdate` mid-drag must not cancel
-    // it — which a plain boolean setter could not have expressed.
-    bubble.clearSelectionBlock("outside");
-    scheduleUiRefresh();
-  });
-  // blur keeps the immediate read — it can fire without a transaction.
-  editor.on("transaction", () => {
-    if (!deps.getReadonly()) find.syncFindState();
-  });
-  editor.on("blur", ({ event }) => {
-    if (deps.getReadonly()) return;
-    // A focus move INSIDE the editable DOM is not the editor losing
-    // focus. The code block's scroll container is `tabindex="0"` so a
-    // keyboard user can scroll it, and Chrome focuses that <pre> on a
-    // press inside the block before returning focus to the editable
-    // root. Reading that intermediate blur as an outside press armed
-    // the selection block for the rest of the drag; the next
-    // `selectionUpdate` clears that reason, so the selection bubble
-    // opened mid-drag instead of on release. Only a focus target
-    // outside the editable DOM — or no target at all, which is how a
-    // blur to the page arrives — ends the session.
-    const next = asElement((event as FocusEvent).relatedTarget);
-    if (next && editor.view.dom.contains(next)) return;
-    // Nor is focus going into the bubble: a failed action hands it back to its button.
-    if (next && bubble.contextMenuEl?.contains(next)) return;
-    // Opening a bubble palette is exempt: its trigger's press is
-    // preventDefault'd by the bubble, so focus should never leave.
-    if (
-      isPaletteMenu(panel.openMenu) ||
-      bubble.link.contextLinkOpen ||
-      bubble.imageAlt.open ||
-      bubble.shouldKeepOpenOnBlur
-    )
-      return;
-    // bubble.close() (not a raw null): subordinates die with the bubble.
-    bubble.close();
-    bubble.blockSelectionMenu("outside");
-  });
+  const releaseEvents = wireEditorEvents(deps, editor);
 
-  function openFindBar() {
-    // The toolbar trigger anchors edit mode; wrapEl covers readonly (no
-    // trigger) and the degenerate null — an unanchored panel would render
-    // at the viewport default instead of near the editor.
-    find.open(deps.getReadonly() ? wrapEl : (panel.getTrigger("find") ?? wrapEl));
-  }
-
-  // The listeners depend on the mode, so `sync` replaces them as a set.
-  // ONE `AbortController` for the set. A hand-written add/remove pair has to
-  // repeat an option verbatim: `pointerdown`/`focusin` on `document` and the
-  // portal `keydown` are all capture-phase, so `true` appears in the add AND in
-  // the remove for each. A signal makes the two halves the same statement.
-  let listeners: AbortController | null = null;
-  const bindListeners = () => {
-    listeners?.abort();
-    listeners = new AbortController();
-    const { signal } = listeners;
-    const readonly = deps.getReadonly();
-    if (!readonly) releaseReadonlyOwner(editor);
-    if (!readonly) {
-      // A file dropped on the editor's chrome would open in the browser and leave the page.
-      const refuseFiles = (e: DragEvent) => {
-        if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "none";
-      };
-      wrapEl?.addEventListener("dragover", refuseFiles as EventListener, { signal });
-    }
-    if (mode === "disabled") return;
-    // Readonly shortcuts must work wherever focus sits → document; while
-    // editing, the wrapper covers the toolbar + panels + document (the
-    // container alone misses toolbar/panel focus). Union-typed target loses
-    // the mapped `keydown` overload, hence the EventListener casts.
-    // containerEl is defined here: the !containerEl early-return above guards it.
-    const keydownTarget: Document | HTMLDivElement = readonly
-      ? document
-      : ((wrapEl ?? containerEl) as HTMLDivElement);
-    // The keydown handler, built from the named set. The factory is
-    // module-level, so the five bindings it owns are readable on their own
-    // rather than as the interior of this function — and it is built HERE,
-    // after the instance exists, because it reads the editor.
-    const editorKeydown = createEditorKeydown({
-      deps,
-      editor,
-      bubble,
-      panel,
-      readonly,
-      containerEl,
-      wrapEl,
-      openFindBar,
-    });
-    keydownTarget.addEventListener("keydown", editorKeydown as EventListener, { signal });
-    if (!readonly) {
-      const flushWhenHidden = () => {
-        if (document.visibilityState === "hidden") updates.flush();
-      };
-      document.addEventListener("visibilitychange", flushWhenHidden, { signal });
-      window.addEventListener("pagehide", updates.flush, { signal });
-    }
-    // `const` inside the `if`, not a `let` outside it: the signal owns the
-    // removal.
-    if (readonly) {
-      const rememberReadonlyOwner = (event: Event) => {
-        if (closestEditorWrap(composedElementFromEvent(event)) === wrapEl) {
-          claimReadonlyOwner(editor);
-        }
-      };
-      document.addEventListener("pointerdown", rememberReadonlyOwner, { capture: true, signal });
-      document.addEventListener("focusin", rememberReadonlyOwner, { capture: true, signal });
-      const claimReadonlyEscape = (e: KeyboardEvent) => {
-        if (e.key !== "Escape" || !(panel.openMenu || bubble.contextMenu)) return;
-        const t = composedElementFromEvent(e);
-        if (t && containerEl?.contains(t)) claimEscape(e);
-      };
-      document.addEventListener("keydown", claimReadonlyEscape, { capture: true, signal });
-    }
-    // Body-portalled surfaces (the code-block language menu renders at
-    // document.body, outside the wrapper) never see the wrapper listener.
-    // The slash popup keeps DOM focus in the editor so it is already covered;
-    // this bridge covers the language menu only: Ctrl+F there re-opens the
-    // editor find instead of falling through to browser find. Escape stays
-    // owned by the menu itself (its shared floating-menu contract refocuses
-    // the trigger); edit mode is the only mode with the menu, so readonly
-    // (document-bound above) needs no bridge. Removed on teardown below.
-    // `const` inside the `if`, for the same reason as `rememberReadonlyOwner`
-    // above: the signal owns the removal.
-    //
-    // `ownerStamped` is part of the guard because whether the stamp LANDED
-    // decides whether this bridge can work at all: an editor that could not stamp
-    // would install a document listener whose every invocation is a guaranteed
-    // no-op, since the read below fails closed. Best-effort at the write,
-    // fail-closed at the read.
-    if (!readonly && ownerStamped) {
-      const portalKeydown = (e: KeyboardEvent) => {
-        if (!isModCombo(e, "f")) return;
-        const t = composedElementFromEvent(e);
-        const menu = t?.closest?.(`.${CODE_LANG_MENU_CLASS}`) as HTMLElement | null;
-        if (!menu) return;
-        const owner = menu.getAttribute(EDITOR_OWNER_ATTR);
-        // FAIL CLOSED, and the asymmetry with the write above is the whole
-        // point. The stamp is best-effort (`ownerStamped`), so "the attribute is
-        // absent" is a reachable state with two very different meanings: this
-        // editor never stamped (the attribute is missing because nothing wrote
-        // it) or SOME OTHER editor stamped and the value did not survive.
-        // Failing open would let every mounted editor's bridge claim Ctrl+F
-        // from that menu, so two editors on one page both opened a find bar.
-        //
-        // The cost of failing closed here is the mirror image and much cheaper:
-        // an editor that could not stamp simply does not bridge Ctrl+F out of a
-        // portalled menu. The user gets the browser's own find, and nothing
-        // happens twice.
-        if (owner !== editorOwnerId) return;
-        if (inTextField(t)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        openFindBar();
-      };
-      document.addEventListener("keydown", portalKeydown as EventListener, {
-        capture: true,
-        signal,
-      });
-    }
-  };
-  bindListeners();
+  const listeners = createModeListeners({ deps, editor, ownerId, flush: updates.flush });
+  listeners.bind(mode);
 
   const codeBlockNames = () => deps.getLabelsContext().labels()?.codeBlock;
   let drawnNames = untrack(codeBlockNames);
@@ -550,7 +377,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
       // Uploads end before the pending change is delivered, as in `setValue`. Both belong to
       // the mode being left, and either handler may unmount us.
       if (mode === "edit") {
-        untrack(() => deps.onLeaveEdit());
+        untrack(deps.uploads.abandonUploads);
         untrack(() => abortRuns(editor));
       }
       if (!alive()) return;
@@ -567,7 +394,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     // The slash popup leaves on the next transaction of a document that is not editable.
     editor.view.dispatch(editor.state.tr);
     if (mode === "disabled") editor.view.dom.blur();
-    bindListeners();
+    listeners.bind(mode);
     taskBoxes.sync();
     if (mode !== "readonly") toolbar.refreshToolbar();
   };
@@ -577,15 +404,11 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     updates.flush();
     untrack(() => abortRuns(editor));
     updates.destroy();
-    refreshCoalescer.destroy();
+    releaseEvents();
     taskBoxes.release();
     setSlashImageHandler(editor, null);
     detachMarkdownOffer?.();
-    // Releases every listener of the current mode in one statement. `abort()` is
-    // synchronous and idempotent, and it cannot miss a listener the way a
-    // hand-written removal can.
-    listeners?.abort();
-    releaseReadonlyOwner(editor);
+    listeners.release();
     // Guarded, like the abandoned-instance teardown above: the same call on
     // the same kind of object, and a throw here would abort the rest of the
     // host's teardown (`Editor.svelte` fans out to the whole state graph from

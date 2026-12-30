@@ -2,7 +2,7 @@
 
 import { DEV } from "esm-env";
 import type { EditorView } from "@tiptap/pm/view";
-import { callHostCallback } from "./state/defer";
+import { fireAndForget } from "./state/defer";
 import { repairPastedSlice } from "./paste-guard";
 import { cleanPastedHtml, countRefusedImages, isOfficeHtml } from "./paste-cleanup";
 import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
@@ -74,7 +74,7 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
   }
 }
 
-/** Hand a paste/drop payload's images to the host, once, and answer tiptap's
+/** Hand a paste/drop payload's images to the upload store, once, and answer tiptap's
  * "did I handle this" question.
  *
  * The clipboard contract for BOTH `handlePaste` and `handleDrop`, which are
@@ -96,12 +96,8 @@ function takeImagePayload(
   // Office's bitmap is a picture of the text being pasted, not a second thing.
   if (text && isOffice(data)) return false;
   // The WHOLE batch, at once: one upload lock for the batch is the point.
-  // `callHostCallback`, like every other host callback in this file: this is
-  // third-party code by definition, and a host handler written `async` would
-  // have its rejection escape as an unhandled rejection. `onchange` and
-  // `oncontenterror` are both guarded; this one was the odd member out.
   const skipped = (data?.files.length ?? 0) - images.length;
-  callHostCallback("image-files handler", () => deps.onImageFiles(images, at, skipped));
+  fireAndForget(deps.uploads.uploadAndInsert(images, { at, skipped }));
   return !text;
 }
 
@@ -120,7 +116,7 @@ function reportRefusedImages(data: DataTransfer | null, deps: EditorInstanceDeps
   // Image files on the clipboard are the images and upload, Office's bitmap aside.
   if (imageFiles(data.files).length && !(isOffice(data) && hasTextPayload(data))) return;
   const count = countRefusedImages(cleanPastedHtml(data.getData?.("text/html") ?? ""));
-  if (count) deps.showImageStatus(deps.messages.imagesDropped(count));
+  if (count) deps.uploads.showImageStatus(deps.messages.imagesDropped(count));
 }
 
 /** The paste and drop contract, as tiptap `editorProps`. */
@@ -143,7 +139,7 @@ export function createClipboardHandlers(deps: EditorInstanceDeps) {
       const data = event.dataTransfer;
       // Consumed, or the browser opens the file and leaves the page.
       if (data?.files.length && !imageFiles(data.files).length && !hasTextPayload(data)) {
-        deps.showImageStatus(deps.messages.notAnImage);
+        deps.uploads.showImageStatus(deps.messages.notAnImage);
         return true;
       }
       const point = { left: event.clientX, top: event.clientY };

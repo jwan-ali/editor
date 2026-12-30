@@ -422,6 +422,9 @@ describe("the liveness seam is the only way to read the instance", () => {
       // The owner, and the module whose every entry point applies the
       // check internally (see the seam list above).
       if (rel === "panel-focus.ts" || rel === "actions.ts") continue;
+      // Its getter is not the nullable live one: it binds late to the one editor the handle
+      // belongs to. Writes ask `alive()` first, and reads stay open for a host's `onDestroy`.
+      if (rel === "mount-handle.ts") continue;
       // Blank comments IN PLACE — every non-newline character becomes a
       // space, so a JSDoc paragraph (whose continuation lines each start
       // with `*`) cannot report an offence, line numbers stay true, and
