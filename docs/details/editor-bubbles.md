@@ -695,36 +695,23 @@ selection on every evaluation, so it stays a `{const}` in the loop body and is r
 action rather than once per list. The component-level `copied` flash state IS hoisted —
 a loop body asking for it twice per action is what that hoist avoids.
 
-**The `visible` gate is the STORE's predicate, called with the component's `tableMenu`.** A
-host can empty `menus.text.edit` between opens — or while a bubble is up — so "does this
-target have a row" has two callers: the store refusing an open, and `ContextBubble`'s
-`surface.visible` closing a bubble whose config just emptied. They used to be two spellings
-(`selectionBubbleHasRows` and `actions.length || tableActions.length`), which is how one side
-could accept a target the other refused. Both now call
-`bubbleActionRowVisible(type, menus, readonly, inCodeBlock, tableMenu)` from
-`state/context-menu.svelte.ts`.
+**The row and the open gate read one list.** `bubbleRowActions(type, menus, readonly, inCodeBlock,
+tableMenu)` in `state/context-menu.svelte.ts` returns the actions: `ContextBubble` renders them, and
+an empty list means the store refuses to open and `surface.visible` closes a bubble whose config
+just emptied. A host can empty `menus.text.edit` between opens or while a bubble is up.
 
-The two boolean arguments are the CALLER's because only the component can subscribe to
-`caretTick` (`isActive('codeBlock')` is a read, not a reactive edge). The store reads
-`inCodeBlock` imperatively through `isNodeActive` (which also absorbs the throw a destroyed
-instance raises) and `tableMenu` off the target it is installing; the component derives them from
-`bubble.caretTick` and `contextMenu.tableMenu`. The predicate needs only the booleans, so neither
-side restates the rule.
+The two booleans are the CALLER's because only the component can subscribe to `caretTick`
+(`isActive('codeBlock')` is a read, not a reactive edge). The store reads `inCodeBlock`
+imperatively through `isNodeActive`, which also absorbs the throw a destroyed instance raises.
 
-**The on-request table bubble renders the table group ONLY**, and `surface.visible` asks
-`bubbleActionRowVisible` with `tableMenu` for it, so the open gate and the rendered rows cannot
-disagree. The collapsed-caret-in-an-empty-merged-cell target that used to share this arm is gone:
+**The on-request table bubble renders the table group ONLY**. The collapsed-caret-in-an-empty-merged-cell target that used to share this arm is gone:
 its job (making the split pointer-reachable) is the cell handle's now. See
 [editor-tables.md](editor-tables.md#merge-and-split).
 
 **Inside a code block the text row is the copy actions and nothing else.** A `codeBlock`
 holds no marks and no link, so Bold/Italic/… would be dead controls there and
 `bubbleLink` would write a mark the node cannot hold. `resolveCodeBlockSelectionActions`
-is the ONE filtered list: `ContextBubble.actions` renders it, and
-`bubbleActionRowVisible` asks it whether there is a row at all — so the open gate cannot
-accept a bubble the row does not have. The rule lives in the resolver rather than beside
-each caller for the same reason the visible gate does: two spellings is how the row and
-the gate came to disagree before.
+is the ONE filtered list, which `bubbleRowActions` returns there.
 
 ## The bubble's role is a KEY, not an attribute rewrite
 

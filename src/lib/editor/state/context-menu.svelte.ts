@@ -112,38 +112,24 @@ function sameContextMenu(current: ContextMenuTarget | null, next: ContextMenuTar
   );
 }
 
+const NO_ROWS: readonly MenuAction[] = [];
+
 /**
- * Would a target of `type` render any row in the bubble's action row?
+ * The actions in the bubble's row for a target of `type`: what `ContextBubble` renders, and none
+ * means the store does not open. Every list keeps its identity until its config changes.
  *
- * THE one rule, shared by the store's open guard and `ContextBubble`'s render
- * gate. It used to exist twice — `selectionBubbleHasRows` here and
- * `surface.visible` in the component — so a host config that emptied a section
- * could be refused by one and accepted by the other.
- *
- * `inCodeBlock` / `tableMenu` are the CALLER's reads rather than an `editor`
- * parameter because the two reach the answer differently: the store asks
- * imperatively, while the component needs its `$derived` subscribed to
- * `caretTick`, which only the component can do.
+ * `inCodeBlock` is the caller's read, because the component has to follow `caretTick` for it.
  */
-export function bubbleActionRowVisible(
+export function bubbleRowActions(
   type: "text" | "link" | "image",
   menus: EditorMenusConfig,
   readonly: boolean,
   inCodeBlock: boolean,
   tableMenu = false,
-): boolean {
-  // The on-request table bubble renders the table group ALONE (its text rows are
-  // suppressed), so the row question is asked of THAT list.
-  if (type === "text" && tableMenu) {
-    return !readonly && resolveSelectionTableActions(menus).length > 0;
-  }
-  // A code-block selection renders copy actions only (see
-  // `resolveCodeBlockSelectionActions`), so the row question is asked of THAT
-  // list — otherwise the store would open a target the component then hides.
-  if (type === "text" && inCodeBlock) {
-    return resolveCodeBlockSelectionActions(menus, readonly).length > 0;
-  }
-  return resolveMenuActionsMemo(type, readonly, menus).length > 0;
+): readonly MenuAction[] {
+  if (type === "text" && tableMenu) return readonly ? NO_ROWS : resolveSelectionTableActions(menus);
+  if (type === "text" && inCodeBlock) return resolveCodeBlockSelectionActions(menus, readonly);
+  return resolveMenuActionsMemo(type, readonly, menus);
 }
 
 export type ContextMenuTarget = {
@@ -635,7 +621,7 @@ export function createContextMenuState(opts: {
       !sectionActionIds(menus.table, "edit", "table")?.length
     )
       return false;
-    if (!bubbleActionRowVisible("text", menus, false, false, true)) return false;
+    if (!bubbleRowActions("text", menus, false, false, true).length) return false;
     const editor = liveEditor(opts.getEditor());
     if (!editor || !isNodeActive(editor, "table") || !canMergeOrSplit(editor)) return false;
     const containerEl = opts.getContainerEl();
@@ -727,12 +713,8 @@ export function createContextMenuState(opts: {
         // The close is scoped and matches the arm below: a text bubble that
         // is already up must go when its last row does.
         if (
-          !bubbleActionRowVisible(
-            "text",
-            menus,
-            opts.getReadonly(),
-            isNodeActive(editor, "codeBlock"),
-          )
+          !bubbleRowActions("text", menus, opts.getReadonly(), isNodeActive(editor, "codeBlock"))
+            .length
         ) {
           if (contextMenu?.type === "text") setMenu(null);
           return;

@@ -877,8 +877,7 @@ export function resolveSelectionTableActions(
  * A code block's text can carry neither marks nor a link, so Bold/Italic/…
  * would be dead controls there and `bubbleLink` would write a mark the node
  * cannot hold. Only the actions that copy are meaningful over that selection, and
- * this is the one rule both the render (`ContextBubble.actions`) and the open
- * gate (`bubbleActionRowVisible`) read.
+ * `bubbleRowActions` reads it for both the row and the open gate.
  */
 export function resolveCodeBlockSelectionActions(
   menus: EditorMenusConfig = editorMenus,

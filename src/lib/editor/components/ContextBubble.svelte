@@ -22,19 +22,13 @@
 	import { Check } from '@lucide/svelte';
 	import { onDestroy, untrack, type Component } from 'svelte';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
-	import {
-		bubbleActionRowVisible,
-		sameContextTarget
-	} from '../state/context-menu.svelte';
+	import { bubbleRowActions, sameContextTarget } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import type { PaletteConfig } from '../state/shell';
 	import type { PaletteId } from '../constants';
 	import { createRafCoalescer } from '../state/raf-coalesce';
 	import {
 		editorMenus,
-		resolveCodeBlockSelectionActions,
-		resolveMenuActionsMemo,
-		resolveSelectionTableActions,
 		type MenuAction,
 		type EditorMenusConfig,
 		type MenuTargetType
@@ -92,12 +86,6 @@
 	// `caretTick` is that edge, read in `rowStates` below.
 	const { activeEditor, focusDocument } = makeEditorSeam(() => editor);
 
-	// One shared empty answer for both deriveds below. A fresh `[]` per evaluation
-	// would give the `actions` derivation a new identity on every
-	// keystroke for a value that never changes, which is the churn the memo below
-	// exists to stop.
-	const EMPTY: readonly MenuAction[] = [];
-
 	// The inline copy confirmation's timer, retirement and destroy latch.
 	//
 	// Declared with the other component-scope stores rather than beside
@@ -126,7 +114,7 @@
 	 * Whether the caret is inside a code block — the code-block half of the
 	 * selection bubble's row rule, and the reactive read of that imperative
 	 * probe (`caretTick` is the reactive edge for the imperative read). Declared
-	 * ABOVE `actions` because that derived consumes it: `$derived` is lazy, but
+	 * ABOVE `rowActions` because that derived consumes it: `$derived` is lazy, but
 	 * a declaration order that only works by accident turns the next eager
 	 * reader into a throw at mount.
 	 */
@@ -134,57 +122,17 @@
 		track(bubble.caretTick);
 		return isNodeActive(activeEditor(), 'codeBlock');
 	});
-	// Derived at component scope (not {const} in the {#if}) so the
-	// top-level snippets below can read them; $derived caches per change.
-	//
-	// `resolveMenuActionsMemo`, not `resolveMenuActions`. The edge that invalidates
-	// this `$derived` is the whole `contextMenu` OBJECT — it is one `$state.raw`
-	// signal and the caret rewrites it per keystroke — while the three inputs to the
-	// resolution never change. Svelte cannot track a sub-field of a raw signal, so
-	// without the memo this re-ran the whole registry walk per keystroke to
-	// re-derive a byte-identical array. The memo lives in `editor-menus.ts` so
-	// `TableHandles`' band resolver gets it too rather than this being a local fix
-	// at one of the call sites.
-	const actions = $derived.by(() => {
-		// `menuType`, not `bubble.contextMenu.type`: reading the raw target object
-		// subscribed this to every caret transaction for a value that only moves
-		// when the target TYPE changes.
-		if (!menuType) return EMPTY;
-		// A code block holds neither marks nor a link, so its selection bubble
-		// narrows to the copy actions. The SAME resolver is what
-		// `bubbleActionRowVisible` counts below, so the rows and the open gate
-		// cannot disagree.
-		if (menuType === 'text' && tableMenu) return EMPTY;
-		if (menuType === 'text' && inCodeBlock)
-			return resolveCodeBlockSelectionActions(menus, readonly);
-		return resolveMenuActionsMemo(menuType, readonly, menus);
-	});
-	/**
-	 * The action row as ONE list, one entry per resolved action. The resolver
-	 * dedupes by id (the `{#each}` key — Svelte throws on a duplicate).
-	 *
-	 * The AUTOMATIC selection bubble has no table group: merge/split is on demand
-	 * through `TableCellHandle`, and through this bubble only when the user opened
-	 * it for the table (`tableMenu`, which renders the table group alone). See
-	 * docs/details/editor-tables.md §Merge and split.
-	 */
-	const tableActions = $derived.by(() => {
-		if (readonly || menuType !== 'text' || !tableMenu) return EMPTY;
-		// ONLY the selection actions (`mergeOrSplit`); the band actions belong to
-		// the handles' own menu. See `SELECTION_TABLE_ACTION_IDS`.
-		return resolveSelectionTableActions(menus);
-	});
-	const rowActions = $derived(tableActions.length > 0 ? tableActions : actions);
+	/** The row, one entry per resolved action. Reads the primitives above, so a caret move that
+	 * rewrites the target does not resolve it again. */
+	const rowActions = $derived(
+		menuType ? bubbleRowActions(menuType, menus, readonly, inCodeBlock, tableMenu) : []
+	);
 	/**
 	 * The merged rows as ONE string — ids AND labels, because a `menus` swap can
 	 * keep the ids and change the wording, which changes the measured width.
 	 * `JSON.stringify` rather than a delimiter join: the labels are host-supplied,
 	 * so `id:label` is not injective over arbitrary text.
 	 */
-	// No cache: `rowActions` keeps its identity across caret ticks (both inputs
-	// are memoized — see `selectionTableActions`), so this serializes once per
-	// real change. The old `WeakMap` keyed on the merged array could never hit —
-	// a derived re-runs only when a dependency changed.
 	const rowActionKey = $derived(
 		JSON.stringify(rowActions.map((action) => [action.id, actionName(action)]))
 	);
@@ -227,18 +175,11 @@
 			if (type === 'link') {
 				return { kind: 'card', label: names.linkPreview, groupLabel: null, visible: true };
 			}
-			// THE shared gate, not a second copy of `actions.length || …`: the store
-			// refuses to OPEN a target this function answers `false` for, so a host
-			// config that empties a section cannot be honoured by one side and
-			// hidden by the other.
-			//
 			return {
 				kind: 'actions',
 				label: names.bubbleActions,
 				groupLabel: null,
-				visible: menuType
-					? bubbleActionRowVisible(menuType, menus, readonly, inCodeBlock, tableMenu)
-					: false
+				visible: rowActions.length > 0
 			};
 		}
 	);
@@ -256,8 +197,8 @@
 	 * host prop, so narrowing a section to zero rows while its bubble is up used
 	 * to leave `contextMenu` set with no DOM behind it: no close choreography, a
 	 * focus latch nothing releases, and Escape with nothing to dismiss. The store
-	 * already refuses to OPEN such a target (`bubbleActionRowVisible`, which
-	 * this gate calls too); this is the same rule applied to a config swap
+	 * already refuses to OPEN such a target (`bubbleRowActions`, which
+	 * this gate reads too); this is the same rule applied to a config swap
 	 * mid-open.
 	 */
 	$effect(() => {
@@ -672,7 +613,7 @@
      (derived, never a second prop). See docs/details/editor-accessibility.md. -->
 	<LinkPreviewCard
 		href={liveHref}
-		{actions}
+		actions={rowActions}
 		disabled={isActionDisabled}
 		disabledReason={actionDisabledReason}
 		pressed={cardPressed}
