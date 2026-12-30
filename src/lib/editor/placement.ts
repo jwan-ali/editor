@@ -561,8 +561,7 @@ export function resolveContentCap(value: string | number | null | undefined): {
  * shell's `--ed-header-h` — needs the same answer, and it was spelled three
  * ways: `Editor.svelte` clamped NaN and negatives, `find-scroll` used
  * `Math.max(0, x || 0)`, and the panel used `?? 0` — so a host passing NaN or a
- * negative height through the `internals` seam put the panel above the
- * viewport. One function, so a fourth surface cannot pick a fourth spelling.
+ * negative height put the panel above the viewport. One function, so a fourth surface cannot pick a fourth spelling.
  */
 export function chromeHeightPx(value: number | null | undefined): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return 0;
@@ -590,14 +589,11 @@ export const TABLE_BUBBLE_OFFSET_PX = 4;
  *
  * Here rather than in `components/TableHandles.svelte` because it is the same
  * kind of number as its neighbours (a gesture tolerance, like
- * `REPOSITION_EPSILON_PX`) and because a px tolerance declared in a component is
- * a constant a host on the `internals` seam cannot see or tune. */
+ * `REPOSITION_EPSILON_PX`). */
 export const DRAG_THRESHOLD_PX = 4;
 
 /** Sub-pixel scroll/zoom rounding must not read as "there is more below" on the
- * editor's own scroller (`Editor.svelte`'s layout hint). Here for the reason
- * `DRAG_THRESHOLD_PX` gives: a px tolerance declared in a component is a constant
- * a host on the `internals` seam cannot see. */
+ * editor's own scroller (`Editor.svelte`'s layout hint). */
 export const SCROLL_EDGE_EPSILON_PX = 1;
 
 /** Gap between a code block's language menu and its trigger. */
@@ -641,7 +637,7 @@ export function sameRectWithin(
   );
 }
 // `COPY_FLASH_MS` is NOT re-exported here: it is a copy-UI duration that lives
-// with the clipboard helper it belongs to, and this module is geometry. The four
-// paths it does have — the owner, `pure.ts`, `internals.ts`, `index.ts` — are
-// each deliberate and named in docs/details/editor-public-surface.md; a fifth
+// with the clipboard helper it belongs to, and this module is geometry. The two
+// paths it does have — the owner and `pure.ts` — are
+// each deliberate and named in docs/details/editor-public-surface.md; a third
 // would mean a host could pick a different one after an edit to any of them.

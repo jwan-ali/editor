@@ -264,7 +264,7 @@ export function createUploadState(opts: {
     // `picking` here, not only in `canCancelUpload`: the pick phase is
     // registered in `leases` unconditionally, so `leases.size > 0` is TRUE
     // while the native dialog is open and the view's `disabled` is the only
-    // thing stopping this. `createUploadState` is on the `internals` seam, so
+    // thing stopping this. So
     // any caller reaching `cancelUpload` directly would abort the pick lease —
     // settling the pick `null` and swallowing the selection the user is still
     // browsing for — then write `UPLOAD_CANCELLED_MESSAGE` for an upload that

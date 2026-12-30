@@ -5,6 +5,7 @@ import type { Editor } from "@tiptap/core";
 import type { Component } from "svelte";
 import { createLatch } from "./defer";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Type } from "@lucide/svelte";
+import type { FormatId } from "../formats.js";
 import { HEADINGS } from "../headings";
 import { liveEditor } from "../panel-focus";
 
@@ -27,8 +28,8 @@ let isMacMemo: boolean | null = null;
  *
  * A module-scope `$state` in a library that hosts N editors is a cross-instance
  * write: mounting editor B would invalidate editor A's toolbar, so "ready" would
- * be a property of the PAGE rather than of an instance. `markPlatformKnown` is
- * on the `internals` rewire seam, so a host calling it would flip the labels of
+ * be a property of the PAGE rather than of an instance. `markPlatformKnown`
+ * would then flip the labels of
  * every editor on the page mid-hydration — the exact mismatch this flag exists
  * to prevent.
  *
@@ -46,9 +47,7 @@ let platformKnown = false;
 /** The BROWSER-WIDE half: reset the memoized sniff so the next read
  * re-evaluates, and record that `navigator` is readable.
  *
- * On the `internals` seam for a host whose re-skinned toolbar calls `kbShortcut`
- * / `ariaShortcut` directly rather than through a `ToolbarState`. Prefer a
- * store's own `markPlatformReady`, which sets this AND the instance's reactive
+ * Prefer a store's own `markPlatformReady`, which sets this AND the instance's reactive
  * edge in one call; this alone leaves the instance flag false, so that toolbar
  * keeps rendering the neutral label.
  *
@@ -297,19 +296,10 @@ function activeAligns(editor: Editor): Set<string> {
 }
 
 /** The snapshot shape, named so `$state.raw` and the initial value agree. */
-type ToolbarSnapshot = {
+type ToolbarSnapshot = Record<FormatId, boolean> & {
   undo: boolean;
   redo: boolean;
-  bold: boolean;
-  italic: boolean;
-  strike: boolean;
-  code: boolean;
   link: boolean;
-  quote: boolean;
-  codeBlock: boolean;
-  bulletList: boolean;
-  orderedList: boolean;
-  taskList: boolean;
   image: boolean;
   color: string | null;
   highlight: string | null;
@@ -326,7 +316,7 @@ const EMPTY_SNAPSHOT: ToolbarSnapshot = {
   strike: false,
   code: false,
   link: false,
-  quote: false,
+  blockquote: false,
   codeBlock: false,
   bulletList: false,
   orderedList: false,
@@ -401,8 +391,8 @@ export function createToolbarState(
   // The PER-INSTANCE half of the platform gate. The reactive edge that decides
   // when `Toolbar.svelte` may show `⌘` instead of `Ctrl+` belongs to one editor,
   // so it is one editor's `$state`: a module-scope flag would make mounting a
-  // second editor invalidate the first one's toolbar, and `markPlatformKnown` —
-  // which is on the `internals` seam — would flip every editor on the page.
+  // second editor invalidate the first one's toolbar, and `markPlatformKnown`
+  // would flip every editor on the page.
   //
   // Set in ONE function together with the module-level browser-wide flag, so the
   // two views of "is the platform knowable yet" are written from a single call.
@@ -471,7 +461,7 @@ export function createToolbarState(
       code: editor.isActive("code"),
       link: editor.isActive("link"),
       blockType,
-      quote: editor.isActive("blockquote"),
+      blockquote: editor.isActive("blockquote"),
       codeBlock: editor.isActive("codeBlock"),
       bulletList: editor.isActive("bulletList"),
       orderedList: editor.isActive("orderedList"),

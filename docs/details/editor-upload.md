@@ -667,8 +667,7 @@ row's count would otherwise be short with no reason given.
 
 **`cancelUpload` guards the pick phase itself, not only through the view.** `pickAbort` is
 registered in `leases` unconditionally, so `leases.size > 0` is true while the native dialog is
-open and `canCancelUpload === false` is the only thing preventing it. `createUploadState` is on
-the `internals` seam, so a caller reaching `cancelUpload` directly would abort the pick lease —
+open and `canCancelUpload === false` is the only thing preventing it. A caller reaching `cancelUpload` directly would abort the pick lease —
 settling the pick `null` and swallowing the selection the user is still browsing for — then write
 `UPLOAD_CANCELLED_MESSAGE` for an upload that never began. The invariant belongs with the state
 machine rather than with one caller of it.

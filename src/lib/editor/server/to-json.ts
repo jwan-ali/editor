@@ -38,7 +38,7 @@ function getImportExtensions(): Promise<Extensions> {
     .catch((err) => {
       // Transient failure (chunk load, cold start) must not poison every
       // later import until restart — same reset pattern as
-      // code-block-highlight's extrasPromise.
+      // code-grammars' extrasPromise.
       extensionsPromise = null;
       throw err;
     });
@@ -74,8 +74,8 @@ async function getManager(): Promise<MarkdownManager> {
  * code must never leak into the client barrel).
  */
 // Exported so `to-json.test.ts` can build a payload one byte over the cap
-// without re-deriving it. `server/` has no barrel by design, so there is no
-// rewiring seam behind the keyword — see the budget-block note in
+// without re-deriving it. `server/` has no barrel by design, so no
+// host reaches it — see the budget-block note in
 // `server/word/convert.ts`. The alias itself is the point: it is what makes the
 // markdown route and the .docx route quote the same number.
 export const MAX_MARKDOWN_BYTES = MAX_IMPORT_CONTENT_BYTES;

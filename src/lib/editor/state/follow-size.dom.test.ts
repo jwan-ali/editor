@@ -20,10 +20,12 @@ it("reports the size at once, then once a frame, and not after the stop", () => 
   vi.stubGlobal("cancelAnimationFrame", () => {});
   const el = document.createElement("div");
   let width = 10;
-  el.getBoundingClientRect = () => ({ width }) as DOMRect;
+  Object.defineProperty(el, "offsetWidth", { get: () => width });
+  // What an entrance animation at `scale: 0.97` makes of the same box.
+  el.getBoundingClientRect = () => new DOMRect(0, 0, width * 0.97, 0);
   const sizes: number[] = [];
 
-  const stop = followSize(el, (rect) => sizes.push(rect.width));
+  const stop = followSize(el, (size) => sizes.push(size.width));
   expect(sizes).toEqual([10]);
 
   width = 20;

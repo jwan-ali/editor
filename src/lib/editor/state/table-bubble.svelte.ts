@@ -19,6 +19,7 @@ import { refocusIfSlotFree } from "../panel-focus";
 import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatchPair, focusEdge, handleEscape } from "../roving";
 import { clampCenter, rectMidX, TABLE_BUBBLE_OFFSET_PX } from "../placement";
 import { tableBubbleFlipsBelow } from "../table-handles";
+import { layoutSize } from "./follow-size";
 import { createRafCoalescer } from "./raf-coalesce";
 import { track } from "./track";
 import { createViewportWatch } from "./viewport-watch.svelte";
@@ -87,7 +88,7 @@ export function createTableBubble(opts: {
   });
 
   function measure(node: HTMLDivElement, anchor: DOMRect) {
-    const box = node.getBoundingClientRect();
+    const box = layoutSize(node);
     width = box.width;
     // Zero height (jsdom, no layout): settle on the constant flip so the bubble
     // still renders instead of staying hidden.

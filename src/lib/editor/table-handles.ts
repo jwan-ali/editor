@@ -27,7 +27,7 @@ export type HandlePosition = {
   y: number;
 };
 
-export type CellGeometry = {
+type CellGeometry = {
   row: number;
   col: number;
   /** Viewport rect of the cell's DOM element. */

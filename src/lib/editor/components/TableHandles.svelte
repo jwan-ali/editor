@@ -1,114 +1,40 @@
 <script lang="ts">
-	import { Table2 } from '@lucide/svelte';
-	import type { Editor } from '@tiptap/core';
-	import { onDestroy, type Component } from 'svelte';
-	import { editorMenus, type MenuAction, type EditorMenusConfig } from '../editor-menus';
+	import { onDestroy } from 'svelte';
 	import { TABLE_BAND_KEYSHORTCUTS } from '../constants';
-	import { createTableBand, handleKey } from '../state/table-band.svelte';
-	import { makeEditorSeam } from '../panel-focus';
-	import { fireAndForget } from '../state/defer';
-	import BubbleButton from './BubbleButton.svelte';
-	import TableBubble from './TableBubble.svelte';
 	import { useLabels } from '../labels-context';
+	import { createTableBand, handleKey } from '../state/table-band.svelte';
+	import type { TableBubbleRow, TableSurfaceProps } from '../state/table-surface.svelte';
+	import TableBubble from './TableBubble.svelte';
+
 	const { names, messages, actionName } = useLabels();
-
-	let {
-		editor = null,
-		runAction,
-		menus = editorMenus,
-		getContainerEl,
-		announce
-	}: {
-		/**
-		 * The live editor INSTANCE, or `null` before it resolves — this surface's
-		 * ONE input for the editor, and the reactive edge: a bare accessor closure
-		 * would not re-run the subscription effect when the async tiptap instance
-		 * resolves, and the component rendered no handles at all.
-		 *
-		 * It was a PAIR (a `getEditor` prop beside this) folded through
-		 * `resolveActiveEditor`'s precedence, which is a rule whose correctness is
-		 * a property of the ORDER two props arrive in. A caller holding both shapes
-		 * folds them where it can see both:
-		 * `makeEditorSeam(() => resolveActiveEditor(…))`.
-		 */
-		editor?: Editor | null;
-		/** Registry action dispatch (same path ContextBubble uses). */
-		runAction: (id: string) => void | boolean | Promise<boolean>;
-		/** Menu config — the bubble lists the band's actions from menus.table.edit. */
-		menus?: EditorMenusConfig;
-		/** The editor's scroll container. When supplied, pointer moves outside it
-		 * skip the caret/geometry work entirely (the handles only matter over the
-		 * document); omitted — as in tests — no gating happens. */
-		getContainerEl?: () => HTMLElement | null | undefined;
-		/** Announce through the editor's one polite live region.
-		 *
-		 * A CALLBACK, not the `bubble` store: the only thing this surface needs
-		 * from the bubble is the ability to say something, and handing over the
-		 * whole store to say it would be a prop-drilling step for one method.
-		 * Required, because every reorder outcome (the drop target, the move, the
-		 * failure) reaches assistive tech only through this callback — the rest of
-		 * the gesture is pixels, so an omitted one is a silent surface.
-		 */
-		announce: (message: string) => void;
-	} = $props();
-
-	// `makeEditorSeam` — one call, so this surface and `ContextBubble` build the
-	// pair identically. ONE accessor goes in: the `editor` prop is the only shape
-	// of the instance this surface has, so there is no precedence left to resolve
-	// here — and the getter is what keeps a top-level prop read from being the
-	// value at mount. `makeEditorSeam` owns the composition
-	// (docs/details/editor-focus.md).
-	const { activeEditor, focusDocument } = makeEditorSeam(() => editor);
-
+	const props: TableSurfaceProps = $props();
 	const uid = $props.id();
-	const band = createTableBand({
-		bubbleId: `ed-tblbubble-${uid}`,
-		getMenus: () => menus,
-		messages,
-		activeEditor,
-		focusDocument,
-		runAction: (id) => runAction(id),
-		getContainerEl: () => getContainerEl?.(),
-		announce: (message) => announce(message)
-	});
+	const band = createTableBand({ getProps: () => props, messages, bubbleId: `ed-tblbubble-${uid}` });
 	onDestroy(band.destroy);
+
+	const rows = $derived.by((): TableBubbleRow[] => {
+		if (!band.bubbleButtons) return [];
+		const { band: actions, deleteTable } = band.bubbleButtons;
+		const buttons: TableBubbleRow[] = actions.map((action) => ({
+			action,
+			label: actionName(action),
+			pressed: band.headerPressedFor(action.id)
+		}));
+		// A host's `table.edit` can name only the delete, and a divider needs a band to divide.
+		if (deleteTable)
+			buttons.push({
+				action: deleteTable,
+				label: actionName(deleteTable),
+				divided: actions.length > 0
+			});
+		return buttons;
+	});
 
 	/** Focus the row handle of the caret's table cell; `false` when there is none. */
 	export function focusCaretHandle(): boolean {
 		return band.focusCaretHandle();
 	}
 </script>
-
-<!-- One band-bubble button. The band loop and the delete-table button are the
-     same six attributes written out twice (with the second also carrying a
-     `Table2` icon fallback the first lacked); `pressed` is the only difference,
-     and it is absent on delete.
-
-     The chrome itself is `BubbleButton`, shared with `ContextBubble`'s bubble —
-     a second hand-written copy of the same attributes is the shape that lets the
-     two drift. What stays here is the part the two genuinely disagree on: this
-     surface puts `data-tip` straight on the button and does NOT wrap in
-     `TipWrap`, because it never renders a disabled action (see the `.ed-tbc`
-     rule in `editor-chrome.css`). -->
-{#snippet bubbleButton({
-	action,
-	pressed,
-	fallbackIcon
-}: {
-	action: MenuAction;
-	pressed?: boolean;
-	fallbackIcon?: Component;
-})}
-	{const name = $derived(actionName(action))}
-	<BubbleButton
-		{action}
-		label={name}
-		{pressed}
-		{fallbackIcon}
-		dataTip={name}
-		onclick={() => fireAndForget(band.act(action.id))}
-	/>
-{/snippet}
 
 <!-- Capture-phase pointerdown (outside press closes the bubble) + scroll/resize
      (stale geometry → close; a scroll only counts when it moved the table —
@@ -217,29 +143,14 @@
 			></div>
 		{/if}
 	</div>
-	{#if band.openHandle && band.bubbleButtons}
+	{#if band.openHandle && rows.length > 0}
 		<TableBubble
 			bubble={band.bubble}
 			label={names.tableActions}
+			{rows}
+			act={band.act}
 			onclose={band.closeBubble}
-			{focusDocument}
-		>
-			{#each band.bubbleButtons.band as a (a.id)}
-				{@render bubbleButton({ action: a, pressed: band.headerPressedFor(a.id) })}
-			{/each}
-			{#if band.bubbleButtons.deleteTable}
-				{const del = $derived(band.bubbleButtons.deleteTable)}
-				<!-- The separator needs a band to separate. `resolveBubbleButtons`
-				     answers `{ band: [], deleteTable }` for a host whose `table.edit`
-				     names only the band-LESS delete (and for a handle-less resolve), so
-				     an unconditional span becomes the bubble's FIRST child — a leading
-				     divider, which reads as a rendering fault. `ContextBubble` states the
-				     same rule as `groupSeparatorAt`; this is its sibling. -->
-				{#if band.bubbleButtons.band.length > 0}
-					<span class="ed-sep" aria-hidden="true"></span>
-				{/if}
-				{@render bubbleButton({ action: del, fallbackIcon: Table2 })}
-			{/if}
-		</TableBubble>
+			focusDocument={band.focusDocument}
+		/>
 	{/if}
 {/if}

@@ -3,28 +3,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
+import { CodeBlockHighlight } from "./code-block-highlight";
+import { createCodeBlockNodeView } from "./code-block-view.svelte";
 import {
-  buildLanguageMenu,
-  CodeBlockHighlight,
-  createCodeBlockNodeView,
   ensureExtraGrammars,
+  languageCatalog,
   lowlight,
   refreshCodeBlockDecorations,
   resetGrammarMemo,
   warmExtraGrammars,
-} from "./code-block-highlight";
+} from "./code-grammars";
+import { flushSync } from "svelte";
 
-// Coverage: the node view's menu construction (`buildLanguageMenu`) and the
-// ProseMirror NodeView glue (`createCodeBlockNodeView`: update / stopEvent /
-// ignoreMutation / destroy), both extracted so neither needs a live tiptap
-// editor. See docs/details/editor-code-blocks.md §The node view and
-// docs/details/editor-testing.md §Coverage inventory.
-
-function makeTrigger() {
-  const trigger = document.createElement("button");
-  const focus = vi.spyOn(trigger, "focus");
-  return { trigger, focus };
-}
+// The extension, its node view (against stand-in editors) and the grammar loading. The
+// language list has its own tests, `components/CodeLanguageMenu.dom.test.ts`.
 
 /**
  * A stand-in for a ProseMirror `Node`: the walker carries its own depth, so it
@@ -51,131 +43,6 @@ function fakeNode(typeName: string, children: FakeNode[] = []): FakeNode {
     },
   };
 }
-
-describe("buildLanguageMenu", () => {
-  it("builds the ed-panel chrome with the listbox on the scroll list", () => {
-    const { el, listEl } = buildLanguageMenu({
-      currentLanguage: null,
-      trigger: null,
-      onPick: vi.fn(),
-      onClose: vi.fn(),
-    });
-    expect(el.className).toContain("ed-panel");
-    // The panel is a plain container; the scroll list owns the listbox role —
-    // docs/details/editor-accessibility.md §Popup roles are not uniform.
-    expect(el.getAttribute("role")).toBeNull();
-    expect(listEl.getAttribute("role")).toBe("listbox");
-    expect(listEl.getAttribute("aria-label")).toBe("Code language");
-    const first = el.querySelector<HTMLButtonElement>(".code-lang-opt");
-    expect(first?.textContent).toContain("auto");
-  });
-
-  it("tags a language menu with its owning editor", () => {
-    const { el } = buildLanguageMenu({
-      currentLanguage: null,
-      trigger: null,
-      ownerId: "editor-7",
-      onPick: vi.fn(),
-      onClose: vi.fn(),
-    });
-    expect(el.getAttribute("data-ed-editor-owner")).toBe("editor-7");
-  });
-
-  it("wires the trigger with aria-controls while the menu lives", () => {
-    const { trigger } = makeTrigger();
-    const onClose = vi.fn();
-    const { el } = buildLanguageMenu({
-      currentLanguage: null,
-      trigger,
-      onPick: vi.fn(),
-      onClose,
-    });
-    const listId = el.querySelector(".code-lang-list")?.id;
-    expect(listId).toBeTruthy();
-    expect(trigger.getAttribute("aria-controls")).toBe(listId);
-    el.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-    );
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(trigger.getAttribute("aria-controls")).toBeNull();
-  });
-
-  it("marks the current language as selected and keeps unknown languages pickable", () => {
-    const { el, rows, syncSelection } = buildLanguageMenu({
-      currentLanguage: "cpp",
-      trigger: null,
-      onPick: vi.fn(),
-      onClose: vi.fn(),
-    });
-    expect(rows.some((r) => r.value === "cpp")).toBe(true); // not in the bundle
-    const current = rows.find((r) => r.value === "cpp")!.row;
-    expect(current.classList.contains("is-on")).toBe(false); // syncSelection is explicit
-    syncSelection("cpp");
-    expect(current.classList.contains("is-on")).toBe(true);
-    expect(current.getAttribute("aria-selected")).toBe("true");
-    const others = rows.filter((r) => r.value !== "cpp");
-    expect(others.every((r) => r.row.getAttribute("aria-selected") === "false")).toBe(true);
-    expect(el.contains(current)).toBe(true);
-  });
-
-  it("reports a pick with the row value and does not close by itself", () => {
-    const onPick = vi.fn();
-    const { rows } = buildLanguageMenu({
-      currentLanguage: null,
-      trigger: null,
-      onPick,
-      onClose: vi.fn(),
-    });
-    const bash = rows.find((r) => r.value === "bash");
-    expect(bash).toBeDefined();
-    bash!.row.click();
-    expect(onPick).toHaveBeenCalledWith("bash");
-  });
-
-  it("Escape closes and refocuses the trigger (shared floating-menu contract)", () => {
-    const { trigger, focus } = makeTrigger();
-    const onClose = vi.fn();
-    const { el } = buildLanguageMenu({
-      currentLanguage: null,
-      trigger,
-      onPick: vi.fn(),
-      onClose,
-    });
-    el.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-    );
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(focus).toHaveBeenCalledTimes(1);
-  });
-
-  it("Tab dismisses without refocusing the trigger", () => {
-    const { trigger, focus } = makeTrigger();
-    const onClose = vi.fn();
-    const { el } = buildLanguageMenu({
-      currentLanguage: null,
-      trigger,
-      onPick: vi.fn(),
-      onClose,
-    });
-    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(focus).not.toHaveBeenCalled();
-  });
-
-  it("ArrowDown roves focus into the rows", () => {
-    const { el, rows } = buildLanguageMenu({
-      currentLanguage: null,
-      trigger: null,
-      onPick: vi.fn(),
-      onClose: vi.fn(),
-    });
-    const spy = vi.spyOn(rows[0]!.row, "focus");
-    el.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
-    );
-    expect(spy).toHaveBeenCalled();
-  });
-});
 
 describe("refreshCodeBlockDecorations", () => {
   it("does not dispatch a full-document transaction without a code block", () => {
@@ -357,45 +224,42 @@ describe("createCodeBlockNodeView", () => {
     expect(render("c++").contentDOM.className).toBe("language-c++");
   });
 
-  it("the trigger label is resolved from the same catalog the menu lists", () => {
-    // `labelForId` reads a `Map` built alongside the grouped rows rather than
-    // scanning them — it runs on every code-block re-render, and the row walk
-    // is ~40 items plus headers. The risk a `Map` introduces is answering
-    // DIFFERENTLY, so the two are pinned against each other. See
-    // docs/details/editor-code-blocks.md §The language catalog.
+  it("labels the trigger from the catalog, and an unknown language with its own id", () => {
     const { editor, getPos } = makeEditor();
-    const view = createCodeBlockNodeView({
-      node: { type: { name: "codeBlock" }, attrs: { language: "javascript" } },
-      editor: editor as never,
-      getPos,
-    });
-    const labelEl = view.dom.querySelector<HTMLElement>(".code-lang-label");
-    expect(labelEl).not.toBeNull();
-    const { el } = buildLanguageMenu({
-      currentLanguage: "javascript",
-      trigger: null,
-      onPick: vi.fn(),
-      onClose: vi.fn(),
-    });
-    // Matched by VALUE rather than a hard-coded string: a re-skinned label
-    // cannot make this fail spuriously, and a genuine disagreement still does.
-    const menuLabel = [...el.querySelectorAll<HTMLElement>(".code-lang-opt-label")]
-      .map((l) => l.textContent)
-      .find((t) => t === labelEl?.textContent);
-    expect(menuLabel).toBe(labelEl?.textContent);
-    // …and the value really is in the menu, so the match above is not vacuous
-    // (an `undefined` label would match nothing at all).
-    expect(
-      [...el.querySelectorAll<HTMLElement>(".code-lang-opt-label")].map((l) => l.textContent),
-    ).toContain(labelEl?.textContent);
+    const label = (language: string) =>
+      createCodeBlockNodeView({
+        node: { type: { name: "codeBlock" }, attrs: { language } },
+        editor: editor as never,
+        getPos,
+      }).dom.querySelector(".code-lang-label")?.textContent;
+    expect(label("javascript")).toBe(languageCatalog().labels.get("javascript"));
+    expect(label("javascript")).toBe("JavaScript");
+    expect(label("not-a-grammar")).toBe("not-a-grammar");
+  });
 
-    // An id lowlight does not know keeps the raw value, and does not throw.
-    const unknown = createCodeBlockNodeView({
-      node: { type: { name: "codeBlock" }, attrs: { language: "not-a-grammar" } },
+  it("stores the picked language on its own node, closes, and returns to the text", () => {
+    const { editor, getPos, dispatch, focus, setNodeMarkup } = makeEditor();
+    const view = createCodeBlockNodeView({
+      node: { type: { name: "codeBlock" }, attrs: { language: "bash", other: 1 } },
       editor: editor as never,
       getPos,
     });
-    expect(unknown.dom.querySelector(".code-lang-label")?.textContent).toBe("not-a-grammar");
+    document.body.append(view.dom);
+    const trigger = view.dom.querySelector<HTMLButtonElement>(".code-lang-btn")!;
+    const pick = (label: string) => {
+      trigger.click();
+      [...document.querySelectorAll<HTMLButtonElement>(".code-lang-opt")]
+        .find((row) => row.textContent?.trim() === label)!
+        .click();
+    };
+    pick("Python");
+    expect(setNodeMarkup).toHaveBeenLastCalledWith(5, undefined, { language: "python", other: 1 });
+    pick("auto");
+    expect(setNodeMarkup).toHaveBeenLastCalledWith(5, undefined, { language: null, other: 1 });
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(focus).toHaveBeenCalledTimes(2);
+    expect(document.querySelector(".code-lang-menu")).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("mounts the language menu inside the editor wrap within a shadow root", () => {
@@ -469,38 +333,22 @@ describe("createCodeBlockNodeView", () => {
       expect((view.contentDOM as HTMLElement).className).toBe(before);
     });
 
-    it("while the menu is open, update re-syncs its selection", async () => {
+    it("moves an open menu's selection along with the language", () => {
       const { editor, getPos } = makeEditor();
       const view = createCodeBlockNodeView({
         node: { type: { name: "codeBlock" }, attrs: { language: "bash" } },
         editor: editor as never,
         getPos,
       });
-      const trigger = view.dom.querySelector(".code-lang-btn") as HTMLButtonElement;
-      expect(trigger).not.toBeNull();
-      trigger.click();
-      const menu = document.body.querySelector(".code-lang-menu") as HTMLDivElement | null;
-      expect(menu).not.toBeNull();
-      // External update changes the language while the menu stays open.
+      view.dom.querySelector<HTMLButtonElement>(".code-lang-btn")!.click();
       view.update({ type: { name: "codeBlock" }, attrs: { language: "python" } });
-      const pythonRow = [
-        ...(menu as HTMLDivElement).querySelectorAll<HTMLButtonElement>(".code-lang-opt"),
-      ].find((b) => b.textContent?.includes("Python") || b.textContent?.trim() === "python");
-      // One row is selected: the syncSelection path is what is under test, not
-      // which row.
-      const selected = [
-        ...(menu as HTMLDivElement).querySelectorAll<HTMLButtonElement>(".code-lang-opt"),
-      ].filter((b) => b.classList.contains("is-on"));
-      expect(selected.length).toBe(1);
-      expect(pythonRow ?? selected[0]).toBeTruthy();
-      // destroy() releases the menu's document listeners.
+      flushSync();
+      const selected = document.querySelectorAll('.code-lang-opt[aria-selected="true"]');
+      expect([...selected].map((row) => row.textContent?.trim())).toEqual(["Python"]);
       view.destroy();
     });
 
     it("destroy() closes the menu and unwires the trigger", () => {
-      // The retention half of `close()` (the menu factory's row closure) has
-      // no deterministic assertion — observing it needs a GC. Its observable
-      // half is pinned here: the teardown path really does run `close()`.
       const { editor, getPos } = makeEditor();
       const view = createCodeBlockNodeView({
         node: { type: { name: "codeBlock" }, attrs: { language: "bash" } },
@@ -549,24 +397,7 @@ describe("createCodeBlockNodeView", () => {
       expect(view.stopEvent(e)).toBe(true);
     });
 
-    it("returns true for events inside the open menu", () => {
-      const { editor, getPos } = makeEditor();
-      const view = createCodeBlockNodeView({
-        node: { type: { name: "codeBlock" }, attrs: {} },
-        editor: editor as never,
-        getPos,
-      });
-      const trigger = view.dom.querySelector(".code-lang-btn") as HTMLButtonElement;
-      trigger.click();
-      const menu = document.body.querySelector(".code-lang-menu") as HTMLDivElement;
-      const inner = menu.querySelector(".code-lang-opt") as HTMLElement;
-      const e = new MouseEvent("mousedown", { bubbles: true });
-      Object.defineProperty(e, "target", { value: inner, writable: false });
-      expect(view.stopEvent(e)).toBe(true);
-      view.destroy();
-    });
-
-    it("returns false for events outside trigger and menu", () => {
+    it("returns false for events outside the trigger", () => {
       const { editor, getPos } = makeEditor();
       const view = createCodeBlockNodeView({
         node: { type: { name: "codeBlock" }, attrs: {} },

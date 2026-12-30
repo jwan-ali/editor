@@ -12,7 +12,7 @@
    are genuinely portalled to `document.body`, outside the wrap:
      - `.sc-*`  — the slash popup (slash-command.svelte.ts)
      - `.code-lang-*` — the code-language menu, which is itself an
-       `ed-panel ed-panel--menu code-lang-menu` node (code-block-highlight.ts)
+       `ed-panel ed-panel--menu code-lang-menu` node (CodeLanguageMenu.svelte)
        — that is the ONE reason the bare `.ed-panel` rules must stay bare.
    Everything else here (the panels, the bubble, the table handles, the
    skeleton) is a `.tiptap-wrap` DESCENDANT that merely PAINTS outside the

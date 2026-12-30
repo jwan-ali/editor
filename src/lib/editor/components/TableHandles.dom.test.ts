@@ -15,8 +15,7 @@ import { readSource } from "../testing/read-source";
 // The component is thin glue over table-handles.ts (whose math is pinned in
 // table-handles.dom.test.ts): pointermove → computeHandles → handle buttons, a
 // handle click opens the bubble, a handle DRAG reorders the band, and a bubble
-// action dispatches band commands to the command wrappers (with the handle's
-// index) while the rest go through the runAction registry path. These tests pin
+// action dispatches its band command (with the handle's index). These tests pin
 // that wiring with stubbed rects, the same idiom as the table-handles tests.
 //
 // `@tiptap/pm/tables` is the MOVE dispatch, and what the component owns is the
@@ -109,7 +108,6 @@ const TABLE_RECT = {
 
 type Mount = {
   unmount: () => Promise<void>;
-  runAction: ReturnType<typeof vi.fn>;
   /** The live-region seam `Editor.svelte` wires to `bubble.announce`. */
   announce: ReturnType<typeof vi.fn>;
   editor: Editor;
@@ -127,9 +125,6 @@ type Mount = {
  * menu config, for the arms that are about the CONFIG rather than the pointer. */
 async function mountHandles(
   menus?: EditorMenusConfig,
-  /** The registry dispatcher's answer, for the cases about a HOST action's
-   * lifetime rather than about which arm dispatched. */
-  runActionImpl?: (id: string) => boolean | void | Promise<boolean>,
   /** Put the table and the component in a container, as `Editor.svelte` does, for the cases
    * about what is INSIDE the editor and what is page. */
   wrap?: HTMLElement,
@@ -151,13 +146,11 @@ async function mountHandles(
       CELL_RECT(100, 20),
     ],
   );
-  const runAction = vi.fn(runActionImpl);
   const announce = vi.fn();
   const cellRef: Mount["cellRef"] = { el: table };
   const { editor, chain } = makeEditor(cellRef);
   const props = {
     editor,
-    runAction,
     announce,
     ...(menus ? { menus } : {}),
     ...(wrap ? { getContainerEl: () => wrap } : {}),
@@ -170,7 +163,6 @@ async function mountHandles(
       restore();
       table.remove();
     },
-    runAction,
     announce,
     editor,
     chain,
@@ -516,8 +508,7 @@ describe("TableHandles.svelte", () => {
     // left removed them: the `selectionUpdate` subscription returns early on
     // `!ed` too, and a scroll or resize is not guaranteed.
     //
-    // Reachable through the `internals` seam, where a host owns the tiptap
-    // instance, tears it down and rebuilds it while the pointer rests on a
+    // Reachable when the editor is rebuilt while the pointer rests on a
     // table. `openHandle` keeps its own exit: freezing while a band is open is
     // deliberate, and the two must not be collapsed back into one `return`.
     const table = makeTable(2, 3);
@@ -542,7 +533,6 @@ describe("TableHandles.svelte", () => {
       target: document.body,
       props: {
         editor,
-        runAction: vi.fn(),
         announce: vi.fn(),
       },
     });
@@ -609,7 +599,6 @@ describe("TableHandles.svelte", () => {
       target: document.body,
       props: {
         editor,
-        runAction: vi.fn(),
         getContainerEl: () => container,
         announce: vi.fn(),
       },
@@ -685,7 +674,6 @@ describe("TableHandles.svelte", () => {
       target: document.body,
       props: {
         editor,
-        runAction: vi.fn(),
         getContainerEl: () => container,
         announce: vi.fn(),
       },
@@ -770,7 +758,6 @@ describe("TableHandles.svelte", () => {
       target: document.body,
       props: {
         editor,
-        runAction: vi.fn(),
         getContainerEl: () => container,
         announce: vi.fn(),
       },
@@ -918,16 +905,14 @@ describe("TableHandles.svelte", () => {
     expect(addAfter.getAttribute("aria-label")).toBe("Insert row below");
     addAfter.click();
     await Promise.resolve();
-    // The band-aware path: tableHandleCommands.addRowAfter(editor, 2, tableEl)
-    // — it must NOT fall through to the registry dispatcher.
+    // The band-aware path: TABLE_BAND.addRowAfter.command(editor, 2, tableEl)
     expect(m.chain.addRowAfter).toHaveBeenCalledTimes(1);
-    expect(m.runAction).not.toHaveBeenCalled();
     // Bubble closes after acting.
     expect(bubble()).toBeNull();
     await m.unmount();
   });
 
-  it("header toggles dispatch band-aware (handle band, not registry); delete-table stays registry", async () => {
+  it("header toggles dispatch band-aware (the handle's band, not the caret's)", async () => {
     const m = await mountHandles();
     pointerMove(60, 30);
     await Promise.resolve();
@@ -940,7 +925,6 @@ describe("TableHandles.svelte", () => {
     header.click();
     await Promise.resolve();
     expect(m.chain.toggleHeaderRow).toHaveBeenCalledTimes(1);
-    expect(m.runAction).not.toHaveBeenCalled();
     expect(bubble()).toBeNull();
     await m.unmount();
   });
@@ -957,35 +941,31 @@ describe("TableHandles.svelte", () => {
     del.click();
     await Promise.resolve();
     expect(m.chain.deleteTable).toHaveBeenCalledTimes(1);
-    expect(m.runAction).not.toHaveBeenCalledWith("deleteTable");
     expect(bubble()).toBeNull();
     await m.unmount();
   });
 
-  it("a host action that settles after unmount writes nothing", async () => {
+  it("an action that settles after unmount writes nothing", async () => {
     // THE MUTATION THIS GUARDS: `act`'s teardown after its `await`. `act` is
     // floated with `fireAndForget`, so its continuation outlives the component:
-    // a clipboard permission prompt or a slow host action that refuses after the
-    // editor unmounted used to run `decline()` → `announce` + `closeBubble` +
+    // a move still loading its commands when the editor unmounted used to run `decline()` → `announce` + `closeBubble` +
     // `clearHandles` + `focusDocument` — and `focusDocument` resolves the LIVE
     // `editor` prop, so on a remount it pulled the caret into an instance this
     // continuation was never talking to.
-    let settle!: (ok: boolean) => void;
-    const pending = new Promise<boolean>((resolve) => (settle = resolve));
-    const m = await mountHandles(undefined, () => pending);
+    const m = await mountHandles();
+    vi.mocked(moveTableRow).mockClear();
     pointerMove(60, 30);
     await Promise.resolve();
     handleButtons()[0]!.click();
     await Promise.resolve();
-    // 'Delete table' is the registry arm, not a band command.
-    const buttons = bubbleButtons();
-    buttons[buttons.length - 1]!.click();
-    await Promise.resolve();
+    // A move is the async one.
+    bubbleButtons()
+      .find((button) => button.getAttribute("aria-label") === "Move row up")!
+      .click();
     await m.unmount();
     m.announce.mockClear();
-    settle(false);
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() => expect(moveTableRow, "the move ran").toHaveBeenCalled());
+    await nextFrame();
     expect(m.announce, "a torn-down surface says nothing").not.toHaveBeenCalled();
   });
 
@@ -1148,7 +1128,7 @@ describe("TableHandles.svelte", () => {
   ])("Escape: leaves the bubble open for %s", async (_name, init) => {
     const wrap = document.createElement("div");
     wrap.className = "tiptap-wrap";
-    const m = await mountHandles(undefined, undefined, wrap);
+    const m = await mountHandles(undefined, wrap);
     const field = document.createElement("input");
     document.body.append(field);
     pointerMoveAt(60, 30, wrap.querySelectorAll("td")[4]!);
@@ -1492,7 +1472,6 @@ describe("TableHandles.svelte", () => {
       target: document.body,
       props: {
         editor,
-        runAction: vi.fn(),
         getContainerEl: () => container,
         announce: vi.fn(),
       },
@@ -1598,7 +1577,6 @@ describe("TableHandles.svelte", () => {
       target: document.body,
       props: {
         editor,
-        runAction: vi.fn(),
         getContainerEl: () => scroller,
         announce: vi.fn(),
       },
@@ -1807,18 +1785,20 @@ describe("TableHandles.svelte", () => {
       // source and is what the rule is actually about; the mutation that breaks
       // it is deleting the `contentKey` read or the `observeSize` wrapper.
       //
-      // The effect lives in the shared controller now, so the fence is a PAIR:
-      // the controller reads the key inside its effect, and this component is
-      // the one that hands it the button set. Either half alone is satisfied
-      // by a surface that never passes a key.
+      // The effect lives in the shared controller, so the fence follows the key
+      // all the way: the band store hands over the button set, the shared
+      // surface passes it on, and the controller reads it inside its effect.
       const readCode = (...segments: string[]) =>
         blankSourceComments(readSource(resolve(import.meta.dirname, ...segments)));
       const controller = readCode("..", "state", "table-bubble.svelte.ts");
       expect(controller).toMatch(/track\(opts\.contentKey\?\.\(\)\);/);
       expect(controller).toMatch(/observeSize\(node, \(\) => \{/);
       expect(controller).toMatch(/if \(rect\) measure\(node, rect\)/);
+      expect(readCode("..", "state", "table-surface.svelte.ts")).toMatch(
+        /createTableBubble\(\{[^}]*\bcontentKey\b[^}]*\}\)/,
+      );
       expect(readCode("..", "state", "table-band.svelte.ts")).toMatch(
-        /contentKey:\s*\(\)\s*=>\s*bubbleButtons/,
+        /createTableSurface\(options, \(\) => bubbleButtons\)/,
       );
     });
 

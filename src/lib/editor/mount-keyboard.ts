@@ -420,7 +420,7 @@ export function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) =
         // `otherWrap !== ctx.wrapEl`, NOT `otherWrap && ctx.wrapEl &&
         // otherWrap !== ctx.wrapEl`. The `ctx.wrapEl &&` conjunct made the
         // whole check conditional on the host supplying a wrapper: a host
-        // that wires the instance through `internals` with no `.tiptap-wrap`
+        // that has no `.tiptap-wrap`
         // of its own has `wrapEl === undefined`, so the guard read as
         // false and BOTH readonly editors opened their find bar — the
         // exact defect the slot above exists to prevent.

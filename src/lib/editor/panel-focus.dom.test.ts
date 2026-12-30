@@ -93,8 +93,7 @@ describe("focusPanelOnOpen", () => {
     // A malformed selector throws in EVERY engine, so this catch has no benign
     // cause: a typo or a class renamed in a component without the state module
     // following it turns keyboard focus-on-open into a silent no-op for the rest
-    // of the process's life. `selector` is caller-supplied on an `internals`
-    // seam, so the DEV log names it.
+    // of the process's life, so the DEV log names the selector.
     const { root } = makePanel();
     // `reportDegradation`, i.e. the module's one logging policy: DEV-only, on
     // `console.error`, with the selector in the label because the label is what
@@ -388,34 +387,32 @@ describe("the liveness seam is the only way to read the instance", () => {
   //
   // The helpers below take a raw instance BY DESIGN and apply the check
   // themselves, so handing them one is correct, not an offence:
-  // `focusEditor`, `isSameLiveEditor`, `resolveActiveEditor` (all in
+  // `focusEditor`, `isSameLiveEditor` (both in
   // panel-focus.ts), and the `withEditor` / `runContextAction` /
   // `applyTextColor` / `applyHighlight` dispatch surface (`actions.ts`).
   //
-  // `activeEditor` is in that list too, for a DIFFERENT reason: it is the
-  // surfaces' own alias for `resolveActiveEditor` — a one-line call to it.
+  // `activeEditor` is in that list too, for a DIFFERENT reason: it is what
+  // `makeEditorSeam` returns, already checked.
   //
   // **Why these are two rules, and not one exemption.** A list applied to the
   // whole LINE is satisfied by the CONSUMER rather than by the accessor's own
   // name — and `focusEditor(getEditor())` matched it on both counts. So:
   // `activeEditor()` is legal anywhere (it IS the seam), and `getEditor()` is
-  // legal only where it is what `resolveActiveEditor` consumes. Every other raw
+  // legal only where a liveness check consumes it. Every other raw
   // read is an offence, whatever else the line contains.
   const ACTIVE_READ = /(?<![.\w])activeEditor\(\)/;
   const RAW_GETTER = /(?<![.\w])(?:opts\.)?getEditor\(\)/;
   /**
    * The places a raw getter is an INPUT rather than a shortcut.
    *
-   * `resolveActiveEditor(editor, getEditor)` folds the getter into the
-   * liveness check; `makeEditorSeam` composes that fold with the focus reclaim,
-   * and takes the same getter (plus the value prop, as a getter) as its inputs.
+   * `makeEditorSeam` composes the liveness check with the focus reclaim.
    *
-   * `createLinkFormState` is the third, and it is the same kind: the link
+   * `createLinkFormState` is the same kind: the link
    * form's store takes the getter and applies the liveness check ITSELF
    * (`liveEditor(opts.getEditor())` on every read of the instance), so a
    * pass-through here is an input and not a shortcut.
    */
-  const ACCESSOR_DEFINITION = /\b(?:resolveActiveEditor|makeEditorSeam|createLinkFormState)\s*\(/;
+  const ACCESSOR_DEFINITION = /\b(?:makeEditorSeam|createLinkFormState)\s*\(/;
 
   it("fences every module that reads the editor without a liveness check", () => {
     const offenders: string[] = [];

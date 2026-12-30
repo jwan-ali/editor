@@ -277,5 +277,3 @@ export function createEditorShellState(opts: EditorShellOpts) {
     destroy,
   };
 }
-
-export type EditorShellState = ReturnType<typeof createEditorShellState>;

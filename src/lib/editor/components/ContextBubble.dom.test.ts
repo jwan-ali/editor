@@ -501,17 +501,13 @@ describe("ContextBubble table section", () => {
   });
 
   it("re-clamps the bubble when the viewport resizes while it is open", async () => {
-    // jsdom has no layout (rect = 0), so stub a 600px bubble surface to
-    // exercise the clamp path instead of the unmeasured fallback. The
-    // bubble measures via one getBoundingClientRect (both axes), not
-    // offsetWidth/Height, so the rect is the seam to stub.
-    const origRect = HTMLElement.prototype.getBoundingClientRect;
-    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-      if (this.classList?.contains("ed-bubble")) {
-        return { left: 0, top: 0, right: 600, bottom: 40, width: 600, height: 40 } as DOMRect;
-      }
-      return origRect.call(this);
-    };
+    // No layout here, so stub a 600px bubble surface to exercise the clamp path
+    // instead of the unmeasured fallback.
+    const width = vi
+      .spyOn(HTMLElement.prototype, "offsetWidth", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains("ed-bubble") ? 600 : 0;
+      });
     const origWidth = window.innerWidth;
     try {
       const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
@@ -538,7 +534,7 @@ describe("ContextBubble table section", () => {
         await unmount(instance);
       }
     } finally {
-      HTMLElement.prototype.getBoundingClientRect = origRect;
+      width.mockRestore();
       window.innerWidth = origWidth;
     }
   });
@@ -988,7 +984,7 @@ describe("the bubble action row is one loop over one list", () => {
  *
  * Both assertions are SHAPE, because the throw is not reachable through the
  * module's own code (every editor read in the function is guarded) and the only
- * remaining sources are host-injected getters on an `internals` seam.
+ * remaining sources are injected getters.
  */
 describe("the bubble action dispatch carries its rejection handler", () => {
   function bubbleScript(): string {

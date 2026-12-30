@@ -1061,7 +1061,7 @@ describe("rect midpoint arithmetic is reached through the shared helpers", () =>
  *
  * `.code-lang-menu` had a root rule and NO descendant arm, so the menu element
  * itself was a border box while every row inside it was `content-box` — and
- * `code-block-highlight.ts` mounts that menu on `document.body` for any host that
+ * `code-block-view.svelte.ts` mounts that menu on `document.body` for any host that
  * renders no wrap, which is the portable case the module exists for. The casualty
  * is `.code-lang-opt`: `width: 100%` plus `padding: 0.25rem 0.5rem` inside an
  * `overflow-y: auto` parent, which forces `overflow-x: auto` and grows a

@@ -488,8 +488,6 @@ export function createTooltipState(
     // Latch like the other timer-owning states (toolbar, bubble, upload):
     // a `showTipFor` reaching a destroyed tooltip would otherwise re-arm
     // the timer and re-attach `aria-describedby` to a dead component.
-    // `createTooltipState` is an `internals` rewire seam, where the
-    // teardown order is the host's problem, not ours.
     latch.close();
     hideTip();
     tipTimer.destroy();
@@ -503,13 +501,8 @@ export function createTooltipState(
       return TIP_ID;
     },
     /**
-     * The rewire seam for a host whose own controls carry `data-tip`. In this
-     * module the two internal call sites (the document `pointerover` handler
-     * and the focus path) are the only callers, so nothing in the repo reaches
-     * it by name — but `TooltipOverlay` is a component a host can replace, and
-     * a replacement that wants the module's ownership scoping, the
-     * `data-theme` clone and the 500 ms touch-quiet window would have to
-     * re-derive all three.
+     * Returned for the tests. The document `pointerover` handler and the focus
+     * path are the only production callers.
      */
     showTipFor,
     hideTip,

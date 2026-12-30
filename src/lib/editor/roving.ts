@@ -407,7 +407,7 @@ function isArrowKey(e: KeyboardEvent): boolean {
  *
  * `MenuKeysOptions` is not exported: nothing outside this module names it —
  * callers pass an object literal, and the two sites that could have
- * (`panel.svelte.ts`, `code-block-highlight.ts`) let inference carry the
+ * (`panel.svelte.ts`, `CodeLanguageMenu.svelte`) let inference carry the
  * shape. `Parameters<typeof handleMenuKeys>[1]` if that ever changes. */
 type MenuKeysOptions = {
   /** Element the arrow roving is scoped to (null = no-op). */

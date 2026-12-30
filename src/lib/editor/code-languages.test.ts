@@ -11,7 +11,7 @@ import {
 /**
  * The REAL registered-grammar set, not a hand-typed fixture.
  *
- * Derived from `lowlight` plus the three grammars `code-block-highlight.ts`
+ * Derived from `lowlight` plus the three grammars `code-grammars.ts`
  * registers lazily, so adding a grammar without cataloguing it fails a fence
  * instead of shipping a raw id in the "Other" bucket. A fixture that is never
  * checked against reality cannot report a drift it is part of.
@@ -22,7 +22,7 @@ const REGISTERED = registeredLanguageIds();
 
 function registeredLanguageIds(): string[] {
   // A throwaway instance over the REAL `common` bundle, rather than the editor's
-  // module singleton: this suite must not depend on `code-block-highlight.ts`'s
+  // module singleton: this suite must not depend on `code-grammars.ts`'s
   // import side effects to know what the bundle contains, and reading the bundle
   // directly is what makes this a fence on the CATALOG rather than on the order in
   // which two modules happened to be imported.

@@ -102,5 +102,3 @@ export function createViewportWatch() {
     },
   };
 }
-
-export type ViewportWatch = ReturnType<typeof createViewportWatch>;

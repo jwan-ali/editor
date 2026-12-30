@@ -502,18 +502,15 @@ function attributeValue(
  * Class names a source file can put on the DOM, by any of the three mechanisms.
  *
  * `.svelte` goes through `emittedClasses` (attributes and `class:` toggles).
- * `.ts` builds the code-block language menu and the slash portal wrapper by
+ * `.ts` builds the code block's node view and the slash portal wrapper by
  * ASSIGNMENT (`el.className = '…'`, `classList.add(…)`) or by ATTRIBUTE
  * (`setAttribute('class', …)`), and those names are as real as any in a
  * template. Reading only the `.svelte` half left eleven of them unwatched,
  * which is the same blind spot as a fence that reads one of two spellings.
  *
  * The three forms differ in how far the value can be followed, so the first two
- * are NOT the whole story. `code-block-highlight.ts` writes
- * `svg.setAttribute('class', className)`, so the name never appears at the
- * assignment at all: it is a parameter, supplied as a literal two functions
- * away. That made `code-lang-ic` — a class with real rules in `editor-prose.css`
- * — invisible to this fence. So the attribute form is read here, and a value
+ * are NOT the whole story: in `svg.setAttribute('class', name)` the class never
+ * appears at the assignment. So the attribute form is read here, and a value
  * that is an IDENTIFIER is resolved through the file's own module-level `const`s.
  */
 function assignedClasses(source: string, ext: ".svelte" | ".ts"): Set<string> {
@@ -544,8 +541,7 @@ function assignedClasses(source: string, ext: ".svelte" | ".ts"): Set<string> {
   // through this file's module-level `const` bindings, so a value that lives
   // one name away from the `setAttribute` stays watchable. An identifier with
   // no such binding is skipped rather than reported as a class named after a
-  // variable — which is why `ICON_CLASS` is declared next to the call rather
-  // than threaded through a parameter.
+  // variable.
   const consts = new Map(
     [...source.matchAll(/^\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*'([^']*)'/gm)].map(
       (m) => [m[1], m[2]] as const,
@@ -1578,16 +1574,12 @@ describe("every emitted class is styled by the module", () => {
     // skeleton — the precise failure the toggle exists to prevent.
     //
     // `.svelte` AND `.ts`, because the module does not only write markup:
-    // `code-block-highlight.ts` builds a whole floating surface by
-    // assignment (`className = 'code-lang-menu'`, `'code-lang-opt'`, …) and
-    // by attribute (`setAttribute('class', ICON_CHECK_CLASS)`), and
-    // `slash-command.svelte.ts` names `sc-portal` the same way. Those
-    // eleven names are invisible here — an extractor reading only `.svelte`
-    // markup returns an empty set over `.ts` — so a rename on
-    // either side of one of those assignments breaks the styling with the
-    // suite green. `code-lang-ic` is the extreme case: it reaches the DOM
-    // as a `buildIcon` PARAMETER, so no pattern that reads the assignment
-    // can ever see it.
+    // `code-block-view.svelte.ts` builds the code block's surface by
+    // assignment (`className = 'code-lang-btn'`, …), and
+    // `slash-command.svelte.ts` names `sc-portal` the same way. An extractor
+    // reading only `.svelte` markup returns an empty set over `.ts`, so a
+    // rename on either side of one of those assignments would break the
+    // styling with the suite green.
     const offenders: string[] = [];
     let found = 0;
     for (const ext of [".svelte", ".ts"] as const) {
@@ -1612,15 +1604,13 @@ describe("every emitted class is styled by the module", () => {
     // The floor is above the `.svelte` half on its own, so narrowing the
     // `.ts` extractor back to one mechanism would fail here.
     expect(found).toBeGreaterThan(100);
-    // …and the third `.ts` mechanism specifically, since it is the newest
-    // and the one whose absence `code-lang-ic` hid behind. Asserted by
-    // name, not by count: a count could be met by the other two.
+    // …and the `.ts` half by name, since a count could be met by markup alone.
     expect(
       assignedClasses(
-        readSource(resolve(process.cwd(), "src/lib/editor/code-block-highlight.ts")),
+        readSource(resolve(process.cwd(), "src/lib/editor/code-block-view.svelte.ts")),
         ".ts",
       ),
-    ).toContain("code-lang-ic");
+    ).toContain("code-lang-btn");
   });
 });
 
@@ -1932,7 +1922,7 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
     // Both mechanisms are walked above, and the register has a length
     // assertion: a hand-typed list with no floor drifts by omission, and the
     // list is the whole fence. Counting the markup alone would find ONE,
-    // because `code-block-highlight.ts` writes its `aria-haspopup` with
+    // because `code-block-view.svelte.ts` writes its `aria-haspopup` with
     // `setAttribute` — a `.ts` method call rather than a markup attribute.
     //
     // `ContextBubble.svelte` is deliberately NOT on this register: its
@@ -1942,7 +1932,7 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
     // register above is exactly the place a coincidence has to be written
     // down.
     const register: Record<string, string> = {
-      "code-block-highlight.ts": "code-language trigger — the list it opens is role='listbox'",
+      "code-block-view.svelte.ts": "code-language trigger — the list it opens is role='listbox'",
     };
     const literals = hasPopupSites().filter((s) => s.value !== null);
     expect(
@@ -1952,19 +1942,21 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
     for (const site of literals) expect(register[site.file], site.file).toBeTruthy();
     // Non-vacuity: the fence has to be seeing the `.ts` mechanism at all, or
     // the register above is a list of nothing.
-    expect(literals.map((s) => s.file)).toContain("code-block-highlight.ts");
+    expect(literals.map((s) => s.file)).toContain("code-block-view.svelte.ts");
   });
 
   it("the code-language trigger's promise matches the list it opens", () => {
     // The one literal whose correctness is a claim about ANOTHER element, so
-    // it is the one that can actually rot: `setAttribute('aria-haspopup',
-    // 'listbox')` beside a `setAttribute('role', 'listbox')` in the same
-    // factory, agreeing because two literals were typed the same. Read both
-    // out of the source, so a rename on either side is an offender rather
-    // than a mismatch no one notices.
-    const source = readSource(resolve(process.cwd(), "src/lib/editor/code-block-highlight.ts"));
+    // it is the one that can actually rot: the button is built in the node
+    // view and the list in its component, agreeing because two literals were
+    // typed the same. Read both out of the source, so a rename on either side
+    // is an offender rather than a mismatch no one notices.
+    const source = readSource(resolve(process.cwd(), "src/lib/editor/code-block-view.svelte.ts"));
+    const menu = readSource(
+      resolve(process.cwd(), "src/lib/editor/components/CodeLanguageMenu.svelte"),
+    );
     const haspopup = source.match(/setAttribute\(\s*'aria-haspopup'\s*,\s*'([^']*)'\s*\)/)?.[1];
-    const role = source.match(/setAttribute\(\s*'role'\s*,\s*'([^']*)'\s*\)/)?.[1];
+    const role = menu.match(/class="code-lang-list"\s+role="([^"]*)"/)?.[1];
     expect(haspopup, "the code-language trigger declares aria-haspopup").toBeTruthy();
     expect(haspopup).toBe(role);
   });

@@ -290,9 +290,8 @@ export function callHostValue<T>(
  * the latch has to be closed LAST, after a release that would otherwise be
  * refused. What this removes is the re-declaration, not the decision.
  *
- * NOT exported: the shape is `createLatch`'s return type, so a host that needs
- * to name it uses the module's own `ReturnType<typeof createLatch>` convention —
- * the same one `internals.ts` documents for the `XState` aliases.
+ * NOT exported: a caller that needs to name it writes
+ * `ReturnType<typeof createLatch>`.
  */
 type Latch = {
   /** Whether teardown has happened. Read inside entry points and callbacks. */

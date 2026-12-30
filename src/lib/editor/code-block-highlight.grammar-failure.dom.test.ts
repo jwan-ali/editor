@@ -40,7 +40,7 @@ vi.mock("highlight.js/lib/languages/nginx", () => {
 });
 
 const { ensureExtraGrammars, lowlight, resetGrammarMemo, warmExtraGrammars } =
-  await import("./code-block-highlight");
+  await import("./code-grammars");
 
 beforeEach(() => {
   attempts = 0;
@@ -284,7 +284,7 @@ describe("extra grammar load failure", () => {
 describe("resetGrammarMemo releases a pinned editor, which a WeakSet cannot express", () => {
   it("stamps each pin with the epoch rather than testing membership", async () => {
     const source = blankSourceComments(
-      readSource(resolve(process.cwd(), "src/lib/editor/code-block-highlight.ts")),
+      readSource(resolve(process.cwd(), "src/lib/editor/code-grammars.ts")),
     );
     // A `WeakSet` of presence is unreleasable: `resetGrammarMemo` bumps
     // nothing, so an editor left behind by a failed load stays pinned and,
@@ -306,7 +306,7 @@ describe("resetGrammarMemo releases a pinned editor, which a WeakSet cannot expr
     // request that created it; a reset that left an editor in it left a
     // reference alive across the reset with no path to drain it.
     const source = blankSourceComments(
-      readSource(resolve(process.cwd(), "src/lib/editor/code-block-highlight.ts")),
+      readSource(resolve(process.cwd(), "src/lib/editor/code-grammars.ts")),
     );
     const reset = /export function resetGrammarMemo\(\)[\s\S]*?\n\}/.exec(source)?.[0] ?? "";
     expect(reset).toMatch(/repaintOwed\.clear\(\)/);

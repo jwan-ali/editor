@@ -87,8 +87,8 @@ describe("isImageUploadingRow through a real $state proxy", () => {
   });
 
   it("is false for a host row that merely shares the Image title", () => {
-    // The catalog is a documented extension point (`addOptions`, and
-    // `internals` re-exports `slashCommands`), so a host command titled
+    // The catalog is a documented extension point (the
+    // `slashCommands` prop), so a host command titled
     // `Image` is not unusual. A title-based sentinel matches it too,
     // and both rows go dead for the duration of an unrelated upload.
     const hostLookalike = {

@@ -1,6 +1,6 @@
 # Editor public surface
 
-Three import surfaces and one that is deliberately absent. Getting a symbol onto the right one is
+The import surfaces. Getting a symbol onto the right one is
 a design decision, not a convenience.
 
 | Surface                      | For                                                                                                               | Must stay light?               |
@@ -16,8 +16,9 @@ it. Node adds no extension to an import, so every relative import reachable from
 lazy and type-only ones included, names the built file (`./x.js`, `./x.svelte.js`).
 `node-imports.test.ts` fails on one that does not; the bundler and `pnpm check` accept both.
 
-`internals` (hosts REWIRING the module) is **not** in `package.json` `exports` until a consumer
-needs it.
+There is no entry for building your own shell out of the editor's stores and menus. A barrel for it
+(`internals.ts`) existed, unexported and unused, and was deleted: it kept helpers and exports alive
+that nothing called.
 
 **`@ja/editor/pure` is the only supported non-editor entry point.** Deep-importing
 `@ja/editor/filename` or `@ja/editor/export-markdown` is the unsupported path the module is
@@ -25,9 +26,7 @@ trying to retire, so the app's own routes go through `pure`. `pure` is a superse
 helpers EXCEPT for `docxContentDisposition`, which is server-only by design and deliberately absent
 from the client barrel; `surface.dom.test.ts` pins both directions.
 
-`internals` is explicitly NOT light: it re-exports `code-block-highlight` and
-`slash-command.svelte` as values, so it pulls the tiptap suggestion graph and the whole lowlight
-grammar set. Its header says so. The honest limit: routing the slash handler registry through
+The honest limit: routing the slash handler registry through
 `slash-handlers` buys module hygiene, NOT bytes.
 
 **A seam is a HOME, and a home is only a home if the module can reach it.** `find-regex.ts` is the
@@ -35,8 +34,7 @@ same kind of thing: the find bar's regex gate has to be the extension's own comp
 compiler is a `@tiptap/*` value — so a static import in the state layer would put the tiptap graph
 in the eager host barrel, and a DEEP import is the path `index.ts` calls unsupported. The seam is
 filled by `mount-editor.ts` from the deferred graph it already loads, and the state layer reads it
-through the seam. `slash-handlers.ts` is the precedent, and `internals` exports both of its
-functions.
+through the seam. `slash-handlers.ts` is the precedent.
 
 **The barrel's "tiptap-free at load time" is fenced by a GRAPH walk, because a list of files
 cannot answer a question about a graph.** The barrel is the eager chunk every editor page
@@ -78,94 +76,16 @@ A name here can break an app when it changes, so messages, timings, colour and l
 input attribute sets, resolvers and the extension factories are not on it. The factories are on
 `@ja/editor/content`. `./pure` still carries the two timings an app's own button reads.
 
-**The two-step link gate, `safeHrefOrNull`, is NOT on the barrel.** It is on `internals`, along with the
-image-shape pair (`isSafeImageSource`/`isStorableImageSource`), since a host rewiring a custom
-image path needs both. `SafeLink` is on `internals`
-too, because it is a tiptap `Mark` and its `Link` import would pull `@tiptap/core` into the eager
-chunk every host pays for; a host composing its own extension set is rewiring, which is what this
-seam is for.
+**The two-step link gate, `safeHrefOrNull`, is NOT on the barrel**, and neither is the
+image-shape pair (`isSafeImageSource`/`isStorableImageSource`). `SafeLink` is off it because it is a
+tiptap `Mark`, and its `Link` import would pull `@tiptap/core` into the eager chunk every host pays
+for.
 
 `Editor.svelte` deliberately has **no** `<script module>` re-exporting the two types. It existed to
 make `import Editor, { type EditorHandle } from './Editor.svelte'` work, and nothing used it — every
 consumer reads them from the barrel, which is the access route the module's policy points at
 anyway. Two spellings of one type on a file the barrel already re-exports is the ambiguity this
 module spends its fences removing.
-
-## What `internals` carries, and why
-
-The rewire seams: state factories, placement/roving math, dispatch actions. It exports the rove
-selectors (`ROVE_BUTTON_SELECTOR`, `BUBBLE_ROVE_SELECTOR`) and the slash-palette extension plus its
-selection helpers, so a host rewiring the toolbar, the bubble, or the extension set does not have to
-deep-import `../roving` or `../slash-command.svelte` — the one thing the seam exists to prevent. It
-also carries the slash palette's image handler (`setSlashImageHandler`
-and its getter), which was reachable only by the deep import the same doc calls unsupported —
-which is not what "canonical home" should mean.
-
-Also: the whole-graph `createEditorShellState` + its `EditorShellState` return type, for a host
-replacing `Editor.svelte` with its own shell; all TEN state modules' return types, by the
-convention stated at the top of the file (eight `XState = ReturnType<typeof createXState>` aliases,
-plus `HoverTracker` for the plain-`.ts` module and `ViewportWatch`); `createRafCoalescer` and
-`createTimeout`, since
-a hand-rolled equivalent in a re-skinned surface has to re-derive the teardown verb as well as the
-schedule; the floating-surface geometry (`PANEL_GAP_PX` / `BUBBLE_GAP_PX` / tooltip gaps,
-`COPY_FLASH_MS`, …), `MOUNT_WAIT_FRAMES` / `MOUNT_WAIT_SLICE_MS` (the frame budget and its
-wall-clock bound) and `DRAG_THRESHOLD_PX`; the table/DOM seams (`table-handles`, `menu-dom`); the
-code-block menu factories; the upload/hover state factories; the picker's timing contract
-(`FALLBACK_CANCEL_MS` / `FOCUS_GRACE_MS` / `PICKER_CEILING_MS`), `UPLOAD_FETCH_TIMEOUT_MS`, the
-alt-text contract (`MAX_ALT_LENGTH` / `clampImageAlt` / `sanitizeImageAlt`), the slash command list, and the find
-typing contract (`FIND_DEBOUNCE_MS` / `FIND_SEED_MAX_CHARS`). `resetPlatformMemo` is deliberately NOT here: it is a TEST seam, so
-tests import it straight from `state/toolbar.svelte` rather than through the barrel.
-
-**The panel's palette VOCABULARY rides along** — `PALETTE_IDS` and the two predicates — because
-`PALETTE_IDS` is the single source `PaletteId` and `MenuId` are derived from, and it was reachable
-only by deep import, INCLUDING from the module's own `mount-editor.ts` and `Editor.svelte`. A host
-replacing either is exactly the scenario this seam exists for.
-
-`MOUNT_WAIT_FRAMES` and the rewiring constants are exposed for rewiring via `internals.ts`, not the
-barrel, so the public import surface stays free of the tiptap suggestion graph.
-
-**Every export of `panel-focus.ts`, `menu-dom.ts`, `table-handles.ts`, `table-commands.ts` and `editor-menus.ts` is on
-`internals`**, and the completeness of that is checked rather than intended — see
-[editor-focus.md](editor-focus.md#the-seam-is-fenced-and-the-sites-that-missed-it-are-why).
-`editor-menus.ts` is the FOURTH derivation and the one whose absence was invisible from every other
-module: thirteen of its twenty-four value exports reached no rewire surface at all, while `internals`
-re-exported every module that CONSUMES them — including `wireEditorInstance`, re-exported precisely
-so a host can replace `Editor.svelte` wholesale, whose contract takes the press gate
-(`sectionOpensOnPress(menus[target.type])`) as an input. Such a host therefore had to deep-import
-`../editor-menus`, which is the path this file's own header calls unsupported.
-
-The rule the fourth fence encodes is that a name is off the seam for exactly TWO reasons, and the
-fence derives the complement as their union so a third reason arrives as a failure: the PUBLIC barrel
-already carries it (`editorMenus` — duplicating the supported API gives a host two import paths to
-check a surface against one), or it is a LEDGER seam (`warnOnce`, and `resetWarnOnceLedger` for the same
-reason `resetPlatformMemo` is withheld — a test seam whose only production effect would be to silence
-every config-typo warning for the rest of the session). `contextMenuRegistry` has its own separate
-check: it is the one mutable map in the module and must stay off BOTH barrels.
-
-`registerLanguageGrammar(name, grammar)` is on the seam and is the ONE supported way to add a
-language. `lowlight` is a module singleton and deliberately not rewirable, so a host reaching for
-`lowlight.register` directly would register the grammar and never reach `languageSetVersion` — the
-memo key for the language menu — leaving a feature that highlights correctly but never appears in
-the picker and never resolves a label. The seam exists for that one reason: the invalidation is
-the part a direct call cannot reach. `code-languages.ts` documents registration as supported and
-`code-block-highlight.ts` used to forbid it outright; the two headers disagreed about the same
-extension point, and the seam settles it. `resetGrammarMemo` stays TEST-ONLY, which is only
-coherent because production has nothing to invalidate by hand.
-
-The `editor-menus` fence locates its block by SPECIFIER and walks back to the `export {` that opens
-it, rather than matching `export { … } from './editor-menus'` non-greedily — on a barrel with thirty
-such statements that match spans from the first to the last and reads as though every name between
-were carried. It also drops comment lines before splitting on commas, for the same reason the module
-has been bitten three times already: these blocks are heavily commented, and a comment's own commas
-parse as names, which then fail the membership test and make a correct barrel look wrong.
-
-**A type on the seam is a SHAPE a host may read, so a redundant field is a breaking change.** The
-`internals` fence pins the seam's NAMES, not the shapes behind them, so a field removed from a type
-the seam carries passes every fence while a host that read it stops compiling. `HandlePosition` carried
-`horizontal: boolean` beside `side: 'row' | 'column'` — a second spelling of the same fact, written by
-`computeHandles` and read by nothing in the module. It is gone, and the field the type already had is
-the one answer. The rule is the one the module applies to code: **one answer per question**, and a
-duplicated definition is a shared definition not yet written.
 
 ## `EditorProps` and `EditorHandle`
 
@@ -417,15 +337,8 @@ conjunct, so a `copy` on a plain text selection stays live.
 Registry actions carry an explicit `danger` flag (destructive styling + divider) instead of the
 renderer guessing from id prefixes. `editorMenus` is deep-frozen.
 
-### Three more seams so a host does not re-derive an invariant
-
-- `panel-focus.ts#resolveActiveEditor` — the prop-then-getter instance accessor the two floating
-  surfaces that declare their own.
-- `state/shell.ts#PaletteConfig` — exported because `PanelSwitch` types the record it is
-  handed, and a structural copy of that shape would be a second definition of the palette config,
-  which is the thing the `palettes` map exists to stop.
-- `state/form-ids.ts#nextFormUid` — the id sequence for a surface with no component to call
-  `$props.id()` from.
+`state/shell.ts#PaletteConfig` is exported because `PanelSwitch` types the record it is handed, and a structural copy of that shape would be a second definition of the palette config, which is the
+thing the `palettes` map exists to stop.
 
 ## `actions.runContextAction`
 
@@ -464,9 +377,7 @@ to make is one no caller ever receives. `withEditor` therefore declares ONE sign
 **And the promise that survives is the BOUND form's.** `createEditorActions().withEditor` is the
 ONE-argument form, typed by the `WithEditor` alias
 (`<T>(fn: (editor: Editor) => T, options?: WithEditorOptions) => T | boolean`), and it is the form
-every component uses — so "value callbacks propagate their value" holds there. The
-exported TWO-argument form is what a host rewiring through `internals` calls, and the void overload
-is what types it: `withEditor(ed, e => e.getHTML())` types as `boolean` while the runtime returns the
+every component uses — so "value callbacks propagate their value" holds there. The exported TWO-argument form is typed by the void overload: `withEditor(ed, e => e.getHTML())` types as `boolean` while the runtime returns the
 callback's value. `actions.dom.test.ts` pins the type — `IsExactlyBoolean<typeof fromValue>` must not
 resolve to `boolean`, and `pnpm check` is the runner — so the pair cannot come back.
 
@@ -512,8 +423,7 @@ same paragraph claims.** `onOk` runs inside `finish`, and `finish` is the FULFIL
 `.then` pair — so a throw from it could not reach the rejection arm; it rejected the promise
 `settleActionResult` RETURNED, and two of the four callers float that promise. That is the exact
 unhandled-rejection shape the paragraph above records eliminating for a rejecting host action, and on
-the synchronous path the same throw escaped straight out of an `onclick`. `onOk` is also on the
-`internals` seam, so a host continuation is an expected input rather than a theoretical one. It is now
+the synchronous path the same throw escaped straight out of an `onclick`. It is now
 wrapped like the `isPromiseResult` dereference, reported through the same string, and folded to `false`
 for the same reason. The contract is now unconditional rather than "true for the paths we
 wrote". The `.then` pair carries **no** trailing `.catch`, and that is the fence: `finish` wraps

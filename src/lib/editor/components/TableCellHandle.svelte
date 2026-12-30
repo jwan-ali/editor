@@ -1,46 +1,23 @@
 <script lang="ts">
 	import { TableCellsSplit } from '@lucide/svelte';
-	import type { Editor } from '@tiptap/core';
 	import { onDestroy } from 'svelte';
-	import { editorMenus, type EditorMenusConfig } from '../editor-menus';
 	import { useLabels } from '../labels-context';
-	import { makeEditorSeam } from '../panel-focus';
-	import { fireAndForget } from '../state/defer';
-	import { createTableCellHandle } from '../state/table-cell-handle.svelte';
-	import BubbleButton from './BubbleButton.svelte';
+	import {
+		createTableCellHandle,
+		type TableCellHandleProps
+	} from '../state/table-cell-handle.svelte';
 	import TableBubble from './TableBubble.svelte';
 
 	const { names, messages } = useLabels();
-
-	let {
-		editor = null,
-		runAction,
-		menus = editorMenus,
-		getContainerEl,
-		announce
-	}: {
-		editor?: Editor | null;
-		runAction: (id: string) => void | boolean | Promise<boolean>;
-		menus?: EditorMenusConfig;
-		getContainerEl?: () => HTMLElement | null | undefined;
-		announce: (message: string) => void;
-	} = $props();
-
-	const { activeEditor, focusDocument } = makeEditorSeam(() => editor);
-
+	const props: TableCellHandleProps = $props();
 	const uid = $props.id();
 	const handle = createTableCellHandle({
-		bubbleId: `ed-cellbubble-${uid}`,
-		getMenus: () => menus,
+		getProps: () => props,
 		messages,
-		activeEditor,
-		focusDocument,
-		runAction: (id) => runAction(id),
-		getContainerEl: () => getContainerEl?.(),
-		announce: (message) => announce(message)
+		bubbleId: `ed-cellbubble-${uid}`
 	});
 	onDestroy(handle.destroy);
-	const { bubble } = handle;
+	const { bubble, focusDocument } = handle;
 </script>
 
 <svelte:document
@@ -71,22 +48,17 @@
 		onfocus={handle.onHandleFocus}
 		onfocusout={handle.onHandleFocusOut}
 	></button>
+	<!-- The registry label is state-independent ("Merge or split cells"); the handle knows which arm
+	     applies, so the button names it. -->
 	<TableBubble
 		{bubble}
 		label={names.cellActions}
+		rows={handle.actions.map((action) => ({
+			action: target.arm === 'split' ? { ...action, icon: TableCellsSplit } : action,
+			label: names.cellAction[target.arm]
+		}))}
+		act={handle.act}
 		onclose={bubble.close}
 		{focusDocument}
-	>
-		{#each handle.actions as a (a.id)}
-			<!-- The registry label is state-independent ("Merge or split cells");
-			     the handle knows which arm applies, so the button names it. -->
-			{const label = $derived(names.cellAction[target.arm])}
-			<BubbleButton
-				action={{ ...a, label, icon: target.arm === 'split' ? TableCellsSplit : a.icon }}
-				{label}
-				dataTip={label}
-				onclick={() => fireAndForget(handle.act(a.id))}
-			/>
-		{/each}
-	</TableBubble>
+	/>
 {/if}

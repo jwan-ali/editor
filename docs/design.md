@@ -71,5 +71,6 @@ Considered and left out until an app needs it:
 - **Custom actions in the table row and column popups.** `actions` covers the text, link and image
   menus.
 - **Hiding, replacing or reordering the built-in slash commands.** `slashCommands` only adds.
-- **Exporting `internals`.** Every name in it would become public API.
+- **Exporting the editor's parts** (its stores, menus and geometry), so an app could build its own
+  shell. Every name would become public API.
 - **More code block languages.**

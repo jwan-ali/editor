@@ -6,7 +6,7 @@
  * walkers in `a11y.dom.test.ts`, which fence the markup of whatever a component
  * writes and cannot tell which component decided to write it.
  *
- * The ICON chain (`icon` → `action.icon` → `fallbackIcon`) is not tested here:
+ * The ICON chain (`icon` → `action.icon`) is not tested here:
  * `TableHandles.dom.test.ts` mounts that surface with its real lucide icons and
  * queries `.ed-cmb`, so the chain runs through this component in a suite that
  * already exists. See docs/details/editor-testing.md.

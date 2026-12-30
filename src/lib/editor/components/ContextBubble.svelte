@@ -367,8 +367,7 @@
 	// flash survives scrolling but never leaks onto a new anchor.
 	//
 	// The window, the retirement and the destroy latch are `createCopyFlash`'s
-	// (`state/copy-flash.svelte.ts`, exposed to a host on the `internals` seam; this
-	// surface is its only production caller). What stays here is the PAYLOAD (the
+	// (`state/copy-flash.svelte.ts`). What stays here is the PAYLOAD (the
 	// anchor identity, which is this surface's concern) and the comparison that
 	// decides whether the live flash still belongs to what the reader is looking at.
 	//

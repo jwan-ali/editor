@@ -533,7 +533,7 @@
    wrap via `position: fixed`, so they are covered by the first arm. Only the
    two genuinely portalled families need their own — `.sc-portal`/`.sc-pop`
    (slash-command.svelte.ts) and `.code-lang-menu`, which is itself an
-   `ed-panel` node mounted on document.body (code-block-highlight.ts). Adding a
+   `ed-panel` node mounted on document.body (CodeLanguageMenu.svelte). Adding a
    surface that portals somewhere new means adding it HERE and to the token
    scope block above, which is the point of sharing the list.
 

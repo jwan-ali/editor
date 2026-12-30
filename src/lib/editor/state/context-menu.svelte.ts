@@ -41,7 +41,7 @@ import { FIND_SEED_MAX_CHARS, SEED_POSITIONS_PER_CHAR } from "../constants";
 /** The identity half of a {@link ContextMenuTarget} — the fields that decide
  * whether two targets are the SAME bubble. Exported because the selection
  * bubble's flash predicate asks the same question from the component side. */
-export type ContextMenuIdentity = Pick<ContextMenuTarget, "type" | "el">;
+type ContextMenuIdentity = Pick<ContextMenuTarget, "type" | "el">;
 
 /** One read of where the selection is, in both the shapes the two consumers
  * need: the box (visibility + the vertical flip) and the range (the target's
@@ -635,9 +635,7 @@ export function createContextMenuState(opts: {
    * In-repo the listeners are already gone and the editor already dead by the
    * time the latch closes, so nothing reaches these — that is an accident of
    * ORDER, and `docs/details/editor-audit-lessons.md` §27 is the case record for
-   * the mistake. It is reachable through the `internals` rewire seam, where a
-   * host owns the tiptap instance and calls `shell.destroy()` against a live
-   * editor. `surface.dom.test.ts` fences ACCESSORS, not methods.
+   * the mistake. `surface.dom.test.ts` fences ACCESSORS, not methods.
    */
   function refreshContextMenu() {
     if (!latch.guard()) return;
@@ -1273,9 +1271,7 @@ export function createContextMenuState(opts: {
       // The channel's own teardown drops a queued repaint and blanks the region,
       // so nothing it queued can outlive the store whose region reads it.
       live.destroy();
-      // `destroy`, not `clearTimers`: this is the tracker's teardown (the
-      // tracker is an `internals` seam, so the public entry point should
-      // be the exercised one).
+      // `destroy`, not `clearTimers`: this is the tracker's teardown.
       hover.destroy();
       // LAST, through the funnel: `setMenu(null)` is what clears
       // `contextMenu`, `activeContextEl` (a retained DOM node), the
@@ -1290,7 +1286,7 @@ export function createContextMenuState(opts: {
       // The `bind:this` nodes below are the funnel's business only in the
       // sense that it does NOT touch them, and Svelte's unmount nulls them in
       // the shipped path. They are nulled here explicitly anyway, so a
-      // rewiring host driving this store without a component cannot strand a
+      // caller driving this store without a component cannot strand a
       // detached node on a store whose handlers stay reachable. The list has
       // to be read off the `bind:` sites, not off the components — and the
       // forms' bound nodes are their stores', released by their own teardowns
@@ -1319,9 +1315,5 @@ export function createContextMenuState(opts: {
 
 /** The store — `ContextMenuState` like every other `create*(…)` return in the
  * `state/` family, and `ContextMenuTarget` above is the bubble descriptor it
- * holds. The name is `ContextMenuState` and NOT `ContextMenuStore` because the
- * data shape above already owns `State`: a collision leaks into `internals.ts`,
- * which can then re-export the return type but not the descriptor
- * `createHoverTracker` requires — and a rewiring host deep-importing this
- * module is the exact thing the seam exists to prevent. */
+ * holds. */
 export type ContextMenuState = ReturnType<typeof createContextMenuState>;

@@ -518,8 +518,7 @@ describe("panel state", () => {
     // fields by hand skips the close choreography entirely, and the shipped path
     // is safe only because `state/shell.ts` happens to call `closeMenu()`
     // before `destroy()` — an ordering enforced by prose across two files.
-    // `createPanelState` is on `internals`, so a rewiring host got no `onClose`
-    // at all: nothing threw and nothing failed.
+    // In the other order there was no `onClose` at all: nothing threw.
     it("fires the close choreography for a slot it is tearing down open", () => {
       const panel = createPanelState({ getReadonly: () => false });
       let closed: string | null = null;

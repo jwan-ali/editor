@@ -3,25 +3,16 @@
 	import type { Component, Snippet } from 'svelte';
 	import type { Editor } from '@tiptap/core';
 	import {
-		Bold,
 		ChevronDown,
-		Code,
 		Highlighter,
 		Image as ImageIcon,
 		ImageOff,
-		Italic,
 		Link,
-		List,
-		ListChecks,
-		ListOrdered,
 		LoaderCircle,
 		Minus,
 		Palette,
-		Quote,
 		Redo2,
 		Search,
-		SquareCode,
-		Strikethrough,
 		Table2,
 		RemoveFormatting,
 		Undo2
@@ -43,6 +34,7 @@
 	import PanelTrigger from './PanelTrigger.svelte';
 
 	import { composedElementFromEvent, focusedChain } from '../menu-dom';
+	import { FORMATS, type FormatId } from '../formats';
 	import { toolbarTabStop } from '../toolbar-tab-stop';
 	import { useLabels } from '../labels-context';
 	const { names, messages } = useLabels();
@@ -112,44 +104,32 @@
 	/** One row per plain toggle: the bar renders each group from its list. */
 	type Toggle = {
 		id: ToolbarActionLabelId;
-		Icon: Component;
 		shortcut: keyof typeof SHORTCUTS;
-		/** The snapshot field that says it is on. */
-		flag:
-			| 'bold'
-			| 'italic'
-			| 'strike'
-			| 'code'
-			| 'quote'
-			| 'codeBlock'
-			| 'bulletList'
-			| 'orderedList'
-			| 'taskList';
+		format: FormatId;
 		action: () => void;
 	};
 
-	const toggle = (
-		id: Toggle['id'],
-		Icon: Component,
-		shortcut: Toggle['shortcut'],
-		flag: Toggle['flag'],
-		command: Parameters<typeof cmd>[0]
-	): Toggle => ({ id, Icon, shortcut, flag, action: cmd(command) });
+	const toggle = (id: Toggle['id'], shortcut: Toggle['shortcut'], format: FormatId): Toggle => ({
+		id,
+		shortcut,
+		format,
+		action: cmd(FORMATS[format].toggle)
+	});
 
 	const MARKS = [
-		toggle('bold', Bold, 'BOLD', 'bold', (c) => c.toggleBold()),
-		toggle('italic', Italic, 'ITALIC', 'italic', (c) => c.toggleItalic()),
-		toggle('strike', Strikethrough, 'STRIKE', 'strike', (c) => c.toggleStrike()),
-		toggle('inlineCode', Code, 'CODE', 'code', (c) => c.toggleCode())
+		toggle('bold', 'BOLD', 'bold'),
+		toggle('italic', 'ITALIC', 'italic'),
+		toggle('strike', 'STRIKE', 'strike'),
+		toggle('inlineCode', 'CODE', 'code')
 	];
 	const BLOCKS = [
-		toggle('blockquote', Quote, 'QUOTE', 'quote', (c) => c.toggleBlockquote()),
-		toggle('codeBlock', SquareCode, 'CODE_BLOCK', 'codeBlock', (c) => c.toggleCodeBlock())
+		toggle('blockquote', 'QUOTE', 'blockquote'),
+		toggle('codeBlock', 'CODE_BLOCK', 'codeBlock')
 	];
 	const LISTS = [
-		toggle('bulletList', List, 'BULLET', 'bulletList', (c) => c.toggleBulletList()),
-		toggle('orderedList', ListOrdered, 'ORDERED', 'orderedList', (c) => c.toggleOrderedList()),
-		toggle('taskList', ListChecks, 'TASK', 'taskList', (c) => c.toggleTaskList())
+		toggle('bulletList', 'BULLET', 'bulletList'),
+		toggle('orderedList', 'ORDERED', 'orderedList'),
+		toggle('taskList', 'TASK', 'taskList')
 	];
 
 	const undoAction = cmd((c) => c.undo());
@@ -387,9 +367,9 @@
 {#snippet toggles(list: Toggle[])}
 	{#each list as item (item.id)}
 		{@render toolButton({
-			Icon: item.Icon,
+			Icon: FORMATS[item.format].icon,
 			label: names.toolbarActions[item.id],
-			active: toolbar.tb[item.flag],
+			active: toolbar.tb[item.format],
 			action: item.action,
 			shortcut: item.shortcut,
 			toggle: true

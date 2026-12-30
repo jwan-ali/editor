@@ -699,8 +699,8 @@ export function customColorLabel(hex: string): string {
  * The class the code-block language menu's PORTAL carries.
  *
  * **A two-file contract, so it lives in a light module.** The class is
- * written by the lazily-imported, tiptap-backed node view
- * (`code-block-highlight.ts`) and read by the eager barrel
+ * written by the lazily-imported language menu
+ * (`components/CodeLanguageMenu.svelte`) and read by the eager barrel
  * (`mount-editor.ts`, which resolves the menu from a pointer event) — and
  * neither file can import the other: the writer is in a chunk the reader's
  * module does not reach, and the reader is in the eager graph the writer's

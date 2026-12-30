@@ -64,13 +64,8 @@ shared between editors and a new array shows on the next keystroke.
 - **A row without an icon keeps the icon's place, and one without a description
   renders no description span** and no `aria-describedby`.
 
-**A host composing its own extension set replaces the whole list through
-`addOptions`' `commands`,** and the shipped catalog is only the default. Two facts
-make that extension point awkward enough to be worth stating:
+**`addOptions`' `commands` takes any list,** and the shipped catalog is only the default. So:
 
-- **`internals.ts` re-exports `slashCommands`,** so a host can also push onto
-  the exported array itself. Nothing type-checks either input: `addOptions`
-  takes any list.
 - **The catalog is an EXTENSION point, so the resolver has to be defensive.**
   `filterCommands` de-duplicates repeated OBJECTS and the Image row is matched
   by a string `id` rather than by identity or title — see the two sections
@@ -306,7 +301,9 @@ rule for the two other shapes.
 
 **A toggle is not an insert.** `ensureToggle` reads the current state first:
 if the node is already active it deletes the query and stops, so re-invoking the
-same slash item never REMOVES the block the user just inserted.
+same slash item never REMOVES the block the user just inserted. The label, the icon and the toggle
+come from `FORMATS` (`formats.ts`), which the toolbar and the text bubble read too; only this rule
+is the palette's own.
 
 **The `try`/`catch` is part of the same unit.** "the command threw because the
 doc is stale" and "the query delete failed because the doc is stale" are one

@@ -1,10 +1,18 @@
 # Editor code blocks
 
-The code-block subsystem is four files, and they are a unit: `code-block-language.ts`
-(the shared `language` render-gate), `code-block-highlight.ts` (the node view, the
-language menu, and the deferred grammar chunk), `code-block-decorations.ts` (the
-highlighting plugin) and `code-languages.ts` (the grouped language catalog). All four
-answer questions about the same `codeBlock.language` attribute.
+The code-block subsystem is seven files, and they are a unit:
+
+| File                                 | Holds                                                      |
+| ------------------------------------ | ---------------------------------------------------------- |
+| `code-block-language.ts`             | The shared `language` render-gate                          |
+| `code-block-highlight.ts`            | The extension: node view, Tab, the late-grammar probe      |
+| `code-block-view.svelte.ts`          | The node view: the DOM, and the button that opens the menu |
+| `components/CodeLanguageMenu.svelte` | The language menu                                          |
+| `code-grammars.ts`                   | `lowlight`, the deferred grammars and the menu's catalog   |
+| `code-block-decorations.ts`          | The highlighting plugin                                    |
+| `code-languages.ts`                  | The grouped language list                                  |
+
+All of them answer questions about the same `codeBlock.language` attribute.
 
 ## The language render-gate
 
@@ -12,7 +20,7 @@ answer questions about the same `codeBlock.language` attribute.
 
 | Sink                               | Reached from                     |
 | ---------------------------------- | -------------------------------- |
-| the node view's `code.className`   | `code-block-highlight.ts`        |
+| the node view's `code.className`   | `code-block-view.svelte.ts`      |
 | `renderHTML`'s `class` attribute   | client extension, `generateHTML` |
 | `renderMarkdown`'s fence delimiter | client extension (`.md` export)  |
 
@@ -48,9 +56,8 @@ that argument.
 The gate is on the RENDER side, and it is not the audit's backstop:
 `hasSafeContentAttributes` (`safe-content.ts`) is what rejects a hostile
 `language` at the two STORED-content gates, and that walk is depth-capped. The
-render gate covers the inputs the audit does not see — a paste, a drag-in, an
-`internals` host handing the editor hand-built JSON, the client mount (which runs
-no audit), or a document stored before the audit arm existed.
+render gate covers the inputs the audit does not see — a paste, a drag-in, the client
+mount (which runs no audit), or a document stored before the audit arm existed.
 
 **A rejected value renders as `''`, not as a sanitised guess.** `''` is what "no
 language" already means to all three sinks: the code block is still a code block,
@@ -95,31 +102,27 @@ Inside the block Tab indents and Shift+Tab outdents; leaving takes
 
 ## The node view
 
-`code-block-highlight.ts` owns the code block's rendering surface: the `pre >
-code` structure, the edit-mode language picker, the language menu, and the
-deferred grammar load.
+`code-block-view.svelte.ts` owns the code block's rendering surface: the `pre > code` structure and
+the edit-mode language button, which mounts `CodeLanguageMenu.svelte` while the menu is open.
 
 **What the node view owns.** The `pre > code` structure, rebuilt here because the
-view replaces upstream's DOM; the `language-*` class on the `code` element; the
-picker's trigger, its menu, and the menu's keyboard contract; the one-shot
-repaint that re-runs the highlighter against a grammar that arrived late; and
-the deferred grammar chunk itself.
+view replaces upstream's DOM; the `language-*` class on the `code` element; and the
+menu's trigger, which is built by hand because it sits in the document's DOM.
 
 **What the node view does NOT own.**
 
 - **The gate.** `codeLanguageClass` in `code-block-language.ts` builds the class,
   from the same `safeCodeLanguage` the other two sinks use. Two constructions of
   one class name is two places to change when the prefix moves.
-- **The catalog.** `code-languages.ts` holds the labels and the groups; the node
-  view reads the memoized rows.
-- **The grammar set.** `lowlight` is a module singleton; the supported way to
-  add a grammar is `registerLanguageGrammar`, and the memo key it bumps is the
-  one the language menu reads.
+- **The catalog.** `code-languages.ts` holds the labels and the groups; the menu
+  reads the rows from `languageCatalog()`.
+- **The grammar set.** `code-grammars.ts` owns `lowlight`, a module singleton, and the late
+  grammars' load and repaint.
 
 **The picker is a custom dropdown, not a native `<select>`** — native popups are
 OS-drawn and ignore page CSS, so the options could not be styled. It reuses the
 editor's floating-panel idiom (`.ed-panel` chrome, `ed-item`-style rows, group
-labels) and mounts through `menuMountTarget`: the editor's `.tiptap-wrap` when
+labels) and mounts into the editor's `.tiptap-wrap` when
 one exists, else the shadow root, else `document.body`. It is FIXED positioned,
 so an `overflow: hidden` ancestor cannot clip it either way; the wrap is
 preferred over the body because a portalled node outside the wrap's subtree would
@@ -129,8 +132,8 @@ last resort, for a host that renders no wrap — and it is also the only case
 where the portal Ctrl+F bridge in `mount-editor.ts` can fire.
 
 **The portal's two identifying strings are a TWO-FILE contract, so they live in a light
-shared module.** The class `.code-lang-menu` and the attribute `data-ed-editor-owner`
-are WRITTEN by the lazily-imported, tiptap-backed node view here and READ by the eager
+shared module.** The class `.code-lang-menu` and the attribute
+`data-ed-editor-owner` are WRITTEN by the lazily-imported menu here and READ by the eager
 barrel (`mount-editor.ts`, which resolves the menu from a pointer event and from the
 portal Ctrl+F bridge). Neither file can import the other — the writer is in a chunk the
 reader's module does not reach, and the reader is in the eager graph the writer's module
@@ -147,19 +150,14 @@ Tab stop was a control in the document, and the user was teleported backwards ou
 of wherever they were tabbing to. The panel consumers of `handleMenuKeys` already
 pass a non-refocusing close.
 
-**One layout read per reposition, and it is a rect.** `menu.offsetWidth` and
-`menu.offsetHeight` are two SEPARATE property reads, and each one flushes the
-pending layout — so the pair costs two forced layouts back to back on every
-reposition frame. `getBoundingClientRect()` gives the width and the height from
-ONE read, and `position: fixed` makes the box position-independent. Repositioning
-is rAF-coalesced, because the capture-phase scroll listener also fires for the
-editor's own content scroller.
+**The menu is measured by its layout size.** `layoutSize()` reads `offsetWidth` and
+`offsetHeight`, which its open animation's scale does not change; see
+[editor-placement.md](editor-placement.md). Repositioning is rAF-coalesced, because the
+capture-phase scroll listener also fires for the editor's own content scroller.
 
-**One `AbortController` per open cycle.** The menu's document and window
-listeners are added on open and aborted on close, so a per-open controller is
-right rather than a per-node-view one. The visual-viewport pair is captured once
-and released through the helper that owns the capture, so a browser that swaps
-the object mid-open cannot leave two live listeners per open→close cycle.
+**Its listeners live as long as the component.** The node view mounts the menu on open and
+unmounts it on close, so the document, window and visual-viewport listeners need no cycle of their
+own.
 
 **The node view is a liveness entry point of its own.** `setLanguage` reads the
 instance through `liveEditor`, and a NUMBER is not a liveness check: `getPos()` is
@@ -239,15 +237,6 @@ grouped rows and the value→label map are memoized against it together, so they
 cannot fall out of step with each other, and a late registration invalidates
 them exactly once.
 
-**A host grammar reaches the memo through `registerLanguageGrammar`, which is the
-ONE supported way to add a language.** `lowlight` is a module singleton and is
-deliberately not on any rewire surface, so a direct `lowlight.register()` would
-register the grammar and never reach the version counter: the grammar would
-highlight correctly in a document but never appear in the menu and never resolve
-a label — the worst kind of half-working, because the feature looks present. The
-function also takes the name and the grammar separately, which is the shape a
-host has them in and which makes the version bump impossible to omit.
-
 **A failed load RESOLVES, and retries on the next call.** The chunk is
 best-effort: an offline or stale chunk resolves silently rather than rejecting
 into the caller and pinning the failure, and the cached promise is dropped so
@@ -307,7 +296,5 @@ than on the menu's rows.
   and §32.
 - `mount-editor.ts` — the portal Ctrl+F bridge, which is the only way a keydown
   inside the body-portalled language menu reaches the editor.
-- `internals.ts` / `index.ts` — the rewire seam and the public catalog exports.
-  See [editor-public-surface.md](editor-public-surface.md).
 - [editor-shell.md](editor-shell.md) — the panel slot and the global listener
   bundles, none of which the language menu belongs to.

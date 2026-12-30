@@ -1,56 +1,15 @@
 /**
  */
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  blankLineComments,
   blankSourceComments,
   moduleSources as walkModule,
   relativeSpecifiers,
 } from "./testing/fence-blank";
 import * as publicSurface from "./index";
-import * as internals from "./internals";
-// The type-only re-exports, imported so this file COMPILES against them: an
-// `export type` produces no runtime key, so the key-set test below cannot see
-// one, and this import is the pin. `PinnedTypes` keeps the list honest from the
-// other end. See docs/details/editor-testing.md.
-import type {
-  BubbleTarget,
-  BandCommand,
-  BandRect,
-  CellGeometry,
-  CodeBlockNodeView,
-  CodeBlockViewProps,
-  ContextMenuIdentity,
-  ContextMenuState,
-  ContextMenuTarget,
-  EditorActions,
-  EditorShellState,
-  FindState,
-  GroupedLanguageRow,
-  HandlePosition,
-  HandleSide,
-  HoverTracker,
-  LanguageMenu,
-  LanguageMenuRow,
-  LanguageOption,
-  MenuId,
-  PaletteId,
-  PaletteConfig,
-  PanelState,
-  RunContextActionCtx,
-  SlashCommandItem,
-  SlashCommandPopupState,
-  TableGridState,
-  ToolbarState,
-  TooltipState,
-  UploadLockPhase,
-  UploadState,
-  ViewportWatch,
-  WithEditor,
-} from "./internals";
 import * as pure from "./pure";
 import { readSource } from "./testing/read-source";
 
@@ -58,9 +17,8 @@ import { readSource } from "./testing/read-source";
  * The module's PUBLISHED CONTRACT, pinned: the exact key set of all three
  * entry points, not just that they resolve.
  *
- * Both directions matter. A rename or a removal in `internals.ts` breaks every
- * rewiring host while no in-repo import fails — the barrel's only importer is
- * this file's namespace import. And a surface that quietly WIDENED is
+ * Both directions matter. A rename or a removal breaks every app while no
+ * in-repo import fails. And a surface that quietly WIDENED is
  * indistinguishable from an intentional addition, so `docs/editor.md`'s
  * "Public surface" list can silently stop matching.
  *
@@ -94,450 +52,15 @@ const PUBLIC_SURFACE = [
   "MAX_IMAGE_BYTES",
 ];
 
-/**
- * The `internals.ts` rewiring seams a host is told it can rely on: the SUBSET
- * the docs name as the reason the seam exists, each with the reason it is on
- * the list. Not an exhaustive key pin — the exhaustiveness is asserted
- * separately, by the key-set test below.
- * See docs/details/editor-public-surface.md.
- */
-const REWIRING_SEAMS = [
-  "createEditorShellState",
-  "createPanelState",
-  // The palette vocabulary travels with the factory: `PALETTE_IDS` is the
-  // source `PaletteId`/`MenuId` derive from (a fifth palette is a COMPILE
-  // error), and the two predicates answer "is this a palette" / "is it the
-  // bubble's subordinate one".
-  "PALETTE_IDS",
-  "isPaletteMenu",
-  "isCtxPaletteMenu",
-  "createFindState",
-  "createCaretTick",
-  "createContextMenuState",
-  "createTooltipState",
-  "createTableGridState",
-  "createUploadState",
-  "createHoverTracker",
-  "createToolbarState",
-  "createRafCoalescer",
-  "createTimeout",
-  // The two factories with no other route to a host: `createViewportWatch` is
-  // reactive state both floating surfaces depend on, and `createCopyFlash` is
-  // the timer behind the bubble's copy confirmation (`clear()`/`value` for a
-  // host adding a second copy affordance).
-  "createViewportWatch",
-  "createCopyFlash",
-  // The tiptap wiring and the window/document listener bundle: the two entry
-  // points a host needs when it replaces `Editor.svelte` rather than restyling
-  // it.
-  "wireEditorInstance",
-  "asTableCell",
-  "attachDocListeners",
-  // Liveness / focus vocabulary. `focusEditor` is the synchronous reclaim
-  // seam every keyboard close has to use (the deferred half self-suppresses
-  // while the closing surface is still mounted).
-  "liveEditor",
-  "isSameLiveEditor",
-  "focusPanelOnOpen",
-  "focusEditor",
-  "deferDocumentRefocus",
-  "escapeToClose",
-  // The accessor half of the same liveness seam: the rule that decides which
-  // accessor wins (`liveEditor(editor ?? getEditor())`), on no barrel. See
-  // the derived `panel-focus` check below.
-  "resolveActiveEditor",
-  // The composition of the two above — `focusEditor(resolveActiveEditor(...))`,
-  // so a host replacing either floating surface gets the same binding.
-  "makeFocusDocument",
-  // That composition TOGETHER — the pair both surfaces build in one call, so a
-  // rewiring host does not re-derive which editor a surface was given.
-  "makeEditorSeam",
-  // The "…unless something already took the surface" half, which every reclaim
-  // site would otherwise spell for itself.
-  "refocusIfSlotFree",
-  "withEditor",
-  "runContextAction",
-  "applyTextColor",
-  "applyHighlight",
-  "createEditorActions",
-  "clampLeft",
-  "clampCenter",
-  "flipAboveBelow",
-  "getViewport",
-  "REPOSITION_EPSILON_PX",
-  "wrapIndex",
-  "roveFocus",
-  "handleMenuKeys",
-  // The bubble trio.
-  "handleBubbleKeys",
-  "isRovingNavKey",
-  "isNavKey",
-  "bubbleFocusLatch",
-  // The rest of the roving surface, which the derived `roving` check above
-  // now makes exhaustive — each is called by code this seam exists to hand a
-  // host.
-  "bubbleFocusIn",
-  "bubbleFocusLatchPair",
-  "handleDismissKeys",
-  "arrowAxis",
-  "roveButtonsFromEvent",
-  "isComposing",
-  "composedActiveElement",
-  "composedElementFromEvent",
-  "elementFromPointFor",
-  "setAriaControls",
-  "resolveBubbleTarget",
-  "editorMount",
-  "mountFromElement",
-  "caretCellInfo",
-  "caretTableEl",
-  "cellAtLogicalColumn",
-  "mergeOrSplit",
-  "mergeOrSplitEnabled",
-  "cellActionTarget",
-  "isCellSelection",
-  "spanningCellTarget",
-  "headerPressedState",
-  "safeHrefOrNull",
-  "isSafeImageSource",
-  "isStorableImageSource",
-  "acquireUploadLock",
-  "releaseUploadLock",
-  "uploadLockRefusedMessage",
-  "kbShortcut",
-  "ariaShortcut",
-  // The slash-palette handler registry. `docs/editor.md` names
-  // `slash-handlers` its canonical home.
-  "setSlashImageHandler",
-  "getSlashImageHandler",
-  // The link mark, moved off the public barrel: it statically pulls
-  // `@tiptap/extension-link` → `@tiptap/core`, and a host that only wanted a
-  // URL helper or a message constant should not pay for that.
-  "SafeLink",
-];
-
-/**
- * The rest of the rewiring surface, and why this file has two lists.
- *
- * `REWIRING_SEAMS` is the hand-curated one: each name carries a comment
- * saying why a host needs it. Exhaustiveness is asserted separately, by the
- * key-set test below, and these two lists are what satisfy it: one for the
- * VALUE re-exports, one for the TYPE-only ones. A name added to `internals.ts`
- * has to be added to one of them — the moment someone decides whether it
- * belongs on a host-facing surface at all. A name REMOVED has to be deleted
- * from the list too, so the removal fails a test instead of passing silently.
- *
- * **These lists pin; they do not DERIVE, so they cannot see an omission** —
- * which is why five of the modules re-exported below are additionally fenced
- * by deriving their expected set from the module itself (`menu-dom`,
- * `panel-focus`, `editor-menus`, `table-handles`, `roving`). Their entries here
- * are the pin that catches a REMOVAL.
- * See docs/details/editor-public-surface.md.
- */
-const ALSO_PINNED = [
-  // Table-handle and slash-palette mechanics, for a host building its own surface
-  // against the same registry and suggestion graph.
-  "computeHandles",
-  "pointerToCell",
-  "targetBandRect",
-  // The MOVE half: an absolute band reorder and the drop hit test, so a host
-  // rendering its own drag grips does not have to re-derive either.
-  "moveBandTo",
-  "dropTargetIndex",
-  "tableHandleCommands",
-  "tableBubbleFlipsBelow",
-  // The band vocabulary that says WHICH of those commands live on the row band,
-  // the column band, or neither — the record that maps a command id to a band.
-  "TABLE_BAND",
-  "bandSideOf",
-  // The command half of the same vocabulary: the one narrowing lookup over
-  // `TABLE_BAND`, so a host dispatching a band id does not re-derive the cast.
-  "bandCommandOf",
-  // How many bands a side has, colspan-aware: the answer the keyboard move's
-  // edge needs before `moveBandTo` clamps an out-of-range target.
-  "bandCount",
-  "DEFAULT_MESSAGES",
-  "headerAxisFor",
-  "buildLanguageMenu",
-  "createCodeBlockNodeView",
-  "ensureExtraGrammars",
-  "refreshCodeBlockDecorations",
-  "registerLanguageGrammar",
-  "slashCommands",
-  "filterCommands",
-  "setSelectedIndex",
-  // `editor-menus.ts`'s predicate vocabulary, which reached NO rewire surface
-  // while this barrel re-exported every module that CONSUMES it. Only the
-  // names the PUBLIC barrel does not already carry are re-exported here.
-  "actionAllowedInReadonly",
-  "bandActionDeclinedMessage",
-  "contextActionFailedMessage",
-  "lookupContextAction",
-  "lookupOrWarn",
-  "menusEnableTableHandles",
-  "missingContextTypeWarning",
-  // The MEMOIZED resolver, over the public `resolveMenuActions`: a rewiring
-  // host's own bubble derives inside a `$derived` whose invalidation edge is a
-  // whole `ContextMenuTarget` object.
-  "resolveMenuActionsMemo",
-  // The memo's SELECTION-scoped sibling: the filter and its identity cache in one
-  // place, shared with the bubble so the two cannot diverge.
-  "resolveSelectionTableActions",
-  // The code-block half of that rule: a host rebuilding the selection bubble
-  // would otherwise re-spell "only the copy actions apply inside a code block".
-  "resolveCodeBlockSelectionActions",
-  // The resolver the memo wraps, and what puts a host's `actions` on a menus config.
-  "resolveMenuActions",
-  "withHostActions",
-  // One rect comparison for the four surfaces that ask it — a host re-anchoring
-  // its own overlay needs the same tolerance, not a fifth hand-written walk.
-  "sameRectWithin",
-  "sectionOpensOnHandle",
-  "sectionOpensOnHover",
-  "sectionActionIds",
-  // With `sectionActionIds`, because it is what `sectionActionIds` calls: a
-  // repeated id is an `each_key_duplicate` throw in any keyed list it renders.
-  "uniqueActionIds",
-  "sectionOpensOnPress",
-  "unknownContextActionWarning",
-  // The THIRD config warning, and the one no resolver can produce: a section
-  // whose `event` its own target type never asks for is never resolved, so
-  // nothing else in the module ever notices it. The call site is the wiring
-  // (`wireEditorInstance`), which is why a rewiring host needs the predicate
-  // rather than the call.
-  "warnUnreachableMenus",
-  // The config's ONE numeric field and its normalizer. A host that owns the
-  // hover wiring hands `showDelay` to its own timer, where a non-finite value
-  // is `setTimeout(…, 0)` — the bubble opens on contact. The default travels
-  // beside it so that host's fallback cannot become a second opinion.
-  "hoverShowDelayMs",
-  "DEFAULT_SHOW_DELAY_MS",
-  "SELECTION_TABLE_ACTION_IDS",
-  // Menu DOM helpers, and the count is asserted rather than the word "ALL" being
-  // trusted: a fence pins what IS there and cannot see what is missing.
-  "selectElement",
-  "selectImageElement",
-  "deleteImageAtElement",
-  "isDetached",
-  "canHitTestFromPoint",
-  "eventInsideContainer",
-  "scrollMovesContainer",
-  "isContainingShadowHost",
-  "listenOnVisualViewport",
-  "clickTransientAnchor",
-  "observeSize",
-  // Pairs with 'cellAtLogicalColumn': the batched form of the per-row `occupied`
-  // set it otherwise rebuilds from scratch, and the difference between
-  // O(rows x cells) and O(rows^2 x cells) for a host re-deriving geometry.
-  "occupiedColumnsByRow",
-  // The by-side handle lookup and the band-rect value compare. `computeHandles`
-  // returns a pair whose ORDER is not in the type, so a host drawing its own
-  // band needs the by-side question; the preview writer needs the compare.
-  "handleFor",
-  "sameBandRect",
-  "lastResortMount",
-  "closestEditorWrap",
-  "syncPortalTheme",
-  "anchorVisibleInContainer",
-  "attachBelowOrFlipAbove",
-  "bubbleFlipFor",
-  "emptyDoc",
-  // Roving/keyboard vocabulary beyond `handleMenuKeys` and the `liveEditor` family
-  // (both pinned above) — the selectors the roving functions match on, so a
-  // host's markup roves the same way.
-  "focusEdge",
-  // The focus-chain seam, so a rewiring host's own commands spell the focus
-  // policy the way the module's call sites now do. `focusedChainIfFocused`
-  // answers "should this async command take focus at all".
-  "focusedChain",
-  "focusedChainIfFocused",
-  "handleEscape",
-  "isTypingTarget",
-  "ROVE_BUTTON_SELECTOR",
-  "BUBBLE_ROVE_SELECTOR",
-  "BUBBLE_CARD_ROVE_SELECTOR",
-  "TEXT_FIELD_SELECTOR",
-  "CONTENTEDITABLE_SELECTOR",
-  // Placement arithmetic plus the thresholds it compares against, so a host
-  // positioning its own surface matches the module's own geometry.
-  "VIEWPORT_MARGIN_PX",
-  "PANEL_GAP_PX",
-  "BUBBLE_GAP_PX",
-  "TABLE_BUBBLE_HEIGHT_PX",
-  "TABLE_BUBBLE_OFFSET_PX",
-  "CONTEXT_MENU_FLIP_PX",
-  "TOOLTIP_FLIP_PX",
-  "TOOLTIP_GAP_PX",
-  "TOOLTIP_MAX_WIDTH_PX",
-  "READONLY_FIND_GAP_PX",
-  "CODE_LANG_MENU_GAP_PX",
-  "PANEL_UNANCHORED_TOP_OFFSET_PX",
-  "PANEL_UNANCHORED_BREAKPOINT_PX",
-  "PANEL_UNANCHORED_MARGIN_WIDE_PX",
-  "PANEL_UNANCHORED_MARGIN_NARROW_PX",
-  "SLASH_POPUP_Z_INDEX",
-  "MOUNT_WAIT_FRAMES",
-  // The wall-clock bound on one mount-wait iteration, beside the frame
-  // budget it modifies: a host running the spin itself needs both.
-  "MOUNT_WAIT_SLICE_MS",
-  // Press-to-drag tolerance, so a host's own grips use the module's number.
-  "DRAG_THRESHOLD_PX",
-  "TOOLTIP_EST_BASE_PX",
-  "TOOLTIP_EST_PER_CHAR_PX",
-  "TOOLTIP_EST_KBD_BASE_PX",
-  "TOOLTIP_EST_KBD_PER_CHAR_PX",
-  // Timing and limit constants, so a host reimplementing a surface inherits the
-  // module's timings rather than inventing near-misses.
-  "HOVER_CLOSE_GRACE_MS",
-  "TOOLTIP_DELAY_MS",
-  "TOUCH_FOCUS_QUIET_MS",
-  "COPY_FLASH_MS",
-  "DELETE_TABLE_BAND_ID",
-  "FIND_DEBOUNCE_MS",
-  "FIND_SEED_MAX_CHARS",
-  "FALLBACK_CANCEL_MS",
-  "FOCUS_GRACE_MS",
-  "PICKER_CEILING_MS",
-  "UPLOAD_FETCH_TIMEOUT_MS",
-  "MAX_ALT_LENGTH",
-  "MAX_CONTENT_WALK_DEPTH",
-  "TABLE_GRID_SIZE",
-  "TABLE_GRID_CELLS",
-  // Upload-lock, content-audit and URL helpers. The lock is pinned as a group
-  // deliberately: a host reaching for one of these is reimplementing the
-  // single-flight guard, and half a lease is worse than none.
-  "setUploadLockPhase",
-  "isUploadInFlight",
-  "getUploadLockPhase",
-  "abortUploadLock",
-  "isImageUploadingRow",
-  "sanitizeImageAlt",
-  "markdownDestination",
-  "markdownTitle",
-  "markdownAlt",
-  "hasSafeContentAttributes",
-  "SAFE_CODE_LANGUAGE_RE",
-  "isSafeHref",
-  "normalizeUrl",
-  "openInNewTab",
-  "markPlatformKnown",
-  "isPromiseResult",
-  "sameContextTarget",
-  "resetGrammarMemo",
-  "SlashCommand",
-];
-/**
- * The type-only half. A `export type { … } from` produces NO runtime key, so
- * the key-set test above cannot see these — `Object.keys` on the namespace
- * omits every one of them, and a rename would slip through a suite that is
- * otherwise exhaustive.
- *
- * So they are pinned at COMPILE time instead: this tuple names each one, and
- * `expectTypeOf` below uses it, which means `pnpm check` fails if the barrel
- * drops or renames any of them.
- */
-
-/**
- * The menu-DOM surface a rewiring host gets, cross-checked against what
- * `menu-dom.ts` actually exports.
- *
- * The pin list above can only fail when a name is REMOVED from it, so the
- * expected set is derived from the module and diffed: an export that never
- * reaches the barrel is the thing that fails.
- *
- * `DELIBERATELY_PRIVATE` is the exemption list, and it is checked to be exactly
- * what it claims. See docs/details/editor-testing.md.
- */
-describe("the internals barrel carries the whole menu-DOM surface", () => {
-  // `captureVisualViewport` exists only so `listenOnVisualViewport` can call
-  // it — a two-name seam split for one internal call.
-  //
-  // `asElement` / `asNode` are private for a stronger reason: they answer a
-  // question about THIS module's own DOM reads, and a rewiring host has its
-  // own elements in its own realm, where `instanceof` already works.
-  //
-  // `pressIsForEditor` / `enclosingModal` are how the editor's OWN listeners decide whose
-  // key press it is; no host has asked for them, and publishing is hard to take back.
-  const DELIBERATELY_PRIVATE = [
-    "captureVisualViewport",
-    "asElement",
-    "asNode",
-    "pressIsForEditor",
-    "enclosingModal",
-  ];
-
-  it("re-exports every menu-dom export except the documented ones", () => {
-    const source = readSource(join(__dirname, "menu-dom.ts"));
-    const exported = [
-      ...source.matchAll(/^export (?:const|function|async function|type) (\w+)/gm),
-    ].map((m) => m[1]);
-    // `type` exports are erased at runtime, so they are checked by
-    // `PinnedTypes` instead; only the value surface is diffed here.
-    const values = exported.filter(
-      (name) => !new RegExp(`^export type ${name}\\b`, "m").test(source),
-    );
-    expect(values.length).toBeGreaterThan(10);
-    // Comments are blanked BEFORE the block is located and split, for the same
-    // reason the sibling derivations below do it: these blocks carry an
-    // explanatory comment per entry, so a `{@link …}` brace or a comment's own
-    // comma would otherwise be read as a name.
-    const barrel = blankSourceComments(readSource(join(__dirname, "internals.ts")));
-    // The block is located by its SPECIFIER and read only UP TO it. The earlier
-    // version sliced from the block's opening `export {` to the END of the
-    // barrel, so a name carried by any LATER re-export statement satisfied it —
-    // a reader wider than the construct it claims to read, which reports
-    // coverage it never checked. Every sibling derivation in this file bounds
-    // its block the same way.
-    const SPECIFIER = "} from './menu-dom';";
-    const specifierAt = barrel.indexOf(SPECIFIER);
-    expect(specifierAt, "the menu-dom block exists").toBeGreaterThan(-1);
-    const carried = barrel
-      .slice(barrel.lastIndexOf("export {", specifierAt), specifierAt)
-      .replace("export {", "")
-      .split(",")
-      .map((n) => n.trim())
-      .filter(Boolean);
-    const missing = values.filter(
-      (name) => !DELIBERATELY_PRIVATE.includes(name!) && !carried.includes(name!),
-    );
-    expect(missing).toEqual([]);
-    // …and the block carries nothing extra, so a rename on one side cannot
-    // leave a stale name behind that merely looks like coverage.
-    expect(carried.filter((name) => !values.includes(name))).toEqual([]);
-    // Non-vacuity: the reader found the block it names, and the documented
-    // omissions really are omitted — a reader that read an EMPTY block would
-    // satisfy the diff above for the wrong reason and report every private
-    // name as a gap instead.
-    expect(carried.length, "the reader read the block").toBeGreaterThan(10);
-    expect(carried, "the documented omissions are omitted").not.toContain("asElement");
-  });
-
-  it("keeps the mutable registry off both barrels", () => {
+describe("the module's source", () => {
+  it("keeps the mutable registry off the barrel", () => {
     // `contextMenuRegistry` is the one mutable map in the module, and its own
     // policy comment says only its ENTRIES are sealed. It stays exported for this
     // repo's tests, which need somewhere to observe registration order and the
     // freeze — so the check that matters is that no host can reach it, which
-    // means it must not be re-exported from either barrel. A host that did reach
+    // means it must not be re-exported. A host that did reach
     // it could assign over a sealed map and change every later instance.
-    for (const barrel of ["index.ts", "internals.ts"]) {
-      expect(readSource(join(__dirname, barrel))).not.toContain("contextMenuRegistry");
-    }
-  });
-
-  it("names every deliberate omission, and says which", () => {
-    // The exemption list is the one place a further gap could be introduced
-    // silently, so its contents are asserted rather than trusted.
-    expect(DELIBERATELY_PRIVATE).toEqual([
-      "captureVisualViewport",
-      "asElement",
-      "asNode",
-      "pressIsForEditor",
-      "enclosingModal",
-    ]);
-    const source = readSource(join(__dirname, "menu-dom.ts"));
-    for (const name of DELIBERATELY_PRIVATE) {
-      expect(source).toContain(`function ${name}(`);
-    }
+    expect(readSource(join(__dirname, "index.ts"))).not.toContain("contextMenuRegistry");
   });
 
   /**
@@ -550,7 +73,7 @@ describe("the internals barrel carries the whole menu-DOM surface", () => {
    * SILENT rather than a throw, which is what makes it worth a fence.
    *
    * THE MUTATION: reintroducing `event.target instanceof Node` in
-   * `code-block-highlight.ts` fails this. Comments are stripped, so the two
+   * `code-block-view.svelte.ts` fails this. Comments are stripped, so the two
    * sites that NAME `instanceof` in prose do not trip it.
    * See docs/details/editor-focus.md.
    */
@@ -671,261 +194,7 @@ describe("the internals barrel carries the whole menu-DOM surface", () => {
       relative(MODULE_ROOT, THIS_FILE),
     );
   });
-
-  /**
-   * The same derivation for `panel-focus.ts`, which the check above did not
-   * cover.
-   *
-   * "ALL of them" over a hand-written list cannot see an omission, and
-   * `panel-focus.ts` had the same gap for the same reason: the barrel block
-   * and its comment were written when the set had six members, a seventh
-   * arrived, and neither was updated.
-   *
-   * It is a second copy of the IDEA, not of the list: the expected set comes
-   * from `panel-focus.ts` on every run, so a future export that forgets the
-   * barrel fails the moment it is written.
-   */
-  it("re-exports every panel-focus export", () => {
-    const source = readSource(join(__dirname, "panel-focus.ts"));
-    const values = [...source.matchAll(/^export (?:const|function|async function) (\w+)/gm)].map(
-      (m) => m[1],
-    );
-    expect(values.length).toBeGreaterThan(5);
-    const barrel = readSource(join(__dirname, "internals.ts"));
-    // The block is the `export { … } from './panel-focus'` statement, found by
-    // its specifier rather than by a line range, so reformatting cannot make
-    // it read the wrong statement.
-    const block = /export\s*\{([^}]*)\}\s*from\s*'\.\/panel-focus'/.exec(barrel);
-    expect(block).not.toBeNull();
-    const carried = (block?.[1] ?? "")
-      .split(",")
-      .map((n) => n.trim())
-      .filter(Boolean);
-    expect(values.filter((name) => !carried.includes(name!))).toEqual([]);
-    // …and the block carries nothing extra, so a rename on one side cannot
-    // leave a stale name behind that merely looks like coverage.
-    expect(carried.filter((name) => !values.includes(name))).toEqual([]);
-  });
-
-  /**
-   * The fourth derivation, for `editor-menus.ts` — and the one that mattered
-   * most, because its absence is invisible from every other module.
-   *
-   * THIRTEEN of the module's twenty-four value exports reached NO rewire
-   * surface at all, while this barrel re-exported every module that CONSUMES
-   * them — including `wireEditorInstance`, re-exported precisely so a host can
-   * replace `Editor.svelte` wholesale, whose contract takes the press gate
-   * (`sectionOpensOnPress(menus[target.type])`) as an input. Such a host had
-   * to deep-import `../editor-menus`: the path this file's own header calls
-   * out to retire.
-   *
-   * The omission list is DERIVED rather than listed: a name is off the seam for
-   * exactly TWO reasons, and a third reason arriving is the thing to catch. The
-   * complement has to be exactly their union.
-   * See docs/details/editor-testing.md.
-   */
-  it("re-exports the editor-menus predicates, minus the deliberate omissions", () => {
-    const LEDGER_SEAMS = ["warnOnce", "resetWarnOnceLedger", "contextMenuRegistry"];
-    const source = readSource(join(__dirname, "editor-menus.ts"));
-    const values = [
-      ...source.matchAll(/^export (?:const|function|async function|type) (\w+)/gm),
-    ].map((m) => m[1]);
-    const valueOnly = values.filter(
-      (name) => !new RegExp(`^export type ${name}\\b`, "m").test(source),
-    );
-    expect(valueOnly.length).toBeGreaterThan(20);
-    const barrel = readSource(join(__dirname, "internals.ts"));
-    // The block is located by its SPECIFIER and then walked back to the `export
-    // {` that opens it — not by a single non-greedy `export { … } from` match,
-    // which on a barrel with thirty such statements spans from the FIRST one to
-    // the last and reads as though every name between them were carried.
-    const SPECIFIER = "} from './editor-menus';";
-    const specifierAt = barrel.indexOf(SPECIFIER);
-    expect(specifierAt, "the editor-menus block exists").toBeGreaterThan(-1);
-    // Comment lines are dropped before the comma split: these blocks are
-    // heavily commented, and a comment's own commas would otherwise parse as
-    // names — which then fail the `valueOnly` membership test and make a
-    // correct barrel look like it carries entries that do not exist.
-    const namesIn = (text: string): string[] =>
-      text
-        .split("\n")
-        .filter((line) => !line.trim().startsWith("//"))
-        .join("\n")
-        .replace("export {", "")
-        .split(",")
-        .map((n) => n.trim())
-        .filter(Boolean);
-    const carried = namesIn(barrel.slice(barrel.lastIndexOf("export {", specifierAt), specifierAt));
-    // …and the block carries nothing extra, so a rename on one side cannot leave
-    // a stale name behind that merely looks like coverage.
-    expect(carried.filter((name) => !valueOnly.includes(name))).toEqual([]);
-    const publicNames = (() => {
-      // Specifier-anchored for the same reason as above — `index.ts` has the
-      // same many-statement shape, and a non-greedy match from the first
-      // `export {` to this specifier would read as though every name in
-      // between were carried.
-      const pub = readSource(join(__dirname, "index.ts"));
-      const at = pub.indexOf(SPECIFIER);
-      expect(at, "index.ts re-exports editor-menus").toBeGreaterThan(-1);
-      return namesIn(pub.slice(pub.lastIndexOf("export {", at), at));
-    })();
-    expect(valueOnly.filter((name) => !carried.includes(name!)).sort()).toEqual(
-      // Intersected with `valueOnly` because the public block also carries the
-      // TYPE re-exports on a neighbouring statement, and a name outside this
-      // module's value surface cannot be an omission from it.
-      [...new Set([...LEDGER_SEAMS, ...publicNames.filter((n) => valueOnly.includes(n))])].sort(),
-    );
-    // The three ledger names are named here so a reader does not have to open
-    // `internals.ts` to learn what was withheld and why.
-    for (const name of LEDGER_SEAMS) expect(valueOnly).toContain(name);
-  });
-
-  /**
-   * The third derivation, for `table-handles.ts` and `table-commands.ts`, and the module's largest
-   * remaining hole.
-   *
-   * The barrel shipped `tableHandleCommands`, `computeHandles`, `pointerToCell`
-   * and `targetBandRect` while leaving out the entire BAND half — `TABLE_BAND`,
-   * `bandSideOf`, `headerAxisFor` — which is the record that maps a command id
-   * to the row band, the column band, or neither. Both of the module's own
-   * floating surfaces import it across a file boundary, so every existing check
-   * passed: the consumers were inside the tree, and neither `menu-dom.ts` nor
-   * `panel-focus.ts` — the two modules whose exhaustiveness is checked —
-   * mentions `table-handles.ts` at all.
-   *
-   * That is the shape this file exists to prevent, one level up from a
-   * hand-written pin list: the omission was a whole HALF of a module the pin
-   * list had entries for. A list that names some things cannot see an
-   * unmentioned category, so the expected set has to come from the module on
-   * every run.
-   */
-  it.each(["table-handles", "table-commands"])("re-exports every %s export", (module) => {
-    const source = readSource(join(__dirname, `${module}.ts`));
-    const values = [
-      ...source.matchAll(/^export (?:const|function|async function|class) (\w+)/gm),
-    ].map((m) => m[1]);
-    // A floor, not the count: a reader that quietly stopped matching fails here.
-    expect(values.length).toBeGreaterThan(10);
-    const barrel = readSource(join(__dirname, "internals.ts"));
-    const block = new RegExp(`export\\s*\\{([^}]*)\\}\\s*from\\s*'\\./${module}'`).exec(barrel);
-    expect(block).not.toBeNull();
-    // STRIP COMMENTS BEFORE SPLITTING, or the list is read off prose rather than
-    // off names. This block carries an explanatory comment per group, and those
-    // contain commas and identifier-shaped words — so a naive `split(',')`
-    // produced fragments that swallowed real names. It is the same defect one
-    // level down: a fence that reads an APPROXIMATION of the construct reports
-    // a false gap, and the natural response to a false gap is to trust the next
-    // one.
-    //
-    // `blankLineComments` is the module's own reader for exactly this, and it
-    // preserves newlines, so a name that shared a line with a comment would still
-    // be found by the per-line filter below.
-    const carried = blankLineComments(block?.[1] ?? "")
-      .split("\n")
-      .flatMap((line) => line.split(","))
-      .map((n) => n.trim())
-      .filter(Boolean);
-    // The two lists are compared LIKE WITH LIKE. `values` is the module's VALUE
-    // surface (`export type` is erased, so those names are not in it), while the
-    // barrel block also carries `type X` spellings for the erased ones. So the
-    // block is partitioned: a bare name must be a real value export, and a
-    // `type` name is asserted by `PinnedTypes` instead. Diffing the union
-    // against the values alone would report every type as "carried but not
-    // exported" — a false gap produced by comparing two different
-    // vocabularies, which is exactly what a reader should not do.
-    const typeSpelled = new Set(
-      carried.filter((n) => /^type\s+/.test(n)).map((n) => n.replace(/^type\s+/, "")),
-    );
-    const carriedValues = carried.filter((n) => !/^type\s+/.test(n));
-    expect(values.filter((name) => !carriedValues.includes(name!))).toEqual([]);
-    expect(carriedValues.filter((name) => !values.includes(name))).toEqual([]);
-    // The erased half is not unchecked for being invisible here: every name the
-    // block spells as `type` must be a real type export of the module, which is
-    // what stops a typo'd `type Bandcommand` from looking like coverage.
-    const moduleTypes = [
-      ...readSource(join(__dirname, `${module}.ts`)).matchAll(/^export type (\w+)/gm),
-    ].map((m) => m[1]);
-    expect([...typeSpelled].filter((name) => !moduleTypes.includes(name))).toEqual([]);
-  });
-
-  /**
-   * The fifth derivation, for `roving.ts` — the module the four above could not
-   * see at all, and the one whose barrel block was the most confidently wrong.
-   *
-   * `internals.ts` carried a hand-picked subset whose comment claimed it had
-   * added the missing BUBBLE symbols, and six more were still missing — each
-   * called by a component the seam exists to let a host replace. A comment
-   * claiming a subset is complete, plus a pin list that only fails on removal,
-   * is the shape this file keeps documenting and then repeating — so the
-   * expected set is read from `roving.ts` on every run instead.
-   *
-   * `MenuKeysOptions` is the one type in the module and is deliberately NOT
-   * exported (its docstring says why), so the value surface is the whole
-   * surface; the floor below is what keeps a reader that quietly stopped
-   * matching `export function` from reporting a vacuous empty diff.
-   */
-  it("re-exports every roving export", () => {
-    const source = readSource(join(__dirname, "roving.ts"));
-    const values = [...source.matchAll(/^export (?:const|function|async function) (\w+)/gm)].map(
-      (m) => m[1],
-    );
-    expect(values.length).toBeGreaterThan(15);
-    // The barrel is read with its COMMENTS blanked, not just the captured block:
-    // these blocks carry an explanatory comment per entry, so `[^}]*` stops at
-    // the first `}` — and a `{@link …}` inside a comment is a brace. Blanking
-    // first also means the name split below cannot read an identifier-shaped
-    // word out of prose, which is the defect the table-handles check above
-    // documents at length.
-    const barrel = blankSourceComments(readSource(join(__dirname, "internals.ts")));
-    const block = /export\s*\{([^}]*)\}\s*from\s*'\.\/roving'/.exec(barrel);
-    expect(block, "the roving block exists").not.toBeNull();
-    const carried = (block?.[1] ?? "")
-      .split("\n")
-      .flatMap((line) => line.split(","))
-      .map((n) => n.trim())
-      .filter(Boolean);
-    expect(values.filter((name) => !carried.includes(name!))).toEqual([]);
-    // …and the block carries nothing extra, so a rename on one side cannot
-    // leave a stale name behind that merely looks like coverage.
-    expect(carried.filter((name) => !values.includes(name))).toEqual([]);
-  });
 });
-
-type PinnedTypes = [
-  BubbleTarget,
-  BandCommand,
-  BandRect,
-  CellGeometry,
-  CodeBlockNodeView,
-  CodeBlockViewProps,
-  ContextMenuIdentity,
-  ContextMenuState,
-  ContextMenuTarget,
-  EditorActions,
-  EditorShellState,
-  FindState,
-  GroupedLanguageRow,
-  HandlePosition,
-  HandleSide,
-  HoverTracker,
-  LanguageMenu,
-  LanguageMenuRow,
-  LanguageOption,
-  MenuId,
-  PaletteId,
-  PaletteConfig,
-  PanelState,
-  RunContextActionCtx,
-  SlashCommandItem,
-  SlashCommandPopupState,
-  TableGridState,
-  ToolbarState,
-  TooltipState,
-  UploadLockPhase,
-  UploadState,
-  ViewportWatch,
-  WithEditor,
-];
 
 describe("editor public surface", () => {
   it("exports exactly the documented set — no additions, no removals", () => {
@@ -951,99 +220,11 @@ describe("editor public surface", () => {
       expect(name, name).not.toMatch(/docx|toJson|pageContentTo|wordConvert/i);
     }
   });
-});
 
-describe("internals rewiring seam", () => {
-  it("resolves every documented rewire seam", () => {
-    for (const name of REWIRING_SEAMS) {
-      expect(internals, name).toHaveProperty(name);
-    }
-  });
-
-  it("pins the WHOLE value surface — every re-export is a deliberate, guarded name", () => {
-    // The key-set assertion `PUBLIC_SURFACE` gets above, applied here.
-    //
-    // This barrel is the module's largest surface and its only in-repo
-    // importer is THIS test file, which uses a namespace — so nothing in the
-    // repo can regress it: not a type check, not a bundler-graph property,
-    // and not `REWIRING_SEAMS`, which is not an exhaustive key pin.
-    //
-    // Why the pin matters even though nothing in-repo uses the seam: the
-    // barrel exists so a HOST can rewire the editor, and the pin is the only
-    // record of what that surface currently is.
-    //
-    // The two lists together are the contract, so a removal is caught in
-    // either direction: a pinned name that is gone fails the loop above, and
-    // a name re-exported but unpinned fails here. Type-only re-exports have
-    // no runtime key and are pinned by `PinnedTypes` below instead.
-    expect(Object.keys(internals).sort()).toEqual(
-      [...new Set([...REWIRING_SEAMS, ...ALSO_PINNED])].sort(),
-    );
-  });
-
-  it("pins the type-only surface, which has no runtime key to compare", () => {
-    // `Object.keys` on the namespace omits every `export type`, so the
-    // key-set above is blind to a third of the barrel. This is the other
-    // tool: the tuple names each one and this uses it, so `pnpm check` fails
-    // if the barrel drops or renames any of them. The length assertion is
-    // the runtime half — it catches a name being deleted from the tuple
-    // itself, which is the only edit that would otherwise make this vacuous.
-    expectTypeOf<PinnedTypes["length"]>().toEqualTypeOf<33>();
-  });
-
-  it("keeps every seam defined (a rename cannot leave a hole behind)", () => {
-    const surface = internals as unknown as Record<string, unknown>;
-    for (const name of [...REWIRING_SEAMS, ...ALSO_PINNED]) {
-      expect(surface[name], name).toBeDefined();
-    }
-  });
-
-  it("does not expose the test-only platform reset", () => {
-    // `resetPlatformMemo` drops the memoized platform so a TEST can re-sniff
-    // after mocking `navigator`. On the rewiring surface it is a footgun: a
-    // host calling it flips every toolbar on the page back to neutral
-    // `Ctrl`/`Control` labels with no way back, and there is no production
-    // reason to want that.
-    expect(internals).not.toHaveProperty("resetPlatformMemo");
-  });
-
-  it("does not expose the test-only warn-once reset", () => {
-    // Same trade, second instance. `resetWarnOnceLedger` clears the DEV warning
-    // ledger, which is exactly what a TEST needs between cases and exactly what a
-    // host has no reason to want: clearing it re-arms every suppressed warning, so
-    // a host that found the loop and called this on purpose would put the console
-    // flood back. The ledger itself (`warnOnce`) IS a seam and is pinned below —
-    // the reset is not, and the two are exported from the same module, so this has
-    // to be a name-level assertion rather than a comment.
-    expect(internals).not.toHaveProperty("resetWarnOnceLedger");
-    expect(internals).not.toHaveProperty("warnedOnce");
-  });
-
-  it("exposes the grammar-memo reset on the seam but not the barrel", () => {
-    // Its sibling, with the same trade: the grammar memo is a module
-    // singleton, so a test suite needs a way to reset it — and a host has no
-    // production reason to un-register the module's grammars and re-issue
-    // three dynamic imports on the next code block.
-    expect(internals).toHaveProperty("resetGrammarMemo");
-    expect(publicSurface).not.toHaveProperty("resetGrammarMemo");
-  });
-
-  it("keeps the tiptap-backed link mark OFF the public barrel", () => {
-    // The inverse of the rewiring-seam pin, and the load-bearing one: the
-    // public barrel is imported by every host, so a value export that
-    // reaches `@tiptap/*` puts the package in the eager chunk for all of
-    // them. A host composing its own extension set gets `SafeLink` from
-    // `internals` (asserted above).
+  it("keeps the tiptap-backed link mark off the barrel", () => {
+    // Every app imports the barrel, and a value export that reaches `@tiptap/*` puts the
+    // package in the eager chunk for all of them.
     expect(publicSurface).not.toHaveProperty("SafeLink");
-    expect(internals).toHaveProperty("SafeLink");
-  });
-
-  it("does not re-export the runtime language catalog (barrel owns it)", () => {
-    // The comment above the block says the runtime catalog stays in
-    // `index.ts` and only the TYPES come through here. Pin that, so a host
-    // following the docs gets a clear answer either way.
-    expect(internals).not.toHaveProperty("buildLanguageOptions");
-    expect(internals).not.toHaveProperty("GROUP_ORDER");
   });
 });
 
@@ -1094,11 +275,10 @@ describe("pure entry point", () => {
  * property, and a graph-level test would need the built output.
  *
  * The FOUR files that MUST keep a static value import are named below, with
- * the documented reason each is allowed it — and whether it reaches the EAGER
- * host barrel (`index.ts`) or only the rewiring seam (`internals.ts`):
+ * the documented reason each is allowed it:
  *
- *   - `safe-link.ts` — a tiptap Mark, reachable only through the rewiring
- *     seam, which documents that seam's eager cost.
+ *   - `safe-link.ts` — a tiptap Mark, reached only through
+ *     `extensions.ts`'s dynamic import.
  *   - `slash-command.svelte.ts` — a tiptap Extension BY DEFINITION, reached
  *     only through `extensions.ts`'s dynamic import.
  *   - `code-block-highlight.ts` — a configured Extension value, reached only
@@ -1147,9 +327,8 @@ describe("eager tiptap graph", () => {
     // question the bundle actually asks.
     //
     // **NO allow-list here, and that is the difference between the two
-    // fences.** The allow-list above is about the CLIENT TREE: a file on the
-    // `internals` rewiring seam may import a tiptap value, because that seam
-    // documents its eager cost. The eager BARREL is what every host page
+    // fences.** The allow-list above is about the CLIENT TREE: a file behind a
+    // dynamic import may import a tiptap value. The eager BARREL is what every host page
     // loads, and for it the rule is absolute: not one file in its static
     // closure may bind a `@tiptap/*` value. So the four files the allow-list
     // above names must all be UNREACHABLE from the barrel, and the
@@ -1193,8 +372,7 @@ describe("eager tiptap graph", () => {
     // does not have to derive it.
     //
     // The allow-list above says "these four may import a tiptap value" —
-    // true, because they live on the `internals` rewiring seam, which
-    // documents its eager cost. The fence above says "nothing the eager
+    // true, because they sit behind a dynamic import. The fence above says "nothing the eager
     // barrel can reach may import one" — and the two are only compatible if
     // the four are UNREACHABLE from the barrel. If one of them ever became
     // reachable, the absolute rule would be failing and the allow-list would
@@ -2057,8 +1235,7 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
 
     // The three public WRITERS, which are not setters. Same claim, same shape:
     // each is driven from outside the store (`mount-editor.ts`'s selection
-    // listener, and a rewiring host through the `internals` seam) and both
-    // outlive it.
+    // listener) and outlives it.
     for (const name of ["blockSelectionMenu", "clearSelectionBlock"]) {
       const fnBody = new RegExp(
         `\\n\\t\\t${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n\\t\\t\\},`,
@@ -2137,9 +1314,8 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
       // find as one of the three defects it was introduced for: it used
       // `openEpoch` in the latch's place, which guards ONE continuation
       // rather than the entry points, so every exported handler still ran
-      // after `destroy()`. Invisible in-repo only because `Editor.svelte`
-      // tears the instance down before the shell; a rewiring host using the
-      // `internals` seam owns the instance and gets a live find store.
+      // after `destroy()`. Invisible only because `Editor.svelte`
+      // tears the instance down before the shell.
       "state/find.svelte.ts",
     ]) {
       storeRequiresLatch(rel, { withLatch: true });
@@ -2167,9 +1343,8 @@ describe("FormShell hands both rows the same Escape handler", () => {
     const files = walkModule([".ts", ".svelte"], { includeServer: false });
     const callers: string[] = [];
     for (const { rel, source } of files) {
-      // `internals.ts` re-exports it for a rewiring host, and `panel-focus.ts`
-      // defines it; neither constructs one.
-      if (rel === "internals.ts" || rel === "panel-focus.ts") continue;
+      // The definition constructs none.
+      if (rel === "panel-focus.ts") continue;
       if (/escapeToClose\s*\(/.test(code(source))) callers.push(rel);
     }
     expect(callers, "only the shell builds an Escape handler").toEqual([

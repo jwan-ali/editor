@@ -263,7 +263,7 @@ from where those references had been written. Every one of them had gone stale t
 that moved code without touching the prose beside it.
 
 The same sweep found a claim with a much larger blast radius: three separate sites — a state module's
-docstring, `internals.ts`'s barrel note, and `surface.dom.test.ts`'s own fence entry — all stated that
+docstring, a barrel's note, and `surface.dom.test.ts`'s own fence entry — all stated that
 `createCopyFlash` had **two** production consumers, and `Editor.svelte` has no copy bar at all and never
 imported it. A reader trusting any of the three would have gone looking for a second call site, or worse,
 built one.
@@ -421,7 +421,7 @@ stops the fix being "cleaned up" a second time.
 
 Four more inversions were found in the same pass and fixed with the same treatment: `safe-link.ts`
 told a security reviewer the render path was ungated (it is the Link extension, and it is the
-gate); `internals.ts` said no grammar-invalidation seam was exported eleven lines above an export
+gate); a barrel (since deleted) said no grammar-invalidation seam was exported eleven lines above an export
 list that exported one; `fence-blank.ts` argued for walking test files on the line that skipped
 them; and `isRecord`'s docstring claimed an export that did not exist, while a drifted second copy
 sat in the DOCX exporter. **A comment that describes a past state must say so in the first
@@ -579,8 +579,8 @@ through `findCommands()`.
 
 Invisible in-repo because of an accident of ORDER: `Editor.svelte` tears the instance down before
 the shell, so the editor is already dead by the time this store's teardown lands, and the swallowed
-throw reads like the guard working. A host using the `internals` seam **owns** the tiptap instance,
-calls `shell.destroy()` against a live editor, and gets a find store that still replaces text.
+throw reads like the guard working. Destroyed
+against a live editor, the find store still replaced text.
 
 `defer.ts`'s own docstring named `find.svelte.ts` as one of the three defects `createLatch` was
 introduced for, and the fence enumerating the stores that use it listed seven files and not this

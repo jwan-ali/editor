@@ -454,8 +454,7 @@ describe("tooltip state", () => {
   });
 
   it("refuses to show a tip after destroy", () => {
-    // `createTooltipState` is an `internals` rewire seam, where teardown
-    // order is the host's problem. Without the latch a late `showTipFor`
+    // Without the latch a late `showTipFor`
     // would re-arm the timer and re-attach `aria-describedby` to a dead
     // component.
     vi.useFakeTimers();

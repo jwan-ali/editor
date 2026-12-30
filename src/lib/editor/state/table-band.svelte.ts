@@ -3,21 +3,19 @@
 // `components/TableHandles.svelte` renders it.
 
 import { tick, untrack } from "svelte";
-import { bandActionDeclinedMessage, type EditorMenusConfig } from "../editor-menus";
+import { bandActionDeclinedMessage } from "../editor-menus";
 import {
   asElement,
   composedElementFromEvent,
-  eventInsideContainer,
   isContainingShadowHost,
   observeSize,
-  scrollMovesContainer,
 } from "../menu-dom";
 import { createBandDrag } from "./band-drag.svelte";
-import { createTableBubble } from "./table-bubble.svelte";
+import { createTableSurface, type TableSurfaceOptions } from "./table-surface.svelte";
 import { runSettled } from "../actions";
 import { arrowAxis, handleEscape } from "../roving";
 import { sameRectWithin } from "../placement";
-import { createLatch, fireAndForget, reportDegradation } from "./defer";
+import { fireAndForget, reportDegradation } from "./defer";
 import { createRafCoalescer } from "./raf-coalesce";
 import { bandCommandOf, headerAxisFor } from "../table-commands";
 import {
@@ -35,25 +33,17 @@ import {
 } from "../table-handles";
 import { createTableHandleActions } from "../table-handle-actions";
 import type { Editor } from "@tiptap/core";
-import type { EditorMessages } from "../messages";
 
 export function handleKey(handle: Pick<HandlePosition, "side" | "index">): string {
   return `${handle.side}-${handle.index}`;
 }
 
-export function createTableBand(opts: {
-  /** The bubble's DOM id, from the component's `$props.id()`. */
-  bubbleId: string;
-  getMenus: () => EditorMenusConfig;
-  messages: Readonly<EditorMessages>;
-  activeEditor: () => Editor | null;
-  focusDocument: () => void;
-  runAction: (id: string) => void | boolean | Promise<boolean>;
-  getContainerEl: () => HTMLElement | null | undefined;
-  announce: (message: string) => void;
-}) {
-  const { activeEditor, focusDocument, runAction, getContainerEl, announce, messages } = opts;
-  const menus = $derived(opts.getMenus());
+export function createTableBand(options: TableSurfaceOptions) {
+  // `contentKey` re-measures the bubble when a host swaps `menus` and the button SET changes.
+  const surface = createTableSurface(options, () => bubbleButtons);
+  const { messages } = options;
+  const { activeEditor, focusDocument, getContainerEl, announce, bubble } = surface;
+  const menus = $derived(surface.menus);
 
   // Handles for the band the pointer is over; empty hides the whole overlay.
   // `$state.raw`: the array is replaced wholesale on every `pointermove` and
@@ -92,7 +82,7 @@ export function createTableBand(opts: {
    * path, `focusDocument()` resolves the live `editor` prop and would pull the
    * caret into an instance this continuation was never talking to.
    */
-  const alive = createLatch();
+  const { alive } = surface;
 
   /** Whether two handle sets render identically — the compare the hot writer
    * needs before replacing a `$state.raw` array (`computeHandles` allocates). */
@@ -166,15 +156,6 @@ export function createTableBand(opts: {
   // logged. `onHandleClick` deliberately bypasses it before its own write (this
   // still holds the previous handle's answer). See docs/details/editor-tables.md.
   const bubbleButtons = $derived(resolveBubbleButtons(menus, openHandle));
-
-  // The bubble's placement and focus lifecycle, shared with `TableCellHandle`
-  // (`state/table-bubble.svelte.ts`). `contentKey` is what re-measures it when a
-  // host swaps `menus` and the button SET changes.
-  const bubble = createTableBubble({
-    id: opts.bubbleId,
-    getEditor: activeEditor,
-    contentKey: () => bubbleButtons,
-  });
 
   // The reorder gesture (`state/band-drag.svelte.ts`). It owns the gesture's own
   // state; everything that touches the handle set or the focus latch it borrows
@@ -298,20 +279,13 @@ export function createTableBand(opts: {
    * (and that arm dropped it entirely until `closeBubble` re-ran the effect). */
   $effect(() => {
     if (!handlesEnabled()) return;
-    const ed = activeEditor();
-    // BOTH halves in the guard, so setup and teardown answer the same
-    // question: `on` without `off` would leave this handler on the editor for
-    // the life of the page, calling `syncHandlesFromCaret` against an overlay
-    // that has unmounted.
-    if (!ed || typeof ed.on !== "function" || typeof ed.off !== "function") return;
-    const onSelectionUpdate = () => {
-      if (openHandle) closeBubble();
-      syncHandlesFromCaret(ed);
-    };
-    ed.on("selectionUpdate", onSelectionUpdate);
-    return () => {
-      ed.off("selectionUpdate", onSelectionUpdate);
-    };
+    return surface.listen({
+      selectionUpdate: () => {
+        if (openHandle) closeBubble();
+        const ed = activeEditor();
+        if (ed) syncHandlesFromCaret(ed);
+      },
+    });
   });
 
   /** This component's own floating chrome — the handle buttons and the band
@@ -496,8 +470,7 @@ export function createTableBand(opts: {
     // one `return` would make the `!ed` half the only arm with NO teardown,
     // leaving `handles` and `preview` mounted at frozen `position: fixed`
     // coordinates over arbitrary content with nothing left to remove them.
-    // Reachable through the `internals` seam, where a host owns the tiptap
-    // instance, tears it down and rebuilds it while the pointer rests on a
+    // Reachable when the editor is rebuilt while the pointer rests on a
     // table. See docs/details/editor-tables.md.
     if (!ed) {
       // The pointer's CLAIM goes with the pointers that left: `bandLiveForPointer`
@@ -514,8 +487,7 @@ export function createTableBand(opts: {
     // cannot stand alone — the overlay is a SIBLING of the container, so every
     // handle and the bubble report `contains(...) === false` — hence the
     // `overOverlayChrome` exemption.
-    const containerEl = getContainerEl?.();
-    if (containerEl && !eventInsideContainer(containerEl, e) && !overOverlayChrome(e)) {
+    if (!surface.containsEvent(e) && !overOverlayChrome(e)) {
       // A LEAVE action: `releasePointerClaim` routes through `clearHandles`,
       // which honours the focus latch — a keyboard user standing on a handle
       // must survive the mouse leaving the editor.
@@ -761,56 +733,20 @@ export function createTableBand(opts: {
     const handle = openHandle;
     const ed = activeEditor();
     const tableEl = openTableEl ?? (ed ? caretCellInfo(ed)?.tableEl : undefined);
-    // Band-aware dispatch: insert/delete/header-toggles target the handle's
-    // row or column, not wherever the caret happens to sit. `bandCommandOf`
-    // is the ONE lookup over `TABLE_BAND`, so a new band action cannot
-    // silently lose band-awareness and no call site re-derives the cast.
-    //
-    // An id `TABLE_BAND` does not name falls through to the shared registry
-    // below, so a host-registered action still dispatches.
-    //
-    // One teardown runs on EVERY exit that leaves the bubble mounted over a
-    // band that can no longer be acted on — including the band decline, whose
-    // `false` is the documented NORMAL answer. That arm returns before the
-    // shared ladder exists, so it is also LOGGED.
-    //
-    // See docs/details/editor-tables.md §The band decline is a NORMAL answer.
-    const declined = () => {
-      // The seam adds the `Editor:` prefix. Reported as well as announced, and
-      // not DEV-gated: `false` is the DOCUMENTED NORMAL answer for a stale band.
-      reportDegradation(bandActionDeclinedMessage(id));
-      announce(messages.actionFailed);
-    };
-    // ONE dispatch, ONE ladder. The two arms differ only in WHAT they call; the
-    // contained throw, the promise settle, and the fold to `false` are
-    // `runSettled`'s — the same ladder `runContextAction` dispatches through.
-    // A decline is the documented NORMAL answer for a stale band (a row
-    // deleted under an open bubble), so `decline()` announces it as well as
-    // reporting it in DEV.
-    // THREE states, not two: a non-band id dispatches through the shared
-    // registry; a band id WITH its table dispatches band-scoped; a band id whose
-    // table is gone is the stale-band DECLINE. Folding the third into the
-    // registry arm ran the band action against the caret instead of the band.
-    const bandCommand = bandCommandOf(id);
-    const outcome: boolean | Promise<boolean> = !bandCommand
-      ? runSettled(id, () => runAction(id))
-      : ed && tableEl && handle
-        ? runSettled(id, () => bandCommand(ed, handle.index, tableEl))
+    // On the handle's row or column, not wherever the caret sits. `false` is the documented
+    // NORMAL answer for a stale band: its table is gone, or a row was deleted under the open
+    // bubble. See docs/details/editor-tables.md §Band dispatch.
+    const command = bandCommandOf(id);
+    const outcome =
+      command && ed && tableEl && handle
+        ? runSettled(id, () => command(ed, handle.index, tableEl))
         : false;
-    if (outcome === false) {
-      declined();
-      teardownBandBubble();
-      return;
-    }
     // Torn down before an async outcome settles: the band no longer matches.
     teardownBandBubble();
     // Not awaited when already known, so a synchronous action is announced at once.
-    if (outcome !== true) {
-      const ok = await outcome;
-      if (!alive.guard()) return;
-      if (!ok) return declined();
-    }
-    announce(messages.tableUpdated);
+    const ok = typeof outcome === "boolean" ? outcome : await outcome;
+    if (!alive.guard()) return;
+    surface.report(ok, bandActionDeclinedMessage(id));
   }
 
   // Header toggles are band-scoped (not caret-scoped): pressed state comes
@@ -860,14 +796,6 @@ export function createTableBand(opts: {
   // `TableBubble`: Escape closes and refocuses, Tab dismisses, both arrow axes
   // move, Home/End jump to first/last. `focusDocument` is the reclaim below.
 
-  // `focusDocument` comes from `makeEditorSeam` at the top of the file: it reads
-  // `activeEditor()`, like every other editor touchpoint in this file, so the
-  // liveness check applies to the reclaim too. The body is `focusEditor`'s, the shared reclaim seam, so the
-  // liveness check and the try/catch live there rather than here, and the
-  // reclaim does not scroll the viewport. Why that composition is a factory
-  // rather than two lines at each site is recorded in
-  // `panel-focus.ts#makeEditorSeam`.
-
   /** The band's own state goes first; the shared bubble then releases its rect,
    * trigger and focus latch, and reclaims the caret when the bubble held focus.
    * That reclaim is the half the keyboard paths never see — a wheel scroll, a
@@ -895,7 +823,7 @@ export function createTableBand(opts: {
       handleEscape(e, cancelDrag, null);
       return;
     }
-    bubble.onDocKeyDown(e, getContainerEl?.(), closeBubble);
+    bubble.onDocKeyDown(e, getContainerEl(), closeBubble);
   }
 
   function cancelDrag() {
@@ -907,7 +835,7 @@ export function createTableBand(opts: {
     // `resize` invalidates the CLAMP and the flip (both depend on the
     // viewport); a `scroll` only when it is one of the scrollers the table is
     // placed against.
-    if (e.type === "scroll" && !scrollMovesContainer(e, getContainerEl?.())) return;
+    if (surface.isForeignScroll(e)) return;
     // …but a resize that did not move the table is not this GESTURE's.
     if (e.type === "resize" && bandDrag.active && handlesTableEl && handlesTableRect) {
       if (sameRectWithin(handlesTableRect, handlesTableEl.getBoundingClientRect())) return;
@@ -963,7 +891,7 @@ export function createTableBand(opts: {
   $effect(() => {
     const tableEl = handlesTableEl;
     if (!tableEl) return;
-    const containerEl = getContainerEl?.() ?? null;
+    const containerEl = getContainerEl() ?? null;
     const listeners = new AbortController();
     const releaseTable = observeSize(tableEl, reanchorOverlay);
     const releaseContainer = observeSize(containerEl, reanchorOverlay);
@@ -1003,6 +931,7 @@ export function createTableBand(opts: {
       overlayEl = el;
     },
     bubble,
+    focusDocument,
     bandDrag,
     bandHintId,
     headerPressedFor,
@@ -1022,8 +951,7 @@ export function createTableBand(opts: {
     previewHandleBand,
     resetHandlePreview,
     destroy() {
-      alive.close();
-      bubble.destroy();
+      surface.destroy();
       hoverPreview.destroy();
     },
   };

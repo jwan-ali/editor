@@ -147,8 +147,7 @@ describe("SlashCommandList", () => {
   });
 
   it("a HOST row that merely shares the Image title is NOT disabled by an upload", async () => {
-    // The catalog is a documented extension point (`addOptions`, and `internals`
-    // re-exports `slashCommands` for exactly that), so a host adding a second
+    // The catalog is a documented extension point (the `slashCommands` prop), so a host adding a second
     // command titled `Image` is not an unusual thing to do. The sentinel is an
     // `id` the host must opt into, which is what separates the two.
     //

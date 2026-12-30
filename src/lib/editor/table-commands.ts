@@ -1,7 +1,23 @@
 // The table commands: band-aware edits and moves, and the smart merge/split.
 // The geometry they aim with is `table-handles.ts`.
 
+import type { Component } from "svelte";
 import type { Editor } from "@tiptap/core";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  PanelLeft,
+  PanelTop,
+  Table2,
+  TableCellsMerge,
+  Trash2,
+} from "@lucide/svelte";
 import { focusedChain, isDetached, selectElement } from "./menu-dom.js";
 import {
   asTableCell,
@@ -237,89 +253,81 @@ function moveBandBy(
 }
 
 /** A chain command on one band. `exact` refuses a band only a spanning cell occupies. */
-const editBand =
-  (
-    side: HandleSide,
-    run: (chain: ReturnType<Editor["chain"]>) => ReturnType<Editor["chain"]>,
-    exact = false,
-  ) =>
-  (editor: Editor, index?: number, tableEl?: HTMLTableElement): boolean =>
-    bandCommand(editor, index, tableEl, { side, index: index ?? 1, exact }, run);
+const edit = (
+  side: HandleSide,
+  label: string,
+  icon: Component,
+  run: (chain: ReturnType<Editor["chain"]>) => ReturnType<Editor["chain"]>,
+  exact = false,
+) => ({
+  side,
+  label,
+  icon,
+  command: (editor: Editor, index?: number, tableEl?: HTMLTableElement): boolean =>
+    bandCommand(editor, index, tableEl, { side, index: index ?? 1, exact }, run),
+});
 
 /** A one-step move. It dispatches by document position, so it skips `bandCommand`. */
-const moveBand =
-  (side: HandleSide, delta: 1 | -1) =>
-  (editor: Editor, index?: number, tableEl?: HTMLTableElement): Promise<boolean> =>
-    moveBandBy(editor, side, index, tableEl, delta);
+const move = (side: HandleSide, label: string, icon: Component, delta: 1 | -1) => ({
+  side,
+  label,
+  icon,
+  command: (editor: Editor, index?: number, tableEl?: HTMLTableElement): Promise<boolean> =>
+    moveBandBy(editor, side, index, tableEl, delta),
+});
 
-export const tableHandleCommands = {
-  toggleHeaderRow: editBand("row", (c) => c.toggleHeaderRow()),
-  toggleHeaderColumn: editBand("column", (c) => c.toggleHeaderColumn()),
-  addRowBefore: editBand("row", (c) => c.addRowBefore()),
-  addRowAfter: editBand("row", (c) => c.addRowAfter()),
-  addColumnBefore: editBand("column", (c) => c.addColumnBefore()),
-  addColumnAfter: editBand("column", (c) => c.addColumnAfter()),
-  deleteRow: editBand("row", (c) => c.deleteRow(), true),
-  deleteColumn: editBand("column", (c) => c.deleteColumn(), true),
-  moveRowUp: moveBand("row", -1),
-  moveRowDown: moveBand("row", 1),
-  moveColumnLeft: moveBand("column", -1),
-  moveColumnRight: moveBand("column", 1),
-  deleteTable: (editor: Editor, _index?: number, tableEl?: HTMLTableElement): boolean => {
-    // Band-aware: focus the handle's table first so a multi-table page
-    // deletes the handle's table, not the caret's. `focusCellAt` already
-    // handles the empty-table case (it resolves the row's own first cell
-    // and answers `null` for a missing row), so a separate probe here would
-    // only feed a comment-only `if`.
-    try {
-      if (tableEl && !focusCellAt(editor, { side: "row", index: 1 }, tableEl)) return false;
-      return focusedChain(editor).deleteTable().run();
-    } catch {
-      return false;
-    }
-  },
-};
+/** Focuses the handle's table first, so a page with several tables deletes the right one. */
+function deleteTable(editor: Editor, _index?: number, tableEl?: HTMLTableElement): boolean {
+  try {
+    if (tableEl && !focusCellAt(editor, { side: "row", index: 1 }, tableEl)) return false;
+    return focusedChain(editor).deleteTable().run();
+  } catch {
+    return false;
+  }
+}
 
 /**
- * Band membership: which configured action ids belong on the row vs column
- * bubble, and the command each one dispatches. ONE record for both, because the
- * band question has one answer and a list per consumer is four chances to answer
- * it three times. `mergeOrSplit` is band-less and reachable elsewhere — see
- * docs/details/editor-tables.md §Merge and split.
+ * Every table action: its name, its icon, the band it belongs to and its command. A command acts
+ * on the band it is given, or on the caret's when it is given none. `contextMenuRegistry` builds
+ * its table rows from this record.
  *
- * It lives HERE rather than in a surface because `ContextBubble` reads it too,
- * and two answers to the axis question land `aria-pressed` on the wrong axis in
- * one surface with no compile error. The keys are `tableHandleCommands`' ids
- * (plus `mergeOrSplit`), so `satisfies` below makes a rename a COMPILE error.
+ * **KEY ORDER IS THE MENU ORDER.** `editorMenus.table.edit` is `Object.keys(TABLE_BAND)`, and the
+ * bubble renders that list top to bottom. `editor-menus.test.ts` pins the order.
  */
 export const TABLE_BAND = {
-  addRowBefore: { side: "row", command: tableHandleCommands.addRowBefore },
-  addRowAfter: { side: "row", command: tableHandleCommands.addRowAfter },
-  toggleHeaderRow: { side: "row", command: tableHandleCommands.toggleHeaderRow },
-  moveRowUp: { side: "row", command: tableHandleCommands.moveRowUp },
-  moveRowDown: { side: "row", command: tableHandleCommands.moveRowDown },
-  deleteRow: { side: "row", command: tableHandleCommands.deleteRow },
-  addColumnBefore: { side: "column", command: tableHandleCommands.addColumnBefore },
-  addColumnAfter: { side: "column", command: tableHandleCommands.addColumnAfter },
-  toggleHeaderColumn: { side: "column", command: tableHandleCommands.toggleHeaderColumn },
-  moveColumnLeft: { side: "column", command: tableHandleCommands.moveColumnLeft },
-  moveColumnRight: { side: "column", command: tableHandleCommands.moveColumnRight },
-  deleteColumn: { side: "column", command: tableHandleCommands.deleteColumn },
-  // Band-less: it acts on the CARET's table, which no handle names.
-  //
-  // **KEY ORDER IS THE MENU ORDER.** `editorMenus.table.edit` is
-  // `Object.keys(TABLE_BAND)`, and the resolved list is what the bubble renders
-  // top to bottom — so this record, not a list elsewhere, is where a row is
-  // inserted. `mergeOrSplit` sits before `deleteTable` (merge/split the caret's
-  // cells, then delete the table); moving it changes the UI, and
-  // `editor-menus.test.ts` pins the order precisely so that is a visible
-  // decision rather than an accident.
-  mergeOrSplit: { side: null, command: mergeOrSplit },
-  // Band-aware too (it focuses the handle's table first so a multi-table
-  // page deletes the right one) but in no band, so it never appears in
-  // `resolveBandActions`' answer.
-  deleteTable: { side: null, command: tableHandleCommands.deleteTable },
-} as const satisfies Record<string, { side: HandleSide | null; command: BandCommand }>;
+  addRowBefore: edit("row", "Insert row above", ChevronUp, (c) => c.addRowBefore()),
+  addRowAfter: edit("row", "Insert row below", ChevronDown, (c) => c.addRowAfter()),
+  toggleHeaderRow: edit("row", "Toggle header row", PanelTop, (c) => c.toggleHeaderRow()),
+  moveRowUp: move("row", "Move row up", ArrowUp, -1),
+  moveRowDown: move("row", "Move row down", ArrowDown, 1),
+  deleteRow: { ...edit("row", "Delete row", Trash2, (c) => c.deleteRow(), true), danger: true },
+  addColumnBefore: edit("column", "Insert column left", ChevronLeft, (c) => c.addColumnBefore()),
+  addColumnAfter: edit("column", "Insert column right", ChevronRight, (c) => c.addColumnAfter()),
+  toggleHeaderColumn: edit("column", "Toggle header column", PanelLeft, (c) =>
+    c.toggleHeaderColumn(),
+  ),
+  moveColumnLeft: move("column", "Move column left", ArrowLeft, -1),
+  moveColumnRight: move("column", "Move column right", ArrowRight, 1),
+  deleteColumn: {
+    ...edit("column", "Delete column", Trash2, (c) => c.deleteColumn(), true),
+    danger: true,
+  },
+  // Neither belongs to a band. The merge name covers both halves, because the bubble cannot
+  // tell which one applies without a layout read.
+  mergeOrSplit: {
+    side: null,
+    label: "Merge or split cells",
+    icon: TableCellsMerge,
+    command: mergeOrSplit,
+  },
+  deleteTable: {
+    side: null,
+    label: "Delete table",
+    icon: Table2,
+    command: deleteTable,
+    danger: true,
+  },
+} satisfies Record<string, TableAction>;
 
 /**
  * The ONE band-less action the band bubble gives its own button slot. `TABLE_BAND`
@@ -330,16 +338,19 @@ export const TABLE_BAND = {
  */
 export const DELETE_TABLE_BAND_ID: keyof typeof TABLE_BAND = "deleteTable";
 
-/**
- * One band's command signature, named so {@link TABLE_BAND} can be
- * `satisfies`-checked against it — which is what makes a renamed or
- * re-signatured command fail to COMPILE, and leaves the read side the only cast.
- */
-export type BandCommand = (
+type BandCommand = (
   editor: Editor,
-  index: number | undefined,
-  tableEl: HTMLTableElement | undefined,
+  index?: number,
+  tableEl?: HTMLTableElement,
 ) => boolean | Promise<boolean>;
+
+export type TableAction = {
+  side: HandleSide | null;
+  label: string;
+  icon: Component;
+  command: BandCommand;
+  danger?: boolean;
+};
 
 /** The band an id belongs to, or `null` for a band-less or unknown one. */
 export function bandSideOf(id: string): HandleSide | null {

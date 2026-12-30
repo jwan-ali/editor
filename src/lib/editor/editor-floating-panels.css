@@ -83,7 +83,7 @@
   padding: var(--ed-pad-2xs);
 }
 /* `.code-lang-menu` is the SAME element as `.ed-panel--menu`
-   (`code-block-highlight.ts` sets `ed-panel ed-panel--menu code-lang-menu` on
+   (`CodeLanguageMenu.svelte` sets `ed-panel ed-panel--menu code-lang-menu` on
    one node), so this block may only carry what genuinely differs. A copy of the
    shared `max-width` (both axes) and `padding` here would win by order and
    make editing the shared value silently stop reaching the code-language menu.

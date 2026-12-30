@@ -1,35 +1,20 @@
 import { DEV } from "esm-env";
 import type { Component } from "svelte";
 import type { Editor } from "@tiptap/core";
-import { mergeOrSplit, TABLE_BAND, tableHandleCommands } from "./table-commands.js";
+import { TABLE_BAND, type TableAction } from "./table-commands.js";
 import { isRenderableHref, openInNewTab } from "./link-url.js";
 import { reportDegradation } from "./state/defer.js";
 import { copyText } from "./clipboard.js";
 import { PALETTE_LABELS, type PaletteId } from "./constants.js";
 import { deleteImageAtElement, editorMount, focusedChain, selectElement } from "./menu-dom.js";
+import { FORMATS } from "./formats.js";
 import { hostEntries } from "./host-entries.js";
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
   ArrowUpRight,
-  Bold,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  Code,
   Copy,
   Eraser,
-  Italic,
   Link as LinkIcon,
-  PanelLeft,
-  PanelTop,
   Pencil,
-  TableCellsMerge,
-  Strikethrough,
-  Table2,
   Trash2,
   Unlink,
 } from "@lucide/svelte";
@@ -86,7 +71,7 @@ export function sectionOpensOnHover(section: MenuSectionConfig | undefined): boo
 }
 
 /** The table row/column band handles (`TableHandles.svelte`). */
-export function sectionOpensOnHandle(section: MenuSectionConfig | undefined): boolean {
+function sectionOpensOnHandle(section: MenuSectionConfig | undefined): boolean {
   return section?.event === "handle";
 }
 
@@ -167,8 +152,7 @@ function unreachableSectionWarning(type: MenuTargetType, event: string): string 
  *
  * Which is why the CALL is not in a resolver either: this has to be asked from a
  * path that runs for every config, whatever it says. `wireEditorInstance` (see
- * mount-editor.ts) is where a host's config first meets the module, so one call
- * there covers the shipped component and a rewiring host alike.
+ * mount-editor.ts) is where a host's config first meets the module.
  *
  * `menus.enabled: false` is deliberately NOT reported: turning the whole surface
  * off is the documented global switch, so a config that keeps its id lists and
@@ -211,7 +195,7 @@ export type EditorMenusConfig = {
  * hatch already exists and this list stays about the built-ins, whose meaning
  * (selection vs band) the module is the one that decides.
  */
-export const SELECTION_TABLE_ACTION_IDS: readonly string[] = Object.freeze(["mergeOrSplit"]);
+const SELECTION_TABLE_ACTION_IDS: readonly string[] = Object.freeze(["mergeOrSplit"]);
 
 /** The hover-open delay the shipped config uses, and the fallback for a host
  * config that names no usable one. */
@@ -394,6 +378,22 @@ export function actionAllowedInReadonly(action: Pick<MenuAction, "showInReadonly
   return action.showInReadonly === true;
 }
 
+const markAction = (id: "bold" | "italic" | "strike" | "code"): MenuAction => ({
+  id,
+  label: FORMATS[id].label,
+  icon: FORMATS[id].icon,
+  pressed: ({ editor }) => editor.isActive(id),
+  run: ({ editor }) => FORMATS[id].toggle(focusedChain(editor)).run(),
+});
+
+/** The caret's form of each table action. The band bubble runs `TABLE_BAND`'s command itself. */
+const tableActions = Object.fromEntries(
+  Object.entries<TableAction>(TABLE_BAND).map(([id, { label, icon, danger, command }]) => [
+    id,
+    { id, label, icon, danger, run: ({ editor }) => command(editor) } satisfies MenuAction,
+  ]),
+);
+
 /**
  * The action registry. **Exported for this module's own tests, which need an
  * observation point** — they assert what a built-in id resolves to, that an
@@ -402,7 +402,7 @@ export function actionAllowedInReadonly(action: Pick<MenuAction, "showInReadonly
  *
  * The EXPOSURE is the thing to watch: the export is on no barrel, and only the
  * ENTRIES are sealed — a host that reached the map could assign over it and
- * change every later instance. `surface.dom.test.ts` fences it off both barrels, so
+ * change every later instance. `surface.dom.test.ts` fences it off the barrel, so
  * "not on any barrel" is checked rather than asserted here.
  */
 export const contextMenuRegistry: Record<string, MenuAction> = {
@@ -474,129 +474,11 @@ export const contextMenuRegistry: Record<string, MenuAction> = {
       return deleteImageAtElement(editor, el);
     },
   },
-  addRowBefore: {
-    id: "addRowBefore",
-    label: "Insert row above",
-    icon: ChevronUp,
-    run: ({ editor }) => focusedChain(editor).addRowBefore().run(),
-  },
-  addRowAfter: {
-    id: "addRowAfter",
-    label: "Insert row below",
-    icon: ChevronDown,
-    run: ({ editor }) => focusedChain(editor).addRowAfter().run(),
-  },
-  addColumnBefore: {
-    id: "addColumnBefore",
-    label: "Insert column left",
-    icon: ChevronLeft,
-    run: ({ editor }) => focusedChain(editor).addColumnBefore().run(),
-  },
-  addColumnAfter: {
-    id: "addColumnAfter",
-    label: "Insert column right",
-    icon: ChevronRight,
-    run: ({ editor }) => focusedChain(editor).addColumnAfter().run(),
-  },
-  // The four MOVE actions. The row/column bubble dispatches `TABLE_BAND`'s
-  // command (which names the band); these registry `run`s are the caret-scoped
-  // form, for a host that dispatches the id outside a band — `moveBandBy`
-  // resolves the band from the caret when no index arrives.
-  moveRowUp: {
-    id: "moveRowUp",
-    label: "Move row up",
-    icon: ArrowUp,
-    run: ({ editor }) => tableHandleCommands.moveRowUp(editor),
-  },
-  moveRowDown: {
-    id: "moveRowDown",
-    label: "Move row down",
-    icon: ArrowDown,
-    run: ({ editor }) => tableHandleCommands.moveRowDown(editor),
-  },
-  moveColumnLeft: {
-    id: "moveColumnLeft",
-    label: "Move column left",
-    icon: ArrowLeft,
-    run: ({ editor }) => tableHandleCommands.moveColumnLeft(editor),
-  },
-  moveColumnRight: {
-    id: "moveColumnRight",
-    label: "Move column right",
-    icon: ArrowRight,
-    run: ({ editor }) => tableHandleCommands.moveColumnRight(editor),
-  },
-  deleteRow: {
-    id: "deleteRow",
-    label: "Delete row",
-    icon: Trash2,
-    danger: true,
-    run: ({ editor }) => focusedChain(editor).deleteRow().run(),
-  },
-  deleteColumn: {
-    id: "deleteColumn",
-    label: "Delete column",
-    icon: Trash2,
-    danger: true,
-    run: ({ editor }) => focusedChain(editor).deleteColumn().run(),
-  },
-  deleteTable: {
-    id: "deleteTable",
-    label: "Delete table",
-    icon: Table2,
-    danger: true,
-    run: ({ editor }) => focusedChain(editor).deleteTable().run(),
-  },
-  toggleHeaderRow: {
-    id: "toggleHeaderRow",
-    label: "Toggle header row",
-    icon: PanelTop,
-    run: ({ editor }) => focusedChain(editor).toggleHeaderRow().run(),
-  },
-  toggleHeaderColumn: {
-    id: "toggleHeaderColumn",
-    label: "Toggle header column",
-    icon: PanelLeft,
-    run: ({ editor }) => focusedChain(editor).toggleHeaderColumn().run(),
-  },
-  // One smart action: merges when several cells are selected, splits a
-  // merged cell otherwise (see mergeOrSplit in table-commands.ts). The label
-  // stays state-independent on purpose — the bubble cannot know the
-  // selection shape without a layout read; the action picks correctly.
-  mergeOrSplit: {
-    id: "mergeOrSplit",
-    label: "Merge or split cells",
-    icon: TableCellsMerge,
-    run: ({ editor }) => mergeOrSplit(editor),
-  },
-  bold: {
-    id: "bold",
-    label: "Bold",
-    icon: Bold,
-    pressed: ({ editor }) => editor.isActive("bold"),
-    run: ({ editor }) => focusedChain(editor).toggleBold().run(),
-  },
-  italic: {
-    id: "italic",
-    label: "Italic",
-    icon: Italic,
-    pressed: ({ editor }) => editor.isActive("italic"),
-    run: ({ editor }) => focusedChain(editor).toggleItalic().run(),
-  },
-  strike: {
-    id: "strike",
-    label: "Strikethrough",
-    icon: Strikethrough,
-    pressed: ({ editor }) => editor.isActive("strike"),
-    run: ({ editor }) => focusedChain(editor).toggleStrike().run(),
-  },
-  code: {
-    id: "code",
-    label: "Inline code",
-    icon: Code,
-    pressed: ({ editor }) => editor.isActive("code"),
-    run: ({ editor }) => focusedChain(editor).toggleCode().run(),
-  },
+  ...tableActions,
+  bold: markAction("bold"),
+  italic: markAction("italic"),
+  strike: markAction("strike"),
+  code: markAction("code"),
   bubbleLink: { id: "bubbleLink", label: "Link", icon: LinkIcon, hook: "bubbleLink" },
   color: { id: "color", label: PALETTE_LABELS.color, palette: "color" },
   highlight: { id: "highlight", label: PALETTE_LABELS.highlight, palette: "highlight" },
@@ -840,7 +722,7 @@ function configuredIdList(
  * the ORIGINAL array keeps the config object referentially intact on that path,
  * so a caller memoising on it does not miss.
  */
-export function uniqueActionIds(ids: readonly string[]): readonly string[] {
+function uniqueActionIds(ids: readonly string[]): readonly string[] {
   const seen = new Set<string>();
   const unique: string[] = [];
   for (const id of ids) {

@@ -19,10 +19,6 @@ import { type HandlePosition } from "./table-handles";
 /** The band buttons plus the one band-LESS action, or `null` when there is
  * nothing to show. `null` rather than an empty object because the template gates
  * the bubble on it — see `resolveBubbleButtons`. */
-// NOT exported: nothing outside this module reads it, and `surface.dom.test.ts`
-// fences the `internals` barrel's VALUE surface, so an exported type here is
-// either dead weight or a name a rewire host reaches for a shape they did not ask
-// for.
 type TableBubbleButtons = {
   band: MenuAction[];
   deleteTable: MenuAction | null;

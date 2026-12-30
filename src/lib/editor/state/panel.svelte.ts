@@ -45,7 +45,7 @@ import {
 // `palette` with the same four names, and importing a
 // `.svelte.ts` from there would put runes in a module that has none. The tuple
 // lives in `constants.ts`; this is the same binding, so the two files cannot
-// disagree and `internals.ts` needs no change.
+// disagree.
 import { CTX_PALETTE_IDS, PALETTE_IDS, type PaletteId } from "../constants";
 import { callHostCallback, createLatch } from "./defer";
 import { createLiveMessage } from "./live-message.svelte";
@@ -218,8 +218,8 @@ export function createPanelState(opts: {
 
   // Teardown latch, the shared `createLatch` — every store in this family has
   // one. Without it, `destroy()` cleared the registries but left `setSlot` /
-  // `toggleMenu` / `openMenuForced` / `panelAttachment` live, so a host on the
-  // `internals` seam could drive a trigger post-teardown and repopulate the slot
+  // `toggleMenu` / `openMenuForced` / `panelAttachment` live, so a trigger
+  // pressed post-teardown could repopulate the slot
   // with both hook arrays empty: find's `afterClosed`, the bubble's link-form
   // reset and the host's `onfindopenchange` mirror all stopped firing SILENTLY.
   const latch = createLatch();
@@ -321,9 +321,8 @@ export function createPanelState(opts: {
   // form seeds/focuses, the editor mirrors host callbacks). Returns an
   // unsubscribe so a remounted host can cleanly detach without leaking.
   function setPanelHooks(hooks: { onOpen?: (id: MenuId) => void; onClose?: (id: MenuId) => void }) {
-    // Refuse after teardown. This is the one registration a rewiring host can
-    // make post-destroy (the shell wires its own during construction, but a host
-    // rewiring a surface can add one later), and without this it pushed into
+    // Refuse after teardown. The shell wires its own during
+    // construction; a later one, without this, pushed into
     // registries `destroy()` had just emptied: the hook was silently dead and
     // its disposer spliced from an array nothing dispatches.
     if (!latch.guard()) return () => {};

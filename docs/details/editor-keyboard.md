@@ -285,7 +285,7 @@ that actually matters, since a swallowed keystroke is what breaks the IME.
 
 **Escape and Tab are separate, and a surface where they were the same is a bug the
 docstring did not describe.** The contract is "no return-focus is needed" for Tab, because
-the browser is about to move on by itself — but `buildLanguageMenu` passed the same `close`
+the browser is about to move on by itself — but the code-language menu passed the same `close`
 for both keys, and its `close(true)` refocuses. That is harmless for a panel trigger and
 actively wrong for this one: the code-language trigger is a button INSIDE the ProseMirror
 document, so refocusing it put focus back inside the `contenteditable` and the browser's
@@ -425,8 +425,8 @@ beside it.
 
 **Naming the set is the point.** A closure's dependencies are invisible until you read its
 body top to bottom, and a 500-line function whose interior is 145 more lines is where a
-reader stops looking. The named record also says what the handler actually needs, which is
-the question a rewiring host asks.
+reader stops looking. The named record also says what the handler actually needs, which is the
+question a reader asks.
 
 The handler is built AFTER the instance exists, because it reads the editor — a closure
 captured `editor` by reference and got that for free; a record cannot.
@@ -577,7 +577,7 @@ The client keymap also backs the toolbar's Divider (`Mod-Alt--`) and Task list
 **A mount that resolves `null` and the reader that claims the attribute is absent** —
 `mount-editor.ts` stamps `data-ed-editor-owner` on the editor's view DOM **best-effort**,
 and the portal Ctrl+F bridge read it back with a fails-OPEN test. The attribute can
-legitimately be absent (`code-block-highlight.ts` omits it whenever the trigger has no
+legitimately be absent (`CodeLanguageMenu.svelte` omits it whenever the trigger has no
 `.tiptap` ancestor), so "absent" meant "nobody's" and every mounted editor on the page
 claimed the key: two editors, two find bars. The write is best-effort and the read now fails
 **closed**, and an editor that could not stamp does not install the bridge at all. The cost
@@ -652,8 +652,7 @@ Add the row when you add the keymap branch, not after. A binding no button perfo
 
 Shortcut labels are platform-aware via `kbShortcut` (the platform is sniffed lazily once and
 memoized — `userAgentData.platform` with `navigator.platform` fallback, never baked in at
-module load; `resetPlatformMemo` is the re-sniff test seam, imported directly from
-`state/toolbar.svelte` because `internals` deliberately does not re-export it, and
+module load; `resetPlatformMemo` is the re-sniff test seam, and
 `kbShortcut`'s
 second parameter the override seam) and `ariaShortcut(keys)` is its machine-readable twin
 (`Meta+b` / `Control+Shift+z` — the display labels are not valid `aria-keyshortcuts` values).
@@ -665,8 +664,7 @@ platform after mount, preventing hydration mismatches.
 decides when `⌘` may replace `Ctrl+` belongs to one editor, so it is a `$state` on
 `createToolbarState`, read by `Toolbar` as `toolbar.platformReady`. It was module-level
 `$state`, which made "the platform is knowable" a property of the _page_: mounting a second
-editor invalidated the first one's toolbar, and `markPlatformKnown` — which is on the
-`internals` seam — flipped every editor's labels mid-hydration, the exact mismatch the
+editor invalidated the first one's toolbar, and `markPlatformKnown` flipped every editor's labels mid-hydration, the exact mismatch the
 flag exists to prevent. `Editor.svelte`'s `onMount` now calls `toolbar.markPlatformReady()`,
 which sets the instance's flag _and_ the module-level plain boolean the `kbShortcut` /
 `ariaShortcut` defaults read, in one function so the two views cannot drift. `MenuPanel` is

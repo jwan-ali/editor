@@ -102,9 +102,8 @@ function makeContainer(): HTMLElement {
 }
 
 describe("find state", () => {
-  it("destroy releases the bound input, so a rewiring host retains no DOM node", () => {
-    // `createFindState` is an `internals` seam, so a host can drive this store
-    // with no `FindPanel` and therefore no `bind:this` teardown. The assertion
+  it("destroy releases the bound input, so it retains no DOM node", () => {
+    // No `FindPanel` here, and therefore no `bind:this` teardown. The assertion
     // binds the node FIRST — binding nothing would make it trivially null and
     // the check vacuous.
     const ed = mockEditor({ results: [], currentIndex: -1 });
@@ -135,9 +134,7 @@ describe("find state", () => {
     // Invisible in-repo only because of an accident of ORDER in `Editor.svelte`:
     // `instance?.teardown()` runs before `shell.destroy()`, so the editor is
     // already dead by the time this store's teardown lands and the swallowed
-    // throw looks like the guard working. A host using the `internals` seam
-    // OWNS the tiptap instance, calls `shell.destroy()` against a LIVE editor,
-    // and gets none of that. See docs/details/editor-find-replace.md § "The
+    // throw looks like the guard working. See docs/details/editor-find-replace.md § "The
     // teardown latch".
     const ed = mockEditor({ results: [], currentIndex: -1 });
     const s = createFindState({
@@ -755,7 +752,7 @@ describe("find state", () => {
   });
 
   it("commits a PROGRAMMATIC term before a command acts on the result set", () => {
-    // The `internals` seam's headline case: a host wiring its own find input
+    // A caller other than the bar's input
     // assigns `findTerm` and then calls a command. The setter arms no
     // debounce, so a flush gated on `findDebounceTimer.pending` did nothing
     // and `replaceAll` rewrote the PREVIOUS term's matches — with the counter
@@ -938,16 +935,14 @@ describe("find state", () => {
   });
 
   it("replace/step run with the find bar CLOSED, off the extension storage", () => {
-    // `createFindState` is on the `internals` seam and `FindPanel` is only one
-    // of its callers, so the mirrors must not depend on the bar being open.
+    // The mirrors must not depend on the bar being open.
     // `syncFindState` is gated on the panel owning the slot (a correct
     // HOT-PATH guard — it runs on every transaction), and every command read
     // the mirrors through it, so `afterClosed`'s zeroing made
     // `replaceAll()`/`replaceCurrent()` refuse outright and `stepFind` blind.
     //
     // So the command path reads the extension's storage UNCONDITIONALLY, which
-    // is the only place that can answer "does this term have matches right now"
-    // — and it is what `internals.ts` points a host with its own find input at.
+    // is the only place that can answer "does this term have matches right now".
     const panel = createPanelState({ getReadonly: () => false });
     const goToNextResult = vi.fn();
     const storage = {
@@ -2662,7 +2657,7 @@ describe("undo for replace-all", () => {
   });
 
   it("refuses on its own evidence when nothing has synced since the edit", () => {
-    // A host on the `internals` seam can dispatch without the panel the hot path
+    // A dispatch can come without the panel the hot path
     // is gated on, so the verb may not trust the flag it is handed.
     const { find, ed, undo } = harness();
     find.replaceAll();

@@ -234,8 +234,7 @@ export function* relativeSpecifiers(source: string): Generator<{ spec: string; a
  * Exported so the list is CHECKABLE rather than folklore: `fence-blank.dom.test.ts`
  * asserts every entry here is a real file that actually calls
  * {@link moduleSources}, and that no test file calls it without being listed —
- * the same "derive, do not enumerate" shape `surface.dom.test.ts` uses for the
- * `internals` barrel, because a fence that enumerates a list cannot see an
+ * "derive, do not enumerate", because a fence that enumerates a list cannot see an
  * omission and a caller that is not on it is a caller whose policy nobody
  * knows.
  */
@@ -255,8 +254,6 @@ export const MODULE_WALKER_USERS = {
   "prose-budget.test.ts": { includeServer: false },
   "roving.dom.test.ts": { includeServer: true },
   "state/defer.dom.test.ts": { includeServer: true },
-  // The `nextFormUid` call-site fence: it reads source, not behaviour.
-  "state/form-ids.test.ts": { includeServer: false },
   // The `PANEL_ROVE_SELECTOR` composition fence: it reads a module-private
   // constant's SOURCE, because what is being fenced is the shape of the
   // declaration (composed from `ROVE_BUTTON_SELECTOR`, not re-spelled), which

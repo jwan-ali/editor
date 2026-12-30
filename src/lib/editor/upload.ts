@@ -149,7 +149,7 @@ export function clampImageAlt(value: string): string {
 }
 
 /** A file name as alt text: no extension, clamped, 'Image' when nothing is left. */
-export function sanitizeImageAlt(name: string): string {
+function sanitizeImageAlt(name: string): string {
   return clampImageAlt(name.replace(/\.[^.]*$/, "")) || "Image";
 }
 
@@ -158,12 +158,12 @@ export function sanitizeImageAlt(name: string): string {
  * older WebKit): wait this long for a late `change` before treating the close
  * as a cancel. Exported (like placement.ts's timing constants) so hosts and
  * tests can pin the contract instead of re-deriving it. */
-export const FALLBACK_CANCEL_MS = 2000;
+const FALLBACK_CANCEL_MS = 2000;
 
 /** Delay after a window refocus before the empty-input check decides the
  * picker was closed without a selection (gives a late `change` event a tick
  * to settle first). */
-export const FOCUS_GRACE_MS = 300;
+const FOCUS_GRACE_MS = 300;
 
 /** Absolute ceiling for the picker promise: the blur-defuse + focus-settle
  * path can pend forever in webviews that swallow the focus event (Tauri) —

@@ -330,12 +330,10 @@ describe("runContextAction", () => {
     }
   });
 
-  it("gives the ledger a reset, and keeps it off both barrels", () => {
+  it("gives the ledger a reset, and keeps it off the barrel", () => {
     // The reset is test-only. A host holding a reference could clear the ledger
     // and re-flood the console, which is harmless but means the "once" contract
-    // stops being the module's to keep — the same reason
-    // `resetPlatformMemo` is unpinned from `internals.ts`, and `surface.dom.test.ts`
-    // asserts that absence by name.
+    // stops being the module's to keep. `surface.dom.test.ts` pins the barrel's names.
     expect(typeof resetWarnOnceLedger).toBe("function");
     expect(warnOnce).toBeTypeOf("function");
   });
@@ -478,11 +476,9 @@ describe("settleActionResult", () => {
     // each spell the settle themselves. They drifted into three dialects, so
     // the narrowing half goes back inside the seam.
     //
-    // Two files are exempt and both are re-export barrels rather than dispatch
-    // sites: `actions.ts` (the definition) and `internals.ts` (the documented
-    // host surface). The exemption is asserted rather than commented, so a
-    // third file cannot join it by accident.
-    const EXEMPT = new Set(["actions.ts", "internals.ts"]);
+    // One file is exempt, the definition. The exemption is asserted rather than
+    // commented, so a second file cannot join it by accident.
+    const EXEMPT = new Set(["actions.ts"]);
     const root = resolve(process.cwd(), "src/lib/editor");
     const offenders: string[] = [];
     const walk = (dir: string): void => {
@@ -665,8 +661,7 @@ describe("settleActionResult", () => {
     // the "never rejects / never throws" guarantee did not cover. `onOk` runs
     // inside `finish`, the FULFILLED handler of the `.then` pair — so a throw
     // could not reach the rejection arm: it rejected the promise this
-    // function RETURNS, which two callers float. `onOk` is also on the
-    // `internals` seam, so a host continuation is an expected input.
+    // function RETURNS, which two callers float.
     const boom = () => {
       throw new Error("host continuation faulted");
     };

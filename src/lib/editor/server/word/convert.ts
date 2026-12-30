@@ -43,7 +43,7 @@ export const MAX_DOCX_IMAGE_BYTES = 50 * 1024 * 1024;
 export const MAX_DOCX_CONTENT_BYTES = MAX_IMPORT_CONTENT_BYTES;
 export const MAX_DOCX_HTML_BYTES = 20 * 1024 * 1024;
 /** The budget block as a whole: `server/` has no barrel by design (server code
- * must never reach a client chunk), so there is no `internals`-style seam
+ * must never reach a client chunk), so there is no seam
  * behind these `export` keywords — they are here for the IMPORTING ROUTE and
  * for `convert.test.ts`, and nothing else. That is a deliberate trade, not
  * dead surface: `MAX_DOCX_ENTRIES` and `MAX_DOCX_UNCOMPRESSED_BYTES` are

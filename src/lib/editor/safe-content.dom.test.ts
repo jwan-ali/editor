@@ -33,8 +33,7 @@ describe("hasSafeContentAttributes", () => {
   });
 
   it("returns FALSE for a malformed tree instead of throwing", () => {
-    // `internals.ts` exports this as the supported seam for a host with a
-    // custom image path, and that is where it gets pointed at
+    // `@ja/editor/content` exports this, and that is where it gets pointed at
     // `JSON.parse(hostJson)` — so a malformed document has to come back as
     // `false`. The sibling walker in the DOCX exporter (`isContentNode`)
     // already answered these with `false`, and two walkers over the same trees
@@ -464,8 +463,7 @@ describe("attribute TYPE is part of the gate", () => {
     }
     // A link mark with NO href is ABSENT, not malformed: ProseMirror's
     // `computeAttrs` materialises `href: null` for a mark whose href was never
-    // set — which is what a bare `toggleLink()` produces, and `toggleLink` is
-    // reachable from a host through the `internals` seam. Rejecting the whole
+    // set — which is what a bare `toggleLink()` produces. Rejecting the whole
     // document over one inert mark would be the defect.
     expect(hasSafeContentAttributes(linkDoc(undefined))).toBe(true);
     expect(hasSafeContentAttributes(linkDoc(null))).toBe(true);
@@ -621,8 +619,7 @@ describe("table cell spans", () => {
   it("clamps rather than rejects, on the render side", () => {
     // The repair, deliberately not the rejection: the walk above rejects a new
     // STORE, and this runs where the walk cannot reach — the render path, for
-    // documents saved before the arm existed, handed over by an `internals`
-    // host, or (the real gap) nested past the depth cap.
+    // documents saved before the arm existed, or (the real gap) nested past the depth cap.
     const doc_ = cell({ colspan: 5_000_000, rowspan: "7" });
     expect(hasSafeContentAttributes(doc_)).toBe(false);
     clampTableSpans(doc_);

@@ -7,7 +7,7 @@ import type { Editor } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import ModeHost from "./testing/ModeHost.svelte";
-import { moveBandTo, tableHandleCommands } from "./table-commands";
+import { moveBandTo, TABLE_BAND } from "./table-commands";
 import type { EditorHandle } from "./types";
 
 const para = (value?: string) => ({
@@ -153,7 +153,7 @@ describe("an overlapping span", () => {
   it("is repaired before a table handle's command", async () => {
     const { editor } = await open(OVERLAP);
     const table = editor.view.dom.querySelector("table")!;
-    expect(tableHandleCommands.addRowBefore(editor, 1, table)).toBe(true);
+    expect(TABLE_BAND.addRowBefore.command(editor, 1, table)).toBe(true);
     expect(grid(editor.state.doc)).toEqual(["_ _", "a b:1x2", "c"]);
   });
 

@@ -1053,5 +1053,4 @@ instead, which is why only Dismiss has a hidden description.
 
 Every component takes its `id`/`aria-describedby` targets from `$props.id()` plus a surface
 prefix (`ed-link-${uid}-url`), so the server HTML and hydration agree and co-mounted editors
-cannot share an id. `nextFormUid` (`state/form-ids.ts`) covers the one surface that is not a
-component: `code-block-highlight.ts`'s language menu, which never exists during SSR.
+cannot share an id.

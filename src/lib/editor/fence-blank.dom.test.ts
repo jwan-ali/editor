@@ -134,7 +134,7 @@ describe("the module walker", () => {
     // `state/` is where most of the runes modules live.
     expect(rels).toContain("roving.ts");
     expect(rels).toContain("state/defer.ts");
-    expect(rels).toContain("state/form-ids.ts");
+    expect(rels).toContain("state/tooltip.svelte.ts");
     // `base` is the filename and `path` is absolute — the three names a caller
     // might reach for, all present, so nobody slices a path by hand again.
     const one = files.find((f) => f.rel === "roving.ts")!;

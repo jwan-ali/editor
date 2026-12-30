@@ -5,12 +5,12 @@
 
 	// The `.ed-cmb` toggle button shared by BOTH floating surfaces — the
 	// selection/link/image bubble (`ContextBubble`) and the table handle bubble
-	// (`TableHandles`). The state attributes and the icon branch are the part
+	// (`TableBubble`). The state attributes and the icon branch are the part
 	// that has to agree, so they live here once.
 	//
 	// Deliberately ONLY the button. The two callers differ in their WRAPPER and
 	// that difference is not accidental: `ContextBubble` wraps every button in
-	// `TipWrap` because it can render a disabled action, and `TableHandles`
+	// `TipWrap` because it can render a disabled action, and `TableBubble`
 	// deliberately does not (it never disables, and `.ed-tbc` is an `inline-flex`
 	// box that would sit between the bubble's flex row and the button).
 	// `editor-chrome.css` states that decision at the `.ed-tbc` rule, so the
@@ -21,10 +21,10 @@
 		pressed = undefined,
 		disabled = false,
 		/**
-		 * Aliases, and they are the reason these buttons render a glyph at all.
+		 * An alias, and it is the reason these buttons render a glyph at all.
 		 *
-		 * Svelte treats a lowercase tag as an HTML ELEMENT, so a bare `<icon>` or
-		 * `<fallbackIcon>` produced an unknown empty element rather than the
+		 * Svelte treats a lowercase tag as an HTML ELEMENT, so a bare `<icon>`
+		 * produced an unknown empty element rather than the
 		 * component the prop holds — a blank button that still carried its
 		 * `aria-label` and its tooltip, so every existing fence passed while the
 		 * icon was invisible. Capitalising the binding is what makes Svelte compile
@@ -32,7 +32,6 @@
 		 * `action.icon` in the next arm is written dotted and was always correct.
 		 */
 		icon: Icon = undefined,
-		fallbackIcon: FallbackIcon = undefined,
 		iconClass = '',
 		dataTip = undefined,
 		onclick
@@ -50,14 +49,12 @@
 		disabled?: boolean;
 		/** Rendered INSTEAD of `action.icon` — the copy confirmation's check. */
 		icon?: Component;
-		/** Used only when neither `icon` nor `action.icon` is present. */
-		fallbackIcon?: Component;
 		iconClass?: string;
 		/**
 		 * `data-tip` for the delegated tooltip overlay, when this surface owns
 		 * the tooltip. `ContextBubble` leaves it unset because its `TipWrap`
 		 * wrapper carries the tip — setting it here as well would render the
-		 * tooltip twice, once per hovered element. `TableHandles` has no wrapper
+		 * tooltip twice, once per hovered element. `TableBubble` has no wrapper
 		 * and passes it, which is also why it is allowed to skip `TipWrap`.
 		 */
 		dataTip?: string;
@@ -88,8 +85,6 @@
 		     render and take the whole floating surface with it. A dropped glyph
 		     is the failure the module can afford. -->
 		<action.icon class="ed-ic {iconClass}" aria-hidden="true"></action.icon>
-	{:else if FallbackIcon}
-		<FallbackIcon class="ed-ic {iconClass}" aria-hidden="true" />
 	{:else}
 		<span class="ed-cmb-text">{label}</span>
 	{/if}

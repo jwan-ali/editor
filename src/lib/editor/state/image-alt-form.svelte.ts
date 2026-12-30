@@ -14,7 +14,7 @@
 // before the flags are written), so there is no window in which a second open can
 // be superseded mid-seed. What it does need is the teardown latch — the draft is
 // what the user typed, a close keeps it on purpose, and a TEARDOWN must not leave
-// it reachable on a store whose handlers survive on the `internals` seam.
+// it reachable on a store whose handlers survive.
 
 import { tick } from "svelte";
 import type { Editor } from "@tiptap/core";

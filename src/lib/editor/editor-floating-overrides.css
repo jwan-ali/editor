@@ -481,8 +481,8 @@
 	.sc-portal,
 	/* `.code-lang-menu` is NOT listed here, for the same reason `.tbl-bubble`
 	   is not: every `.code-lang-menu` also carries `.ed-panel`
-	   (`code-block-highlight.ts` sets `el.className = 'ed-panel
-	   ed-panel--menu code-lang-menu'`), and `.ed-panel` is already in this list
+	   (`CodeLanguageMenu.svelte` sets `ed-panel ed-panel--menu
+	   code-lang-menu`), and `.ed-panel` is already in this list
 	   three lines above — so the entry could never have matched anything the
 	   other does not. */
 	.code-lang-btn,

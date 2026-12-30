@@ -179,6 +179,14 @@ aligning would scroll the row's beginning — where the user's eye is — out of
 and rects read during it are in scaled pixels while `scrollTop` is not. Pressing End at once left the
 last row clipped by up to 6px, and nothing scrolled again when the animation ended.
 
+## A surface is measured by its layout size
+
+Panels, bubbles and the language menu open with a scale animation, and a rect read during it is up
+to a few percent too small. A surface clamped or flipped by that size ended up a few pixels off, and
+the language menu jumped on the first scroll. `layoutSize()` (`state/follow-size.ts`) reads
+`offsetWidth` and `offsetHeight`, which a transform does not change. Use it for the size of anything
+that animates in; a rect stays right for an anchor.
+
 ## `getViewport()` takes a fresh reading, and its preference test is POSITIVE
 
 A stale width would clamp a surface against a viewport that no longer exists, so `getViewport()`

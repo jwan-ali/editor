@@ -4,7 +4,8 @@ import StarterKit from "@tiptap/starter-kit";
 import { EditorState } from "@tiptap/pm/state";
 import type { DecorationSet } from "@tiptap/pm/view";
 import { CODE_REDETECT_DELAY_MS, codeBlockHighlightPlugin } from "./code-block-decorations";
-import { CodeBlockHighlight, lowlight, refreshCodeBlockDecorations } from "./code-block-highlight";
+import { CodeBlockHighlight } from "./code-block-highlight";
+import { lowlight, refreshCodeBlockDecorations } from "./code-grammars";
 
 // See docs/details/editor-code-blocks.md §Highlighting.
 

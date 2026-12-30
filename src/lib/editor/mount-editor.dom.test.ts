@@ -671,7 +671,7 @@ describe("wireEditorInstance", () => {
     const inst = await trackedWireEditorInstance(deps);
     const menu = document.createElement("div");
     menu.className = "code-lang-menu";
-    // Stamped the way `code-block-highlight.ts#createLanguageMenu` stamps it —
+    // Stamped the way `CodeLanguageMenu.svelte` stamps it —
     // from the trigger's own `.tiptap` ancestor. Omitting it asserts the
     // FAIL-OPEN branch: with no owner attribute a guard written
     // `if (owner && owner !== editorOwnerId) return` let ANY mounted editor

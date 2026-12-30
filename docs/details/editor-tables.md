@@ -4,24 +4,43 @@ Table geometry uses logical columns across colspans, so merged cells do not make
 pointer, caret, header, or focus math drift. Four files carry it:
 `table-handles.ts` (pure geometry + the band walk), `table-commands.ts` (the commands), `components/TableHandles.svelte`
 (pointer choreography) and `components/TableGrid.svelte` + `state/table-grid.svelte.ts`
-(the size picker). The two bubble-opening surfaces share one controller,
-`state/table-bubble.svelte.ts` (see [the shared bubble](#the-shared-bubble)), and the band's
+(the size picker). The two bubble-opening surfaces are built on one store,
+`state/table-surface.svelte.ts` (see [the shared surface](#the-shared-surface)), and the band's
 reorder gesture is its own store, `state/band-drag.svelte.ts` (see
 [the gesture's transport](#the-gestures-transport)).
 
-| File                                               | What it owns                                                                                                                   |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `src/lib/editor/table-handles.ts`                  | Logical-column geometry, the band walk, the handle set's identity test                                                         |
-| `src/lib/editor/table-commands.ts`                 | The band commands, `TABLE_BAND`, the band moves, merge and split                                                               |
-| `src/lib/editor/state/table-band.svelte.ts`        | Pointer choreography: the handle set, the preview band, the band's target and its bubble's buttons                             |
-| `src/lib/editor/components/TableHandles.svelte`    | The handle buttons, the preview and the bubble's rows                                                                          |
-| `src/lib/editor/state/table-cell-handle.svelte.ts` | The merge/split handle: its target, hover + selection sources, focus latch, dispatch (see §Merge and split)                    |
-| `src/lib/editor/components/TableCellHandle.svelte` | That handle's view: the button and its one-button bubble                                                                       |
-| `src/lib/editor/state/band-drag.svelte.ts`         | The reorder gesture: arm, threshold, drop band, commit, the click that follows, the keyboard move                              |
-| `src/lib/editor/state/table-bubble.svelte.ts`      | The bubble both surfaces open: rect, measured size and flip, `aria-controls`, focus latch, document Escape, close-time refocus |
-| `src/lib/editor/components/TableBubble.svelte`     | That bubble's view: `BubbleShell` wired to the controller, shared by both surfaces                                             |
-| `src/lib/editor/components/TableGrid.svelte`       | The size picker's view: the 10×10 grid, the typed size form, the two cursors, the pointer-only announcement                    |
-| `src/lib/editor/state/table-grid.svelte.ts`        | The size picker's state: the cursor, the keydown arms, the insert, the teardown latch                                          |
+| File                                               | What it owns                                                                                                                                           |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/lib/editor/table-handles.ts`                  | Logical-column geometry, the band walk, the handle set's identity test                                                                                 |
+| `src/lib/editor/table-commands.ts`                 | The band commands, `TABLE_BAND`, the band moves, merge and split                                                                                       |
+| `src/lib/editor/state/table-band.svelte.ts`        | Pointer choreography: the handle set, the preview band, the band's target and its bubble's buttons                                                     |
+| `src/lib/editor/components/TableHandles.svelte`    | The handle buttons, the preview and the bubble's rows                                                                                                  |
+| `src/lib/editor/state/table-cell-handle.svelte.ts` | The merge/split handle: its target, hover + selection sources, focus latch, dispatch (see §Merge and split)                                            |
+| `src/lib/editor/components/TableCellHandle.svelte` | That handle's view: the button and its one-button bubble                                                                                               |
+| `src/lib/editor/state/band-drag.svelte.ts`         | The reorder gesture: arm, threshold, drop band, commit, the click that follows, the keyboard move                                                      |
+| `src/lib/editor/state/table-surface.svelte.ts`     | What both surfaces share: the props, the editor and focus seam, the bubble, the event gates, the editor subscription, the outcome report, the teardown |
+| `src/lib/editor/state/table-bubble.svelte.ts`      | The bubble both surfaces open: rect, measured size and flip, `aria-controls`, focus latch, document Escape, close-time refocus                         |
+| `src/lib/editor/components/TableBubble.svelte`     | That bubble's view: `BubbleShell` wired to the controller, and the buttons, shared by both surfaces                                                    |
+| `src/lib/editor/components/TableGrid.svelte`       | The size picker's view: the 10×10 grid, the typed size form, the two cursors, the pointer-only announcement                                            |
+| `src/lib/editor/state/table-grid.svelte.ts`        | The size picker's state: the cursor, the keydown arms, the insert, the teardown latch                                                                  |
+
+## The shared surface
+
+`TableHandles` and `TableCellHandle` take the same props (`TableSurfaceProps`; the cell handle adds
+`runAction`) and used to wire them up separately. `createTableSurface`
+(`state/table-surface.svelte.ts`) does it once, and each store is built on it:
+
+- **The props arrive as `getProps`**, and are read at each use, so a swapped `menus` or a late
+  `editor` is seen. The `menus` default lives here.
+- **`listen(handlers)`** subscribes to the live editor for an `$effect`. It wants both `on` and
+  `off`, because a handler that cannot be removed would call into an unmounted overlay.
+- **`containsEvent` and `isForeignScroll`** are the pointer and scroll gates.
+- **`report(ok, declined)`** announces an action's outcome, and logs a refusal.
+- **`destroy()`** closes the `alive` latch, which every async continuation asks before it writes, and
+  releases the bubble.
+
+What differs stays in each store: which target it names, when its pointer rules rebuild it, and what
+a press or a focus move means to it.
 
 ## The shared bubble
 
@@ -34,7 +53,8 @@ closed — which `components/TableBubble.svelte` hands to `BubbleShell`, so the 
 against the CSS transform is decided in one place.
 
 `TableBubble` is the view both surfaces render: it takes the controller, a label, the surface's
-close and its buttons, and holds the `BubbleShell` wiring once.
+close and its buttons as `TableBubbleRow`s, and holds the `BubbleShell` and `BubbleButton` wiring
+once.
 
 Each surface has a store of its own for whatever names its OWN target: `createTableBand` holds the
 band's `openHandle`, `openTableEl` and preview, and `createTableCellHandle` the cell handle's target
@@ -42,10 +62,11 @@ and hover cell. The components only render.
 
 **`bubbleButtons` is passed in, not derived there.** A `$derived` that reads state it does not
 own does not belong in another module, and the button set derives from `openHandle`. The
-controller takes it as `contentKey`, read inside its measure effect, so a host swapping
+controller takes it as `contentKey`, through the surface, read inside its measure effect, so a host swapping
 `menus.table.edit` re-measures; the effect also wraps the measure in `observeSize`, because a
-label or icon swap resizes the pill without changing its ids. `TableHandles.dom.test.ts` holds the
-pair as a shape fence: the controller reads `opts.contentKey` and the component supplies it.
+label or icon swap resizes the pill without changing its ids. `TableHandles.dom.test.ts` holds
+the chain as a shape fence: the store supplies the key, the surface passes it on, and the controller
+reads it.
 
 `close()` is not free when already closed (it cancels the focus frame and releases the
 trigger), so the per-keystroke and per-scroll callers keep their `isOpen` guard.
@@ -152,8 +173,7 @@ and moving focus out of the form and into the grid. A non-cell button now return
 before the jump, because the control owns its own Home/End.
 
 `clampCell` truncates as well as clamps. `TableGrid`'s tab stop is
-`cellIndex === activeCellIndex`, so a fractional cursor (`setHover(3.7, 2)`, and
-the `tableHover` setter is on the `internals` seam) matches no cell at all and the
+`cellIndex === activeCellIndex`, so a fractional cursor (`setHover(3.7, 2)`) matches no cell at all and the
 grid silently loses its single tab stop.
 
 ## `hasSpans` gates every per-row walk
@@ -520,8 +540,7 @@ subscription returns early on `!ed` too and a window scroll or resize is not gua
 The two conditions are genuinely different and the split is the fix: `openHandle` is a
 deliberate FREEZE (a band is open, so the hover preview must not be re-derived under it),
 while `!ed` is a teardown like `!handlesEnabled()`, off-container, and no hovered-or-caret
-table. Reachable through the `internals` seam, where a host owns the tiptap instance, tears
-it down and rebuilds it while the pointer rests on a table.
+table. Reachable when the editor is rebuilt while the pointer rests on a table.
 
 **A scroll closes the overlay only when it can move the table, and the band is FROZEN while a
 handle holds focus.** Both are the same question asked of the two writers: may this state change
@@ -576,9 +595,10 @@ frame that armed it.
 **`TABLE_BAND` is ONE record for the band question, and it lives beside the commands it
 names.** The band question — which configured action ids belong on the row bubble and
 which on the column bubble — has one answer, so a list per consumer is four chances to
-answer it three times. The record answers both halves at once: the `side` (which is the
-band, with `deleteTable` and `mergeOrSplit` as the band-less entries) and the `command`
-each id dispatches. It lives in `table-commands.ts` rather than in `TableHandles.svelte`
+answer it three times. Each entry holds its `label`, its `icon`, the `side`
+(which is the band, with `deleteTable` and `mergeOrSplit` as the band-less entries) and the
+`command`, so `contextMenuRegistry` builds its table rows from the record instead of listing the
+actions again. It lives in `table-commands.ts` rather than in `TableHandles.svelte`
 because `ContextBubble` — the other surface that renders these actions and their
 `aria-pressed` — reads it too. `headerAxisFor` is derived from the same record rather
 than naming the two header ids again.
@@ -588,15 +608,13 @@ and the resolved list is what the bubble renders top to bottom — so this recor
 list elsewhere, is where a row is inserted. `mergeOrSplit` sits before `deleteTable`
 (merge/split the caret's cells, then delete the table); moving it changes the UI, and
 `editor-menus.test.ts` pins the order precisely so that is a visible decision rather than
-an accident. The keys are the same nine ids `tableHandleCommands` exports, so the
-`satisfies` on the record is what makes a command rename a COMPILE error rather than a
-missing band.
+an accident.
 
 **The band DISPATCH reads the same record, so a band action cannot lose its band.** The
-command each id dispatches lives on `TABLE_BAND` beside its `side`, and `TableHandles`
+command each id dispatches lives on `TABLE_BAND` beside its `side`, and the band store
 calls that command directly — so insert/delete/header-toggle act on the handle's row or
-column rather than on whatever the caret happens to sit in. An id `TABLE_BAND` does not
-name falls through to the shared registry, so a host-registered action still dispatches.
+column rather than on whatever the caret happens to sit in. The registry's form of a table action is the same `command` called without a band, which acts on
+the caret's row or column.
 A second list of band ids — one per consumer — would mean a new band action had to be
 added to every one of them, and an action missing from one of them would dispatch
 through the shared registry instead, against whatever the caret happened to be in.
@@ -699,8 +717,8 @@ is statically reachable from the eager barrel (`index.ts` → `editor-menus.ts` 
 static value import of a `@tiptap/*` package there would pull the whole tiptap graph into the
 chunk every host page loads — the deferral `surface.dom.test.ts` fences. So the first move pays one
 `import('@tiptap/pm/tables')` and every later one reuses it. `BandCommand` is therefore
-`boolean | Promise<boolean>`, and the band bubble settles the promise through the same
-`settleActionResult` ladder the registry arm uses.
+`boolean | Promise<boolean>`, and the band bubble settles the promise through
+`runSettled`, the ladder every other action uses.
 
 **The DRAG is threshold-gated over the same button as the click.** A press arms it, 4px of
 movement activates it (and closes an open band bubble, which would otherwise freeze the pointer
@@ -801,7 +819,7 @@ same dangling state from the other side.
 
 ## The band decline is a NORMAL answer, and it still tears the bubble down
 
-`bandCommand(ed, handle?.index, tableEl)` answers `false` for a stale band — a row deleted under
+`command(ed, handle.index, tableEl)` answers `false` for a stale band — a row deleted under
 an open bubble — and that is this path's **documented normal answer**, not an exceptional failure.
 So the decline is a user-facing outcome and is handled like one: it is ANNOUNCED ("Action could not
 be completed", the same wording `ContextBubble` uses for its own declines, so the two dispatch
@@ -809,11 +827,9 @@ surfaces cannot each invent a phrasing for one failure), it is REPORTED through 
 reporting seam (a DEV console line, plus `onEditorError` handlers in production — the seam gates its
 own console, so the call site is not gated), and it runs the same teardown the success path runs.
 
-**The teardown is three calls, and the decline runs all three.** `teardownBandBubble` closes the
-bubble, clears the handles and returns focus to the document. One function because the DECLINE and
-the SUCCESS spell the same three calls out at two sites, and a fourth step added to one site
-silently misses the other — and the step that would be added is almost always the focus reclaim,
-which is the stranded-on-`<body>` shape the rest of this file keeps meeting.
+**The teardown is three calls, and every outcome runs all three.** `teardownBandBubble` closes the
+bubble, clears the handles and returns focus to the document. `act` calls it once, before it looks
+at the outcome, so a decline cannot skip it.
 
 **The synchronous `focusDocument` is not redundant with the bubble's DEFERRED reclaim.** That one
 queues only when the BUBBLE held focus, and this action is dispatched from a handle button, so
@@ -821,22 +837,17 @@ queues only when the BUBBLE held focus, and this action is dispatched from a han
 `focusEditor`, so there is one policy and the deferred one is a no-op safety net rather than a
 second differently-behaving implementation.
 
-**A decline that skipped the teardown would leave nothing findable behind.** The band arm returns
-before the shared settle ladder exists, so a bubble left mounted over a band the user can no
+**A decline that skipped the teardown would leave nothing findable behind.** A bubble left mounted over a band the user can no
 longer act on keeps `aria-expanded="true"` and an `aria-controls` id nobody can reach — and only an
 outside press, a scroll or a `selectionUpdate` recovers it. The user-facing half of the same rule
 is in
 [editor-accessibility.md](editor-accessibility.md#every-dispatch-surface-that-can-decline-says-so-or-says-nothing-at-all).
 
-**A SYNCHRONOUS throw from the command is inside the same guard.** `bandCommand(...)` runs in a
-`try` whose `catch` reports through the module's one seam and runs `decline()`. It has no result for
-the ladder to settle, so without that arm the throw left `act()` as a rejected promise that
-`fireAndForget` swallowed — and the bubble stayed mounted over a band that no longer existed. The
-registry arm below has always been guarded; the band arm is now the same shape.
+**A SYNCHRONOUS throw from the command is a decline too.** `runSettled` contains it, reports it and
+answers `false`.
 
-**The band decline is ALSO reported, because it returns before the shared settle ladder
-exists.** Nothing else would report it: the band arm is the one path that never reaches the
-ladder, so a stale band would otherwise leave no diagnostic trace at all. The report is UNGATED at
+**The band decline is ALSO reported.** `runSettled` reports a throw or a rejection, not a plain
+`false`, so a stale band would otherwise leave no diagnostic trace at all. The report is UNGATED at
 the call — the seam keeps the console DEV-only and forwards to `onEditorError` in production, so
 an `if (DEV)` wrapper there silenced exactly the breadcrumb
 `onEditorError` exists for. The user-facing half is the shared announcement, which is not
@@ -996,7 +1007,8 @@ records why that is a decision rather than an omission.
 
 - `state/table-band.svelte.ts` no longer has an obvious next extraction: the bubble's
   placement and focus lifecycle left for `state/table-bubble.svelte.ts` (shared with
-  `TableCellHandle`) and the reorder gesture for `state/band-drag.svelte.ts`. What
+  `TableCellHandle`), the wiring both have in common for `state/table-surface.svelte.ts`, and the
+  reorder gesture for `state/band-drag.svelte.ts`. What
   remains — the handle set, its focus latch, the pointer and caret paths that write
   it — is one subject, and the drag borrows its exits from it rather than the other
   way round.
@@ -1098,8 +1110,8 @@ table group on request, where there is something to merge or split (`tableMenu` 
 It is a SEPARATE component from `TableHandles` on purpose: those handles are band-keyed (side +
 index) and carry a drag, a focus latch and the band preview, none of which applies to a handle that
 names a cell range. They share the chrome classes and the rule that a handle holding focus is never
-unmounted from under it (`stale` defers the replacement to `focusout`), and the bubble they
-open is the same controller (`createTableBubble`). `TableHandles`' chrome
+unmounted from under it (`stale` defers the replacement to `focusout`), and both are built on
+[the shared surface](#the-shared-surface). `TableHandles`' chrome
 selector excludes `.tbl-handle--cell`, so a press on the cell handle closes an open band bubble and
 a hover over it is not a band hover; the cell handle identifies its own chrome by element (the
 handle class, or `bubbleEl.contains`), not by class.
@@ -1133,11 +1145,10 @@ is reachable without any selection anywhere. It is not an `extensions.ts` keymap
 that module cannot statically reach this one, and it is not advertised in `SHORTCUTS` (no
 toolbar button carries it) — see [editor-keyboard.md](editor-keyboard.md#mount-keyboardts-keydown).
 
-## Band dispatch has three states
+## Band dispatch
 
-`TableHandles.act()` distinguishes three cases, and the third is not a fallback: an id
-that names no band action dispatches through the shared registry; a band id WITH its
-table dispatches band-scoped (`bandCommand(editor, index, tableEl)`); a band id whose
-table is gone is the stale-band DECLINE — announced and reported like the other stale
-band exit. Folding the third case into the registry arm ran the band action against the
-caret (the wrong row) under an open bubble whose band no longer existed.
+A band bubble only ever holds actions from `TABLE_BAND`, so `act` in `state/table-band.svelte.ts` has
+two cases: with its table still there, an action runs on the band (`command(editor, index, tableEl)`);
+without it, the action declines, which is announced and logged. It never falls back to the caret,
+which would run the action on the wrong row. A branch for ids outside `TABLE_BAND` used to go through
+the shared registry; no such id could reach it, and it is gone with the `runAction` prop it needed.

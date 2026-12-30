@@ -545,8 +545,7 @@ describe("extensions factories", () => {
     //
     // Reachable without a hostile host: `EditorHandle.setValue` only checks
     // `type === 'doc'` (`mount-editor.ts`), so any document that did not come
-    // through `hasSafeContentAttributes` — a Word import, an `internals` seam
-    // caller — serializes through here.
+    // through `hasSafeContentAttributes` — a Word import, say — serializes through here.
     const extensions = await createImportExtensions();
     const manager = new MarkdownManager({ extensions });
     const escape = (alt: string) => alt.replace(/\\/g, "\\\\").replace(/[[\]]/g, "\\$&");

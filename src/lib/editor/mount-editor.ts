@@ -355,9 +355,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
   // arrives on a transaction in tiptap, so separate deferreds would schedule
   // two frames (two coordsAtPos + mark-probe passes) per keystroke. Uses the
   // module's `createRafCoalescer` like every other per-frame site; hand-rolling
-  // the same pending-flag + cancel pair here is what it exists to prevent. The
-  // states' own `*Deferred` helpers stay for rewiring (see internals); the mount
-  // path coalesces here so both reads land in the same frame.
+  // the same pending-flag + cancel pair here is what it exists to prevent. Both
+  // reads land in the same frame.
   const refreshCoalescer = createRafCoalescer();
   function scheduleUiRefresh() {
     refreshCoalescer.schedule(() => {

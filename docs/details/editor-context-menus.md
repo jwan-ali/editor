@@ -56,9 +56,8 @@ nobody calls is a documented answer, not the answer.
 **And the two band lists are now ONE list.** `resolveBandActions` INTERSECTS `menus.table.edit`
 with `TABLE_BAND`, so a band key that never reached the config rendered nothing — and reported
 nothing, because `resolveMenuActions`' `warnOnce` never fires for an id that IS in the registry and
-merely absent from the configuration. The `satisfies` on `TABLE_BAND` fenced it against
-`tableHandleCommands` and nothing fenced it against the config; there was no test on `TABLE_BAND`
-at all. `menus.table.edit` is now `[...Object.keys(TABLE_BAND)]`, including the two band-less ids
+merely absent from the configuration. Nothing fenced it against the config, and there was
+no test on `TABLE_BAND` at all. `menus.table.edit` is now `[...Object.keys(TABLE_BAND)]`, including the two band-less ids
 (`deleteTable`, `mergeOrSplit`), so there is no literal left to keep in step.
 
 **KEY ORDER IS THE MENU ORDER**, which is a new consequence of that derivation and the reason the
@@ -87,7 +86,13 @@ run time, so one editor cannot change another's menus.
 
 **The registry map is exported, and the export is on no barrel.** `contextMenuRegistry` is
 exported for the module's own tests, which need to see what a built-in id resolves to and that an
-entry is frozen. `surface.dom.test.ts` fences the map off both barrels.
+entry is frozen. `surface.dom.test.ts` fences the map off the barrel.
+
+**A format or a table action is defined once, elsewhere.** The registry builds bold, italic, strike
+and code from `FORMATS` (`formats.ts`), which the toolbar and the slash menu read too, and its table
+rows from `TABLE_BAND` (`table-commands.ts`). Two things stay apart on purpose: the slash menu never
+switches a format off (see [editor-slash-commands.md](editor-slash-commands.md#the-block-commands)),
+and the bubble's **Clear formatting** removes marks only, where the toolbar's also resets the block.
 
 ## A host's own actions
 
@@ -463,7 +468,7 @@ replaces it or `setValue` replaces the document.
 ## Adding a menu
 
 1. Add the target type + `event` + action lists to `editorMenus`.
-2. Add the built-in actions to `contextMenuRegistry`, with their flags (`pressed`, `copies`,
+2. Add the built-in actions to `contextMenuRegistry` (a table action to `TABLE_BAND`), with their flags (`pressed`, `copies`,
    `needsSafeHref`, `showInReadonly`).
 3. If a host should be able to add to the new menu, add its type to `ContextMenuAction.menu` and
    to the check in `hostActionsFor`.

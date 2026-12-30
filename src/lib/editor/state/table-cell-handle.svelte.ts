@@ -1,27 +1,22 @@
 // The merge/split handle: which cells it is for, its bubble, and the pointer, focus and scroll
 // rules between them. See docs/details/editor-tables.md §Merge and split.
 
-import type { Editor } from "@tiptap/core";
 import { untrack } from "svelte";
 import { runSettled } from "../actions";
-import {
-  menusEnableTableHandles,
-  resolveSelectionTableActions,
-  type EditorMenusConfig,
-} from "../editor-menus";
-import {
-  asElement,
-  composedElementFromEvent,
-  eventInsideContainer,
-  isDetached,
-  scrollMovesContainer,
-  selectElement,
-} from "../menu-dom";
-import type { EditorMessages } from "../messages";
+import { menusEnableTableHandles, resolveSelectionTableActions } from "../editor-menus";
+import { asElement, composedElementFromEvent, isDetached, selectElement } from "../menu-dom";
 import { cellActionTarget, spanningCellTarget, type CellActionTarget } from "../table-commands";
-import { createLatch, reportDegradation } from "./defer";
 import { createRafCoalescer } from "./raf-coalesce";
-import { createTableBubble } from "./table-bubble.svelte";
+import {
+  createTableSurface,
+  type TableSurfaceOptions,
+  type TableSurfaceProps,
+} from "./table-surface.svelte";
+
+export type TableCellHandleProps = TableSurfaceProps & {
+  /** The registry dispatch, the path `ContextBubble` uses. */
+  runAction: (id: string) => void | boolean | Promise<boolean>;
+};
 
 // The handle, and a tooltip: a press on a bubble button's tip is not a press elsewhere.
 const HANDLE_SELECTOR = ".tbl-handle--cell, .ed-tip";
@@ -38,25 +33,14 @@ function sameTarget(a: CellActionTarget | null, b: CellActionTarget | null): boo
   );
 }
 
-export function createTableCellHandle(opts: {
-  /** The bubble's DOM id, from the component's `$props.id()`. */
-  bubbleId: string;
-  getMenus: () => EditorMenusConfig;
-  messages: Readonly<EditorMessages>;
-  activeEditor: () => Editor | null;
-  focusDocument: () => void;
-  runAction: (id: string) => void | boolean | Promise<boolean>;
-  getContainerEl: () => HTMLElement | null | undefined;
-  announce: (message: string) => void;
-}) {
-  const { activeEditor, focusDocument, runAction, getContainerEl, announce, messages } = opts;
-  const menus = $derived(opts.getMenus());
+export function createTableCellHandle(options: TableSurfaceOptions<TableCellHandleProps>) {
+  const surface = createTableSurface(options);
+  const { activeEditor, bubble } = surface;
+  const menus = $derived(surface.menus);
   const actions = $derived(resolveSelectionTableActions(menus));
   const enabled = $derived(menusEnableTableHandles(menus) && actions.length > 0);
 
-  const bubble = createTableBubble({ id: opts.bubbleId, getEditor: activeEditor });
   const refreshFrame = createRafCoalescer();
-  const latch = createLatch();
 
   let target = $state.raw<CellActionTarget | null>(null);
 
@@ -104,27 +88,23 @@ export function createTableCellHandle(opts: {
       });
       return;
     }
-    const editor = activeEditor();
-    if (!editor || typeof editor.on !== "function" || typeof editor.off !== "function") return;
-    const onSelection = () => {
-      closeBubble();
-      refresh();
-    };
-    // Coalesced: typing fires one per key.
-    const onTransaction = () => {
-      if (!bubble.isOpen) refreshFrame.reschedule(refresh);
-    };
-    editor.on("selectionUpdate", onSelection);
-    editor.on("transaction", onTransaction);
-    untrack(refresh);
-    return () => {
-      editor.off("selectionUpdate", onSelection);
-      editor.off("transaction", onTransaction);
-    };
+    const release = surface.listen({
+      selectionUpdate: () => {
+        closeBubble();
+        refresh();
+      },
+      // Coalesced: typing fires one per key.
+      transaction: () => {
+        if (!bubble.isOpen) refreshFrame.reschedule(refresh);
+      },
+    });
+    if (release) untrack(refresh);
+    return release;
   });
 
   return {
     bubble,
+    focusDocument: surface.focusDocument,
     get actions() {
       return actions;
     },
@@ -137,9 +117,9 @@ export function createTableCellHandle(opts: {
       if (!enabled || bubble.isOpen || e.pointerType === "touch") return;
       const el = composedElementFromEvent(e);
       if (el?.closest?.(HANDLE_SELECTOR)) return;
-      const container = getContainerEl();
-      const inside = !container || eventInsideContainer(container, e);
-      const cell = inside ? asElement(el)?.closest<HTMLTableCellElement>("td,th") : null;
+      const cell = surface.containsEvent(e)
+        ? asElement(el)?.closest<HTMLTableCellElement>("td,th")
+        : null;
       const next = cell ?? null;
       if (next === hoverCell) return;
       hoverCell = next;
@@ -148,7 +128,7 @@ export function createTableCellHandle(opts: {
     },
 
     onScrollOrResize(e: Event) {
-      if (e.type === "scroll" && !scrollMovesContainer(e, getContainerEl())) return;
+      if (surface.isForeignScroll(e)) return;
       closeBubble();
       refreshFrame.reschedule(() => {
         hoverTarget = hoverCell && !isDetached(hoverCell) ? spanningCellTarget(hoverCell) : null;
@@ -175,7 +155,7 @@ export function createTableCellHandle(opts: {
     },
 
     onDocKeyDown(e: KeyboardEvent) {
-      bubble.onDocKeyDown(e, getContainerEl(), bubble.close);
+      bubble.onDocKeyDown(e, surface.getContainerEl(), bubble.close);
     },
 
     onHandleClick(e: MouseEvent) {
@@ -195,19 +175,17 @@ export function createTableCellHandle(opts: {
       if (editor && !cellActionTarget(editor) && hoverCell && !isDetached(hoverCell)) {
         selectElement(editor, hoverCell, false);
       }
-      const outcome = runSettled(id, () => runAction(id));
+      const outcome = runSettled(id, () => options.getProps().runAction(id));
       bubble.close();
       const ok = await outcome;
-      if (!latch.guard()) return;
-      if (!ok) reportDegradation(`cell action "${id}" declined.`);
-      announce(ok ? messages.tableUpdated : messages.actionFailed);
-      focusDocument();
+      if (!surface.alive.guard()) return;
+      surface.report(ok, `cell action "${id}" declined.`);
+      surface.focusDocument();
     },
 
     destroy() {
-      latch.close();
+      surface.destroy();
       refreshFrame.destroy();
-      bubble.destroy();
     },
   };
 }

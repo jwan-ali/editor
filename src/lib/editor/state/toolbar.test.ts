@@ -296,7 +296,7 @@ describe("toolbar state", () => {
  *
  * A module-scope `$state` in a library that hosts N editors made "the platform
  * is knowable" a property of the PAGE: mounting editor B invalidated editor A's
- * toolbar, and `markPlatformKnown` — on the `internals` rewire seam — flipped
+ * toolbar, and `markPlatformKnown` flipped
  * every editor's labels mid-hydration, which is the exact mismatch the flag
  * exists to prevent.
  *

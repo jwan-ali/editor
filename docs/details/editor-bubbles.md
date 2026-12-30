@@ -175,7 +175,7 @@ capture-phase window scroll, and a reset keyed on the type would fire on each of
 those frames.
 
 **The `replacesTarget` arm is re-asserted at the tail of the funnel**, because a
-rewiring host's panel-slot close hook can call the exported `openLinkForm`
+panel-slot close hook can call `openLinkForm`
 synchronously between the two blocks and set the flag back.
 
 The reset arms and the subordination rules they exist for are in
@@ -456,7 +456,7 @@ side) does not clear when it cannot read; `writeMirror` (reached from outside th
 `adoptLinkMirror`) writes the href/has-link PAIR and wants the mark's `''` to land;
 `setMirrorHref` clears or re-seeds the href alone for the funnel. A fourth spelling is
 the bug this section records, not a style preference. All three refuse after the link
-store's teardown, like every other exported writer, so a rewire host cannot leave a
+store's teardown, like every other exported writer, so a late call cannot leave a
 mirror `resolveDisplayHref` will still serve.
 
 ## The caret tick (`state/caret-tick.svelte.ts`)
@@ -524,9 +524,7 @@ bubble's editor-reading deriveds and `state/more-below.svelte.ts`'s content-edge
 was created inside `context-menu.svelte.ts`, so its lifetime ended with a surface it is not about
 and every consumer had to reach through `bubble` to find it. `shell.ts` now creates it beside
 `panel`/`toolbar` and passes it in; `mount-editor.ts` still bumps through `bubble.bumpCaretTick()`
-and `ContextBubble` still reads `bubble.caretTick`, because both hold that handle, and the opt is
-optional so a host driving this store alone from the `internals` seam keeps working — there the
-store creates the counter and releases it in its own `destroy()`.
+and `ContextBubble` still reads `bubble.caretTick`, because both hold that handle.
 
 **`destroy()` latches and writes nothing.** It used to reset `tick` to 0, which was a reactive
 WRITE during teardown: it invalidated every consumer (the bubble's two editor-reading deriveds,
@@ -546,12 +544,10 @@ invalidation without a second number to keep in step.
 `createCopyFlash<T>()` is a keyed payload shown for `COPY_FLASH_MS` then retired. It began as two
 surfaces' worth of hand-written state — `ContextBubble`'s copy / copy-link buttons, and a
 copy-markdown confirmation bar in `Editor.svelte`'s readonly view that has since been removed from
-the shell. Only the bubble survives, so this is a ONE-surface store today and its docstring, its
-`internals.ts` note and `surface.dom.test.ts`'s fence entry were all corrected to say so: three sites
-asserted a second consumer that does not exist, which is the shape
-`docs/details/editor-audit-lessons.md` calls a claim nothing checks. The `state/defer.ts`
-duplication it was extracted for is real either way, and it stays on the `internals` seam so a host
-adding a second copy affordance reuses the window rather than hand-rolling another.
+the shell. Only the bubble survives, so this is a ONE-surface store today, and three sites were corrected
+to say so: they asserted a second consumer that does not exist, which is the shape
+`docs/details/editor-audit-lessons.md` calls a claim nothing checks. The `state/defer.ts` duplication it was extracted for is
+real either way.
 
 Shared: the window, the replace-don't-stack rule, the `destroy()` latch, and the whole OWNERSHIP
 test, which is `valueFor(key, identity?)`. Not shared: the payload — it is the anchor identity (a
@@ -561,7 +557,7 @@ scrolling to a different target.
 `clear()` and `value` have no in-tree caller today. They are kept, with that stated in the
 docstring, because they are exactly what an anchor-less surface needs — retire early without
 retiring the store, and read the envelope without an identity test — and an unmentioned extra
-export on a rewire seam is the "exposed, unfenced entry" shape `viewport-watch.svelte.ts` removed
+export is the "exposed, unfenced entry" shape `viewport-watch.svelte.ts` removed
 its own `readNow()` for. A named one with a reason is not.
 
 `valueFor` puts the key test and the null test here once and takes the surface-specific part as a
@@ -672,8 +668,7 @@ went with the mix, and the only divider left is the one before the first danger 
 deletes a row/column or toggles a header, and each of those is addressed by a handle: the
 `TableHandles` band menu exists for them, at the anchor they need. The selection bubble listed the
 whole section, so a table selection showed a second and larger copy of that menu a few pixels
-above the one the handles already own. `SELECTION_TABLE_ACTION_IDS` is the rule, and it is exported
-through `internals` because a host rebuilding this bubble would otherwise re-derive it. A
+above the one the handles already own. `SELECTION_TABLE_ACTION_IDS` is the rule. A
 host-supplied action for a text selection — inside a table or not — goes in `menus.text.edit`,
 which applies to both.
 

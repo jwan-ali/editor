@@ -31,7 +31,7 @@ export const TEXT_ALIGNMENTS: ReadonlySet<string> = new Set(["left", "center", "
  * build does not bundle must still load. No space (it splits a class list), no
  * newline (it closes a markdown fence), `*`-anchored because the value arrives
  * through `JSON.parse`. */
-export const SAFE_CODE_LANGUAGE_RE = /^[A-Za-z0-9][A-Za-z0-9+#._-]{0,63}$/;
+const SAFE_CODE_LANGUAGE_RE = /^[A-Za-z0-9][A-Za-z0-9+#._-]{0,63}$/;
 
 /** `value` as a `codeBlock` language, or `''` when it is not one — the render-side
  * re-gate. `''` is what "no language" already means to every sink, so a rejected
@@ -250,8 +250,8 @@ function isSafeStringAttr(value: unknown, isSafe: (candidate: string) => boolean
  * waiting.
  *
  * The SHAPE guard is not optional — {@link isContentShape} is a shallow property test,
- * O(1) at any depth. The parameter is `unknown` because `internals.ts`
- * exports this as the seam for a host with a custom image path, where it will be
+ * O(1) at any depth. The parameter is `unknown` because `@ja/editor/content`
+ * exports this, where it will be
  * pointed at `JSON.parse(hostJson)`: it must return `false`, not throw. */
 export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
   if (!isContentShape(node)) return false;

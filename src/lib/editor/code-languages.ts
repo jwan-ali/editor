@@ -18,6 +18,7 @@
  */
 
 import { DEV } from "esm-env";
+import type { EditorLabels } from "./types.js";
 
 export type LangGroup = "General" | "Web" | "Data" | "Ops";
 
@@ -131,9 +132,8 @@ const GROUPS: Partial<Record<LangGroup, readonly string[]>> = (() => {
  * literals typed `Record<string, string>`, so TypeScript cannot flag a miss and
  * `??` presumes one reads as `undefined`. It does not — `LABELS['constructor']`
  * is `Object`'s constructor FUNCTION and `LABELS['__proto__']` is
- * `Object.prototype`, so a host that registers a grammar under a
- * prototype-colliding id (see `code-block-highlight.ts#registerLanguageGrammar`)
- * would get a `LanguageOption.label` that is not a string.
+ * `Object.prototype`, so a grammar registered under a
+ * prototype-colliding id would get a `LanguageOption.label` that is not a string.
  *
  * One helper for both call sites below, so a third cannot re-spell it.
  */
@@ -169,14 +169,14 @@ if (DEV) {
 }
 
 /** Base-sensitive comparator shared by the "Other" bucket here and the menu
- * buckets in `code-block-highlight.ts` (which alphabetize on render), so the
+ * buckets in `code-grammars.ts` (which alphabetize on render), so the
  * two orderings cannot drift. */
 export function compareLanguageLabels(a: string, b: string): number {
   return a.localeCompare(b, "en", { sensitivity: "base" });
 }
 
 /** One selectable language in the code-block picker. */
-export interface LanguageOption {
+interface LanguageOption {
   /** Value written to the node attribute (the grammar id). */
   value: string;
   /** Human label shown in the selector. */
@@ -186,7 +186,7 @@ export interface LanguageOption {
 }
 
 /** Render order for the language menu's group headers. Single source of
- * truth — the menu (`code-block-highlight.ts`) reads this instead of its
+ * truth — the menu (`code-grammars.ts`) reads this instead of its
  * own copy, so a regrouping can't drift between the catalog and the menu.
  *
  * "Canonical" is true because of the DEV fence below it, which is the
@@ -225,6 +225,18 @@ if (DEV) {
   }
 }
 
+export type CodeBlockNames = NonNullable<EditorLabels["codeBlock"]>;
+
+/** A language keeps its own name; only the two entries that are words are the host's. */
+export function languageName(
+  value: string,
+  label: string,
+  names: CodeBlockNames | undefined,
+): string {
+  if (!value) return names?.auto || label;
+  return (value === "plaintext" ? names?.plainText : undefined) || label;
+}
+
 /** One row in the grouped language menu: a non-focusable group header or a
  * selectable language item. Headers carry only the group; items carry the
  * grammar id + label. */
@@ -236,7 +248,7 @@ export type GroupedLanguageRow =
  * Build the selector's option list from the actually-loaded grammars:
  * catalogued ids in curated group order (group order preserved; ids in
  * catalog order within a group — the menu alphabetizes each bucket on
- * render, see getGroupedLanguageRows), everything else in "Other" sorted
+ * render, see `languageCatalog`), everything else in "Other" sorted
  * alphabetically. `auto` (empty value) is prepended by the caller.
  */
 export function buildLanguageOptions(loaded: readonly string[]): LanguageOption[] {

@@ -94,12 +94,12 @@ export function withEditor<T>(
 /** Anchor + flags for {@link runContextAction}. `el`/`href`/`src` come from
  * `Partial<Omit<ContextMenuActionCtx,'editor'>>`; `type` is re-declared here
  * because a programmatic caller can dispatch with a `type` and no anchor. */
-export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, "editor" | "signal">> & {
+type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, "editor" | "signal">> & {
   type?: MenuTargetType;
 };
 
 /** Narrow an action's return value to a promise (async copy actions). */
-export function isPromiseResult(value: unknown): value is PromiseLike<unknown> {
+function isPromiseResult(value: unknown): value is PromiseLike<unknown> {
   if (value === null || (typeof value !== "object" && typeof value !== "function")) return false;
   return typeof (value as PromiseLike<unknown>).then === "function";
 }
@@ -281,7 +281,7 @@ export function runContextAction(
  * `hex ? set : unset` branch below, and `isSafeCssColor('')` is `false` on its
  * length guard — so an empty string would be reported as a rejected colour
  * while the next line reads it as a good "remove the colour". `null` is the
- * documented unset value on the `internals` seam, and a host building it from a
+ * documented unset value, and a palette built from a
  * form field can easily produce `''`. */
 function applyMark(
   editor: Editor | null | undefined,
@@ -343,5 +343,3 @@ export function createEditorActions(getEditor: () => Editor | null) {
     applyHighlight: (hex: string | null) => applyHighlight(getEditor(), hex),
   };
 }
-
-export type EditorActions = ReturnType<typeof createEditorActions>;

@@ -79,15 +79,13 @@ describe("a component passed in an `icon` prop reaches the DOM", () => {
     unmount(instance);
   });
 
-  it("IconToggle renders `fallbackIcon` when it is the only glyph", () => {
+  it("IconToggle renders no glyph element without an icon", () => {
     const instance = mount(IconToggle, {
       target: document.body,
       props: {
         class: "ed-tbb",
         label: "Undo",
         icon: undefined,
-        // `fallbackIcon` is on `BubbleButton`, not here — this asserts the
-        // `IconToggle` contract that no icon means NO glyph element at all.
         onclick: () => {},
       },
     });
@@ -96,11 +94,10 @@ describe("a component passed in an `icon` prop reaches the DOM", () => {
     unmount(instance);
   });
 
-  it("BubbleButton renders the glyph from `icon`, `action.icon` and `fallbackIcon`", () => {
+  it("BubbleButton renders the glyph from `icon` and `action.icon`", () => {
     const cases: [string, Record<string, unknown>][] = [
       ["the icon prop", { icon: Bold }],
       ["action.icon", { action: { id: "b", label: "B", icon: Bold } }],
-      ["fallbackIcon", { fallbackIcon: Bold }],
     ];
     for (const [name, extra] of cases) {
       const instance = mount(BubbleButton, {

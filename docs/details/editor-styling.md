@@ -175,7 +175,7 @@ asserts that relationship (`ROOT_FAMILIES` omits it, with a test naming the reas
 rather than restating it.
 That is what the fence catches: a root rule with no descendant arm leaves the menu element a
 border box while its rows are `content-box`, and
-`code-block-highlight.ts` mounts it on `document.body` for any host rendering no
+`code-block-view.svelte.ts` mounts it on `document.body` for any host rendering no
 wrap.
 
 The generalisation worth keeping: **a root rule with no descendant arm looks

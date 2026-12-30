@@ -3,7 +3,6 @@
 // messages, timings and tables stay internal. `surface.dom.test.ts` holds the list.
 //
 // `./pure` has the helpers without the component, and `./content` the extension sets.
-// `internals.ts` is not exported from the package.
 //
 // **This barrel pulls no tiptap package at load time.** A bundler-graph regression here is
 // silent (nothing throws, the code still works), so `surface.dom.test.ts` fences it.

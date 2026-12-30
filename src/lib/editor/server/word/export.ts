@@ -282,7 +282,7 @@ function parseContent(content: string): JSONContent {
  */
 // Exported for `convert.test.ts`, which cross-checks it against the IMPORT
 // caps (the export ceiling must exceed the import HTML ceiling). `server/` has
-// no barrel by design, so there is no rewiring seam behind the keyword — see
+// no barrel by design, so no host reaches it — see
 // the budget-block note in `convert.ts`.
 export const MAX_DOCX_EXPORT_BYTES = 100 * 1024 * 1024;
 

@@ -103,8 +103,7 @@ describe("filterCommands", () => {
 
   it("collapses a repeated OBJECT so a keyed `{#each}` cannot throw", () => {
     // `SlashCommandList.svelte` keys rows `(item)`, and a host that pushes the
-    // same object twice — `slashCommands` is re-exported from `internals.ts`
-    // and `addOptions` takes any list, so neither input is type-checked —
+    // same object twice — `addOptions` takes any list —
     // produces two rows with one key. Svelte throws `each_key_duplicate` in
     // PRODUCTION as well as in dev, unmounting the whole popup. The fix
     // belongs at the resolver, which is the one place that knows a repeated
@@ -246,7 +245,7 @@ describe("filterCommands", () => {
   it("an item added to an ALREADY-CACHED array still matches on all three fields", () => {
     // The reachable shape of the cache miss. `catalogCache` is a `WeakMap` keyed
     // on the ARRAY, so the index is built on the first call and never rebuilt —
-    // a host that pushes onto the `slashCommands` it re-exported (`internals`)
+    // a caller that pushes onto its catalog
     // after the first keystroke leaves the new entry uncached for the rest of the
     // popup's life.
     //
@@ -259,8 +258,7 @@ describe("filterCommands", () => {
     ];
     // Populate the cache for this array identity.
     expect(filterCommands(hostCatalog, "alpha")).toHaveLength(1);
-    // Now the host extends it in place — the shape `addOptions`/`internals`
-    // invites, and the one the cache cannot see.
+    // Now the caller extends it in place, the one shape the cache cannot see.
     hostCatalog.push({
       title: "Café callout",
       description: "Quoted block",
@@ -283,7 +281,7 @@ describe("filterCommands", () => {
     // normalisation of the edited item kept pointing at the OLD title, and the
     // popup stopped matching the command the user can see.
     //
-    // The array is host-overridable (`internals` re-exports `slashCommands`), so
+    // The array is host-overridable (`addOptions`), so
     // this is reachable rather than theoretical.
     const hostCatalog: SlashCommandItem[] = [
       { title: "Alpha", description: "first", command: () => {} },

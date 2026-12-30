@@ -30,8 +30,7 @@ export function focusPanelOnOpen(
     // invalid selector throws in EVERY engine, so this means a typo, or a class
     // renamed in a component without the state module following. Either way
     // the symptom is a panel that never receives focus and never says so: a
-    // silent no-op for the rest of the process's life. `selector` is
-    // caller-supplied on an `internals` seam, so log it in DEV.
+    // silent no-op for the rest of the process's life, so it is reported.
     reportDegradation(`panel focus selector is invalid — no focus moved. ${selector}`, error);
     return false;
   }
@@ -140,9 +139,7 @@ export function deferDocumentRefocus(opts: {
   const target = opts.getEditor();
   if (!target) return;
   // The trailing `.catch` is not redundant with the `void`. The body is
-  // host-injected getters plus `focusEditor` (itself try/caught), so the
-  // realistic throw is a `getEditor`/`getOpenMenu` a rewiring host supplies —
-  // and this is an `internals` seam, so that host is exactly the audience. An
+  // injected getters plus `focusEditor` (itself try/caught). An
   // unhandled rejection here would surface as a console error on a close path
   // that otherwise has nowhere to report. `fireAndForget` (`state/defer.ts`)
   // makes the handler unrepresentable rather than merely conventional.
@@ -241,59 +238,12 @@ export function liveEditor(editor: Editor | null | undefined): Editor | null {
 }
 
 /**
- * The ONE reader for "which editor instance, if it is still alive", for a caller
- * that holds BOTH shapes of the instance — the reactive prop and the accessor.
- *
- * The prop and the getter are both real inputs and they answer different
- * questions. The prop is about ORDERING rather than tracking: `Editor.svelte`
- * re-binds it on mount and on the load-failure retry, so reading the prop
- * makes the surface itself re-evaluate; the getter stays as the fallback for a
- * host that passes neither. A surface with one accessor does not need this
- * fold at all — `makeEditorSeam` takes the accessor alone.
- *
- * **What neither input tracks is the CARET.** `editor.isActive('table')` and
- * friends read ProseMirror, not Svelte, so no amount of prop plumbing makes a
- * `$derived` containing one re-run when the selection changes. That gap is
- * closed by `state/caret-tick.svelte.ts`, which `ContextBubble` reads in
- * exactly the two deriveds that need it.
- *
- * See docs/details/editor-focus.md §Reactivity.
- */
-export function resolveActiveEditor(
-  editor: Editor | null | undefined,
-  getEditor: () => Editor | null,
-): Editor | null {
-  return liveEditor(editor ?? getEditor());
-}
-
-/**
- * "Return the caret to the document from this surface" — the composition of
- * {@link resolveActiveEditor} and {@link focusEditor}, as one callable.
- *
- * Extracting the BODY left two call sites, which is the one place a two-line
- * composition can still drift: it is where someone re-derives "the editor this
- * surface was given".
- */
-export function makeFocusDocument(getEditor: () => Editor | null): () => void {
-  return () => focusEditor(getEditor());
-}
-
-/**
  * The whole editor SEAM a floating surface needs, in one call: the
  * `activeEditor()` accessor and the `focusDocument` reclaim.
  *
  * ONE accessor in, and it arrives as a GETTER — load-bearing rather than a
  * style preference: passing the instance by value would capture it at mount, so
  * every later read would answer for the one that existed then.
- *
- * **One input is the point of this signature.** It used to take a second,
- * optional `editor`-prop getter and fold the pair through
- * `resolveActiveEditor`'s precedence, so the `editor`/`getEditor` prop pair
- * travelled as two props through three call sites and the fold happened where
- * the arguments happened to land — a rule whose correctness was a property of
- * their ORDER. A caller that genuinely holds both shapes composes them where it
- * can see both: `makeEditorSeam(() => resolveActiveEditor(prop, get))`. A
- * surface with one accessor hands that over, and there is nothing to get wrong.
  *
  * A record rather than a tuple because both names are meaningful at every call
  * site.
@@ -304,10 +254,8 @@ export function makeEditorSeam(getEditor: () => Editor | null): {
   activeEditor: () => Editor | null;
   focusDocument: () => void;
 } {
-  // The getter arm of the fold, with the prop half simply absent — see
-  // `resolveActiveEditor`.
-  const activeEditor = (): Editor | null => resolveActiveEditor(undefined, getEditor);
-  return { activeEditor, focusDocument: makeFocusDocument(activeEditor) };
+  const activeEditor = () => liveEditor(getEditor());
+  return { activeEditor, focusDocument: () => focusEditor(activeEditor()) };
 }
 
 /**

@@ -177,7 +177,7 @@ The import's extension set includes the styling delta (color/highlight/align are
 preserved, not stripped). The export uses no extensions: `build-docx.ts` reads the
 stored JSON itself (below).
 
-There is no rewiring seam behind the `export` keywords on the budget constants
+No host reaches the `export` keywords on the budget constants
 and the two archive guards in `convert.ts` (nor `MAX_MARKDOWN_BYTES` /
 `MAX_DOCX_EXPORT_BYTES`): those are for the importing ROUTE and for the tests.
 That is a deliberate trade, not untidy surface — the tests assert the caps as

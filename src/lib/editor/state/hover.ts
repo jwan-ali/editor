@@ -59,8 +59,7 @@ export function createHoverTracker(opts: {
    * purpose — see the comment at the arming site. */
   let hoverTargetEl: HTMLElement | null = null;
   let lastPointer = { x: 0, y: 0 };
-  // Teardown latch. `createHoverTracker` is a supported rewire seam
-  // (`internals.ts`), and `onWindowPointerMove` stays reachable on the
+  // Teardown latch: `onWindowPointerMove` stays reachable on the
   // returned object after `destroy()` — without the latch, one more move
   // re-arms both timers and the hover-open callback then drives
   // `openContextMenu`/`closeMenu` on a destroyed bubble store.
@@ -363,9 +362,7 @@ export function createHoverTracker(opts: {
     clearHover();
   }
 
-  // `createHoverTracker` is a supported rewire seam (see `internals.ts`), so
-  // it needs a teardown entry point like every other factory here — it owns
-  // two timers and `clearTimers` alone reads as an internal detail. Latches
+  // A teardown entry point like every other factory here: it owns two timers. Latches
   // as well as clearing, matching `tooltip.destroy()`. Idempotent.
   function destroy() {
     // `close()` before the releases, not after: the releases are what make
@@ -394,5 +391,3 @@ export function createHoverTracker(opts: {
 
   return { onWindowPointerMove, clearTimers, pendingTarget, cancelPendingOpen, destroy };
 }
-
-export type HoverTracker = ReturnType<typeof createHoverTracker>;

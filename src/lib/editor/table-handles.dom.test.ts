@@ -11,7 +11,7 @@ import {
   mergeOrSplitEnabled,
   moveBandTo,
   spanningCellTarget,
-  tableHandleCommands,
+  TABLE_BAND,
 } from "./table-commands";
 import {
   caretCellInfo,
@@ -524,7 +524,7 @@ describe("caretCellInfo", () => {
   });
 });
 
-describe("tableHandleCommands", () => {
+describe("TABLE_BAND", () => {
   function makeChain(): Record<string, ReturnType<typeof vi.fn>> & {
     run: ReturnType<typeof vi.fn>;
   } {
@@ -566,7 +566,7 @@ describe("tableHandleCommands", () => {
     for (const name of ["toggleHeaderRow", "toggleHeaderColumn"] as const) {
       const chain = makeChain();
       const editor = { chain: () => chain } as never;
-      (tableHandleCommands[name] as (e: unknown) => void)(editor);
+      (TABLE_BAND[name].command as (e: unknown) => void)(editor);
       expect((chain.focus as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
       expect((chain[name] as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
       expect((chain.run as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
@@ -576,7 +576,7 @@ describe("tableHandleCommands", () => {
   it("deleteTable runs without a band", () => {
     const chain = makeChain();
     const editor = { chain: () => chain } as never;
-    tableHandleCommands.deleteTable(editor);
+    TABLE_BAND.deleteTable.command(editor);
     expect((chain.deleteTable as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
   });
 
@@ -585,13 +585,13 @@ describe("tableHandleCommands", () => {
     document.body.append(table);
     try {
       const rowEditor = makeEditorForCommand(table, 10);
-      tableHandleCommands.toggleHeaderRow(rowEditor as never, 2, table);
+      TABLE_BAND.toggleHeaderRow.command(rowEditor as never, 2, table);
       expect(rowEditor.view.posAtDOM).toHaveBeenCalled();
       expect((rowEditor._chain.toggleHeaderRow as ReturnType<typeof vi.fn>).mock.calls.length).toBe(
         1,
       );
       const colEditor = makeEditorForCommand(table, 10);
-      tableHandleCommands.toggleHeaderColumn(colEditor as never, 3, table);
+      TABLE_BAND.toggleHeaderColumn.command(colEditor as never, 3, table);
       expect(colEditor.view.posAtDOM).toHaveBeenCalled();
       expect(
         (colEditor._chain.toggleHeaderColumn as ReturnType<typeof vi.fn>).mock.calls.length,
@@ -604,7 +604,7 @@ describe("tableHandleCommands", () => {
   it("header toggles no-op when the handle band does not exist", () => {
     const table = makeTable(1, 1);
     const editor = makeEditorForCommand(table, 10);
-    tableHandleCommands.toggleHeaderRow(editor as never, 99, table);
+    TABLE_BAND.toggleHeaderRow.command(editor as never, 99, table);
     expect(
       (editor._chain.toggleHeaderRow as unknown as ReturnType<typeof vi.fn>).mock.calls.length,
     ).toBe(0);
@@ -614,7 +614,7 @@ describe("tableHandleCommands", () => {
     const table = makeTable(2, 2);
     document.body.append(table);
     const editor = makeEditorForCommand(table, 10);
-    tableHandleCommands.addRowBefore(editor as never, 1, table);
+    TABLE_BAND.addRowBefore.command(editor as never, 1, table);
     expect(editor.view.posAtDOM).toHaveBeenCalled();
     expect(
       (editor._chain.focus as ReturnType<typeof vi.fn>).mock.calls.length,
@@ -626,7 +626,7 @@ describe("tableHandleCommands", () => {
   it("band commands no-op when the indexed cell does not exist", () => {
     const table = makeTable(1, 1);
     const editor = makeEditorForCommand(table, 10);
-    tableHandleCommands.addRowAfter(editor as never, 99, table);
+    TABLE_BAND.addRowAfter.command(editor as never, 99, table);
     expect(
       (editor._chain.addRowAfter as unknown as ReturnType<typeof vi.fn>).mock.calls.length,
     ).toBe(0);
@@ -635,7 +635,7 @@ describe("tableHandleCommands", () => {
   it("band commands no-op when posAtDOM returns non-number", () => {
     const table = makeTable(1, 1);
     const editor = makeEditorForCommand(table, null as unknown as number);
-    tableHandleCommands.deleteColumn(editor as never, 1, table);
+    TABLE_BAND.deleteColumn.command(editor as never, 1, table);
     expect(
       (editor._chain.deleteColumn as unknown as ReturnType<typeof vi.fn>).mock.calls.length,
     ).toBe(0);
@@ -650,7 +650,7 @@ describe("tableHandleCommands", () => {
       { method: "deleteRow", col: 1 },
     ] as const) {
       const editor = makeEditorForCommand(table, 3);
-      const fn = tableHandleCommands[tc.method] as unknown as (
+      const fn = TABLE_BAND[tc.method].command as unknown as (
         e: unknown,
         idx: number,
         t: HTMLTableElement,
@@ -669,7 +669,7 @@ describe("tableHandleCommands", () => {
     document.body.append(table);
     const editor = makeEditorForCommand(table, 10);
     (editor._chain.run as ReturnType<typeof vi.fn>).mockReturnValue(false);
-    expect(tableHandleCommands.addRowBefore(editor as never, 1, table)).toBe(false);
+    expect(TABLE_BAND.addRowBefore.command(editor as never, 1, table)).toBe(false);
     expect(editor._chain.addRowBefore).not.toHaveBeenCalled();
     table.remove();
   });
@@ -780,7 +780,7 @@ describe("tableHandleCommands", () => {
         if (table.rows[row - 1]!.cells.length === 0) continue;
         for (const command of rowCommands) {
           const editor = makeEditorForCommand(table, 10);
-          const ok = tableHandleCommands[command](editor as never, row, table);
+          const ok = TABLE_BAND[command].command(editor as never, row, table);
           expect(ok, `${name} row ${row} ${command}`).toBe(true);
           expect(
             (editor._chain as unknown as Record<string, ReturnType<typeof vi.fn>>)[command]!.mock
@@ -792,7 +792,7 @@ describe("tableHandleCommands", () => {
       for (let col = 1; col <= cols; col++) {
         for (const command of columnCommands) {
           const editor = makeEditorForCommand(table, 10);
-          const ok = tableHandleCommands[command](editor as never, col, table);
+          const ok = TABLE_BAND[command].command(editor as never, col, table);
           expect(ok, `${name} col ${col} ${command}`).toBe(true);
           expect(
             (editor._chain as unknown as Record<string, ReturnType<typeof vi.fn>>)[command]!.mock
@@ -1094,7 +1094,7 @@ describe("band focus prefers a cell that does not span its axis", () => {
   it("deleteRow parks the caret in the non-spanning cell of the row", () => {
     const { table, a, b } = rowspanTable();
     const { editor, calls, posAtDOM } = chainEditor();
-    expect(tableHandleCommands.deleteRow(editor, 1, table)).toBe(true);
+    expect(TABLE_BAND.deleteRow.command(editor, 1, table)).toBe(true);
     const focused = (posAtDOM.mock.calls as unknown as unknown[][])[0]![0];
     expect(focused).toBe(b);
     expect(focused).not.toBe(a);
@@ -1110,7 +1110,7 @@ describe("band focus prefers a cell that does not span its axis", () => {
     document.body.append(table);
     const { editor, calls } = chainEditor();
     // Acting from the spanning cell would delete the whole span, not the row named.
-    expect(tableHandleCommands.deleteRow(editor, 1, table)).toBe(false);
+    expect(TABLE_BAND.deleteRow.command(editor, 1, table)).toBe(false);
     expect(calls.deleteRow).not.toHaveBeenCalled();
     table.remove();
   });
@@ -1122,7 +1122,7 @@ describe("band focus prefers a cell that does not span its axis", () => {
     table.insertRow();
     document.body.append(table);
     const { editor, calls, posAtDOM } = chainEditor();
-    expect(tableHandleCommands.addRowAfter(editor, 1, table)).toBe(true);
+    expect(TABLE_BAND.addRowAfter.command(editor, 1, table)).toBe(true);
     expect((posAtDOM.mock.calls as unknown as unknown[][])[0]![0]).toBe(cell);
     expect(calls.addRowAfter).toHaveBeenCalledTimes(1);
     table.remove();
@@ -1141,7 +1141,7 @@ describe("band focus prefers a cell that does not span its axis", () => {
     r1.insertCell();
     document.body.append(table);
     const { editor, calls, posAtDOM } = chainEditor();
-    expect(tableHandleCommands.deleteColumn(editor, 1, table)).toBe(true);
+    expect(TABLE_BAND.deleteColumn.command(editor, 1, table)).toBe(true);
     const focused = (posAtDOM.mock.calls as unknown as unknown[][])[0]![0];
     expect(focused).toBe(c);
     expect(focused).not.toBe(a);
@@ -1155,10 +1155,10 @@ describe("band focus prefers a cell that does not span its axis", () => {
     only.colSpan = 2;
     document.body.append(table);
     const { editor, calls } = chainEditor();
-    expect(tableHandleCommands.deleteColumn(editor, 1, table)).toBe(false);
+    expect(TABLE_BAND.deleteColumn.command(editor, 1, table)).toBe(false);
     expect(calls.deleteColumn).not.toHaveBeenCalled();
     // …while a command that does not remove anything still reaches the cell.
-    expect(tableHandleCommands.addColumnBefore(editor, 1, table)).toBe(true);
+    expect(TABLE_BAND.addColumnBefore.command(editor, 1, table)).toBe(true);
     table.remove();
   });
 });
@@ -1992,13 +1992,13 @@ describe("moveBandTo", () => {
     document.body.append(table);
     const editor = makeMoveEditor(5);
     try {
-      await tableHandleCommands.moveRowDown(editor as never, 2, table);
+      await TABLE_BAND.moveRowDown.command(editor as never, 2, table);
       expect(moveTableRow).toHaveBeenLastCalledWith({ from: 1, to: 2, pos: 5 });
-      await tableHandleCommands.moveRowUp(editor as never, 2, table);
+      await TABLE_BAND.moveRowUp.command(editor as never, 2, table);
       expect(moveTableRow).toHaveBeenLastCalledWith({ from: 1, to: 0, pos: 5 });
-      await tableHandleCommands.moveColumnRight(editor as never, 2, table);
+      await TABLE_BAND.moveColumnRight.command(editor as never, 2, table);
       expect(moveTableColumn).toHaveBeenLastCalledWith({ from: 1, to: 2, pos: 5 });
-      await tableHandleCommands.moveColumnLeft(editor as never, 2, table);
+      await TABLE_BAND.moveColumnLeft.command(editor as never, 2, table);
       expect(moveTableColumn).toHaveBeenLastCalledWith({ from: 1, to: 0, pos: 5 });
     } finally {
       table.remove();
@@ -2025,7 +2025,7 @@ describe("moveBandTo", () => {
       view: { nodeDOM: () => cell, posAtDOM: () => 9, dispatch },
     };
     try {
-      expect(await tableHandleCommands.moveRowDown(editor as never)).toBe(true);
+      expect(await TABLE_BAND.moveRowDown.command(editor as never)).toBe(true);
       expect(moveTableRow).toHaveBeenCalledWith({ from: 0, to: 1, pos: 9 });
     } finally {
       table.remove();

@@ -117,8 +117,7 @@ support the pseudo-class, and the mouse-open path keeps focus there. The
 `querySelector` catch has NO benign cause: an invalid selector throws in every
 engine, so it means a typo, or a class renamed in a component without the state
 module following — and the symptom is a panel that never receives focus and never
-says so. `selector` is caller-supplied on an `internals` seam, so it is logged in
-DEV.
+says so. It is logged in DEV with the selector.
 
 `escapeToClose(close)` is the form-level Escape handler, and it is two rules in
 one function: it closes the form, and it `stopPropagation`s, so the key does not
@@ -168,7 +167,7 @@ was torn down or swapped, and no document exists — and the SSR one is a real e
 return at the TOP of the body, wrapping the whole body rather than only the "leave
 focus where it is" block. A guard covering only that block would let the control
 fall straight through to `focusEditor` and attempt the reclaim anyway, which is
-harmless in the shipped host but is a false claim on an `internals` seam whose
+harmless in the shipped host but is a false claim on a seam whose
 contract is "nothing happens with no document". The sibling focus seam in the same
 file (`focusPanelOnOpen`) does it the way its own docstring claims.
 
@@ -230,7 +229,7 @@ and the test asserts neither editor is focused, because the contract is "skip th
 entirely": a user who just rebuilt the editor should not have the caret yanked into
 the document they are still looking at.
 
-`code-block-highlight.ts` reads liveness through `liveEditor` too but deliberately
+`code-block-view.svelte.ts` reads liveness through `liveEditor` too but deliberately
 skips the IDENTITY half — it is only ever reached from tiptap extension hooks, which
 hand it the instance rather than an owner getter, and a tiptap remount always destroys
 the previous instance.
@@ -249,20 +248,13 @@ visible error.
 `panel-focus.dom.test.ts` walks the module and fails on a raw read, the same way
 `defer.dom.test.ts` bans `clearTimeout` outside its helper. Its exemptions are all seams that
 apply the check themselves: the `panel-focus.ts` and `actions.ts` files outright, any
-line containing `liveEditor(`, any line calling `activeEditor()`, and raw reads within
-two lines of `resolveActiveEditor(` / `makeEditorSeam(` — the definitions' own inputs.
-`activeEditor()` is the one sanctioned way to read the instance bare, and
-`TableHandles`' definition of it is the only permitted site.
+line containing `liveEditor(`, any line calling `activeEditor()`, and raw reads within two
+lines of `makeEditorSeam(`, its own input.
+`activeEditor()`, which `makeEditorSeam` returns, is the one sanctioned way to read the instance
+bare.
 
-Every export of `panel-focus.ts` is on `internals.ts`; a rewiring host must not have to
-deep-import the module. `internals.ts` is complete by CHECK rather than by intention:
-`surface.dom.test.ts` derives the expected set from `menu-dom.ts`'s own exports and diffs
-it against the barrel, with a `DELIBERATELY_PRIVATE` list whose size is asserted. A
-fence that enumerates a list cannot see an omission — the earlier pin list said "Menu
-DOM helpers, ALL of them" over a list four short, missing the four a host rewiring its
-own floating surface needs most. The same file asserts that `contextMenuRegistry` — the
-one mutable map in the module, whose own policy says only its entries are sealed — is
-on no barrel at all.
+`surface.dom.test.ts` asserts that `contextMenuRegistry` — the one mutable map in the module, whose
+own policy says only its entries are sealed — is not on the barrel.
 
 ## The editor-level reclaim: `createFocusReclaim`
 
@@ -316,25 +308,23 @@ that applies the check itself, so naming a second one was free.
 **Both surfaces now take the `editor` prop ALONE, and that narrowing is the fix for a
 second, quieter defect: one dependency arriving as two props.** They used to take the
 prop _and_ a `getEditor` accessor and hand both to `makeEditorSeam`, which folded them
-with `resolveActiveEditor`'s `editor ?? getEditor()` precedence — a rule whose
+with an `editor ?? getEditor()` precedence — a rule whose
 correctness is a property of the ORDER two arguments land in, spelled at three call
 sites (`ContextBubble`, `TableHandles`, and `Editor.svelte` passing both). The value
 the prop carries IS what the accessor read: `Editor.svelte` computes both from the same
 `$state.raw` instance, so the fold bought the surfaces nothing and cost a second input
-to keep in step. `resolveActiveEditor` and its fold stay on the seam for a caller that
-genuinely holds both shapes, which composes them where both are visible:
-`makeEditorSeam(() => resolveActiveEditor(prop, get))`.
+to keep in step.
 
 `makeEditorSeam()` (`panel-focus.ts`) is the shared composition of the two halves:
-the liveness fold + `makeFocusDocument`. **Its argument is a GETTER**, which is what
+the liveness check + the focus reclaim. **Its argument is a GETTER**, which is what
 Svelte's `state_referenced_locally` diagnostic says: `editor` is a prop, and a prop read
 at component top level is the value at mount, so a value-captured seam leaves a bubble
 addressing the instance that existed before the mount resolved. The **prop** is the
 reactive edge (`$derived` cannot track a plain closure) and the getter is how the seam
 reads it; both halves are load-bearing and neither is redundant.
 
-**The seam is ONE call because the two bindings are one thing.** `ContextBubble` and
-`TableHandles` each built the same pair — an `activeEditor()` accessor, and the
+**The seam is ONE call because the two bindings are one thing.** `ContextBubble` and the table
+surfaces (now once, in `createTableSurface`) each built the same pair — an `activeEditor()` accessor, and the
 `focusDocument` reclaim built on it — and a pair built twice is a pair that can drift.
 It is a RECORD rather than a tuple because both names are meaningful at every call
 site, and a `const [activeEditor, focusDocument]` would trade the question for a
@@ -658,12 +648,11 @@ reading.
 into one shared rAF (`scheduleUiRefresh` calling the immediate
 `refreshContextMenu`/`refreshToolbar`): selection changes always ride a transaction in
 tiptap, so an immediate read per event would probe every mark (and re-run `coordsAtPos`)
-twice per keystroke. A host that replaces the shell does the same with `createRafCoalescer`,
-which is on `internals`.
+twice per keystroke.
 
 ## The reactive edge the `editor` prop does not provide
 
-`panel-focus.ts#resolveActiveEditor` used to justify the `editor` prop with a claim that was
+`panel-focus.ts` used to justify the `editor` prop with a claim that was
 **false**: that "`getEditor` is a plain closure over the shell's `$state.raw` instance, and a
 `$derived` that reads through a plain function does not track the value behind it." A `$derived`
 that calls a plain function which reads a `$state` **does** register the dependency —

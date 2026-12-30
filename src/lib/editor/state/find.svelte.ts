@@ -38,8 +38,7 @@ export const FIND_DEBOUNCE_MS = 150;
 // The selection-seed caps are DECLARED in `constants.ts`, because the link form
 // and the bubble store apply the same ceiling and neither should import this
 // store to read a number. `FIND_SEED_MAX_CHARS` is re-exported here for the
-// `internals.ts` barrel, the docs and the tests that pin it; the positions
-// factor is not part of that surface.
+// docs and the tests that pin it.
 export { FIND_SEED_MAX_CHARS };
 
 export function createFindState(opts: {
@@ -75,9 +74,8 @@ export function createFindState(opts: {
   // It is not observable in the shipped path, and the reason is an accident of
   // ORDER rather than a guard: `Editor.svelte` runs `instance?.teardown()` and
   // only then `shell.destroy()`, so the editor is already dead by the time this
-  // store's teardown lands. A rewiring host using the `internals` seam OWNS the
-  // tiptap instance itself, calls `shell.destroy()` against a LIVE editor, and
-  // gets a find store that still searches and still replaces.
+  // store's teardown lands. In the other order, without the latch, the store
+  // would still search and still replace.
   //
   // `openEpoch` below is a different instrument: it invalidates the ONE
   // continuation, it does not refuse the methods. See
@@ -96,9 +94,8 @@ export function createFindState(opts: {
   // match", and `reconcileFindState` produces `-1` for every empty result set. The
   // initial value was the one that disagreed — it reported "the first match
   // exists" for a bar with no results at all. `FindPanel` gates its counter
-  // on `findTotal > 0`, so the disagreement was invisible there; the
-  // `internals` seam exposes the store whole, so a consumer that reads
-  // `findIndex` without that gate saw a lie.
+  // on `findTotal > 0`, so the disagreement was invisible there, and a reader
+  // of `findIndex` without that gate saw a lie.
   let findIndex = $state(-1);
   let findTotal = $state(0);
   let findCaseSensitive = $state(false);
@@ -794,7 +791,7 @@ export function createFindState(opts: {
   /**
    * End the search session: retire the extension's search AND the fields that
    * report on it. The reset belongs to the VERB, not to `afterClosed`, which is
-   * its most privileged caller — a host on the `internals` seam would otherwise
+   * its most privileged caller — any other caller would otherwise
    * keep a counter and an Undo offer for a search nobody is running.
    */
   function clearSearch() {
@@ -836,17 +833,15 @@ export function createFindState(opts: {
     // `destroy`, not `clear`: a pending debounce that fired after teardown would
     // search into a dead editor.
     findDebounceTimer.destroy();
-    // The only retained DOM node. Svelte's unmount nulls it on the shipped path;
-    // this covers the `internals` seam, where a host drives the store without a
-    // component and never runs that teardown.
+    // The only retained DOM node.
     findInput = null;
     // Deliberately NOT `afterClosed`: that one is latch-guarded, so calling it
     // here would refuse and skip the reset. See
     // docs/details/editor-find-replace.md §The teardown latch.
     resetSessionFields();
     // The extension-side search goes through the UN-guarded verb, because by this
-    // line the latch that guards every other spelling of it is closed — on the
-    // `internals` seam the decorations would otherwise outlive the store.
+    // line the latch that guards every other spelling of it is closed, and against
+    // a live editor the decorations would otherwise outlive the store.
     retireSearch();
   }
 
@@ -906,8 +901,7 @@ export function createFindState(opts: {
   // — a displacement leaves focus for the panel that took the slot.
   function afterClosed() {
     // LATCH-guarded: this is the panel's close HOOK — an entry point, not a
-    // continuation — and a host on the `internals` seam can tear the shell down
-    // against a LIVE editor, where the reclaim below would yank the caret.
+    // continuation — and with a LIVE editor the reclaim below would yank the caret.
     if (!latch.guard()) return;
     openEpoch++;
     // `cancel`, not `destroy`: the bar can be reopened.
@@ -1203,7 +1197,7 @@ export function createFindState(opts: {
     applyFindTerm,
     applyFindTermDebounced,
     // `flushFindTerm` is deliberately NOT exposed, and there is exactly ONE
-    // reason: exposing it would give a rewire host a second, racing way to
+    // reason: exposing it would give a caller a second, racing way to
     // drive the term alongside `applyFindTerm`. It exists for the two INTERNAL
     // paths that must apply a pending debounced term before a programmatic
     // option/step/replace reads the extension — a keystroke followed
@@ -1217,18 +1211,7 @@ export function createFindState(opts: {
     replaceAll,
     undoReplaceAll,
     clearSearch,
-    /**
-     * The rewire seam for a host with its OWN find result list. In this module
-     * both are driven from `panelHooks` (the close resets the search, and
-     * scrolling to the current match follows the selection sync), so nothing
-     * in the repo calls them by name. A host rendering its own matches needs
-     * the reset (or it keeps highlighting a closed search) and the scroll (or
-     * its list does not follow the caret). A hand-rolled equivalent of
-     * `scrollToCurrentMatch` in particular has to re-derive the
-     * `prefers-reduced-motion` read and the `storage/coords` path, which is
-     * exactly the coupling the doc records as the reason it does not query the
-     * extension's decoration classes.
-     */
+    // Returned for the tests, like `clearSearch`: `panelHooks` and the selection sync call both.
     scrollToCurrentMatch,
     destroy,
     open,

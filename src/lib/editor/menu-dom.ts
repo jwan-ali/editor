@@ -30,7 +30,7 @@ function posOfElement(editor: Editor, el: HTMLElement): number | null {
  * claim it. One home, so the readonly Ctrl+F owner check and the
  * pointerdown/focusin owner latch cannot drift. */
 export function closestEditorWrap(el: Element | null | undefined): HTMLElement | null {
-  // The catch stays (a host on the `internals` seam can hand this a non-Element
+  // The catch stays (an event target can be a non-Element
   // cast, and `closest` is then a `TypeError`), but the failure is NOT a
   // degradation: it is the same "not inside any editor" answer this returns for
   // page chrome, and `reportDegradation` reaches the host's `onEditorError` in

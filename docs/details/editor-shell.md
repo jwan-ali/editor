@@ -5,8 +5,8 @@ panel, toolbar, find, bubble, caret tick, tooltip and table grid — plus their 
 panel hooks, the palette config map, and the shared `actions` dispatch surface.
 `Editor.svelte` keeps only the DOM bindings, the mount lifecycle and the template; every
 consumer below it reaches the graph through a prop. The copy confirmation
-(`state/copy-flash.svelte.ts`) is mounted by the selection bubble, its only production
-surface, and exported to a host on the `internals` seam.
+(`state/copy-flash.svelte.ts`) is mounted by the selection bubble, its only
+surface.
 
 ## The panel slot and its hooks
 
@@ -108,8 +108,7 @@ correct — `afterClosed` cleared the search, so there is nothing to sync. But
 `flushForCommand` and `replaceAll` read the same mirrors to decide whether a command
 has anything to act on, and reading them through the gated `syncFindState` made
 `replaceAll()` / `replaceCurrent()` refuse outright and `stepFind` blind whenever the
-bar was closed — which is the normal state for a host on the `internals` seam driving
-its own find input (a command palette, a shortcut-driven search). So the read is split:
+bar was closed. So the read is split:
 `reconcileFindState()` publishes the storage unconditionally and both the command prologue
 and `afterFindCommand` call it, while the hot path keeps its gate. `flushForCommand`
 reads it UNCONDITIONALLY rather than only after a flush, because a caller that assigned
@@ -191,8 +190,7 @@ bubble opening with NO prior bubble must close the subordinate forms; the predic
 its own `LinkForm` while `PanelSwitch` still rendered the panel-slot one, both
 bound to the same four store fields. That is the state this section declares IMPOSSIBLE, one layer
 down. It is reachable with no pointer at all (`openTableMenu` via `Alt+Shift+T` or
-`Shift+F10` writes a `text` target) and through the `internals` rewire seam, whose
-justification for the neighbouring re-assertion arm is exactly those grounds.
+`Shift+F10` writes a `text` target).
 
 The predicate now asks whether a subordinate form is **LIVE** —
 `(contextLinkOpen || imageAlt.open)` — which covers every target type and retires
@@ -402,9 +400,8 @@ moment it grows a timer.
 **A store's `destroy()` also releases the DOM nodes its `bind:this` fields hold, and
 that is a per-field list, so it has to be read off the `bind:` sites.** Svelte's
 unmount nulls a `bind:this` on the way out, so the shipped path retains nothing
-either way and this is pure insurance — but `createContextMenuState` and
-`createFindState` are `internals` seams, so a rewiring host that drives a store with
-no component never runs that teardown and every handler on the store stays reachable.
+either way and this is pure insurance: a store driven with no component, as the tests do, never runs
+that teardown, and every handler on the store stays reachable.
 The fields are `contextMenuEl`, `contextLinkInput`, `contextLinkTextInput`,
 `imageAlt.input`, `tableGridEl`, `findInput`. The list must be written from the
 `bind:` sites rather than from the components: `contextLinkTextInput` is bound in two
@@ -420,9 +417,7 @@ claimed the set was "a strict superset" of what `afterClosed` touches — but `a
 ends with `clearSearch()`, which is not a field, and `clearSearch` is LATCH-GUARDED, so
 it cannot be reached from inside `destroy()` after the latch closes. `shell.destroy()`
 runs `find.destroy()` BEFORE `panel.destroy()`, whose `closeMenu()` dispatches
-`afterClosed()`, which also refuses. On the `internals` seam — where a host owns the
-tiptap instance and calls `shell.destroy()` against a LIVE editor — the bar's mirrors
-read zeroed while the extension still held its results, its decorations and four flags.
+`afterClosed()`, which also refuses. Had `shell.destroy()` run against a LIVE editor, the bar's mirrors would have read zeroed while the extension still held its results, its decorations and four flags.
 The store now has a `retireSearch()` verb: unguarded, called only from `destroy()`, so
 the close path and the teardown path are two named spellings of one line rather than one
 function trying to be both.
@@ -457,9 +452,8 @@ BEFORE reaching the funnel.
 `triggerAttachment` / `panelAttachment` return a cleanup, so unmount releases trigger and panel
 nodes instead of leaving them dangling on detached zero-rects.
 
-**An attachment's cleanup runs when the ELEMENT unmounts, not when the STORE is destroyed — and on
-the `internals` seam those are different events.** A host that owns the panel state directly can
-destroy the store with the panel still mounted, so the store holds every live `ResizeObserver`
+**An attachment's cleanup runs when the ELEMENT unmounts, not when the STORE is destroyed — and those can be different events.** The store can be
+destroyed with the panel still mounted, so the store holds every live `ResizeObserver`
 release too (a `Set`: a slot swap briefly has two) and drains it in `destroy()`. `observeSize`'s
 release is idempotent, so both owners may call it.
 
@@ -494,8 +488,7 @@ content-edge effect are two independent consumers — so `createEditorShellState
 beside `panel`/`toolbar`, passes it into the context-menu store (which forwards it for
 `mount-editor.ts` and `ContextBubble`) and destroys it after `bubble.destroy()`. Owned by the
 bubble it used to die with a surface it is not about, and the layout hint had to read
-`bubble.caretTick` to reach an editor-wide fact. The opt stays optional because the store is on
-the `internals` seam, where a host can drive it with no shell.
+`bubble.caretTick` to reach an editor-wide fact.
 
 `state/hover.ts` and the other stores use `createLatch()` (`state/defer.ts`) rather
 than a hand-written `let destroyed`. Nine stores had that field with three different
@@ -559,8 +552,7 @@ All four guard now, with the one-line shape the other eleven use.
 What they were actually fenced by is worth recording, because it is the §27 failure one store over:
 `Editor.svelte`'s teardown ORDER — `detachListeners()`, then `instance.teardown()`, then
 `shell.destroy()` — means the listeners are already gone and the editor already dead by the time the
-latch closes. That is an accident of order, not a guard, and a host on the `internals` seam — which
-owns the tiptap instance and can call `shell.destroy()` against a live editor — does not get it.
+latch closes. That is an accident of order, not a guard.
 `surface.dom.test.ts` fences ACCESSORS, not methods, so nothing caught it either.
 
 **A `destroy()` that ignores its latch's answer is not idempotent, and only one store's was.**
@@ -638,7 +630,7 @@ user's replace term would arrive in the host's POST body. Same boundary, the inp
 ## The code-block language menu is not a panel-slot surface
 
 The code block's language picker is a floating surface the panel slot does not
-own. It is built and mounted by the node view in `code-block-highlight.ts`,
+own. `CodeLanguageMenu.svelte` is mounted by the node view in `code-block-view.svelte.ts`,
 portalled to the editor's `.tiptap-wrap` (or the shadow root, or
 `document.body`), and it carries its own keyboard contract rather than the
 panel's: Escape refocuses its trigger and Tab dismisses WITHOUT refocusing,
@@ -717,9 +709,8 @@ split is the whole rule:
 
 **A module-scope `$state` in a library that hosts N editors is ONE instance shared by
 every host.** Mounting editor B would invalidate editor A's toolbar, so "ready" would
-be a property of the PAGE rather than of an instance; and `markPlatformKnown` is on the
-`internals` rewire seam, so a host calling it flips the labels of every editor on the
-page mid-hydration — the exact mismatch the flag exists to prevent.
+be a property of the PAGE rather than of an instance; and `markPlatformKnown`
+would flip the labels of every editor on the page mid-hydration — the exact mismatch the flag exists to prevent.
 
 The two views are written from ONE function: `markPlatformKnown()` resets the memoized
 platform sniff and sets the module flag, and the store's own `markPlatformReady()`
@@ -851,10 +842,10 @@ and the stable name across the copy flash. See
 
 `components/BubbleButton.svelte` is the `.ed-cmb` button CHROME; the `TipWrap`
 wrapper around it is NOT shared. `ContextBubble` needs the wrapper (it can disable) and
-`TableHandles` deliberately does not (it never disables, and `.ed-tbc` is an
+`TableBubble` deliberately does not (it never disables, and `.ed-tbc` is an
 `inline-flex` box that would sit between the bubble's flex row and the button) — a
 decision `editor-chrome.css` states at the `.ed-tbc` rule. `data-tip` is therefore a
-`BubbleButton` prop that only `TableHandles` passes.
+`BubbleButton` prop that only `TableBubble` passes.
 
 `components/Swatches.svelte` deliberately registers **no** keydown handler of its own
 — `PanelShell`'s `panelKeys` owns arrows/Home/End for the whole panel via

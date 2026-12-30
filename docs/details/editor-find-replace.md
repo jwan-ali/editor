@@ -51,8 +51,8 @@ the counters and the commands can be trusted to describe the same frame.
 
 **The flush is decided by the two TERMS, not by the debounce timer.** A pending
 timer is one way to hold an uncommitted term; a programmatic `find.findTerm` write
-(the `internals` seam, for a host driving its own input) arms no timer at all. A
-flush gated on `findDebounceTimer.pending` therefore did nothing for that host, and
+arms no timer at all. A
+flush gated on `findDebounceTimer.pending` therefore did nothing for it, and
 `replaceAll()` rewrote the PREVIOUS term's matches while `findPending` had already
 blanked the counter — nothing on screen disagreed with it. `flushFindTerm` fires
 whenever `findPending` is true, which is the same comparison the bar renders.
@@ -226,7 +226,7 @@ step; after any content edit the newest step is that edit, so an Undo offered on
 the strength of the sentence alone would silently undo the user's typing and call
 it a replace-all. The affordance is therefore withdrawn by `syncFindState` on the
 first transaction whose document is not `replaceRun.doc`, and re-checked inside
-`undoReplaceAll` — a host on the `internals` seam can dispatch without the panel
+`undoReplaceAll` — a dispatch can come without the panel
 the hot path is gated on, and the verb may not trust the flag it is handed.
 
 **The test is DOC IDENTITY.** A ProseMirror document is immutable: a transaction

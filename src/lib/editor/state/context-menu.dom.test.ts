@@ -162,8 +162,8 @@ describe("context-menu state", () => {
   it("destroy releases the bubble, its anchor and both form flags", () => {
     // `destroy()` must clear `contextMenu` itself (and the DOM node
     // `activeContextEl` holds), not only the two form flags. The
-    // returned handlers stay reachable — this is an `internals` seam — so a
-    // rewiring host could still drive a `$state` write after teardown.
+    // returned handlers stay reachable, so a late caller
+    // could still drive a `$state` write after teardown.
     const s = makeState();
     const el = document.createElement("a");
     el.setAttribute("href", "https://example.com");
@@ -190,8 +190,8 @@ describe("context-menu state", () => {
     // FLAGS and the link mirror and deliberately leaves what the user TYPED
     // alone, because `accumulate` mode depends on a draft surviving a re-open.
     // Correct for a close, wrong for a TEARDOWN — there is nothing left to
-    // re-open into, and the returned handlers stay reachable on an `internals`
-    // seam, so a URL, a label and an alt-text outlived the component that
+    // re-open into, and the returned handlers stay reachable,
+    // so a URL, a label and an alt-text outlived the component that
     // owned them.
     //
     // Asserting only the empty strings would be vacuous, so each is written
@@ -272,9 +272,7 @@ describe("context-menu state", () => {
     // reposition paths each pay two `coordsAtPos` layout reads per keystroke
     // against a destroyed store. Fenced only by `Editor.svelte`'s teardown
     // ORDER (listeners detached, then `instance.teardown()`, then
-    // `shell.destroy()`), and reachable through the `internals` rewire seam,
-    // where a host owns the tiptap instance and calls `shell.destroy()` against
-    // a live editor.
+    // `shell.destroy()`).
     const anchor = document.createElement("a");
     anchor.setAttribute("href", "https://example.com");
     s.openContextMenu("link", anchor);
@@ -1049,8 +1047,7 @@ describe("context-menu state", () => {
     // twice. Whichever unmounted first then wrote `null` over the
     // survivor's node.
     //
-    // Reachable through the `internals` rewire seam (`createContextMenuState` is
-    // a documented seam) and from `openTableMenu` with no pointer involved at
+    // Reachable from `openTableMenu` with no pointer involved at
     // all — `Alt+Shift+T` / `Shift+F10` reach a `text` target whose `showForm`
     // is also true.
     const s = makeState();

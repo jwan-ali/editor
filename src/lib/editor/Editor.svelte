@@ -550,7 +550,6 @@
 		<TableHandles
 			bind:this={tableHandles}
 			editor={instance?.editor ?? null}
-			runAction={runContextAction}
 			menus={activeMenus}
 			{getContainerEl}
 			announce={shell.announceBand}

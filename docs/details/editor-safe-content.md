@@ -89,7 +89,7 @@ the cell `align`.
 ### The FIFTH attribute, and the three sinks a re-gate has to cover
 
 `codeBlock.language` reaches a `class` attribute — `language-${attrs.language}`,
-written by both `code-block-highlight.ts` and `@tiptap/extension-code-block`'s own
+written by both `code-block-view.svelte.ts` and `@tiptap/extension-code-block`'s own
 `renderHTML` — and a markdown fence delimiter. `@tiptap` declares it with
 `default: null` and **no `validate`**, so `createNodeFromContent(…,
 { errorOnInvalidContent: true })` accepts any string, and `server/word/export.ts`
@@ -106,13 +106,12 @@ than a membership test against `code-languages.ts`.
 
 **The re-gate has to be somewhere all three sinks can import, because a re-gate
 written next to one of them covers one of them.** A gate inside
-`code-block-highlight.ts`'s `languageClass()` reaches only
-`createCodeBlockNodeView` — so it covers the node view's class and **neither of
+`createCodeBlockNodeView` reaches only that function — so it covers the node view's class and **neither of
 the other two sinks**:
 
 | Sink                             | Path                                    | Reachable from the node view? |
 | -------------------------------- | --------------------------------------- | ----------------------------- |
-| node view's `code.className`     | `code-block-highlight.ts`               | yes                           |
+| node view's `code.className`     | `code-block-view.svelte.ts`             | yes                           |
 | `renderHTML`'s `class`           | client extension **and** `generateHTML` | **no**                        |
 | `renderMarkdown`'s ` ``` ` fence | `getMarkdown()` (`.md` export)          | **no**                        |
 
@@ -126,8 +125,7 @@ to install the gate on either, which is why `code-block-language.ts` is a separa
 module all three sinks can import.
 
 Reachable without a hostile host config: a `codeBlock` nested one level past
-`MAX_CONTENT_WALK_DEPTH` (the client mount runs no audit), an
-`internals` host handing the editor hand-built JSON, or any document stored before
+`MAX_CONTENT_WALK_DEPTH` (the client mount runs no audit), or any document stored before
 the audit arm existed. A stored `"x\n\n<script>…"` closes the markdown fence; a
 stored `"x ed-panel"` renders a fixed overlay inside the exported HTML.
 
@@ -451,8 +449,8 @@ value to the type test and the scheme allowlist below it — the same `!= null`
 shape the two colour arms beside it already use. `@tiptap/extension-link`
 declares `href: { default: null }` and declares it with **no attribute type**, so
 `computeAttrs` runs no `validate` and materialises `href: null` on any link mark
-created without one. A bare `toggleLink()` produces exactly that, and
-`toggleLink` is reachable from a host through the `internals` seam — so **the
+created without one. A bare `toggleLink()` produces exactly that, and a host's own
+`actions` command can call it — so **the
 editor can produce content its own save validator rejects**, for the whole
 document, over one inert mark, at `isValidPageContent` on all three KB routes.
 
@@ -497,9 +495,8 @@ with no type checks, so `{"type":"doc","content":"x"}` and
 `{"type":"doc","content":[null]}` each throw an uncaught `TypeError` out of the
 walk — while its sibling, the DOCX exporter's `isContentNode`, over the same
 trees, answers `false` to both. Two walkers over one JSON must not disagree
-about malformed input, and `internals.ts` exports this function as the supported
-seam for a host with a custom image path, which is exactly where it will be
-pointed at `JSON.parse(hostJson)`. Both in-app callers are safe but
+about malformed input, and an app that checks its own JSON points this function at
+`JSON.parse(hostJson)`. Both in-app callers are safe but
 _incidentally_. The guard is the same four structural lines, and the test asserts
 that twelve malformed shapes return `false` and that the benign ones still pass —
 so the fix cannot pass by refusing everything.

@@ -892,10 +892,10 @@ describe("captureVisualViewport (through the helper, which owns the pairing)", (
     // the whole hazard. See docs/details/editor-focus.md § "The three focus
     // policies".
     //
-    // Exempt: `menu-dom.ts` (the seam and the third policy it owns),
+    // Exempt: `menu-dom.ts` (the seam and the third policy it owns) and
     // `panel-focus.ts` (its one `false` caller, and the file that argues the
-    // policy), and `internals.ts` (the host barrel).
-    const EXEMPT = new Set(["menu-dom.ts", "panel-focus.ts", "internals.ts"]);
+    // policy).
+    const EXEMPT = new Set(["menu-dom.ts", "panel-focus.ts"]);
     const offenders: string[] = [];
     for (const { rel, source } of walkModule([".ts", ".svelte"], { includeServer: true })) {
       {

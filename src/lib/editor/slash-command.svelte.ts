@@ -23,21 +23,12 @@ import { Extension, type Editor, type Range } from "@tiptap/core";
 import { PluginKey } from "@tiptap/pm/state";
 import Suggestion, { exitSuggestion, type SuggestionProps } from "@tiptap/suggestion";
 import { mount, unmount, type Component } from "svelte";
-import {
-  Image as ImageIcon,
-  List,
-  ListChecks,
-  ListOrdered,
-  Minus,
-  Quote,
-  SquareCode,
-  Table2,
-  Text,
-} from "@lucide/svelte";
+import { Image as ImageIcon, Minus, Table2, Text } from "@lucide/svelte";
 import SlashCommandList from "./components/SlashCommandList.svelte";
 import { runSettled } from "./actions.js";
 import { runSignal } from "./run-signal.js";
 import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_HINT } from "./constants.js";
+import { FORMATS, type FormatId } from "./formats.js";
 import { HEADINGS } from "./headings.js";
 import { hostEntries } from "./host-entries.js";
 import { asElement, syncPortalTheme } from "./menu-dom.js";
@@ -130,15 +121,10 @@ function ensureHeading(editor: Editor, range: Range, level: 1 | 2 | 3 | 4): void
   }
 }
 
-function ensureToggle(
-  editor: Editor,
-  range: Range,
-  activeName: string,
-  toggle: (chain: ReturnType<Editor["chain"]>) => ReturnType<Editor["chain"]>,
-): void {
+function ensureToggle(editor: Editor, range: Range, format: FormatId): void {
   let isActive = false;
   try {
-    isActive = editor.isActive(activeName);
+    isActive = editor.isActive(format);
   } catch {
     // Dead editor — treat as inactive (query delete still guarded below).
   }
@@ -148,7 +134,7 @@ function ensureToggle(
   }
   if (!deleteSlashQuery(editor, range)) return;
   try {
-    toggle(focusedChain(editor)).run();
+    FORMATS[format].toggle(focusedChain(editor)).run();
   } catch {
     // Stale doc — nothing to do.
   }
@@ -177,6 +163,20 @@ const HEADING_TEXT = {
   heading4: { description: "Minor heading", keywords: ["h4"] },
 };
 
+const formatRow = (
+  name: CommandLabelId,
+  format: FormatId,
+  description: string,
+  keywords: string[],
+): SlashCommandItem => ({
+  name,
+  title: FORMATS[format].label,
+  description,
+  keywords,
+  icon: FORMATS[format].icon,
+  command: ({ editor, range }) => ensureToggle(editor, range, format),
+});
+
 export const slashCommands: SlashCommandItem[] = [
   {
     name: "paragraph",
@@ -196,51 +196,11 @@ export const slashCommands: SlashCommandItem[] = [
     command: ({ editor, range }: { editor: Editor; range: Range }) =>
       ensureHeading(editor, range, attrs.level),
   })),
-  {
-    name: "bulletList",
-    title: "Bullet list",
-    description: "Unordered list",
-    keywords: ["ul", "list", "unordered"],
-    icon: List,
-    command: ({ editor, range }) =>
-      ensureToggle(editor, range, "bulletList", (c) => c.toggleBulletList()),
-  },
-  {
-    name: "numberedList",
-    title: "Numbered list",
-    description: "Ordered list",
-    keywords: ["ol", "list", "ordered"],
-    icon: ListOrdered,
-    command: ({ editor, range }) =>
-      ensureToggle(editor, range, "orderedList", (c) => c.toggleOrderedList()),
-  },
-  {
-    name: "taskList",
-    title: "Task list",
-    description: "Checklist with checkboxes",
-    keywords: ["todo", "checklist"],
-    icon: ListChecks,
-    command: ({ editor, range }) =>
-      ensureToggle(editor, range, "taskList", (c) => c.toggleTaskList()),
-  },
-  {
-    name: "blockquote",
-    title: "Blockquote",
-    description: "Quote or callout",
-    keywords: ["quote"],
-    icon: Quote,
-    command: ({ editor, range }) =>
-      ensureToggle(editor, range, "blockquote", (c) => c.toggleBlockquote()),
-  },
-  {
-    name: "codeBlock",
-    title: "Code block",
-    description: "Monospace code block",
-    keywords: ["pre", "fenced", "snippet"],
-    icon: SquareCode,
-    command: ({ editor, range }) =>
-      ensureToggle(editor, range, "codeBlock", (c) => c.toggleCodeBlock()),
-  },
+  formatRow("bulletList", "bulletList", "Unordered list", ["ul", "list", "unordered"]),
+  formatRow("numberedList", "orderedList", "Ordered list", ["ol", "list", "ordered"]),
+  formatRow("taskList", "taskList", "Checklist with checkboxes", ["todo", "checklist"]),
+  formatRow("blockquote", "blockquote", "Quote or callout", ["quote"]),
+  formatRow("codeBlock", "codeBlock", "Monospace code block", ["pre", "fenced", "snippet"]),
   {
     name: "table",
     title: "Table",
@@ -383,8 +343,8 @@ function scoreCommands(
     // `?.description.includes(q)` short-circuits to `undefined`.
     //
     // That is reachable rather than theoretical: the cache is a `WeakMap` keyed
-    // on the ARRAY, so a host that pushes onto the `slashCommands` it re-exported
-    // (`internals.ts`) after the first keystroke leaves the new entry uncached
+    // on the ARRAY, so a caller that pushes onto
+    // its catalog after the first keystroke leaves the new entry uncached
     // for the rest of the popup's life.
     const normalized = normalizedItem(index, item);
     if (normalized.title.startsWith(q)) {
@@ -412,8 +372,8 @@ function scoreCommands(
  *
  * The cache is VALIDATED against the item's current fields, and that is the
  * half the original comment waved away: `catalogEntry` is keyed on the ARRAY,
- * and a host that edits a command IN PLACE — `slashCommands[3].title = '…'`,
- * on the array `internals.ts` re-exports — leaves the cached normalisation
+ * and a caller that edits a command IN PLACE — `slashCommands[3].title = '…'` —
+ * leaves the cached normalisation
  * pointing at the OLD title, so the popup filters against a title the user
  * can no longer see. The array is host-overridable, so this is reachable
  * rather than theoretical.
@@ -581,8 +541,7 @@ export type SlashCommandPopupState = {
  *
  * A string is immune to all of it: the proxy wraps the ITEM, never a primitive
  * property read off it. Title matching has to be rejected too, because the
- * catalog is a host extension point (`addOptions`, and `internals`
- * re-exports `slashCommands`), so a host command titled `Image` matched too and
+ * catalog is a host extension point (the `slashCommands` prop), so a host command titled `Image` matched too and
  * both rows went dead during an unrelated upload. An `id` the host must opt into
  * fixes that without reintroducing the collision.
  *
@@ -610,8 +569,7 @@ export function setSelectedIndex(state: SlashCommandPopupState, index: number): 
  *  sets unconditionally parks the highlight on whatever index the last iteration
  *  landed on — which, when EVERY row is unavailable, is an uploading row that
  *  `Enter`/`Tab` then refuse. Reachable from a host that narrows the catalog to
- *  the image command alone (`slashCommands` is an `internals` re-export and
- *  `addOptions` takes any list), with the popup open across the upload: the palette
+ *  the image command alone (`addOptions` takes any list), with the popup open across the upload: the palette
  *  would be keyboard-dead with the highlight visibly resting on the one row it
  *  could not run.
  *

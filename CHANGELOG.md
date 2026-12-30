@@ -118,6 +118,9 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 - Inside a kit `Dialog` or `Drawer`, Escape with an editor tooltip showing hides only the tip. It
   used to close the overlay too. A test that closed one with a single press while a tip was up
   presses twice.
+- A menu, a toolbar panel or the code block's language menu that opens near the edge of the window is
+  placed right at once. It was measured while its opening animation still had it smaller, so it
+  could sit a few pixels off, and the language menu jumped on the first scroll.
 - The `@ja/ui` peer range also takes 0.7 and 0.8.
 - A code block added to a short document that had none now has its language menu and syntax
   colours, and Tab indents in it. The code block chunk (about 124 KB gzip) is now loaded by
@@ -150,40 +153,11 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
   accessible name. To hide a hint such as `tabExitHint`, there is no replacement.
 - Svelte 5.56.5 or newer is required (was any Svelte 5). The components use declaration tags,
   which older versions cannot compile. Update `svelte` in the app.
-- `internals`: the table commands moved from `table-handles` to `table-commands`, and the type
-  `TableBandSide` is gone. Use `HandleSide`, the same union.
-- `internals`: `messages` is required by `createUploadState`, `createFindState`,
-  `createEditorShellState`, `createBubbleActionPredicates` and `wireEditorInstance`. Pass
-  `DEFAULT_MESSAGES`, now exported there, or your own.
-- `internals`: `createContextMenuState` requires `getMenus`, `caretTick` and `closeOrphanPalettes`,
-  and `createEditorShellState` requires `getWrapEl` and `getLabels`. Pass `() => editorMenus`,
-  `createCaretTick()` (exported there), `() => {}`, `() => null` and `() => undefined` for the old defaults. The
-  caller ends the counter it passes with `destroy()`.
-- `internals`: `createUploadState` requires `canUpload` and `onUploadingChange`. Pass `() => true` and
-  `() => {}` for the old behaviour. Call `reportUploading()` in an `$effect` to hear of changes.
-- `internals`: the upload store has one insert function, `uploadAndInsert(files, { at, skipped })`, in
-  place of `uploadAndInsert(file)` and `uploadAndInsertFiles(files, at, skipped)`. It resolves to the
-  number of images inserted, and the type `UploadOutcome` is gone.
-- `internals`: every member of `wireEditorInstance`'s argument is required. Pass a function that does
-  nothing, or returns `undefined`, for one you left out.
+- `internals` is gone, with every store factory, menu helper and constant that only it exported. It
+  was never an entry point of this package. Use the props `actions`, `slashCommands`, `menus` and
+  `labels`, and `EditorHandle`. There is no replacement for building your own shell from the
+  editor's parts.
 - The table size grid's hover announcement needs `MediaQueryList.addEventListener` (Safari 14).
-- `internals`: a `PaletteConfig` has `action` (the toolbar control that opens it) and `icon` in
-  place of `label`.
-- The panel store's actions are attachments: use `{@attach panel.panelAttachment}` for
-  `use:panel.panelAction` and `{@attach panel.triggerAttachment(id)}` for
-  `use:panel.triggerAction={id}`. `adoptPanelEl` is gone: the attachment re-runs on a slot change.
-- The upload store's `clearImageStatus()` (`createUploadState` in `internals`) is now
-  `dismissImageStatus()`: during an upload it hides the row and keeps the batch.
-- The bubble store (`createContextMenuState` in `internals`) hands out its two forms' stores
-  instead of forwarding their fields. `contextLinkOpen`, `contextLinkUrl`, `contextLinkText`,
-  `contextLinkInput`, `contextLinkTextInput`, `contextLinkHasLink`, `linkHref`,
-  `adoptLinkMirror` and `markHref` are now on `bubble.link`. `contextImageAltOpen`,
-  `contextImageAlt` and `contextImageAltInput` are `bubble.imageAlt.open`, `.alt` and `.input`.
-  `openLinkForm`, `resolveDisplayHref` and `panelHooks` are on `bubble.link` too.
-- `@ja/editor/internals` no longer exports `createFormIds`. In a component, use Svelte's
-  `$props.id()`.
-- The panel store (`createPanelState`, and the `panel` of `createEditorShellState`, both from
-  `internals`) no longer has `getFindTrigger()`. Use `getTrigger('find')`.
 - The `@tiptap/*` dependencies start at `3.35.3` (`@tiptap/extension-find-and-replace` is exactly
   `3.35.3`), which has the fixes for GHSA-j95f-988m-3j2f and GHSA-cp6q-959q-f8rh. An app that
   installs or overrides `@tiptap/*` itself moves every one of them to `3.35.3` or later. The

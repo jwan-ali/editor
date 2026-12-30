@@ -6,7 +6,7 @@
 import type { Editor } from "@tiptap/core";
 import { DEFAULT_MESSAGES, type EditorMessages } from "./messages.js";
 
-export type UploadLockPhase = "pick" | "upload";
+type UploadLockPhase = "pick" | "upload";
 
 type UploadLock = {
   controller: AbortController;

@@ -55,7 +55,7 @@
 	} = $props();
 
 	// The tab stops are roving (`-1` on every row, `0` on the active one), the
-	// same shape `code-block-highlight.ts` and `SlashCommandList.svelte` use:
+	// same shape `CodeLanguageMenu.svelte` and `SlashCommandList.svelte` use:
 	// a `role="menu"` is ONE tab stop, so the rows cannot each be one. Tab from
 	// the trigger dismisses the panel rather than walking the rows
 	// (`panelKeys` → `handleMenuKeys`), which is only deterministic when the

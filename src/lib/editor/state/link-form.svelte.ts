@@ -487,8 +487,8 @@ export function createLinkFormState(opts: {
     // user TYPED, and no close clears them on purpose — `accumulate` depends
     // on a draft surviving a re-open, so a close must keep it. That is a
     // correct answer for a close and the wrong one for a TEARDOWN: there is
-    // nothing left to re-open into, and the handlers stay reachable on the
-    // `internals` seam, so the drafts would hold a URL and a label the user
+    // nothing left to re-open into, and the handlers stay reachable,
+    // so the drafts would hold a URL and a label the user
     // had typed into a component that no longer exists.
     contextLinkInput = null;
     contextLinkTextInput = null;

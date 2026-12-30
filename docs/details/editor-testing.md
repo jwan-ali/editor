@@ -34,8 +34,8 @@ suffix.
 
 **A module-level `vi.mock` in a dedicated file** for anything that must start from a singleton's
 initial state: `code-block-highlight.grammar-failure.dom.test.ts` rejects the three `highlight.js`
-imports, which is why the grammar-failure path needed `resetGrammarMemo` on `internals` before it was
-assertable at all — without a reset the first successful registration makes every later assertion
+imports, which is why the grammar-failure path needed `resetGrammarMemo` before it was assertable at
+all — without a reset the first successful registration makes every later assertion
 short-circuit. Note `lowlight`'s registration is one-way, so "registers nothing" is only assertable
 before anything has succeeded in that file.
 
@@ -470,26 +470,6 @@ capitalising the first character of a URL had the link form silently producing `
 on — it removes the token only when the id still matches. That was the table-handle bug, and it is
 invisible in every other test: the token is a string on an element nobody reads.
 
-## `internals.ts` needed exhaustive pins, and two tools to get them
-
-It is the module's largest surface, and its only in-repo importer is `surface.dom.test.ts`'s namespace
-import — so nothing in the repo could regress it. The hand-curated `REWIRING_SEAMS` list covered a
-minority of its value exports, and its own header conceded it was "NOT an exhaustive key pin": the
-rest could be renamed or deleted and every check in the file would still pass. (The list and its
-coverage are properties of that moment, so no count is written here — a figure beside a claim about
-coverage is a figure that rots.)
-
-**A `export type { … } from` produces no runtime key**, so `Object.keys` on the namespace omits every
-type-only re-export and a rename among them would slip past a suite that is otherwise exact. The
-surface is pinned twice: the values by a runtime key-set, the types by a type-only `import` that
-fails `pnpm check`. `PinnedTypes['length']` is asserted as well, because deleting a name from the
-tuple is the one edit that would otherwise make the type pin vacuous.
-
-`ALSO_PINNED` is grouped by KIND rather than by importance, with each group's comment saying why that
-kind belongs on a host surface at all — so adding a name has to answer a question, which is the moment
-the pin is worth anything. `PinnedTypes` is a flat alphabetical tuple, kept that way so a diff shows a
-name moving rather than a whole group re-sorting.
-
 ## Coverage inventory
 
 **Mounted in jsdom, behaviour-bearing:** `TableHandles` (`components/TableHandles.dom.test.ts` mounts it
@@ -544,9 +524,9 @@ while the sentence around them kept asserting a fix that a fourth test then undi
 current-result decoration nor a raw `window.innerHeight` — so find/scrollback does not couple to the
 extension's decoration class names or to scattered viewport reads.
 
-`code-block-highlight.dom.test.ts` covers the language menu extracted out of the node view
-(`buildLanguageMenu`) and the node-view glue itself (`update`/`stopEvent`/`ignoreMutation`/`destroy`
-via `createCodeBlockNodeView`). `code-block-decorations.dom.test.ts` covers the highlighting plugin:
+`components/CodeLanguageMenu.dom.test.ts` mounts the language menu, and
+`code-block-highlight.dom.test.ts` covers the node view that opens it
+(`update`/`stopEvent`/`ignoreMutation`/`destroy` via `createCodeBlockNodeView`). `code-block-decorations.dom.test.ts` covers the highlighting plugin:
 equivalence with a highlight from scratch after each kind of edit, what each edit costs, and the
 deferred auto-detection. `extensions.ts` shares one `baseExtensions` helper so the
 client/import/export sets cannot drift. `editorMenus` is deep-frozen.

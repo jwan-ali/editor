@@ -31,10 +31,8 @@ const NO_STEP: [number, number] = [0, 0];
 // so the two `querySelector` calls below become `[data-row="NaN"]` and match
 // nothing.
 //
-// The guard stays for the two reasons that are actually load-bearing:
-// `createTableGridState` is on the `internals` seam, so a rewiring host's own
-// cursor driver can pass anything; and matching `wrapIndex`'s rule is what keeps
-// the two clamps one rule rather than two that agree by hand.
+// The guard matches `wrapIndex`'s rule, which keeps the two clamps one rule
+// rather than two that agree by hand.
 export function clampCell(v: number): number {
   if (!Number.isFinite(v)) return 1;
   // Truncated, not only clamped: a fractional cursor fails every cell's
