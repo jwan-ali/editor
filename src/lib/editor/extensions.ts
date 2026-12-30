@@ -31,6 +31,7 @@ import {
   markdownDestination,
   markdownTitle,
   readMarkdownAlt,
+  readMarkdownTitle,
   safeHrefOrNull,
 } from "./link-url.js";
 import { withGatedCodeLanguage } from "./code-block-language.js";
@@ -150,7 +151,7 @@ function safeImage(image: AnyExtension, mergeAttributes: CoreMergeAttributes): A
       }
       return helpers.createNode("image", {
         src,
-        title: token.title || null,
+        title: token.title ? readMarkdownTitle(token.title) : null,
         alt: text || null,
       });
     },

@@ -11,6 +11,7 @@ import {
   markdownDestination,
   markdownLinkText,
   markdownTitle,
+  readMarkdownTitle,
   safeHrefOrNull,
 } from "./link-url.js";
 import {
@@ -131,7 +132,7 @@ export const SafeLink = Link.configure({
     if (!href) return helpers.parseInline(token.tokens || []);
     return helpers.applyMark("link", helpers.parseInline(token.tokens || []), {
       href,
-      title: token.title || null,
+      title: token.title ? readMarkdownTitle(token.title) : null,
     });
   },
   renderMarkdown: (node: JSONContent, helpers: MarkdownRendererHelpers) => {

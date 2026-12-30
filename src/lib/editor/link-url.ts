@@ -437,9 +437,23 @@ export function markdownDestination(value: string): string {
   return `<${SCHEME_RE.test(encoded) ? encoded : encoded.replace(REFERENCE_AMP_RE, "%26")}>`;
 }
 
-/** Escape a markdown link/image title: backslashes and the delimiting quote. */
+/** Escape a link/image title. Never `\\`, which `marked` misreads: see editor-markdown.md. */
 export function markdownTitle(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(LINE_END_RE, " ");
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/\\/g, "&#92;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, '\\"')
+    .replace(LINE_END_RE, " ");
+}
+
+const TITLE_REFERENCE_RE = /&(amp|lt|gt|#92);/g;
+const TITLE_REFERENCES: Record<string, string> = { amp: "&", lt: "<", gt: ">", "#92": "\\" };
+
+/** A title as `marked` hands it over: backslash escapes read, the references not. */
+export function readMarkdownTitle(value: string): string {
+  return value.replace(TITLE_REFERENCE_RE, (_match, name: string) => TITLE_REFERENCES[name]!);
 }
 
 /**

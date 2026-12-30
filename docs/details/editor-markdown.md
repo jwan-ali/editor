@@ -62,6 +62,12 @@ references: with an unpaired backtick `marked` does not read `![…]` as an imag
 alt or title would be live. `marked` hands alt text over unread, so the image's `parseMarkdown`
 undoes this with `readMarkdownAlt`.
 
+Link and image titles are outside it as well. `markdownTitle` escapes `"` with a backslash and
+writes `\`, `&`, `<` and `>` as references. It must not write `\\`: `marked` reads `\\"` as an
+escaped quote, so a title ending in a backslash ran on into the next link or code span, and HTML
+there was live. `marked` hands the references over unread, so both `parseMarkdown` halves undo
+them with `readMarkdownTitle`.
+
 Link and image destinations are escaped by `markdownDestination`, outside this pass:
 [editor-urls-and-content.md](editor-urls-and-content.md) says why a `&` can become `%26`.
 

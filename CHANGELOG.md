@@ -8,6 +8,9 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Fixed
 
+- A backslash in a link or image title no longer leaves HTML live in `getMarkdown()` output, where
+  `marked` ran the title on into the text after it. Titles now write `\`, `&`, `<` and `>` as
+  references, which the server import and the Markdown paste read back.
 - `contentToHtml` and `createExportExtensions` write a refused link without an `href`. It was
   `href=""`, which opened the current page again.
 - A pasted task item's checked state is always stored as `true` or `false`. Forged clipboard data

@@ -347,6 +347,37 @@ describe("text another reader takes for markup", () => {
   });
 });
 
+// `marked` reads `\\"` as an escaped quote, so a title ending in a backslash ran on into the next
+// link or code span, and what that held was live HTML.
+describe("a link or image title", () => {
+  const html = "<img src=x onerror=alert(1)>";
+  const titled = (text: string, title: string) => link(text, { href: "https://e.com", title });
+  const image = (title: string): Node => ({
+    type: "image",
+    attrs: { src: "/a.png", alt: "a", title },
+  });
+  const code = t(`")${html}`, "code");
+
+  it.each<[string, Node[]]>([
+    ["then a link", [p(titled("a", "\\"), " ", titled("b", `)${html}`))]],
+    ["then code", [p(titled("a", "\\"), " ", code)]],
+    ["of an image, before code", [image("\\"), p(code)]],
+    ["with a backslash before a quote", [p(titled("a", '\\"'), " ", titled("b", `)${html}`))]],
+    ["that holds references", [p(titled("a", "&amp; &lt; &#92; &copy; a&b <c>"))]],
+    ["of an image that holds them", [image('\\ " &amp; &#92; <c>')]],
+  ])("stays a title: %s", (_name, content) => {
+    const rendered = new Marked().parse(markdownOf(...content)) as string;
+    const body = new DOMParser().parseFromString(rendered, "text/html").body;
+    expect(body.querySelector("[onerror]"), rendered).toBeNull();
+    const stored = content.flatMap((block) => block.content ?? [block]);
+    const titles = stored.flatMap((n) => n.attrs?.title ?? n.marks?.[0]?.attrs?.title ?? []);
+    expect([...body.querySelectorAll("[title]")].map((el) => el.getAttribute("title"))).toEqual(
+      titles,
+    );
+    expectRoundTrip(...content);
+  });
+});
+
 describe("code where another reader would take it for text", () => {
   const html = "<img src=x onerror=alert(1)>";
   const fence: Node = {
