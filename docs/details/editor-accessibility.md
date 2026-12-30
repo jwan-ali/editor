@@ -531,7 +531,7 @@ the only state that was ever needed.
 ## `aria-pressed` needs a visible class
 
 **An `aria-pressed` a sighted user cannot see is half an implementation.** The module expresses
-every on/off state as a `class:is-on`, and no stylesheet rule keys off `aria-pressed` /
+every on/off state as an `is-on` class, and no stylesheet rule keys off `aria-pressed` /
 `aria-checked` at all — so a button that sets the attribute without the class announces its
 state only to AT. The bubble's mark toggles (bold/italic/strike/code) did exactly that: select
 bold text and the bubble's Bold button was pixel-identical to its neighbours while a screen
@@ -540,15 +540,15 @@ rendered with no state at all.
 
 The mirror now has exactly three owners — `components/TipWrap.svelte`,
 `components/IconToggle.svelte` and `components/BubbleButton.svelte` — and `a11y.dom.test.ts`
-pins that set, so a fourth hand-rolled `class:is-on` is a finding rather than a variation.
+pins that set, so a fourth hand-rolled `is-on` is a finding rather than a variation.
 The controls that moved onto them are the table-handle bubble's `bubbleButton` snippet
 (onto `BubbleButton`) and the find bar's replace-fold chevron (onto `IconToggle`). The
 palette's "None" swatch was fixed the other way: it keeps its hand-written
-`aria-checked` + `class:is-on` in `Swatches.svelte`, and what it lacked was a
+`aria-checked` + `is-on` in `Swatches.svelte`, and what it lacked was a
 `.ed-clear.is-on` rule.
 
 `a11y.dom.test.ts` enforces both halves mechanically — every `<button>` with an
-`aria-pressed`/`aria-checked` binding must render `class:is-on` in the same tag, every toggle
+`aria-pressed`/`aria-checked` binding must render `is-on` in the same tag, every toggle
 class the module uses must have a matching `.is-on` rule, and the premise (no rule keys off the
 ARIA attribute) is asserted too, so the day that changes is the day the fence needs rethinking
 rather than extending. Three properties of that fence are load-bearing: the toggle-class list is
@@ -601,12 +601,12 @@ data, not "has a text child".
 **`BubbleButton` is not a merge candidate either, and the refusal is worth recording because a
 reader who finds the two will ask.** Most of its props overlap `IconToggle`'s, but the
 four axes they differ on are all load-bearing: `BubbleButton` renders NO `TipWrap` wrapper, it
-carries `class:ed-danger` from the action registry, it falls back to `action.icon` and then a
+carries `ed-danger` from the action registry, it falls back to `action.icon` and then a
 caller-supplied `fallbackIcon`, and it owns its tooltip through `data-tip` instead of a wrapper.
 Absorbing them means four more props AND a `wrapper?: boolean` escape hatch — the trap the
 boundary exists to reject.
 
-**What the duplication actually risks is DRIFT in the `aria-pressed` / `class:is-on` pairing**, and
+**What the duplication actually risks is DRIFT in the `aria-pressed` / `is-on` pairing**, and
 `a11y.dom.test.ts` already fences that: its PROPAGATOR set is DERIVED from the source rather than
 typed out, so both components are covered for free and a third would be too.
 
@@ -776,8 +776,8 @@ suppresses pointer events on the button itself).
 
 The table handle buttons were the counter-example: `aria-label` and `data-tip` were the same
 `"Row N actions"` template written twice, with nothing linking them, so renaming one left the
-other describing a control that is not there. They share an `{@const handleName}`.
-Five more sites had drifted back into the identical-literal form and are each one `{@const}`
+other describing a control that is not there. They share a `{const handleName}`.
+Five more sites had drifted back into the identical-literal form and are each one `{const}`
 (or a script-level constant in `Swatches`, since the clear button is not inside a block):
 `FindPanel`'s replace-fold chevron, `LinkForm`'s open-current-link anchor, its remove-link
 button, the `TipWrap`'d open button, and `Swatches`' "None" swatch.
@@ -830,10 +830,8 @@ proxy/child rule (equal expressions good, two different ones are the drift), and
 already on it for the prop-boundary reason above, and `LinkForm` for the WCAG 2.5.3 split.
 Two lists would drift, and a reader would have to check both to learn what is exempt.
 
-The `{@const}`s for those two controls live immediately inside `{#if !readonly && findReplaceOpen}`
-rather than beside the buttons — `{@const}` must be the IMMEDIATE child of a block, and inside
-the `.ed-row` div Svelte rejects the placement. That is stated in the template because the error
-message names a rule rather than the site.
+Those two controls share one `replaceButton` snippet in `FindPanel.svelte`, which takes the label
+id once and hands the resolved name to `IconToggle`.
 
 ### A `<button>`'s Enter activation IS the keydown's default action
 
@@ -856,7 +854,7 @@ region — so a screen-reader user was told "toggle button, pressed" and given n
 that controls. APG's pattern is `aria-expanded` + `aria-controls`, and every other popup in the
 module wires that centrally through `PanelShell`. `IconToggle` now takes an `expanded` prop that
 renders `aria-expanded` (and an optional `aria-controls`) INSTEAD of `aria-pressed`, with
-`class:is-on` following it so the pixel state and the promise are one value; the three real
+`is-on` following it so the pixel state and the promise are one value; the three real
 toggles keep the `aria-pressed`/`is-on` pair byte-for-byte, which is what lets the existing fence
 stand unchanged.
 

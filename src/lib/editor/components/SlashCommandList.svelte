@@ -167,12 +167,12 @@
 				     one command would silently drop the whole upload lock: the
 				     spinner reverts, `aria-disabled` disappears, and hover lands
 				     the selection on a row whose click is a no-op. -->
-				{@const uploadingRow = isImageUploadingRow(popup, i)}
+				{const uploadingRow = $derived(isImageUploadingRow(popup, i))}
 				<!-- ONE id per row, read by the attribute and the span both: the two
 				     are the same value, and spelling the expression twice made that a
 				     promise the two call sites have to keep. -->
-				{@const rowId = `sc-desc-${uid}-${i}`}
-				{@const description = uploadingRow ? messages.uploadingImage : item.description}
+				{const rowId = $derived(`sc-desc-${uid}-${i}`)}
+				{const description = $derived(uploadingRow ? messages.uploadingImage : item.description)}
 				<!-- Hover highlights visually only (selectedIndex): the live region
 				     and the scroll effect follow announcedIndex (keyboard selection)
 				     so mouse browsing never spams announcements. The uploading Image
@@ -182,8 +182,7 @@
 					type="button"
 					role="menuitem"
 					tabindex="-1"
-					class="sc-item"
-					class:is-on={i === popup.selectedIndex}
+					class={['sc-item', i === popup.selectedIndex && 'is-on']}
 					aria-disabled={uploadingRow || undefined}
 					aria-label={uploadingRow ? messages.slashUploadingRow : item.title}
 					aria-describedby={description ? rowId : undefined}

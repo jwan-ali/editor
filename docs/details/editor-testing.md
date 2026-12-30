@@ -185,10 +185,10 @@ Three files walk the module's own source, and between them they own the module's
 They are also the module's fence READERS in the literal sense: a source-walking fence is only as
 good as the reader that feeds it.
 
-| File                          | What it fences                                                                                                                                                                                         | The readers it owns                                                                                                         |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `surface.dom.test.ts`         | the three barrels; the eager tiptap graph; the relative-import portability rule; the two COMMENT fences (a `docs/…` path a comment names must exist; no comment may point at a bare line number)       | `staticallyReachableFrom`, `staticRelativeSpecifiers`, `tiptapValueClauses`, `resolveRelativeModule`                        |
-| `components/a11y.dom.test.ts` | the accessibility rules: every emitted class is styled; the `aria-pressed` ↔ `class:is-on` mirror; the accessible-name/tip convention; the `aria-haspopup` derivation; the always-mounted live regions | `startTags`, `tagEnd`, `attributeValue`, `elementBody`, `bracedValue`, `emittedClasses`, `assignedClasses`, `stripComments` |
+| File                          | What it fences                                                                                                                                                                                   | The readers it owns                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `surface.dom.test.ts`         | the three barrels; the eager tiptap graph; the relative-import portability rule; the two COMMENT fences (a `docs/…` path a comment names must exist; no comment may point at a bare line number) | `staticallyReachableFrom`, `staticRelativeSpecifiers`, `tiptapValueClauses`, `resolveRelativeModule`                        |
+| `components/a11y.dom.test.ts` | the accessibility rules: every emitted class is styled; the `aria-pressed` ↔ `is-on` mirror; the accessible-name/tip convention; the `aria-haspopup` derivation; the always-mounted live regions | `startTags`, `tagEnd`, `attributeValue`, `elementBody`, `bracedValue`, `emittedClasses`, `assignedClasses`, `stripComments` |
 
 `dead-exports.test.ts` is the third, and it fences REFERENCE rather than presence: every name a
 source file exports must be named somewhere else in the module (another source file, or a test).
@@ -440,7 +440,7 @@ thing that can catch those, and each had a live instance when it was written.
   raw-colour-literal copy fence, and the root-box border-box family fence.
 - **`components/a11y.dom.test.ts` holds seven**: every emitted class has a rule; the name/tip pair; the
   no-autocorrect block; a trigger's `aria-haspopup` being derived from the panel's own data; the
-  `class:is-on` ↔ `aria-pressed` mirror; that only `TipWrap`/`IconToggle`/`BubbleButton` write
+  `is-on` ↔ `aria-pressed` mirror; that only `TipWrap`/`IconToggle`/`BubbleButton` write
   `aria-pressed`; and the live-region always-mounted + focus-on-open fences.
 - **`menu-dom.dom.test.ts` holds three**: the single `visualViewport` capture, the one-home
   `isDetached` check, and the `focusedChain` scroll policy.

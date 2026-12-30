@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Button, claimEscape } from '@ja/ui';
-	import type { Component, ComponentProps } from 'svelte';
+	import type { Component } from 'svelte';
 	import {
 		ArrowDown,
 		ArrowUp,
@@ -73,7 +73,6 @@
 	// re-combines the input flags into a fifth answer (see `state/find.svelte.ts`).
 	// Two control shapes from the shared map, named for the control each is.
 	const GHOST_BTN = BUTTON_PROPS.iconGhost.class;
-	const REPLACE_BTN = BUTTON_PROPS.find.class;
 
 	function findInputKeys(e: KeyboardEvent, field: 'find' | 'replace') {
 		// An IME owns Enter and Escape while composing; the shared guard
@@ -145,6 +144,27 @@
 		disabled={find.findStepDisabled}
 		reason={find.findStepReason ?? undefined}
 	/>
+{/snippet}
+
+<!-- The `kbd` chip is on the single replace only: the steppers withhold theirs because
+     their binding is input-scoped. -->
+{#snippet replaceButton(
+	name: FindControlLabelId,
+	visible: FindControlLabelId,
+	action: () => void,
+	kbd: string | null = null
+)}
+	<IconToggle
+		class={BUTTON_PROPS.find.class}
+		variant={BUTTON_PROPS.find.variant}
+		label={controlName(name)}
+		{kbd}
+		disabled={find.findReplaceDisabled}
+		reason={find.findReplaceReason ?? undefined}
+		onclick={action}
+	>
+		{#snippet iconContent()}{controlName(visible)}{/snippet}
+	</IconToggle>
 {/snippet}
 
 <PanelShell {panel} role="dialog" {label} extraClass="ed-panel--find">
@@ -224,8 +244,8 @@
 	     promise about the history stack. -->
 	{#if find.canUndoReplaceAll}
 		<!-- The toolbar already has an `Undo`, so the NAME is distinct while the
-		     visible word stays short. ONE value behind both, via `{@const}`. -->
-		{@const undoReplaceAllLabel = controlName('undoReplaceAll')}
+		     visible word stays short. ONE value behind both. -->
+		{const undoReplaceAllLabel = $derived(controlName('undoReplaceAll'))}
 		<div class="ed-row ed-gap ed-findoutcome">
 			<Button
 				type="button"
@@ -242,7 +262,7 @@
 	     results with Enter too); only the replace fold is edit-only. -->
 	<div class="ed-row ed-gap">
 		{#if !readonly}
-			{@const replaceLabel = controlName('toggleReplace')}
+			{const replaceLabel = $derived(controlName('toggleReplace'))}
 			<span class="ed-lead">
 				<!-- A DISCLOSURE, not a toggle: `expanded` renders `aria-expanded`
 				     instead of `aria-pressed`, with `aria-controls` naming the
@@ -294,31 +314,6 @@
 		-->
 		<div id={replaceRowId} hidden={!find.findReplaceOpen}>
 			{#if find.findReplaceOpen}
-				<!-- ONE value per control for all three attributes it reaches
-				(`tip`, the proxy's `label`, the button's `aria-label`) — see
-				`docs/details/editor-accessibility.md`. Declared here because
-				`{@const}` must be an immediate child of the block. -->
-				{@const replaceOneLabel = controlName('replaceOne')}
-				{@const replaceAllLabel = controlName('replaceAll')}
-				<!-- ONE prop factory: the pair differs only in label, `kbd` chip
-				and action. The chip is on the single replace only — the steppers
-				above withhold theirs because their binding is input-scoped. -->
-				{@const replaceButton = (
-					label: string,
-					kbd: string | null,
-					action: () => void
-				): ComponentProps<typeof IconToggle> => ({
-					class: REPLACE_BTN,
-					variant: BUTTON_PROPS.find.variant,
-					label,
-					kbd,
-					disabled: find.findReplaceDisabled,
-					// The unavailable REASON, when there is one — a host wired
-					// without the extension's replace command. `null` for the
-					// ordinary "no matches yet" refusal, which the counter explains.
-					reason: find.findReplaceReason ?? undefined,
-					onclick: action
-				})}
 				<!-- The ROW; the id that `aria-controls` names rides on the wrapper. -->
 				<div class="ed-row ed-gap">
 					<span class="ed-lead" aria-hidden="true"
@@ -340,12 +335,8 @@
 					<!-- No `onkeydown`, which is the invariant the `kbd="Enter"` chip
 					     depends on: cancelling the keydown cancels the button's own
 					     activation. To take Enter away, take it out of the tab order. -->
-					<IconToggle {...replaceButton(replaceOneLabel, 'Enter', () => find.replaceCurrent())}>
-						{#snippet iconContent()}{controlName('replaceVisible')}{/snippet}
-					</IconToggle>
-					<IconToggle {...replaceButton(replaceAllLabel, null, () => find.replaceAll())}>
-						{#snippet iconContent()}{controlName('replaceAllVisible')}{/snippet}
-					</IconToggle>
+					{@render replaceButton('replaceOne', 'replaceVisible', () => find.replaceCurrent(), 'Enter')}
+					{@render replaceButton('replaceAll', 'replaceAllVisible', () => find.replaceAll())}
 				</div>
 			{/if}
 		</div>

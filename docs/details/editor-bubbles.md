@@ -691,7 +691,7 @@ quietly NARROWER by omission — it drops the palette branch and the copy-confir
 hoist — so the two loops would answer "what does this row render" differently.
 
 **`justCopied` is deliberately NOT folded into the merged list.** It re-reads the editor
-selection on every evaluation, so it stays an `{@const}` in the loop body and is read per
+selection on every evaluation, so it stays a `{const}` in the loop body and is read per
 action rather than once per list. The component-level `copied` flash state IS hoisted —
 a loop body asking for it twice per action is what that hoist avoids.
 

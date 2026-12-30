@@ -249,7 +249,7 @@
 			<!-- Shared wrapper (see TipWrap) so the disabled open-link stays keyboard-reachable. -->
 			<!-- WCAG 2.5.3 (Label in Name): the name stays the plain "Open link", the
 			     reason it is unavailable rides in the tip as the description. -->
-			{@const openLinkLabel = controlName('open')}
+			{const openLinkLabel = $derived(controlName('open'))}
 			<TipWrap
 				tip={canOpen ? openLinkLabel : controlName('openUnavailableTip')}
 				disabled={!canOpen}
@@ -285,7 +285,7 @@
 				</Button>
 			</TipWrap>
 		{:else if currentHref}
-			{@const openLabel = controlName('openCurrent')}
+			{const openLabel = $derived(controlName('openCurrent'))}
 			<a
 				class="ed-form-open"
 				href={currentHref}
@@ -298,7 +298,7 @@
 			</a>
 		{/if}
 		{#if link.contextLinkHasLink}
-			{@const removeLabel = controlName('remove')}
+			{const removeLabel = $derived(controlName('remove'))}
 			<Button
 				type="button"
 				variant={BUTTON_PROPS.icon.variant}

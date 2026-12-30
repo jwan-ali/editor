@@ -393,7 +393,7 @@
 	iconContent
 }: ToolButtonArgs)}
 	<!-- `IconToggle`, not a hand-written `TipWrap` + button: the part a
-	     hand-written block re-spells is the MIRROR — `class:is-on` beside
+	     hand-written block re-spells is the MIRROR — `is-on` beside
 	     `aria-pressed`, written by hand at every site, which is the one thing
 	     that has to agree BY CONSTRUCTION. `IconToggle` is that one place now.
 
@@ -471,7 +471,7 @@
 	     center`) — so a fourth toggling trigger could miss it, and a translated
 	     label would have had to reproduce the suffix. A caller that needs the
 	     value-name form still passes `accessibleLabel` explicitly. -->
-	{@const ariaLabel = accessibleLabel ?? (active ? messages.activeControl(label) : label)}
+	{const ariaLabel = $derived(accessibleLabel ?? (active ? messages.activeControl(label) : label))}
 	<!-- `PanelTrigger` owns the `triggerAction` / `aria-expanded` / `toggleMenu`
 	     quadruple and the `haspopup` promise; this snippet supplies the name, the
 	     class, the shortcut pair and the glyph. -->

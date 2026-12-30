@@ -19,7 +19,7 @@ import { readSource } from "../testing/read-source";
  * Two module-wide invariants that are cheap to break and invisible when broken.
  *
  * **1. An `aria-pressed` / `aria-checked` a sighted user cannot see is half an
- * implementation.** The module expresses every on/off state as a `class:is-on`,
+ * implementation.** The module expresses every on/off state as an `is-on` class,
  * and NO stylesheet rule keys off the ARIA attribute — so a control that sets
  * one without the class announces its state to assistive tech and shows nothing.
  */
@@ -572,6 +572,13 @@ describe("the readers these fences are built on", () => {
   // `.is-on` derivation's equality list existed, and that list caught the
   // consequence of a cut tag for every `ed-` control.
 
+  it("staticClassTokens reads the unconditional entries of either class form", () => {
+    expect(staticClassTokens(`<b class="ed-a ed-b">`)).toEqual(["ed-a", "ed-b"]);
+    expect(
+      staticClassTokens(`<b class={['ed-a ed-b', on && 'is-on', bad && 'ed-danger']}>`),
+    ).toEqual(["ed-a", "ed-b"]);
+  });
+
   it("startTags reads a tag to its real end, past a handler arrow", () => {
     // The shape that truncated fifteen of the module's buttons: a `>` that
     // belongs to an arrow function, not to the tag.
@@ -858,15 +865,26 @@ function buttonTags(src: string): StartTag[] {
 }
 
 /**
- * The expression that puts `is-on` on a control: `class:is-on={…}` on a raw
- * button, or a `class={…}` that builds the token on a component, which takes no
- * directive.
+ * The expression that puts `is-on` on a control: a `class={…}` that builds the
+ * token, or the deprecated `class:is-on={…}`, so reintroducing one is still seen.
  */
 function isOnExpression(tag: string): string | undefined {
   const directive = attributeValue(tag, "class:is-on");
   if (directive) return directive.value;
   const classes = attributeValue(tag, "class");
   return classes?.form === "expr" && /\bis-on\b/.test(classes.value) ? classes.value : undefined;
+}
+
+/** The classes a tag always carries: a literal `class`, or the UNCONDITIONAL string
+ * entries of a `class={[…]}` (an entry behind `&&` is a toggle, not a static). */
+function staticClassTokens(tag: string): string[] {
+  const cls = attributeValue(tag, "class");
+  if (!cls) return [];
+  const lists =
+    cls.form === "literal"
+      ? [cls.value]
+      : [...cls.value.matchAll(/(?<=[[,]\s*)'([^']*)'/g)].map((m) => m[1]!);
+  return lists.flatMap((list) => list.split(/\s+/).filter(Boolean));
 }
 
 /**
@@ -882,10 +900,10 @@ function isOnExpression(tag: string): string | undefined {
  * a control.
  *
  * Two halves: find the components that render a toggle button from a `class`
- * prop — a `<button>` with `class:is-on` whose `class` is a single `{IDENT}`,
+ * prop — a `<button>` with `is-on` whose `class` is built from an `IDENT`,
  * where `IDENT` is what the component's props destructure calls it. That pairing
  * is the load-bearing part: a `class` prop on a component that does NOT render
- * `class:is-on` propagates nothing about toggle state. Then read the `class`
+ * `is-on` propagates nothing about toggle state. Then read the `class`
  * attribute on those components' tags in every module that imports them.
  *
  * The import check is what keeps this from matching a same-named local element:
@@ -963,7 +981,7 @@ function propagatedToggleClasses(): { token: string; from: string; line: number 
 }
 
 describe("visible toggle state", () => {
-  it("every aria-pressed/aria-checked control also renders class:is-on", () => {
+  it("every aria-pressed/aria-checked control also renders is-on", () => {
     // Read through `attributeValue`, so the braced AND the literal spelling
     // count. A hand-typed `/aria-(?:pressed|checked)=\{/` read only the braced
     // one, and this file's own `attributeValue` docstring says why that is the
@@ -971,7 +989,7 @@ describe("visible toggle state", () => {
     // away, so a control whose state is a literal (`aria-checked="true"` on a
     // static "recommended" option) was invisible to the one fence that exists
     // to catch it — and invisible to its `.is-on` partner too, which skips any
-    // button with no `class:is-on` to find. Two omissions, one hole.
+    // button with no `is-on` to find. Two omissions, one hole.
     const offenders: string[] = [];
     for (const path of moduleFiles(".svelte")) {
       const source = stripComments(readSource(path));
@@ -998,7 +1016,7 @@ describe("visible toggle state", () => {
     // exists to remove.
     //
     // A class qualifies if it appears in the STATIC `class` of a `<button>`
-    // that also toggles `class:is-on` — the shape the invariant is about. The
+    // that also toggles `is-on` — the shape the invariant is about. The
     // remaining `.is-on` rules in the CSS (`is-editor-empty`, `selectedCell`,
     // the find decorations) are tiptap-emitted prose decorations, not
     // classes a component puts a toggle next to.
@@ -1030,11 +1048,10 @@ describe("visible toggle state", () => {
       const base = path.slice(path.lastIndexOf("/") + 1);
       for (const { tag, line } of buttonTags(source)) {
         if (isOnExpression(tag) === undefined) continue;
-        const statics = attributeValue(tag, "class")?.value ?? "";
-        for (const token of statics.split(/\s+/)) {
+        for (const token of staticClassTokens(tag)) {
           // `class={GHOST_BTN}` carries no literal, so its classes are not
           // discoverable this way; `is-on` is the toggle, not a subject.
-          if (!token || token === "is-on" || !/^ed-/.test(token)) continue;
+          if (token === "is-on" || !/^ed-/.test(token)) continue;
           found.push(token);
           if (!hasRule(token))
             offenders.push(`${base}:${line}  .${token} has no .${token}.is-on rule`);
@@ -1184,9 +1201,8 @@ describe("a live region announces TEXT, not the controls beside it", () => {
     );
     // The role rides on the ANNOUNCER spans, not on the row. The row's class
     // is `IMAGE_STATUS_ROW_CLASS` (`constants.ts`) so the store's containment
-    // test shares the spelling, hence both forms are accepted here.
-    const row =
-      /<div\s+class=(?:"ed-imgstatus"|\{IMAGE_STATUS_ROW_CLASS\})[\s\S]*?>/.exec(source)?.[0] ?? "";
+    // test shares the spelling.
+    const row = /<div\s+class=\{\[IMAGE_STATUS_ROW_CLASS\b[\s\S]*?>/.exec(source)?.[0] ?? "";
     expect(row, "the status row is a div").not.toBe("");
     expect(row, "the ROW is not the live region").not.toMatch(/role=/);
     for (const role of ["status", "alert"]) {
@@ -1991,7 +2007,7 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
  * The `aria-pressed` / `is-on` mirror is STRUCTURAL, not a convention.
  *
  * The pairing fence above proves a control that renders `aria-pressed` also
- * renders `class:is-on` — but it cannot prove the two carry the SAME VALUE,
+ * renders `is-on` — but it cannot prove the two carry the SAME VALUE,
  * because that is a runtime fact about two attributes in a template. So the
  * pairing was necessary and not sufficient.
  *

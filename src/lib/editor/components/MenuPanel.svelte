@@ -71,7 +71,7 @@
 	//
 	// The selector names the ONE element that is the panel's current row by the
 	// `aria-checked={active}` it writes — the same attribute `PalettePanel` keys
-	// its focus target on (see `PANEL_CHECKED_SELECTOR`). `class:is-on` and
+	// its focus target on (see `PANEL_CHECKED_SELECTOR`). `is-on` and
 	// `tabindex={active ? 0 : -1}` are derived from that same flag, so a button
 	// that has one has the other.
 	//
@@ -168,15 +168,14 @@
 		<div class="ed-item-label ed-item--empty" tabindex="-1">{messages.menuEmpty}</div>
 	{:else}
 		{#each items as item (item.key)}
-			{@const active = item.key === activeKey}
+			{const active = $derived(item.key === activeKey)}
 			<!-- Roving tabindex (see the `tabindex` line below): a `role="menu"`
 			     is a single tab stop, so the rows must not each be one. -->
 			<button
 				type="button"
 				role="menuitemradio"
 				aria-checked={active}
-				class="ed-item"
-				class:is-on={active}
+				class={['ed-item', active && 'is-on']}
 				tabindex={active ? 0 : -1}
 				onclick={() => fireAndForget(runItem(item))}
 			>

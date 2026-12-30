@@ -126,7 +126,7 @@
 	pressed?: boolean;
 	fallbackIcon?: Component;
 })}
-	{@const name = nameOf(action)}
+	{const name = $derived(nameOf(action))}
 	<BubbleButton
 		{action}
 		label={name}
@@ -189,11 +189,11 @@
 			     the preview and by the bubble it opens (whose own buttons are
 			     labelled); the name below exists for assistive tech. See
 			     docs/details/editor-accessibility.md §`TipWrap`'s proxy contract. -->
-			{@const handleLabel = handleName(handle.side, handle.index)}
-			<!-- ONE answer for two attributes: `class:is-open` and `aria-expanded`
+			{const handleLabel = $derived(handleName(handle.side, handle.index))}
+			<!-- ONE answer for two attributes: `is-open` and `aria-expanded`
 			     are the same question, and spelling the comparison twice built four
 			     key strings per handle per render on a `pointermove`-driven surface. -->
-			{@const isOpen = band.openHandle !== null && handleKey(band.openHandle) === handleKey(handle)}
+			{const isOpen = $derived(band.openHandle !== null && handleKey(band.openHandle) === handleKey(handle))}
 			<!-- Deliberately NO `aria-haspopup`: the bubble is a `role="toolbar"`, and
 			     `aria-haspopup` has no `toolbar` value — `dialog` would promise a role
 			     the surface does not render, which is the rule `PanelTrigger` exists to
@@ -201,11 +201,13 @@
 			     toolbar popup can honestly announce. -->
 			<button
 				type="button"
-				class="tbl-handle"
-				class:tbl-handle--row={handle.side === 'row'}
-				class:tbl-handle--col={handle.side === 'column'}
-				class:is-open={isOpen}
-				class:is-dragging={band.bandDrag.isCarried(handle)}
+				class={[
+					'tbl-handle',
+					handle.side === 'row' && 'tbl-handle--row',
+					handle.side === 'column' && 'tbl-handle--col',
+					isOpen && 'is-open',
+					band.bandDrag.isCarried(handle) && 'is-dragging'
+				]}
 				data-handle={handleKey(handle)}
 				data-no-swipe
 				style:left={`${handle.x}px`}
@@ -233,8 +235,7 @@
 		{/each}
 		{#if band.preview}
 			<div
-				class="tbl-preview"
-				class:is-drop={band.bandDrag.dragging}
+				class={['tbl-preview', band.bandDrag.dragging && 'is-drop']}
 				style:left={`${band.preview.x}px`}
 				style:top={`${band.preview.y}px`}
 				style:width={`${band.preview.w}px`}
@@ -254,7 +255,7 @@
 				{@render bubbleButton({ action: a, pressed: band.headerPressedFor(a.id) })}
 			{/each}
 			{#if band.bubbleButtons.deleteTable}
-				{@const del = band.bubbleButtons.deleteTable}
+				{const del = $derived(band.bubbleButtons.deleteTable)}
 				<!-- The separator needs a band to separate. `resolveBubbleButtons`
 				     answers `{ band: [], deleteTable }` for a host whose `table.edit`
 				     names only the band-LESS delete (and for a handle-less resolve), so

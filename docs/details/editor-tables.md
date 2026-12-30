@@ -914,9 +914,9 @@ on: `TableGrid.svelte` renders exactly one `LiveRegion`, and what it excludes is
 being empty, not the region being absent.
 
 **The preview and the tab stop are read once per ROW, not once per cell.** The highlight is
-`r < tableHover.rows` hoisted into two `{@const}`s on each of the ten row blocks, and the tab
+`r < tableHover.rows` hoisted into two `{const}`s on each of the ten row blocks, and the tab
 stop is one flat cell index (`(rows - 1) * 10 + (cols - 1)`) derived from `roving ?? tableHover`
-and split into a row and a column `{@const}` per row — so a cell compares two plain numbers to
+and split into a row and a column `{const}` per row — so a cell compares two plain numbers to
 decide `tabindex`. Reading `tableHover` (and, before the hoist, `activeCellIndex`, which folds it
 in) in each cell's `highlighted`/`isActive`/`tabindex` expression cost roughly 800 reads of a
 `$state.raw` signal per pointer move; the two cursors, the highlight and the tab-stop rule are
@@ -1012,7 +1012,7 @@ records why that is a decision rather than an omission.
 delegate `mouseenter`. One delegated `pointerover` would collapse them, and it is
 refused: `TableGrid.dom.test.ts` fences the hoisted `onmouseenter={onCellEnter}`
 spelling, and the listeners are not the cost — the 100-node render is, and that is
-answered by the per-row `{@const}` hoisting instead.
+answered by the per-row `{const}` hoisting instead.
 
 **The typed form stays BELOW the grid.** Moving it above would put the cheap path
 first in reading order for a screen-reader user, and it is refused because the

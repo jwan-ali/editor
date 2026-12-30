@@ -172,8 +172,7 @@
 {#if message}
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
-		class={IMAGE_STATUS_ROW_CLASS}
-		class:is-ok={!isError}
+		class={[IMAGE_STATUS_ROW_CLASS, !isError && 'is-ok']}
 		bind:this={rowEl}
 		onfocusin={() => upload.pauseStatusExpiry('focus')}
 		onfocusout={onStatusFocusOut}

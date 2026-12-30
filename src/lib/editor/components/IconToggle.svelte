@@ -125,7 +125,7 @@
 		{variant}
 		size="sm"
 		type="button"
-		class={(expanded !== undefined ? expanded : pressed === true) ? `${className} is-on` : className}
+		class={[className, (expanded ?? pressed) && 'is-on']}
 		{disabled}
 		aria-label={label}
 		aria-pressed={expanded === undefined ? pressed : undefined}

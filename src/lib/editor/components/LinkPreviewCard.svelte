@@ -110,15 +110,13 @@
 			     `TipWrap`, so the attribute and the tip cannot disagree. There is no
 			     click guard to keep in step: a natively disabled button fires no
 			     click. -->
-			{@const actionDisabled = disabled(action)}
-			{@const name = nameOf(action)}
-			{@const cardTip = disabledReason(action) ?? name}
+			{const actionDisabled = $derived(disabled(action))}
+			{const name = $derived(nameOf(action))}
+			{const cardTip = $derived(disabledReason(action) ?? name)}
 			<TipWrap tip={cardTip} disabled={actionDisabled} label={name} pressed={pressed(action)}>
 				<button
 					type="button"
-					class="ed-linkcard-act"
-					class:ed-danger={action.danger}
-					class:is-on={pressed(action)}
+					class={['ed-linkcard-act', action.danger && 'ed-danger', pressed(action) && 'is-on']}
 					aria-pressed={pressed(action)}
 					disabled={actionDisabled}
 					aria-label={name}

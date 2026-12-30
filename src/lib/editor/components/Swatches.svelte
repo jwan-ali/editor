@@ -108,8 +108,7 @@
 			: null
 	);
 
-	// One value for the clear button's name and its tip: a `{@const}` cannot
-	// reach here (the root is a plain element), and the two attributes are
+	// One value for the clear button's name and its tip: the two attributes are
 	// identical — the same string written twice is the shape that lets a rename
 	// leave one describing a control that is not there. The swatch row above
 	// does the same, inside its snippet.
@@ -147,8 +146,7 @@
 		{#snippet swatch(row: { value: string; hex: string; name: string }, checked: boolean)}
 			<button
 				type="button"
-				class="ed-sw"
-				class:is-on={checked}
+				class={['ed-sw', checked && 'is-on']}
 				style="--sw: {row.hex};"
 				role="menuitemradio"
 				aria-checked={checked}
@@ -168,8 +166,7 @@
 	<span class="ed-sep ed-sep--lg" aria-hidden="true"></span>
 	<button
 		type="button"
-		class="ed-clear"
-		class:is-on={none}
+		class={['ed-clear', none && 'is-on']}
 		role="menuitemradio"
 		aria-checked={none}
 		tabindex={none ? 0 : -1}

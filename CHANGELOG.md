@@ -145,6 +145,8 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Breaking
 
+- Svelte 5.56.5 or newer is required (was any Svelte 5). The components use declaration tags,
+  which older versions cannot compile. Update `svelte` in the app.
 - The upload store's `clearImageStatus()` (`createUploadState` in `internals`) is now
   `dismissImageStatus()`: during an upload it hides the row and keeps the batch.
 - The bubble store (`createContextMenuState` in `internals`) hands out its two forms' stores

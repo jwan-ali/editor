@@ -242,8 +242,7 @@
 	     `aria-expanded` + `aria-controls` is the pair it can honestly announce. -->
 	<button
 		type="button"
-		class="tbl-handle tbl-handle--cell"
-		class:is-open={bubble.isOpen}
+		class={['tbl-handle tbl-handle--cell', bubble.isOpen && 'is-open']}
 		data-cell-handle={target.arm}
 		data-no-swipe
 		style:left={`${target.box.right}px`}
@@ -254,7 +253,7 @@
 		onfocus={() => (handleFocused = true)}
 		onfocusout={onHandleFocusOut}
 	></button>
-	{@const arm = target.arm}
+	{const arm = $derived(target.arm)}
 	<TableBubble
 		{bubble}
 		label={hostLabels()?.cellActions ?? CELL_ACTIONS_LABEL}
@@ -264,7 +263,7 @@
 		{#each actions as a (a.id)}
 			<!-- The registry label is state-independent ("Merge or split cells");
 			     the handle knows which arm applies, so the button names it. -->
-			{@const label = actionLabel(arm, nameOf(a))}
+			{const label = $derived(actionLabel(arm, nameOf(a)))}
 			<BubbleButton
 				action={{ ...a, label, icon: arm === 'split' ? TableCellsSplit : a.icon }}
 				{label}

@@ -75,7 +75,7 @@
 	// `$state.raw`, not `$state`: a plain object literal that is REPLACED
 	// wholesale and never mutated, and this panel renders 100 cells. `raw` keeps
 	// the two cursor objects out of a deep proxy; the cell count is handled
-	// below (the template reads the store through two per-ROW `{@const}`s
+	// below (the template reads the store through two per-ROW `{const}`s
 	// instead of once per cell).
 	let roving = $state.raw<{ rows: number; cols: number } | null>(null);
 
@@ -405,25 +405,24 @@
 		}}
 	>
 		{#each TABLE_GRID_CELLS as r (r)}
-			{@const rowLabels = cellLabels[r]!}
+			{const rowLabels = $derived(cellLabels[r]!)}
 			<!-- The two per-ROW reads of the preview. Hoisting them is the whole
 			     difference between ~30 raw-signal reads per pointer move and ~600:
 			     the cells below compare against these plain numbers, so only the
 			     ten row blocks re-read `tableHover`. -->
-			{@const rowInPreview = grid.tableHover !== null && r < grid.tableHover.rows}
-			{@const previewCols = grid.tableHover?.cols ?? 0}
+			{const rowInPreview = $derived(grid.tableHover !== null && r < grid.tableHover.rows)}
+			{const previewCols = $derived(grid.tableHover?.cols ?? 0)}
 			<!-- Plain layout row (not role="row"): the cells are buttons, not
 			     gridcells — a gridcell role on a <button> hides its button
 			     semantics from AT, and display:contents rows (needed for the
 			     flat 10-column CSS grid) are dropped from some AT trees. -->
 			<div class="ed-tgrid-row">
 				{#each TABLE_GRID_CELLS as c (c)}
-					{@const rows = r + 1}
-					{@const cols = c + 1}
+					{const rows = $derived(r + 1)}
+					{const cols = $derived(c + 1)}
 					<button
 						type="button"
-						class="ed-tcell"
-						class:is-on={rowInPreview && c < previewCols}
+						class={['ed-tcell', rowInPreview && c < previewCols && 'is-on']}
 						data-row={rows}
 						data-col={cols}
 						tabindex={r === activeRow && c === activeCol ? 0 : -1}

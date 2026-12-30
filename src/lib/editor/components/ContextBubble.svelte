@@ -159,7 +159,7 @@
 		track(bubble.caretTick);
 		return isCodeBlockActive(activeEditor());
 	});
-	// Derived at component scope (not {@const} in the {#if}) so the
+	// Derived at component scope (not {const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
 	//
 	// `resolveMenuActionsMemo`, not `resolveMenuActions`. The edge that invalidates
@@ -778,7 +778,7 @@
 	     never unmounts the trigger that holds focus. `ed-cmb` is a FUNCTIONAL class:
 	     `roving.ts`'s `BUBBLE_ROVE_SELECTOR` keys this surface's arrow nav on it.
 	     The reason rides in the tip, never in the name (WCAG 2.5.3). -->
-	{@const tip = reason ?? label}
+	{const tip = $derived(reason ?? label)}
 	<TipWrap {tip} {disabled} {label} description={reason ?? undefined}>
 		<!-- `dataTip={null}`: this wrapper owns the tip. The trigger's own
 		     `data-tip` would otherwise be the nearest one to the pointer and the
@@ -796,15 +796,15 @@
 )}
 	<!-- `TipWrap` keeps a disabled action keyboard-reachable and mirrors `pressed`;
 	     the three answers arrive as ONE `rowStates` value. See `BubbleButton`. -->
-	{@const disabled = state?.disabled ?? false}
-	{@const pressed = state?.pressed}
-	{@const copied = state?.copied ?? false}
+	{const disabled = $derived(state?.disabled ?? false)}
+	{const pressed = $derived(state?.pressed)}
+	{const copied = $derived(state?.copied ?? false)}
 	<!-- **The reason rides in the TIP, never in the NAME** (WCAG 2.5.3) — see
 	     docs/details/editor-accessibility.md §Label in Name. `disabledReason` is
 	     the same predicate the link card uses, so this row and the card a few
 	     pixels away say the SAME thing about the same disabled control. -->
-	{@const name = nameOf(action)}
-	{@const tip = state?.reason ?? name}
+	{const name = $derived(nameOf(action))}
+	{const tip = $derived(state?.reason ?? name)}
 	<TipWrap {tip} {disabled} label={name} {pressed}>
 		<BubbleButton
 			{action}
@@ -829,7 +829,7 @@
 			{#if entry.action.danger && i > 0}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
-			{@const pal = entry.action.palette ? palettes[entry.action.palette] : undefined}
+			{const pal = $derived(entry.action.palette ? palettes[entry.action.palette] : undefined)}
 			<!-- ONE state value for BOTH shapes of row, from `rowStates`. The palette
 			     branch used to render a bare `PanelTrigger` with no guard, so this
 			     row's state had two implementations and the one that ran was the one
@@ -843,8 +843,8 @@
 			     suffix here would announce twice — the focused button's own name,
 			     then the region. `copied` drives the Check icon and the label styling
 			     only. -->
-			{@const st = rowStates[entry.action.id]}
-			{@const title = nameOf(entry.action)}
+			{const st = $derived(rowStates[entry.action.id])}
+			{const title = $derived(nameOf(entry.action))}
 			{#if pal}
 				{@render paletteTrigger(
 					pal.ctxId,

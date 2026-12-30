@@ -109,11 +109,10 @@
 <svelte:window onscrollcapture={reposition} onresize={reposition} />
 
 {#if offer.current}
-	{@const message = offer.name(offer.current.failed ? 'failed' : 'message')}
+	{const message = $derived(offer.name(offer.current.failed ? 'failed' : 'message'))}
 	<div
 		bind:this={el}
-		class="ed-bubble ed-mdoffer"
-		class:ed-bubble--unmeasured={!position}
+		class={['ed-bubble ed-mdoffer', !position && 'ed-bubble--unmeasured']}
 		role="group"
 		aria-label={message}
 		data-failed={offer.current.failed || undefined}

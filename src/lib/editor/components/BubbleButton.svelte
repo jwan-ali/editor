@@ -65,7 +65,7 @@
 	} = $props();
 </script>
 
-<!-- `class:is-on` is load-bearing, not decoration: NO stylesheet keys off
+<!-- `is-on` is load-bearing, not decoration: NO stylesheet keys off
      `aria-pressed`, so without it a `pressed` toggle announces its state to
      assistive tech and shows nothing to everyone else. `a11y.dom.test.ts` fences
      both halves of that pair module-wide. -->
@@ -73,7 +73,7 @@
 	variant="ghost"
 	size="sm"
 	type="button"
-	class={['ed-cmb', pressed === true && 'is-on', action.danger && 'ed-danger'].filter(Boolean).join(' ')}
+	class={['ed-cmb', pressed && 'is-on', action.danger && 'ed-danger']}
 	aria-label={label}
 	aria-pressed={pressed}
 	data-tip={dataTip}

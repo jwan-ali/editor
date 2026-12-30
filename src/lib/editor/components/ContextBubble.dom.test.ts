@@ -923,10 +923,13 @@ describe("the bubble action row is one loop over one list", () => {
     const row = actionRowSource();
     expect(row.match(/\{#if pal\}/g) ?? [], "one palette branch").toHaveLength(1);
     // ONE lookup per row, read by BOTH branches. The copy flag used to be a
-    // `{@const justCopied}` here, which asked `copiedFor` (and the editor
+    // `justCopied` constant here, which asked `copiedFor` (and the editor
     // selection behind it) a second time for an answer the row-state map
     // already carries.
-    expect(row.match(/\{@const st = rowStates\[/g) ?? [], "one row-state lookup").toHaveLength(1);
+    expect(
+      row.match(/\{const st = \$derived\(rowStates\[/g) ?? [],
+      "one row-state lookup",
+    ).toHaveLength(1);
     expect(row, "the palette branch reads that lookup").toMatch(
       /paletteTrigger\([^)]*st\?\.disabled/,
     );

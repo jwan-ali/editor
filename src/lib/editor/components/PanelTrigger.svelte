@@ -111,7 +111,7 @@
 	size="sm"
 	type="button"
 	{@attach fromAction(panel.triggerAction, () => menuId)}
-	class={lit ? `${className} is-on` : className}
+	class={[className, lit && 'is-on']}
 	{disabled}
 	aria-label={accessibleLabel ?? label}
 	aria-expanded={expanded}

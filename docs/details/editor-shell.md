@@ -821,7 +821,7 @@ the clip-rect VISUAL contract and a caller must not be able to drop it by editin
 string.
 
 `components/IconToggle.svelte` is a `TipWrap`-wrapped button whose `pressed` prop
-emits the `class:is-on` ↔ `aria-pressed` MIRROR once. It is deliberately NOT widened
+emits the `is-on` ↔ `aria-pressed` MIRROR once. It is deliberately NOT widened
 to every `TipWrap`-wrapped button: the sites carrying a TEXT CHILD and no pressed
 state are a different contract, not a variant, and `pressed = undefined` is exactly
 how a button with no pressed state says so. **`busy` defaults to `undefined`, not

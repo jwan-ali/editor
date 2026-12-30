@@ -649,8 +649,12 @@
 <div
 	{...dataAttributes}
 	bind:this={wrapEl}
-	class="tiptap-wrap {readonly ? 'tiptap-view' : 'tiptap-edit'} {props.class ?? ''}"
-	class:is-disabled={isDisabled}
+	class={[
+		'tiptap-wrap',
+		readonly ? 'tiptap-view' : 'tiptap-edit',
+		props.class,
+		isDisabled && 'is-disabled'
+	]}
 	tabindex="-1"
 	style:--ed-header-h={chromeHeight + 'px'}
 	style:--ed-toolbar-h={toolbarHeight && !viewOnly ? `${toolbarHeight}px` : undefined}
@@ -720,9 +724,7 @@
 	<!-- Hidden (not just transparent) while the editor JS loads: the editor is
 	     the `.tiptap-editor` scroll container with a `min-height`, so a
 	     transparent-but-present host left a dead gap above the skeleton.
-	     `class:is-loading` (not `class:hidden` — Svelte's `class:` toggles a
-	     CLASS, not the `hidden` attribute, so the UA rule never applied and it
-	     resolved only through the host's Tailwind build); the rule lives in
+	     `is-loading` is a CLASS, not the `hidden` attribute; the rule lives in
 	     editor-chrome.css beside the `min-height` it is protecting. Hidden
 	     nodes are still bound via `bind:this`, so `containerEl` is ready when
 	     the async imports resolve in `onMount`. -->
@@ -733,8 +735,7 @@
 	     cap. See docs/details/editor-placement.md. -->
 	<div
 		bind:this={containerEl}
-		class="tiptap-editor"
-		class:is-loading={!ready && !readonly}
+		class={['tiptap-editor', !ready && !readonly && 'is-loading']}
 		aria-busy={mountState === 'loading'}
 		style:--ed-editor-min-height={contentCap && contentCap !== 'none'
 			? // No `, 400px` fallback. This inline style lands on a node INSIDE

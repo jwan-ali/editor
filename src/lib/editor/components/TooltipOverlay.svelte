@@ -50,8 +50,7 @@
 	<div
 		bind:this={tipEl}
 		id={tooltip.tipId}
-		class="ed-tip"
-		class:is-below={tooltip.tip.below}
+		class={['ed-tip', tooltip.tip.below && 'is-below']}
 		role="tooltip"
 		onmousedown={(e) => e.preventDefault()}
 		style:left={`${tooltip.tip.x}px`}
