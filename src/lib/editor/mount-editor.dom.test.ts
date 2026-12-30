@@ -53,7 +53,7 @@ vi.mock("@tiptap/core", async (importOriginal) => {
 });
 
 const { wireEditorInstance } = await import("./mount-editor");
-import { resetWarnOnceLedger } from "./editor-menus";
+import { resetWarnOnceLedger } from "./warn-once";
 import { repairPastedSlice } from "./paste-guard";
 import { onEditorError } from "./state/defer";
 const activeInstances: { teardown: () => void }[] = [];
@@ -84,7 +84,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     // without it would throw there and take the rest of the frame with it.
     // See `state/caret-tick.svelte.ts`.
     bumpCaretTick: vi.fn(),
-    refreshContextMenu: vi.fn(),
+    refresh: vi.fn(),
     blockSelectionMenu: vi.fn(),
     clearSelectionBlock: vi.fn(),
     link: { open: false },
@@ -93,9 +93,9 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     dropDocument: vi.fn(),
     onWindowPointerMove: vi.fn(),
     onDocPointerDown: vi.fn(),
-    openContextMenu: vi.fn(),
+    open: vi.fn(),
     openTableMenu: vi.fn(() => false),
-    focusContextMenu: vi.fn(async () => undefined),
+    focus: vi.fn(async () => undefined),
     shouldKeepOpenOnBlur: false,
   };
   // The mount path coalesces bubble + toolbar refreshes into one shared rAF
@@ -264,7 +264,7 @@ describe("wireEditorInstance", () => {
     const input = document.createElement("input");
     bubbleEl.appendChild(input);
     deps.containerEl.appendChild(bubbleEl);
-    (deps.bubble as { contextMenuEl: HTMLElement | null }).contextMenuEl = bubbleEl;
+    (deps.bubble as { el: HTMLElement | null }).el = bubbleEl;
     await trackedWireEditorInstance(deps);
     input.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
@@ -429,11 +429,11 @@ describe("wireEditorInstance", () => {
     deps.containerEl.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
     const bubble = deps.bubble as unknown as {
-      refreshContextMenu: ReturnType<typeof vi.fn>;
-      focusContextMenu: ReturnType<typeof vi.fn>;
+      refresh: ReturnType<typeof vi.fn>;
+      focus: ReturnType<typeof vi.fn>;
     };
-    expect(bubble.refreshContextMenu).toHaveBeenCalled();
-    expect(bubble.focusContextMenu).toHaveBeenCalled();
+    expect(bubble.refresh).toHaveBeenCalled();
+    expect(bubble.focus).toHaveBeenCalled();
   });
 
   it("Alt+Shift+T opens the table bubble from the document", async () => {
@@ -443,7 +443,7 @@ describe("wireEditorInstance", () => {
     await trackedWireEditorInstance(deps);
     const bubble = deps.bubble as unknown as {
       openTableMenu: ReturnType<typeof vi.fn>;
-      focusContextMenu: ReturnType<typeof vi.fn>;
+      focus: ReturnType<typeof vi.fn>;
     };
     bubble.openTableMenu.mockReturnValue(true);
 
@@ -506,8 +506,8 @@ describe("wireEditorInstance", () => {
     deps.containerEl.dispatchEvent(
       new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }),
     );
-    const bubble = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
-    expect(bubble.openContextMenu).toHaveBeenCalledWith("image", image);
+    const bubble = deps.bubble as unknown as { open: ReturnType<typeof vi.fn> };
+    expect(bubble.open).toHaveBeenCalledWith("image", image);
   });
 
   it("Mod+Shift+M merges or splits without a selection", async () => {
@@ -561,7 +561,7 @@ describe("wireEditorInstance", () => {
     await trackedWireEditorInstance(deps);
     const bubble = deps.bubble as unknown as {
       openTableMenu: ReturnType<typeof vi.fn>;
-      focusContextMenu: ReturnType<typeof vi.fn>;
+      focus: ReturnType<typeof vi.fn>;
     };
     bubble.openTableMenu.mockReturnValue(true);
 
@@ -606,7 +606,7 @@ describe("wireEditorInstance", () => {
     };
     const bubble = deps.bubble as unknown as {
       openTableMenu: ReturnType<typeof vi.fn>;
-      refreshContextMenu: ReturnType<typeof vi.fn>;
+      refresh: ReturnType<typeof vi.fn>;
     };
     bubble.openTableMenu.mockReturnValue(opens);
     const event = new KeyboardEvent("keydown", {
@@ -617,7 +617,7 @@ describe("wireEditorInstance", () => {
     });
     deps.containerEl.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(expected.prevented);
-    expect(bubble.refreshContextMenu).toHaveBeenCalledTimes(expected.refreshed);
+    expect(bubble.refresh).toHaveBeenCalledTimes(expected.refreshed);
   });
 
   it("does not intercept the context-menu key when menus are disabled", async () => {
@@ -630,8 +630,8 @@ describe("wireEditorInstance", () => {
     });
     deps.containerEl.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false);
-    const bubble = deps.bubble as unknown as { refreshContextMenu: ReturnType<typeof vi.fn> };
-    expect(bubble.refreshContextMenu).not.toHaveBeenCalled();
+    const bubble = deps.bubble as unknown as { refresh: ReturnType<typeof vi.fn> };
+    expect(bubble.refresh).not.toHaveBeenCalled();
   });
 
   it("reports a section whose event can never open it, at mount", async () => {
@@ -1152,16 +1152,16 @@ describe("wireEditorInstance", () => {
     const transactionHandlers = calls.filter(([t]) => t === "transaction").map(([, h]) => h);
     const selectionHandlers = calls.filter(([t]) => t === "selectionUpdate").map(([, h]) => h);
     const toolbar = deps.toolbar as unknown as { refreshToolbar: ReturnType<typeof vi.fn> };
-    const ctx = deps.bubble as unknown as { refreshContextMenu: ReturnType<typeof vi.fn> };
+    const ctx = deps.bubble as unknown as { refresh: ReturnType<typeof vi.fn> };
     // The shared scheduler — not the states' own deferreds — owns both paths.
     expect(transactionHandlers).toHaveLength(2); // scheduleUiRefresh + find.sync
     expect(selectionHandlers).toHaveLength(1); // merged suppression reset + scheduleUiRefresh
-    ctx.refreshContextMenu.mockClear();
+    ctx.refresh.mockClear();
     for (const h of [...transactionHandlers.slice(0, 1), ...selectionHandlers.slice(0, 1)]) h();
-    expect(ctx.refreshContextMenu).not.toHaveBeenCalled();
+    expect(ctx.refresh).not.toHaveBeenCalled();
     expect(toolbar.refreshToolbar).not.toHaveBeenCalled();
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-    expect(ctx.refreshContextMenu).toHaveBeenCalledTimes(1);
+    expect(ctx.refresh).toHaveBeenCalledTimes(1);
     expect(toolbar.refreshToolbar).toHaveBeenCalledTimes(1);
   });
 
@@ -1172,9 +1172,9 @@ describe("wireEditorInstance", () => {
     const schedule = calls.filter(([t]) => t === "transaction").map(([, h]) => h)[0]!;
     schedule();
     inst!.teardown();
-    const ctx = deps.bubble as unknown as { refreshContextMenu: ReturnType<typeof vi.fn> };
+    const ctx = deps.bubble as unknown as { refresh: ReturnType<typeof vi.fn> };
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-    expect(ctx.refreshContextMenu).not.toHaveBeenCalled();
+    expect(ctx.refresh).not.toHaveBeenCalled();
   });
 
   it("readonly handleClick tolerates a non-Element target and opens the bubble for links", async () => {
@@ -1183,20 +1183,20 @@ describe("wireEditorInstance", () => {
     const props = editorStub.opts.editorProps as {
       handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
     };
-    const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+    const ctx = deps.bubble as unknown as { open: ReturnType<typeof vi.fn> };
     // Text-node target (no `closest`): no throw, no bubble.
     const textEvent = {
       target: document.createTextNode("x"),
       preventDefault: vi.fn(),
     } as unknown as MouseEvent;
     expect(props.handleClick({}, {}, textEvent)).toBe(false);
-    expect(ctx.openContextMenu).not.toHaveBeenCalled();
+    expect(ctx.open).not.toHaveBeenCalled();
     // Link target: bubble opens instead of navigating.
     const link = document.createElement("a");
     link.setAttribute("href", "https://example.com");
     const linkEvent = { target: link, preventDefault: vi.fn() } as unknown as MouseEvent;
     expect(props.handleClick({}, {}, linkEvent)).toBe(true);
-    expect(ctx.openContextMenu).toHaveBeenCalledWith("link", link);
+    expect(ctx.open).toHaveBeenCalledWith("link", link);
   });
 
   it("repairs a pasted or dropped table before it reaches the document", async () => {
@@ -1227,7 +1227,7 @@ describe("wireEditorInstance", () => {
       };
       handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
     };
-    const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+    const ctx = deps.bubble as unknown as { open: ReturnType<typeof vi.fn> };
     const link = document.createElement("a");
     link.setAttribute("href", "https://example.com");
     deps.containerEl?.appendChild(link);
@@ -1243,7 +1243,7 @@ describe("wireEditorInstance", () => {
     };
 
     tap();
-    expect(ctx.openContextMenu).toHaveBeenCalledWith("link", link);
+    expect(ctx.open).toHaveBeenCalledWith("link", link);
 
     // The microtask checkpoint a browser performs between the pointerup
     // dispatch and the compatibility click. The guard must survive it.
@@ -1253,7 +1253,7 @@ describe("wireEditorInstance", () => {
     // claim is what it matches, and the bubble is already open.
     const mouseUp = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
     expect(props.handleClick({}, {}, mouseUp)).toBe(true);
-    expect(ctx.openContextMenu, "the tap already opened it").toHaveBeenCalledTimes(1);
+    expect(ctx.open, "the tap already opened it").toHaveBeenCalledTimes(1);
 
     // The CLICK — the event whose default action is the navigation, so this
     // is where the guard has to be.
@@ -1277,7 +1277,7 @@ describe("wireEditorInstance", () => {
     const props = editorStub.opts.editorProps as {
       handleDOMEvents: { click: (view: unknown, event: MouseEvent) => boolean };
     };
-    const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+    const ctx = deps.bubble as unknown as { open: ReturnType<typeof vi.fn> };
     const link = document.createElement("a");
     link.setAttribute("href", "https://example.com");
     deps.containerEl?.appendChild(link);
@@ -1285,7 +1285,7 @@ describe("wireEditorInstance", () => {
     const click = { target: link, detail: 0, preventDefault: vi.fn() } as unknown as MouseEvent;
     expect(props.handleDOMEvents.click({}, click)).toBe(true);
     expect(click.preventDefault, "the navigation was cancelled").toHaveBeenCalled();
-    expect(ctx.openContextMenu).toHaveBeenCalledWith("link", link);
+    expect(ctx.open).toHaveBeenCalledWith("link", link);
   });
 
   it("a keyboard activation in EDIT mode is left exactly as it was", async () => {
@@ -1297,14 +1297,14 @@ describe("wireEditorInstance", () => {
     const props = editorStub.opts.editorProps as {
       handleDOMEvents: { click: (view: unknown, event: MouseEvent) => boolean };
     };
-    const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+    const ctx = deps.bubble as unknown as { open: ReturnType<typeof vi.fn> };
     const link = document.createElement("a");
     link.setAttribute("href", "https://example.com");
     deps.containerEl?.appendChild(link);
     const click = { target: link, detail: 0, preventDefault: vi.fn() } as unknown as MouseEvent;
     expect(props.handleDOMEvents.click({}, click)).toBe(false);
     expect(click.preventDefault).not.toHaveBeenCalled();
-    expect(ctx.openContextMenu).not.toHaveBeenCalled();
+    expect(ctx.open).not.toHaveBeenCalled();
   });
 
   it("a new gesture clears a one-shot guard whose click never arrived", async () => {
@@ -1366,7 +1366,7 @@ describe("wireEditorInstance", () => {
       };
       handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
     };
-    const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+    const ctx = deps.bubble as unknown as { open: ReturnType<typeof vi.fn> };
     const link = document.createElement("a");
     link.setAttribute("href", "https://example.com");
     deps.containerEl?.appendChild(link);
@@ -1379,7 +1379,7 @@ describe("wireEditorInstance", () => {
     const click = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
     expect(props.handleClick({}, {}, click)).toBe(false);
     expect(props.handleDOMEvents.click({}, click)).toBe(false);
-    expect(ctx.openContextMenu).not.toHaveBeenCalled();
+    expect(ctx.open).not.toHaveBeenCalled();
   });
 
   it("a linked image opens the LINK bubble on touch AND on click", async () => {
@@ -1397,7 +1397,7 @@ describe("wireEditorInstance", () => {
       };
       handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
     };
-    const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+    const ctx = deps.bubble as unknown as { open: ReturnType<typeof vi.fn> };
     const link = document.createElement("a");
     link.setAttribute("href", "https://example.com");
     const img = document.createElement("img");
@@ -1411,11 +1411,11 @@ describe("wireEditorInstance", () => {
       preventDefault: vi.fn(),
     } as unknown as Event;
     expect(props.handleDOMEvents.pointerup({}, pointerUp)).toBe(true);
-    expect(ctx.openContextMenu).toHaveBeenLastCalledWith("link", link);
+    expect(ctx.open).toHaveBeenLastCalledWith("link", link);
     // The synthesized click is swallowed by the claim.
     const click = { target: img, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
     expect(props.handleDOMEvents.click({}, click)).toBe(true);
-    expect(ctx.openContextMenu).toHaveBeenCalledTimes(1);
+    expect(ctx.open).toHaveBeenCalledTimes(1);
   });
 
   it("a linked image opens the LINK bubble on a plain mouse click", async () => {
@@ -1431,7 +1431,7 @@ describe("wireEditorInstance", () => {
       handleDOMEvents: { click: (view: unknown, event: MouseEvent) => boolean };
       handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
     };
-    const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+    const ctx = deps.bubble as unknown as { open: ReturnType<typeof vi.fn> };
     const link = document.createElement("a");
     link.setAttribute("href", "https://example.com");
     const img = document.createElement("img");
@@ -1440,7 +1440,7 @@ describe("wireEditorInstance", () => {
     deps.containerEl?.appendChild(link);
     const click = { target: img, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
     expect(props.handleClick({}, {}, click)).toBe(true);
-    expect(ctx.openContextMenu).toHaveBeenCalledWith("link", link);
+    expect(ctx.open).toHaveBeenCalledWith("link", link);
     // …and the click that follows is swallowed, so the page does not
     // navigate away from the bubble that just opened.
     expect(props.handleDOMEvents.click({}, click)).toBe(true);
@@ -1483,8 +1483,8 @@ describe("wireEditorInstance", () => {
     };
     await trackedWireEditorInstance(deps);
     const ctx = deps.bubble as unknown as {
-      openContextMenu: ReturnType<typeof vi.fn>;
-      refreshContextMenu: ReturnType<typeof vi.fn>;
+      open: ReturnType<typeof vi.fn>;
+      refresh: ReturnType<typeof vi.fn>;
     };
     const chrome = document.createElement("a");
     chrome.setAttribute("href", "https://chrome.example");
@@ -1495,7 +1495,7 @@ describe("wireEditorInstance", () => {
       cancelable: true,
     });
     chrome.dispatchEvent(chromeKey);
-    expect(ctx.openContextMenu).not.toHaveBeenCalled();
+    expect(ctx.open).not.toHaveBeenCalled();
     // The native menu is not eaten either: a press that had nothing to do
     // with this editor must reach the browser.
     expect(chromeKey.defaultPrevented).toBe(false);
@@ -1509,7 +1509,7 @@ describe("wireEditorInstance", () => {
     link.dispatchEvent(
       new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }),
     );
-    expect(ctx.openContextMenu).toHaveBeenCalledWith("link", link);
+    expect(ctx.open).toHaveBeenCalledWith("link", link);
   });
 
   it("a click elsewhere is not swallowed by a touch guard on another element", async () => {

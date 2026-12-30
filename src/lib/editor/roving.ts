@@ -659,7 +659,7 @@ export function handleBubbleKeys(e: KeyboardEvent, opts: BubbleKeysOptions): boo
  * focus read in the module is: inside a shadow root the ambient read is the
  * shadow HOST, which the container never contains.
  *
- * Usage: `onfocusout={bubbleFocusLatch(() => bubble.contextMenuEl, (v) => (bubble.bubbleFocused = v))}`
+ * Usage: `onfocusout={bubbleFocusLatch(() => bubble.el, (v) => (bubble.focused = v))}`
  */
 export function bubbleFocusLatch(
   getContainer: () => HTMLElement | null,
@@ -693,7 +693,7 @@ export function bubbleFocusLatch(
  * (its own docstring records that the setting half and the reading half arrive
  * by different routes), so what a caller needs here is a handler, not a value.
  *
- * Usage: `onfocus={bubbleFocusIn((v) => (bubble.bubbleFocused = v))}`
+ * Usage: `onfocus={bubbleFocusIn((v) => (bubble.focused = v))}`
  */
 export function bubbleFocusIn(setFocused: (focused: boolean) => void): () => void {
   return () => setFocused(true);

@@ -3,7 +3,7 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MESSAGES } from "./messages";
-import type { ContextMenuAction } from "./editor-menus";
+import type { ContextMenuAction } from "./menu-actions";
 import ModeHost from "./testing/ModeHost.svelte";
 import type { EditorHandle, EditorProps, SlashCommandAction } from "./types";
 

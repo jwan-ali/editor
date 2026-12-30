@@ -146,8 +146,8 @@ the row handle, then move the mouse anywhere off `.tiptap-editor`.
 `refocusIfSlotFree()` (`panel-focus.ts`) replaced four five-line "slot occupied → skip"
 ladders. The probe stays a parameter because the trap is real and per-caller: the
 PANEL slot must not cancel a bubble's reclaim, and a bubble re-open must. The bubble's
-funnel reads a `bubbleFocused` latch the component drives from `focusin`/`focusout`,
-and passes a re-open guard that reads this module's own `contextMenu` — NOT
+funnel reads a `bubble.focused` latch the component drives from `focusin`/`focusout`,
+and passes a re-open guard that reads this module's own `bubble.current` — NOT
 `opts.getOpenMenu`, which is the _panel_ slot and would wrongly let a `find`/`link`
 panel cancel the reclaim.
 
@@ -290,13 +290,13 @@ other half — REACTIVITY — is the reason `getEditor` alone is not the answer.
 `getEditor` is `() => instance?.editor ?? null` over the shell's `$state.raw`, and a
 `$derived` that reads the instance through a plain function is not tracking the value
 behind it, so `ContextBubble`'s `tableActions` and `headerState` evaluated against
-`null` on first render and only recomputed when `bubble.contextMenu` / `readonly` /
+`null` on first render and only recomputed when `bubble.current` / `readonly` /
 `menus` moved. `TableHandles` solved the identical problem in the identical file by
 taking the live instance as a PROP — and said why, in a comment naming the failure
 ("a bare `getEditor()` inside the subscription effect would not re-run when the async
 tiptap instance resolves") — while `ContextBubble` was given only the getter and
 re-derived the same reads the hard way. It self-healed in practice, but only because
-every caret move that could change the answer also rewrites `contextMenu`: an accident
+every caret move that could change the answer also rewrites `bubble.current`: an accident
 of the dependency set, and the whole argument of the seam above is that "it happens to
 work" is not a contract.
 
@@ -578,7 +578,7 @@ helpers do that, and they share their pieces:
 step: the image variant has to find the image node itself, because a leaf node
 reports its position one step after its start (hence the `+1` retry). Both carry
 the same `warn` flag, which is what makes a detached anchor findable — the call
-site that consumes the answer (`context-menu.svelte.ts`) returns `false` with no
+site that consumes the answer (`bubble.svelte.ts`) returns `false` with no
 breadcrumb of its own, so without the flag a detached image anchor was a dead
 click with nothing anywhere. `warn: false` is for the callers where a detached
 anchor is a NORMAL outcome (`table-commands`' `focusCellAt`, where the band was
@@ -586,7 +586,7 @@ just deleted).
 
 ## The per-keystroke reads (measured, not estimated)
 
-`readToolbar` and `refreshContextMenu` are the only things that run on every
+`readToolbar` and `bubble.refresh` are the only things that run on every
 keystroke, so they are the only places where a constant factor is worth arguing about.
 Measured against the real client extension set on the same editor instance both sides:
 
@@ -617,16 +617,16 @@ The mark probes and the two `getAttributes` calls deliberately stay: they carry
 tiptap's coverage semantics, and they cost ~0.6 µs and ~0.1 µs respectively on the
 collapsed-caret case that every keystroke actually is.
 
-`refreshContextMenu` has the mirror-image problem, and the fix is a trap. It replaced
-`contextMenu` unconditionally per keystroke, invalidating the bubble's
+`bubble.refresh` has the mirror-image problem, and the fix is a trap. It replaced
+`bubble.current` unconditionally per keystroke, invalidating the bubble's
 row deriveds, `contentKey`, and a re-render that re-probes
 `isActive` per mark toggle. The obvious fix — reuse the epsilon guard
-`repositionContextMenu` already has — is **wrong here and must not be applied**. That
+`bubble.reposition` already has — is **wrong here and must not be applied**. That
 guard is safe on the reposition path because it only suppresses a sub-pixel MOVE: the
 anchor shifted and the content did not. On the per-keystroke path the content is the
 selection, and `bubble-view.svelte.ts#rows` re-probes `editor.isActive(…)` on every
 render — which happens _because_ the identity changed. Staleness in a toggle is worse
-than a redundant re-render. The guard is `sameContextMenu`, which compares the FULL
+than a redundant re-render. The guard is `sameBubble`, which compares the FULL
 observable identity — type, anchor element, `x`, `y`, `below`, `href`, `src`, and the
 selection range — and skips only a genuinely identical replacement. Making the selection
 range part of the target is what makes the skip safe, and it is not bookkeeping:
@@ -634,7 +634,7 @@ range part of the target is what makes the skip safe, and it is not bookkeeping:
 could not confirm a different range's copy.
 
 **The SCROLL frame is the third per-frame read, and the keystroke argument does not
-cover it.** `repositionContextMenu` runs from `doc-listeners.ts`'s capture-phase window
+cover it.** `bubble.reposition` runs from `doc-listeners.ts`'s capture-phase window
 scroll/resize bundle, so for as long as a text bubble is open it runs once per frame on
 **every scroller on the page** — and `coordsAtPos` is the layout-forcing call. Two
 decisions wanted the same box (is the anchor still visible inside the container, and
@@ -647,7 +647,7 @@ reading.
 
 `mount-editor.ts` coalesces both `transaction`- and `selectionUpdate`-driven refreshes
 into one shared rAF (`scheduleUiRefresh` calling the immediate
-`refreshContextMenu`/`refreshToolbar`): selection changes always ride a transaction in
+`bubble.refresh`/`refreshToolbar`): selection changes always ride a transaction in
 tiptap, so an immediate read per event would probe every mark (and re-run `coordsAtPos`)
 twice per keystroke.
 
@@ -671,16 +671,16 @@ edges, which is why the getter stays a fallback rather than becoming an error.
 that gap: a `$state` counter bumped from the editor's own rAF-coalesced per-transaction
 refresh (`mount-editor.ts#scheduleUiRefresh`), read inside the bubble's
 editor-reading deriveds (`inCodeBlock` and `rows`). They previously leaned on an accident — every caret move
-that could change the answer also rewrote `bubble.contextMenu` — which stopped being true in
+that could change the answer also rewrote `bubble.current` — which stopped being true in
 one reachable way:
 
 - an anchor (link/image) bubble carries no selection at all, so no transaction touches its
-  `contextMenu` while it stays open.
+  `bubble.current` while it stays open.
 
-This list used to carry a SECOND bullet — "`sameContextMenu` skips the write when every
+This list used to carry a SECOND bullet — "`sameBubble` skips the write when every
 observable field is unchanged, so a caret move inside one visual line does not rewrite it" —
-and that bullet was false. `sameContextMenu` compares `selFrom`/`selTo`, and a caret move
-changes them, so **every** caret move through a text bubble rewrites `contextMenu`; that is
+and that bullet was false. `sameBubble` compares `selFrom`/`selTo`, and a caret move
+changes them, so **every** caret move through a text bubble rewrites `bubble.current`; that is
 precisely why the mark toggles used to work by accident. Leaving it in was not harmless: a
 reader who believed the write was skipped would reasonably treat the counter as redundant for
 text bubbles and remove it, which is the one edge that carries them. `state/caret-tick.svelte.ts`

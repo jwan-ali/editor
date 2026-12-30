@@ -15,10 +15,10 @@ import {
   contextActionFailedMessage,
   lookupOrWarn,
   missingContextTypeWarning,
-  warnOnce,
-  type MenuTargetType,
-} from "./editor-menus.js";
-import type { ContextMenuActionCtx } from "./editor-menus.js";
+} from "./menu-actions.js";
+import { warnOnce } from "./warn-once.js";
+import type { MenuTargetType } from "./menu-config.js";
+import type { ContextMenuActionCtx } from "./menu-actions.js";
 
 import { focusedChain } from "./menu-dom.js";
 import { reportDegradation } from "./state/defer.js";
@@ -230,7 +230,7 @@ export function runContextAction(
   // anchors don't hide behind the fallback below. Production still
   // dispatches with an anchor-derived fallback (href → link, src → image,
   // else table) so a click never silently no-ops. The state path
-  // (`context-menu.runMenuAction`) always passes the exact `menu.type` and
+  // (`context-menu.runAction`) always passes the exact `menu.type` and
   // strips geometry itself; this fallback exists for programmatic callers
   // (handle bubbles, tests) that dispatch without a menu — never a silent
   // no-op, never a guessed route in the state path.

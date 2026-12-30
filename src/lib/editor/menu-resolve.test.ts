@@ -1,21 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import { resolve } from "node:path";
 import { blankSourceComments } from "./testing/fence-blank";
+import { contextMenuRegistry, type ContextMenuAction } from "./menu-actions";
 import {
-  contextMenuRegistry,
   DEFAULT_SHOW_DELAY_MS,
   editorMenus,
   hoverShowDelayMs,
-  resetWarnOnceLedger,
+  type ActiveMenus,
+  type EditorMenusConfig,
+  warnUnreachableMenus,
+} from "./menu-config";
+import { resetWarnOnceLedger } from "./warn-once";
+import {
   resolveCodeBlockSelectionActions,
   resolveMenuActions,
   resolveMenuActionsMemo,
   resolveSelectionTableActions,
-  withHostActions,
-  type ContextMenuAction,
-  type EditorMenusConfig,
-  warnUnreachableMenus,
-} from "./editor-menus";
+} from "./menu-resolve";
 import { DELETE_TABLE_BAND_ID, TABLE_BAND } from "./table-commands";
 import { readSource } from "./testing/read-source";
 
@@ -278,7 +279,7 @@ describe("editorMenus config", () => {
   });
 });
 
-describe("withHostActions", () => {
+describe("hostActions", () => {
   const own = (over: Partial<ContextMenuAction> = {}): ContextMenuAction => ({
     id: "translate",
     label: "Translate",
@@ -286,11 +287,11 @@ describe("withHostActions", () => {
     run: () => true,
     ...over,
   });
-  const ids = (menus: EditorMenusConfig, type: "text" | "link", isReadonly = false) =>
+  const ids = (menus: ActiveMenus, type: "text" | "link", isReadonly = false) =>
     resolveMenuActions(type, isReadonly, menus).map((action) => action.id);
 
   it("adds an action after the built-ins of its own menu only", () => {
-    const menus = withHostActions(editorMenus, [own()]);
+    const menus = { ...editorMenus, hostActions: [own()] };
     expect(ids(menus, "text")).toEqual([...ids(editorMenus, "text"), "translate"]);
     expect(ids(menus, "link")).toEqual(ids(editorMenus, "link"));
     // Nothing is shared: the config it was built from and the registry are untouched.
@@ -299,14 +300,14 @@ describe("withHostActions", () => {
   });
 
   it("offers it in readonly only with `showInReadonly: true`", () => {
-    expect(ids(withHostActions(editorMenus, [own()]), "text", true)).not.toContain("translate");
-    const flagged = withHostActions(editorMenus, [own({ showInReadonly: true })]);
+    expect(ids({ ...editorMenus, hostActions: [own()] }, "text", true)).not.toContain("translate");
+    const flagged = { ...editorMenus, hostActions: [own({ showInReadonly: true })] };
     expect(ids(flagged, "text", true)).toContain("translate");
   });
 
   it("puts an action with a built-in id in the built-in's place", () => {
     const mine = own({ id: "bold", label: "Strong" });
-    const row = resolveMenuActions("text", false, withHostActions(editorMenus, [mine]));
+    const row = resolveMenuActions("text", false, { ...editorMenus, hostActions: [mine] });
     expect(row.map((action) => action.id)).toEqual(ids(editorMenus, "text"));
     expect(row[0]).toBe(mine);
   });
@@ -315,14 +316,17 @@ describe("withHostActions", () => {
     resetWarnOnceLedger();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const menus = withHostActions(editorMenus, [
-        own({ id: "no-run", run: undefined as never }),
-        own({ id: "no-label", label: " " }),
-        own({ id: "no-menu", menu: "table" as never }),
-        null as never,
-        own(),
-        own({ label: "Again" }),
-      ]);
+      const menus = {
+        ...editorMenus,
+        hostActions: [
+          own({ id: "no-run", run: undefined as never }),
+          own({ id: "no-label", label: " " }),
+          own({ id: "no-menu", menu: "table" as never }),
+          null as never,
+          own(),
+          own({ label: "Again" }),
+        ],
+      };
       expect(ids(menus, "text")).toEqual([...ids(editorMenus, "text"), "translate"]);
       expect(warn).toHaveBeenCalledTimes(5);
     } finally {
@@ -374,7 +378,7 @@ describe("needsSafeHref agrees with the built-ins that gate on isRenderableHref"
 
 describe("resolveMenuActionsMemo", () => {
   // Every caller derives this inside a `$derived` whose invalidation edge is a
-  // whole `ContextMenuTarget` OBJECT — `bubble.contextMenu` is one `$state.raw`
+  // whole `OpenBubble` OBJECT — `bubble.current` is one `$state.raw`
   // signal and the caret rewrites it per keystroke. Svelte cannot track a
   // sub-field of a raw signal, so reading `.type` off it registers the whole
   // object: without a memo, the array + the dedupe `Set` + ~10 registry lookups
@@ -521,7 +525,7 @@ describe("resolveMenuActionsMemo", () => {
    * a clean file.
    */
   it("keys the outer cache on a WeakMap, so a dropped config is collectable", () => {
-    const source = readSource(resolve(import.meta.dirname, "editor-menus.ts"));
+    const source = readSource(resolve(import.meta.dirname, "menu-resolve.ts"));
     expect(outerCacheKind(source), "the config-keyed cache is weak").toBe("WeakMap");
     // The reader is not satisfied by a COMMENT that names the type: a prose
     // mention is not a declaration.
@@ -540,8 +544,8 @@ describe("resolveMenuActionsMemo", () => {
       menu: "text",
       run: () => true,
     });
-    const first = withHostActions(editorMenus, [action("one")]);
-    const second = withHostActions(editorMenus, [action("two")]);
+    const first = { ...editorMenus, hostActions: [action("one")] };
+    const second = { ...editorMenus, hostActions: [action("two")] };
     const ids = (menus: EditorMenusConfig) =>
       resolveMenuActionsMemo("text", false, menus).map((a) => a.id);
     expect(ids(first)).toContain("one");

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount, tick, unmount } from "svelte";
 import type { Editor } from "@tiptap/core";
 import TableCellHandle from "./TableCellHandle.svelte";
-import { editorMenus } from "../editor-menus";
+import { editorMenus } from "../menu-config";
 
 // The merge/split handle is on demand: a small button anchored to the cell range
 // the action acts on, whose click opens a one-button bubble. The probe and the

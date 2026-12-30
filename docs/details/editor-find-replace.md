@@ -112,7 +112,7 @@ RANGE first (`FIND_SEED_MAX_CHARS * SEED_POSITIONS_PER_CHAR` positions), because
 expensive part is the walk `textBetween` does, not the string it returns. The
 positions-per-character factor exists because the cap is in characters and the
 range check is in ProseMirror positions, which are not the same unit. The same two
-constants govern `context-menu.svelte.ts#openLinkForm`'s selection seed, which
+constants govern `link-form.svelte.ts#openLinkForm`'s selection seed, which
 imports them rather than carrying a second copy — see
 [editor-bubbles.md](editor-bubbles.md#the-link-forms-seed-is-bounded-the-way-the-find-bars-is).
 

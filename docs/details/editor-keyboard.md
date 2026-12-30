@@ -413,23 +413,12 @@ predicate. A bare `ctrlKey || metaKey` scan is deliberately NOT the fence —
 for Tab/Enter all read the same way and answer a different question, so the offence is the
 PAIR.
 
-### The keydown handler is a MODULE-LEVEL function, not a closure's interior
+### The keydown handler names what it needs
 
-`mount-keyboard.ts`'s `editorKeydown` was 145 lines of five bindings, two scoping regimes
-(document vs wrapper) and the readonly arbitration — and it was a CLOSURE inside
-`wireEditorInstance`, so its dependencies were whatever that function happened to have in
-scope. It is now `createEditorKeydown(ctx)`, with the dependency set NAMED in an
-`EditorKeydownCtx` record, and the three helpers it shares with the portal bridge
-(`isModCombo`, `inTextField`, `contextTargetAtSelection`) are module-level functions
-beside it.
-
-**Naming the set is the point.** A closure's dependencies are invisible until you read its
-body top to bottom, and a 500-line function whose interior is 145 more lines is where a
-reader stops looking. The named record also says what the handler actually needs, which is the
-question a reader asks.
-
-The handler is built AFTER the instance exists, because it reads the editor — a closure
-captured `editor` by reference and got that for free; a record cannot.
+`createEditorKeydown(ctx)` in `mount-keyboard.ts` takes its dependencies as an `EditorKeydownCtx`
+record, and each key has a named handler inside it. The returned listener only decides which one: the
+menu key and Escape first, because they also answer from a text field, then **one** text-field check,
+then the shortcuts. It is built after the instance exists, because it reads the editor.
 
 ### Enter is dispatched ABOVE the roving gate
 
@@ -541,8 +530,8 @@ The floating tooltip has its own Escape arm outside this bundle: `doc-listeners.
 the key, so an open panel still closes on the same press. It claims the press from a kit dialog
 around the editor ([above](#a-surface-that-closes-on-escape-claims-the-press)).
 
-Five of the six rows run the typing guard first (`inTextField` in `mount-keyboard.ts`) —
-every modifier combo plus the ContextMenu key. The `Escape` arm deliberately does not: it
+Every modifier combo is below one typing guard (`inTextField` in `mount-keyboard.ts`), and the
+ContextMenu key asks it for itself, after the paste offer. The `Escape` arm deliberately does not: it
 skips a prevented press and scopes to the readonly container instead. Shift/Alt-modified
 variants are left to the browser/host. Server extension sets stay keymap-free.
 

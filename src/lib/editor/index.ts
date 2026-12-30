@@ -17,13 +17,9 @@ export type { EditorHandle, EditorProps, EditorLabels, SlashCommandAction } from
 export { onEditorError } from "./state/defer";
 
 // Menus and a host's own buttons.
-export { editorMenus } from "./editor-menus";
-export type {
-  EditorMenusConfig,
-  ContextMenuAction,
-  ContextMenuActionCtx,
-  MenuTargetType,
-} from "./editor-menus";
+export { editorMenus } from "./menu-config";
+export type { EditorMenusConfig, MenuTargetType } from "./menu-config";
+export type { ContextMenuAction, ContextMenuActionCtx } from "./menu-actions";
 
 // Links. `link-url` stays light: every `@tiptap` import in it is `import type`.
 export { normalizeUrl, openInNewTab, isSafeHref, isRenderableHref, applyLink } from "./link-url";
@@ -35,7 +31,8 @@ export { safeFilenameBase, MAX_FILENAME_BYTES } from "./filename";
 export { downloadMarkdownFile, markdownFilename } from "./export-markdown";
 
 // Images.
-export { pickImageFile, uploadImageFile } from "./upload";
+export { uploadImageFile } from "./upload";
+export { pickImageFile } from "./upload-picker";
 export type { UploadResult, UploadProgress, UploadImageOptions } from "./upload";
 export { MAX_IMAGE_BYTES } from "./constants";
 

@@ -30,9 +30,9 @@ lives in **domain states**, registered onto the panel via
   latches the last mirrored value, because the hooks fire per OPEN and
   `openMenuForced` re-enters `onOpen` for an already-open slot, so without the
   latch a host would see two `true`s for one open.
-- **context menu** (`state/context-menu.svelte.ts`, `bubble.link.panelHooks`) — seeds and
+- **bubble** (`state/bubble.svelte.ts`, `bubble.link.panelHooks`) — seeds and
   focuses the toolbar-opened link form on open; always clears the active context-form
-  state on close (a displaced `link` panel must not gate `refreshContextMenu`
+  state on close (a displaced `link` panel must not gate `bubble.refresh`
   forever) but refocuses the document on explicit close only.
 - **table grid** — resets its hover state on open.
 
@@ -134,39 +134,20 @@ starting from `null` so the first commit always pushes.
 
 ## Subordination invariants (context menu)
 
-Every write to `bubble.contextMenu` goes through the `setMenu` funnel:
+Every write to `bubble.current` goes through the `setCurrent` funnel:
 
-1. **Closing, or replacing with a table/image target, resets both context form
-   flags.** Stale flags would gate `refreshContextMenu` and silence selection menus
-   forever. Keyed on the **target changing**, never on the new menu's type alone:
-   `repositionContextMenu` runs on every capture-phase window scroll (so any scroller
-   on the page reaches it) and rewrites the same `(type, el)`, and keying on the type
-   dismissed the image alt-text form on a single trackpad scroll. The one case a type
-   test was covering that a target-change test cannot is a bubble opening with no
-   prior bubble while a subordinate form is live — the panel-slot toolbar link form
-   sitting open behind it — so that is stated separately, as `formTakesOver`.
+1. **Closing, or replacing the target with another, resets both forms.** A stale flag would gate
+   `refresh` and silence the selection menu for good. It is keyed on the **target changing**, never
+   on the new bubble's type: `reposition` runs on every capture-phase window scroll and rewrites the
+   same `(type, el)`, so a reset keyed on the type would close a form while it is being typed in. A
+   bubble that opens with none before it, while a form is open in the toolbar's panel, is the one
+   case a target change does not cover, and is stated separately (`takesOverForm`).
 
-   **Order matters:** `setMenu` assigns `contextMenu` partway through, so both
-   predicates (`replacesTarget`, and the `noPriorBubble` that `formTakesOver` reads)
-   are captured _before_ that write, by `captureFunnelState`. Read after it,
-   `contextMenu === null` is false for every non-null menu, `formTakesOver` can
-   never fire, and the toolbar-link-form case is silently uncovered.
+   **Order matters:** what the funnel needs to know about the bubble before the write is read before
+   the write. After it, "there was no bubble" is false for every bubble.
 
-2. **Closing fires the `closeOrphanPalettes` callback.** The shell closes any open
-   `ctx*` palette via a `startsWith('ctx')` prefix-match — not the `PaletteId` union,
-   so future `ctx` palettes orphan too. The bubble's palettes are subordinate and
-   die with it, wherever it dies (selection change, outside press, blur, Escape,
-   scroll-away).
-
-3. **`activeContextEl` is the one field the funnel does not write**, and the two
-   openers of a `text` target — the only menu shape with no element anchor — are the
-   two that clear it, **after** the placement and not before: `placeAtSelection` can
-   return `null` (a `coordsAtPos` throw on a detached view), and a write paired with a
-   fallible call belongs after it. The failure is silent and the two guards that key
-   on that field both INVERT when it is null: `anchorIsVisible` skips the
-   container-clipping check it exists for, and `repositionContextMenu` runs neither
-   the text branch nor the anchor branch — the bubble freezes at its last coordinates
-   and never closes on a detached anchor.
+2. **Closing fires the `closeOrphanPalettes` callback.** The bubble's palettes are subordinate and
+   die with it, wherever it dies (selection change, outside press, blur, Escape, scroll-away).
 
 **There is ONE shared `LinkForm` and TWO independent render gates for it** — the
 panel slot in `Editor.svelte` and the bubble's own `link.open` — and neither
@@ -177,12 +158,12 @@ bound twice. Whichever unmounted first wrote `null` over the survivor's node, an
 caret on `<body>`. This is reachable with **no document `pointerdown`**: Ctrl/Cmd+K
 over a selection, or a tap on a link while the toolbar link panel is already open.
 `panelHooks.onOpen` now closes the bubble first, and the order is load-bearing —
-`setMenu(null)` is what clears `link.open`, so closing afterwards would put us
+`close()` is what clears `link.open`, so closing afterwards would put us
 straight back where we started. The test asserts the INVARIANT (the bubble is gone,
 so exactly one gate is true) rather than "the panel opened", which was not what was
 broken.
 
-**And `setMenu`'s own reset arm was narrower than the rule its comment stated**, so the
+**And `setCurrent`'s own reset arm was narrower than the rule its comment stated**, so the
 invariant above had a second hole the panel hook does not cover. The comment claims a
 bubble opening with NO prior bubble must close the subordinate forms; the predicate was
 `menu.type === 'image'`. For a `text` or `link` target the forms were **not** reset, and
@@ -232,8 +213,8 @@ field is added in the store and the form, and neither caller can leave it unboun
 The slot is **write-protected**: `openMenu`, `openTriggerEl` and `openPanelEl` are
 read-only; every write goes through `toggleMenu` / `openMenuForced` / `closeMenu` /
 `closeIfMenu` (or `panelAttachment` for `openPanelEl`), so the hooks and slot invariants
-cannot be bypassed. The same discipline applies to `bubble.contextMenu` —
-read-only outside the module, every write through the `setMenu` funnel.
+cannot be bypassed. The same discipline applies to `bubble.current` —
+read-only outside the module, every write through the `setCurrent` funnel.
 
 The two forms are their own stores, `bubble.link` and `bubble.imageAlt`. Two-way bindable flags
 keep their setters because Svelte `bind:` needs them:
@@ -267,17 +248,17 @@ in. Its public setter therefore has a real production writer — the shell's `nu
 recording because `clampCell`'s docstring used to name that setter as the path that could hand it a
 non-number, when every actual reader uses the GETTER and the setter's only value is `null`.
 
-The write-protection claim is about `contextMenu`, and the list above is narrower
+The write-protection claim is about `bubble.current`, and the list above is narrower
 than "no invariant sits behind them" makes it sound. `link.open` and
 `imageAlt.open` are also settable from outside, and they are exactly the flags
-the subordination rule above is about: a stale one gates `refreshContextMenu` and arms
+the subordination rule above is about: a stale one gates `bubble.refresh` and arms
 the hover tracker's `isFormOpen`. `link.hasLink` and `link.href` are driven from
 the bubble for the same reason, but through the store's own verb `closeToCard`
 rather than through setters — so the policy for resolving them stays in one place and
 a third writer cannot spell a different one.
 
 **BOTH mirror fields are reset by the FUNNEL, and this file said otherwise for long
-enough to be believed.** `setMenu` routes through `closeSubordinateForms`, which calls
+enough to be believed.** `setCurrent` routes through `closeSubordinateForms`, which calls
 `writeMirror('', false)` — so it clears `link.href` too, on every close and on
 every target replacement. The claim that it "never touches `link.href`" appeared here and
 on the field's own docstring, and sites hand-wrote a `link.href = …` while citing it. Those
@@ -350,7 +331,7 @@ this tier must log **once per occurrence**, never per frame or per keystroke —
 `Error` or the shared message helper, so the console and the surface say the same thing about
 the same event.
 
-**`warnOnce` (`editor-menus.ts`) is the third answer to "how should this module log", and it is
+**`warnOnce` (`warn-once.ts`) is the third answer to "how should this module log", and it is
 DEV-gated too** — hence this seam rather than a fourth spelling. The two differ in WHAT they
 report: `warnOnce` is a CONFIG fault (an unknown action id, a missing `ctx.type`), repeated
 once per fault; `reportDegradation` is a RUNTIME fault (an action threw, an upload failed).
@@ -402,13 +383,13 @@ that is a per-field list, so it has to be read off the `bind:` sites.** Svelte's
 unmount nulls a `bind:this` on the way out, so the shipped path retains nothing
 either way and this is pure insurance: a store driven with no component, as the tests do, never runs
 that teardown, and every handler on the store stays reachable.
-The fields are `contextMenuEl`, `link.input`, `link.textInput`,
+The fields are `bubble.el`, `link.input`, `link.textInput`,
 `imageAlt.input`, `tableGrid.gridEl`, `find.input`. The list must be written from the
 `bind:` sites rather than from the components: `link.textInput` is bound in two
 places (`ContextBubble.svelte` and `Editor.svelte`) and a component-derived list
 missed it. The teardown test binds each field before asserting it is null, because an
 assertion against a field nothing ever set is trivially true — that is how the
-original `contextMenuEl` claim ("`setMenu(null)` clears it", which it does not)
+original `el` claim ("`setCurrent(null)` clears it", which it does not)
 survived uncontested.
 
 **A `destroy()` that releases FIELDS is not the same as one that retires SIDE EFFECTS,
@@ -433,21 +414,16 @@ latch guard for the one reported field a caller could still write; the browser-w
 veto what other editors on the page need.
 
 **The same asymmetry is why `link.url`, `link.text` and `imageAlt.alt`
-are in `createContextMenuState`'s teardown.** Those are user-typed DRAFTS, and a close
+are in `createBubbleState`'s teardown.** Those are user-typed DRAFTS, and a close
 must not clear them — the palette's accumulate mode depends on a draft surviving a
 re-open. A teardown ends the component that owns them, so there is nothing left to
 accumulate into. The distinction is worth stating because it is not visible in either
 list: `closeSubordinateForms` clears the two OPEN FLAGS and the mirror, and every one of
 those is a flag.
 
-**`createContextMenuState`'s teardown carries the latch too, and the latch is set
-AFTER teardown's own final `setMenu(null)`** — setting it first is the one ordering
-that strands `contextMenu` and the anchor the call exists to release. Before the
-latch, `destroy(); openContextMenu('link', el)` resurrected the store, because the
-openers reached a funnel that had no `destroyed` check and only no-op'd by accident of
-the state already being empty. `openContextMenu`, `openTableMenu` and `openLinkForm`
-each need their own check too, since they write `activeContextEl` and the form flags
-BEFORE reaching the funnel.
+**`createBubbleState` closes its latch AFTER teardown's own final `close()`.** Closed first, the
+funnel would refuse the very call that releases the target. The public methods that write are
+wrapped where the store hands them out, with `latch.whileOpen(fn)`: after teardown they do nothing.
 
 `triggerAttachment` / `panelAttachment` return a cleanup, so unmount releases trigger and panel
 nodes instead of leaving them dangling on detached zero-rects.
@@ -514,18 +490,10 @@ write lands in exactly that window and hands the store a DETACHED node it still 
 owns — which `tableGrid.keys` and `focusCell` then operate on. A sibling accessor that refuses
 teardown writes makes the omission visible without reading the destroy order.
 
-**And the second instance was HALF a class, in the largest store.** `context-menu.svelte.ts`
-had exactly that shape: the four `bind:this` setters carried `if (!latch.guard()) return`,
-and `link.open`, `link.url`, `link.text`, `imageAlt.open`,
-`imageAlt.alt`, `bubbleFocused`, `blockSelectionMenu`, `clearSelectionBlock` and
-the link mirror's public writer did not. The omission was invisible _precisely because_ its siblings
-refused — which is the whole argument, and it cuts both ways: a uniform invariant is what
-makes the odd one out readable.
-
-`surface.dom.test.ts` now derives the class from the accessors themselves rather than listing
-it, because a hand-written list is satisfied by the members that happen to be on it today —
-which is how this survived next to four correct neighbours. The set is read per accessor
-body, so one guarded member cannot cover an unguarded one.
+**The bubble store states the rule in its returned object.** Every setter starts with
+`if (!latch.guard()) return`, and every public method that writes is `latch.whileOpen(fn)`, so an
+unguarded one is visible in the list. `surface.dom.test.ts` reads the accessors themselves rather
+than a list of names, and names the wrapped methods.
 
 Two boundaries are worth stating, because both look like gaps:
 
@@ -537,23 +505,8 @@ Two boundaries are worth stating, because both look like gaps:
   `destroy()` therefore cannot delegate to it — the guard would refuse.
 - `caret-tick.svelte.ts#destroy` _writes_ `tick = 0` rather than releasing anything. It is
   the opposite shape from every other `destroy()` in the family and is called mid-teardown
-  from `context-menu.svelte.ts`. Harmless, but a teardown verb that mutates is worth
+  from `bubble.svelte.ts`. Harmless, but a teardown verb that mutates is worth
   knowing about when reading the epoch-tick chain.
-
-**Four entry points in `context-menu.svelte.ts` reached state with no guard, and eleven siblings
-had one.** `refreshContextMenu`, `repositionContextMenu`, `onDocPointerDown` and `onDocPointerUp`
-were not neutralised by reaching an empty `$state` the way `runMenuAction` is: the first two write
-`activeContextEl` — and the reposition path also the link mirror — BEFORE the funnel refuses,
-`onDocPointerDown` writes
-`selectionBlock` on two arms (the very latch `blockSelectionMenu`'s docstring names), and the two
-reposition paths each pay two `coordsAtPos` layout reads per keystroke against a destroyed store.
-All four guard now, with the one-line shape the other eleven use.
-
-What they were actually fenced by is worth recording, because it is the §27 failure one store over:
-`Editor.svelte`'s teardown ORDER — `detachListeners()`, then `instance.teardown()`, then
-`shell.destroy()` — means the listeners are already gone and the editor already dead by the time the
-latch closes. That is an accident of order, not a guard.
-`surface.dom.test.ts` fences ACCESSORS, not methods, so nothing caught it either.
 
 **A `destroy()` that ignores its latch's answer is not idempotent, and only one store's was.**
 `upload.svelte.ts` called `latch.close()` for its side effect; a second call re-ran the whole body
@@ -666,8 +619,8 @@ dependency, then branch on its presence, before asking it anything.
 Reach for `raw` when a value is only ever REPLACED wholesale and never mutated
 field-wise. The complete list, because the rule is only useful if it is exhaustive:
 
-- `contextMenu` (`state/context-menu.svelte.ts` — a fresh proxy per replacement, and
-  `repositionContextMenu` rewrites it on every capture-phase window scroll)
+- `bubble.current` (`state/bubble.svelte.ts` — a fresh proxy per replacement, and
+  `bubble.reposition` rewrites it on every capture-phase window scroll)
 - `tip` (`state/tooltip.svelte.ts`), `failedFiles` and `progress`
   (`state/upload.svelte.ts`), `live` (`state/copy-flash.svelte.ts`)
 - `tableGrid.hover` (`state/table-grid.svelte.ts`)
@@ -687,7 +640,7 @@ Reach for `raw` on DOM nodes and class instances for reason 1 even though they w
 not have been proxied, and on plain literals for both reasons.
 
 **In practice the DOM-node fields are `$state`, not `raw`** — `openTriggerEl` /
-`openPanelEl` (`panel.svelte.ts`), `contextMenuEl` (`context-menu.svelte.ts`),
+`openPanelEl` (`panel.svelte.ts`), `bubble.el` (`bubble.svelte.ts`),
 `tableGrid.gridEl`, `find.input`, and the `bind:this` nodes in `TooltipOverlay` /
 `TableHandles`' `bubbleEl`. Svelte never proxied them, so there is no behaviour
 difference and no cost either way; the list above is the list of fields where the
@@ -737,7 +690,7 @@ only its reactivity, and `platformReady` moves into the store.
 ## The palette vocabulary
 
 `PALETTE_IDS` lives in `constants.ts`; `panel.svelte.ts` re-exports it, because
-`editor-menus.ts` types and validates a `ContextMenuAction.palette` against the same
+`menu-actions.ts` types and validates a `ContextMenuAction.palette` against the same
 four names and importing a `.svelte.ts` from there would have put runes into a module
 that has none. `PaletteId` and `MenuId` are both derived from it, so
 `isPaletteMenu` cannot silently return `false` for a new palette, and

@@ -3,7 +3,8 @@
 // See docs/details/editor-tables.md §The shared surface.
 
 import type { Editor } from "@tiptap/core";
-import { editorMenus, type EditorMenusConfig, type MenuAction } from "../editor-menus";
+import { editorMenus, type ActiveMenus } from "../menu-config";
+import type { MenuAction } from "../menu-actions";
 import { eventInsideContainer, scrollMovesContainer } from "../menu-dom";
 import type { EditorMessages } from "../messages";
 import { makeEditorSeam } from "../panel-focus";
@@ -14,7 +15,7 @@ export type TableSurfaceProps = {
   /** The live instance, or `null` before it resolves. A value, not a getter: it is the reactive
    * edge that re-runs the subscriptions when the async editor arrives. */
   editor?: Editor | null;
-  menus?: EditorMenusConfig;
+  menus?: ActiveMenus;
   /** The editor's scroll container. Pointer moves outside it skip the geometry work; without
    * one, as in tests, nothing is gated. */
   getContainerEl?: () => HTMLElement | null | undefined;

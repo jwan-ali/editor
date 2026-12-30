@@ -84,7 +84,7 @@
 	     swapped in place, and the orientation and arrow axis move with it. -->
 	{#key view.isDialog}
 		<BubbleShell
-			bind:element={bubble.contextMenuEl}
+			bind:element={bubble.el}
 			extraClass={surface.kind === 'card' ? 'ed-bubble--card' : ''}
 			label={surface.label}
 			role={view.isDialog ? 'dialog' : 'toolbar'}

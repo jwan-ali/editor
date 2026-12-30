@@ -37,24 +37,13 @@ function byBase(ext: string | readonly string[], base: string) {
   return moduleSources(ext).filter((m) => m.base === base);
 }
 
-/**
- * The one module file with that basename, with the non-vacuity check that
- * makes the exact match safe: a basename names exactly ONE file, so a second
- * file carrying it cannot be picked up by accident — and an allow-list keyed on
- * basenames cannot silently cover two files.
- *
- * The second check is the case that fails against the spelling this file used
- * to use. `rel.endsWith(base)` picks a DIFFERENTLY-NAMED file whose path merely
- * ENDS with the same characters, so the base match is only as unambiguous as
- * that looser rule: this assertion fails the moment such a file appears, which
- * is exactly when the old spelling would have gone wrong.
- */
+/** The one module file with that basename. The count keeps an allow-list of basenames from covering
+ * two files, and the match is on the whole name: `table-bubble.svelte.ts` ends with
+ * `bubble.svelte.ts` too. */
 function findByBase(ext: string | readonly string[], base: string) {
   const all = moduleSources(ext);
   const exact = all.filter((m) => m.base === base);
   expect(exact.length, `exactly one module file is named ${base}`).toBe(1);
-  const bySuffix = all.filter((m) => m.rel.endsWith(base));
-  expect(bySuffix.length, `only one module path ends with ${base}`).toBe(1);
   return exact[0];
 }
 
@@ -481,7 +470,7 @@ describe("logging policy: DEV-only, and one seam", () => {
     "panel.svelte.ts",
     "find.svelte.ts",
     "table-grid.svelte.ts",
-    "context-menu.svelte.ts",
+    "bubble-dispatch.ts",
   ];
 
   it("callHostCallback is silent in production", () => {
@@ -504,7 +493,7 @@ describe("logging policy: DEV-only, and one seam", () => {
 
   for (const base of SIBLINGS) {
     it(`${base} reports through the shared seam, not a bare console.error`, () => {
-      const entry = findByBase(".svelte.ts", base);
+      const entry = findByBase(".ts", base);
       expect(entry, `${base} is walked`).toBeTruthy();
       // Any surviving `console.error` in these stores is a per-site decision
       // about `import.meta.env.DEV`, which is the exact thing the seam

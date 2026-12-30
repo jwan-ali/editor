@@ -81,7 +81,7 @@
 
 	// Cancel goes when the upload ends; if focus went down with it, hand it to the next button.
 	$effect.pre(() => {
-		if (upload.canCancelUpload) return;
+		if (upload.imageUploading) return;
 		const cancel = rowEl?.querySelector('[data-ed-cancel]');
 		if (!cancel || composedActiveElement() !== cancel) return;
 		fireAndForget(tick().then(() => {
@@ -197,8 +197,6 @@
 					: messages.uploadProgressUnknown}
 				formatValue={batchValueText ? () => batchValueText : undefined}
 			/>
-		{/if}
-		{#if upload.canCancelUpload}
 			{@render statusButton({
 				label: controls.cancel,
 				onclick: () => act(upload.cancelUpload),

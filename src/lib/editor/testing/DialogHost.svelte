@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Dialog } from '@ja/ui';
 	import Editor from '../Editor.svelte';
-	import type { ContextMenuAction } from '../editor-menus';
+	import type { ContextMenuAction } from '../menu-actions';
 
 	// An editor in the kit's Dialog, with actions that open a second dialog over it.
 	let {

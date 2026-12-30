@@ -1,8 +1,10 @@
 # Editor upload, clipboard and paste
 
-`upload-lock.ts` owns the per-editor lease; `state/upload.svelte.ts` owns the UI state
-machine; `upload.ts` is the portable transport; `clipboard.ts` is the copy helper;
-`state/copy-flash.svelte.ts` owns the copy confirmation's window. Every
+`upload-lock.ts` owns the per-editor lease; `state/upload.svelte.ts` owns the UI state machine and
+`state/upload-status.svelte.ts` the status row's message, fade and holds; `upload.ts` is the portable
+transport, `upload-picker.ts` the file dialog, `upload-insert.ts` the upload with its insertion and
+`image-alt.ts` the alt text's one rule; `clipboard.ts` is the copy helper; `state/copy-flash.svelte.ts`
+owns the copy confirmation's window. Every
 upload surface — toolbar picker, paste, drop, slash palette — goes through the same policy.
 
 ## The single-upload policy
@@ -125,7 +127,7 @@ pickers, or if a host calls `uploadAndInsert` concurrently) and the second pick'
 and the derivation is what makes the conditional guard correct. `pickAbort` is `$state` for the
 same reason: it is an input to a `$derived`, which a plain `let` cannot legally be.
 
-**The focus guard's catch answers `false`, and that is a CHOICE.** `isStatusFocused` reads the
+**The focus guard's catch answers `false`, and that is a CHOICE.** `rowHasFocus` reads the
 ambient DOM, and a document that broke is the one thing there that can fail. `false` means the row
 does not hold focus as far as the caller can tell — the less safe of the two answers, because the
 caller clears the row and the row holds Retry/Dismiss, so clearing it under a keyboard user drops
@@ -147,13 +149,13 @@ forget.
 **The retryable set has to SURVIVE every status write, and the shared writer is the one that can
 delete it.** `showImageStatus` carries the `failedFiles.length > 0` guard that says a pending
 retry outranks the fade, and `resumeStatusExpiry` (its sibling, on blur) carries the same one.
-The guard is load-bearing because the fired timer ends in `clearImageStatus()`, which clears the
+The guard is load-bearing because the fired timer ends in `status.clear()`, which clears the
 failed set WITH the row: without it, re-arming does not merely shorten a message — 5 s later the
 Retry button **and the file behind it** are gone, with nothing said. The case is reachable with no
 race, because not every report comes from an upload — a paste fails (retryable row, fade
 disarmed), a PDF is then dropped, and its message would retire the first one's Retry. A new message deliberately does NOT clear the failed set:
-`clearStaleStatus` (an upload starting) is the thing that owns clearing both, which is the
-invariant `markStatusRetryable`'s docstring argues for.
+`status.clear` (an upload starting) is the thing that owns clearing both, which is the
+invariant `status.keep`'s docstring argues for.
 
 **The status row is ONE `$state.raw` envelope, `{ message, kind } | null`.** It was a `message` and
 a `kind` in two `$state` fields, which made "kind present, message absent" representable and made
@@ -164,8 +166,8 @@ failure nor a confirmation. The absent kind is `null`, not a defaulted `'error'`
 reads the urgency on its own (`ImageStatusRow`'s alert/polite split) must not be told an empty row
 is a failure. Same shape as `state/copy-flash.svelte.ts`.
 
-**`clearStaleStatus`'s tail is deliberately unguarded.** `destroy()` closes the store latch and
-THEN calls `clearImageStatus()` → `clearStaleStatus()`, so `markStatusRetryable()` at the top of
+**`status.clear`'s tail is deliberately unguarded.** `destroy()` closes the store latch and
+THEN calls `status.clear()` → `status.clear()`, so `status.keep()` at the top of
 that function is already a no-op by the time it runs. Everything below it still executes, which is
 what lets teardown empty the row at all — a `latch.guard()` on that tail would leave a destroyed
 store reporting a live message. The ordering is a contract, so it is stated at the code, not only
@@ -183,10 +185,10 @@ attempt's progress and batch counters under its bar.
 
 **The attempt's fields have ONE reset, `resetAttemptState()`.** The batch's shape (`batchTotal`,
 `batchDone`) and the live `progress` are one fact — "what this attempt has done so far" — and they
-used to be reset statement-by-statement in `cancelUpload`, `clearStaleStatus`, `acquireUpload` and
+used to be reset statement-by-statement in `cancelUpload`, `status.clear`, `acquireUpload` and
 `destroy`. Every copy had to remember all three, and forgetting one is silent in the direction
 that matters: a stale file count makes a single-file attempt draw a batch bar, and a stale
-progress value paints bytes from an upload that already ended. `clearStaleStatus` calls it for the
+progress value paints bytes from an upload that already ended. `status.clear` calls it for the
 start-of-attempt case, `cancelUpload` for the cancelled one, and both are inside the unguarded
 tail described above.
 
@@ -229,7 +231,7 @@ another document is not mistaken for a departure.
 and from `pointerenter`, but the resume paths were symmetric and blind: a `focusout` while the
 pointer was still parked re-armed the timer under the pointer. `pauseStatusExpiry`/
 `resumeStatusExpiry` take the reason (`'focus'`/`'pointer'`), the fade re-arms only when no
-reason is left, and `clearStaleStatus` empties the set with the row so a reason cannot pin the
+reason is left, and `status.clear` empties the set with the row so a reason cannot pin the
 NEXT message open. The set is also the CONTAINMENT test: `pointerleave` releases `'pointer'`
 even while focus is inside, because the `'focus'` reason already holds the fade — an early
 return there left `'pointer'` recorded for good, and the row thereafter never faded.
@@ -243,7 +245,7 @@ row under a still pointer gets no new `pointerenter`, so the hold is lost). `pau
 is latch-guarded like every other writer in the store.
 
 **Two couplings this relies on live in `constants.ts`.** The row's root class is
-`IMAGE_STATUS_ROW_CLASS` — `isStatusFocused`'s containment test used to hard-code the
+`IMAGE_STATUS_ROW_CLASS` — `rowHasFocus`'s containment test used to hard-code the
 stylesheet's `.ed-imgstatus`, so a re-skin that renamed it silently disarmed the focus guard
 (the sheet's selectors remain the one literal, fenced by `media-queries.test.ts`). And Retry
 requires the row's KIND to be `error`: the kind and the retry set are separate writes, so a host
@@ -262,8 +264,8 @@ transient input is `pointer-events: none` and off-screen, so it is never hit-tes
 is the load-bearing part, because a box at (0,0) would otherwise swallow the first click on the
 page. Its top-layer `z-index` is therefore NOT there to beat a host overlay on hit-testing; it is
 cheap insurance on a node that lives a few hundred milliseconds, for the `click()`-activation path
-and forced-colors rendering. It cannot be a token because it is a literal in `upload.ts`, and
-`upload.ts` is the one place a `--ed-z-*` token does not reach.
+and forced-colors rendering. It cannot be a token because it is a literal in `upload-picker.ts`, and
+that is the one place a `--ed-z-*` token does not reach.
 
 The input is off-screen and transparent rather than `display: none`, because iOS Safari and some
 webviews refuse a programmatic `click()` on a non-rendered field — the same reason the clipboard
@@ -349,14 +351,14 @@ cannot do is bypass the check by accident. `upload.dom.test.ts` fences all four 
 over-ceiling refused, outside the allow-list refused, a real png passed, an empty MIME still
 deferred to the server.
 
-The inserted alt text is the sanitized file name (`sanitizeImageAlt`: extension stripped, truncated
+The inserted alt text is the sanitized file name (`altFromFileName`: extension stripped, truncated
 to `MAX_ALT_LENGTH`) and remains editable from the image context menu. **The ceiling is a property
 of every WRITE path, not of the INSERT paths** — `ImageForm` is an insert path, and it applies
 the same ceiling: a user pasting a long string into the alt field would otherwise write it
 verbatim into the image node and from there into the stored document JSON, the rendered HTML and
 the KB save validator. It clamps with the same surrogate-safe `Array.from` slice
-`sanitizeImageAlt` uses (a `String.slice` can split a surrogate pair and leave a lone surrogate
-in the document). **One rule, one helper:** both paths clamp through `upload.ts#clampImageAlt`, and
+`altFromFileName` uses (a `String.slice` can split a surrogate pair and leave a lone surrogate
+in the document). **One rule, one helper:** both paths clamp through `image-alt.ts#clampImageAlt`, and
 the field's `maxlength` counts UTF-16 units while the helper counts code points — which is why the DOM
 attribute is a typing-side pre-emption only (it is always the stricter of the two) and the shared
 clamp is the ceiling that actually ships. `TextField` has a `maxlength` passthrough so the ceiling is expressible **at
@@ -380,7 +382,7 @@ and Referer to a third party with no visible destination — and is spelled out 
 [editor-urls-and-content.md](editor-urls-and-content.md#three-href-gates-read-as-a-family).
 
 **A host's result is UNTRUSTED, and the guard answers with the arm it accepted rather
-than a boolean.** `acceptUploadResult` returns `{ outcome: 'error', error }` or
+than a boolean.** `readUploadResult` returns `{ outcome: 'error', error }` or
 `{ outcome: 'url', url }`, or `null` for "neither shape". The reason is the shape of
 the contract: a host's uploader may hand back the natural
 `{ url: undefined, error: '…' }`, which is not `{ url: string }` — so a
@@ -402,24 +404,20 @@ directions.
 supplied. The split sits BELOW every gate: the abort check, the MIME allow-list and the size
 ceiling all run first, so the choice of transport cannot change which files are accepted.
 
-**The XHR listens to the internal controller, not the caller's signal, and that is what makes the
-ceiling a ceiling.** `uploadImageFile` runs its own `AbortController`, and the timeout
-(`UPLOAD_FETCH_TIMEOUT_MS`) aborts THAT one. The caller's signal is forwarded separately and the
-XHR reads it through `outerSignalAborted`, which is what keeps the two abort causes apart: an
-outer abort settles silent (`{ aborted: true }` — the teardown owns the UI) while the ceiling reports
-a timeout. Listening to the caller's signal instead would fire the ceiling against a controller
-nothing is watching, so `timedOut` would flip while the transfer kept streaming — and the
-production path, the one that supplies a progress channel, would have no ceiling at all.
+**Every attempt has a controller of its own, and that is what makes the ceiling a ceiling.**
+`createUploadAttempt(caller)` in `upload.ts` is the one place that holds it, for the built-in
+transports and for a host's uploader alike. Its `signal` is aborted by the caller's signal and by the
+ceiling (`UPLOAD_FETCH_TIMEOUT_MS`), so the ceiling cancels the transfer and not only the answer, and
+`timedOut` keeps the two causes apart: a caller's abort is silent (`{ aborted: true }`), the ceiling
+reports a timeout.
 
-**The ceiling is on silence, not on duration.** Each progress report whose `loaded` advanced
-re-arms it (`rearmOnProgress`), for the XHR path and for a host that calls `onProgress`, so a
-slow upload that keeps moving is not cut off. The `fetch` path, and a host that reports nothing,
-have `UPLOAD_FETCH_TIMEOUT_MS` in total.
+**The ceiling is on silence, not on duration.** Each progress report whose `loaded` advanced starts
+it again (`watch`), for the XHR path and for a host that calls `onProgress`, so a slow upload that
+keeps moving is not cut off. The `fetch` path, and a host that reports nothing, have
+`UPLOAD_FETCH_TIMEOUT_MS` in total.
 
-**There is ONE response gate, shared by both transports.** `acceptedUploadUrl` decides what counts
-as a usable response body and returns the URL or `null`, so the caller owns the one message it
-settles with. Two copies of that rule would be two places for the transports to disagree about
-what "good" means.
+**There is ONE response gate, shared by both transports**, so they cannot disagree about what a
+usable response body is.
 
 **The error body is drained, and never announced.** A non-2xx response is read (so the connection
 can be reused) and discarded: it is unbounded server-controlled text, and the message the row
@@ -440,15 +438,8 @@ per hang, since the detach only ran after the awaited promise resolved.
 host that ignores the signal cannot keep a timer, and through it an unmounted editor, for another
 30 seconds, or longer by going on reporting progress.
 
-**The ceiling CANCELS the request, not just the answer.** The caller's `signal` is an
-`AbortSignal`, and there is no `abort()` on one — so the ceiling could not cancel anything
-through it. The host's upload kept running, the user was told "Image upload timed out.", and the
-file could still land in the host's storage with nothing inserted. The attempt therefore runs on
-its OWN controller, which the ceiling aborts: the caller's abort still propagates into it, and the
-ceiling's abort propagates out to the transport. The timeout's ANSWER is set explicitly rather
-than left to the race, because aborting the attempt can settle the upload's promise first, and the
-upload's answer is the abort sentinel — which is silent, and a timeout the user is never told
-about is a timeout that looks like nothing happened.
+**The timeout's ANSWER is set explicitly** rather than left to the race: aborting the attempt can
+settle the upload's promise first, with the abort sentinel, which is silent.
 
 **`{ aborted: true }` is SILENT, and it is a shape of its own.** It means cancelled or torn down,
 not failed, so it is a third arm of the result guard rather than an error with an empty message.
@@ -593,7 +584,7 @@ property is one O(n) read, not a specific budget.
 
 ## Clipboard
 
-`copyText` lives in `clipboard.ts` rather than `editor-menus.ts` so the tiptap-free `pure` path can
+`copyText` lives in `clipboard.ts` rather than `menu-actions.ts` so the tiptap-free `pure` path can
 carry it, and the app's own copy button is on it too. The guards it carries — the shadow-root
 container seam, the SSR guard, the `readonly`/`aria-hidden`/`tabIndex` trio, and the
 `execCommand` result check — are the reason there is ONE copy helper rather than one per
@@ -670,7 +661,7 @@ row's count would otherwise be short with no reason given.
 
 **`cancelUpload` guards the pick phase itself, not only through the view.** `pickAbort` is
 registered in `leases` unconditionally, so `leases.size > 0` is true while the native dialog is
-open and `canCancelUpload === false` is the only thing preventing it. A caller reaching `cancelUpload` directly would abort the pick lease —
+open and `imageUploading === false` is the only thing preventing it. A caller reaching `cancelUpload` directly would abort the pick lease —
 settling the pick `null` and swallowing the selection the user is still browsing for — then write
 `messages.uploadCancelled` for an upload that never began. The invariant belongs with the state
 machine rather than with one caller of it.
@@ -689,7 +680,7 @@ fixed code alike.
 and `ImageStatusRow` runs it from an `$effect` keyed on the row's PRESENCE — the `{#if}`
 around the row, not `onDestroy`. `Editor.svelte` mounts that component once, for the
 editor's whole life, so `onDestroy` fired only at teardown: the hook described a lifecycle
-the row does not have, and the invariant survived only because `clearStaleStatus` clears
+the row does not have, and the invariant survived only because `status.clear` clears
 the same set. A removed row fires no `pointerleave`/`focusout`, so without a release at
 ROW unmount the holds outlive it and the NEXT status row never fades.
 

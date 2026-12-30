@@ -985,7 +985,7 @@ describe("roving origin across a shadow boundary", () => {
  *
  * `bubbleFocusLatch` — the focus-OUT half, which carries the real logic — was
  * already shared by both bubbles. The focus-IN half was hand-written at each
- * site (`onfocus={() => (bubble.bubbleFocused = true)}`,
+ * site (`onfocus={() => (bubble.focused = true)}`,
  * `onfocus={() => (bubbleFocused = true)}`), so a latch with one half shared and
  * one half duplicated is the module's recurring shape: the copy is the half that
  * cannot fail on its own, so a rename reaches one surface and not the other.
@@ -1021,7 +1021,7 @@ describe("the bubble focus latch is shared in both directions", () => {
     // …and every BINDER wires both halves, never assigning the flag itself.
     for (const rel of [CONTEXT, CONTEXT_VIEW, TABLE_VIEW, ...TABLE_SURFACES, TABLE_BUBBLE]) {
       expect(read(rel), `${rel} does not assign the latch by hand`).not.toMatch(
-        /bubbleFocused\s*=\s*true/,
+        /\b(?:bubbleFocused|bubble\.focused)\s*=\s*true/,
       );
     }
     expect(read(CONTEXT_VIEW)).toMatch(/onfocus=\{view\.onFocusIn\}/);

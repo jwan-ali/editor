@@ -9,8 +9,8 @@ import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import { CellSelection } from "@tiptap/pm/tables";
-import { createContextMenuState } from "./context-menu.svelte";
-import { editorMenus } from "../editor-menus";
+import { createBubbleState } from "./bubble.svelte";
+import { editorMenus } from "../menu-config";
 
 let editor: Editor | undefined;
 
@@ -37,7 +37,7 @@ function setup(menus = editorMenus) {
     left: 100,
     right: 150,
   });
-  const state = createContextMenuState({
+  const state = createBubbleState({
     getEditor: () => editor!,
     getContainerEl: () => host,
     getReadonly: () => false,
@@ -65,18 +65,18 @@ describe("the on-request table menu", () => {
     const { state, caretIn } = setup();
     caretIn(0);
     expect(state.openTableMenu()).toBe(true);
-    state.refreshContextMenu();
-    expect(state.contextMenu?.tableMenu, "after a refresh").toBe(true);
-    state.repositionContextMenu();
-    expect(state.contextMenu?.tableMenu, "after a reposition").toBe(true);
+    state.refresh();
+    expect(state.current?.tableMenu, "after a refresh").toBe(true);
+    state.reposition();
+    expect(state.current?.tableMenu, "after a reposition").toBe(true);
   });
 
   it("stays open over a multi-cell selection", () => {
     const { state, selectCells } = setup();
     selectCells(1, 2);
     expect(state.openTableMenu()).toBe(true);
-    state.refreshContextMenu();
-    expect(state.contextMenu?.tableMenu).toBe(true);
+    state.refresh();
+    expect(state.current?.tableMenu).toBe(true);
   });
 
   it("closes when the caret moves", () => {
@@ -84,8 +84,8 @@ describe("the on-request table menu", () => {
     caretIn(0);
     state.openTableMenu();
     caretIn(1);
-    state.refreshContextMenu();
-    expect(state.contextMenu).toBeNull();
+    state.refresh();
+    expect(state.current).toBeNull();
   });
 
   it("closes once there is nothing left to merge or split", () => {
@@ -95,15 +95,15 @@ describe("the on-request table menu", () => {
     const { from } = editor.state.selection;
     editor.commands.splitCell();
     editor.commands.setTextSelection(from);
-    state.refreshContextMenu();
-    expect(state.contextMenu).toBeNull();
+    state.refresh();
+    expect(state.current).toBeNull();
   });
 
   it("does not open in a plain cell, where its one action cannot run", () => {
     const { state, caretIn } = setup();
     caretIn(1);
     expect(state.openTableMenu()).toBe(false);
-    expect(state.contextMenu).toBeNull();
+    expect(state.current).toBeNull();
   });
 
   it("does not open for a host config without the action it shows", () => {

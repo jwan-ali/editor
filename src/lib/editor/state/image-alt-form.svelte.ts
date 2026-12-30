@@ -6,7 +6,7 @@
 // It is a CHILD of the bubble store: the bubble drives its lifecycle (the funnel
 // closes it whenever the bubble dies, the `editImage` hook opens it), and the form
 // reads nothing back from the bubble. The asymmetry with the link form is
-// deliberate — the link form needs its host target (`getContextTarget`) to decide
+// deliberate — the link form needs its host target (`getTarget`) to decide
 // whether it edits an anchor or a range; this one acts on the image the selection
 // was just moved to, which the opener captures before opening.
 //
@@ -18,13 +18,13 @@
 
 import { tick } from "svelte";
 import type { Editor } from "@tiptap/core";
-import type { BubbleTargetType } from "../editor-menus";
+import type { BubbleTargetType } from "../menu-config";
 import { selectImageElement } from "../menu-dom";
 import { createLatch, fireAndForget } from "./defer";
 
 /** The minimum the form needs about the bubble's target.
  *
- * A STRUCTURAL type, not an import of `ContextMenuTarget`: the bubble store is
+ * A STRUCTURAL type, not an import of `OpenBubble`: the bubble store is
  * this store's parent, and a runtime import back would be a cycle. The shape is
  * honest about what the opener asks — "is this an image, and on which element". */
 type ImageAltTarget = {
@@ -93,19 +93,6 @@ export function createImageAltFormState(opts: {
     open = false;
   }
 
-  /**
-   * Release the draft and the bound node, WITHOUT touching the flag.
-   *
-   * The flag is the funnel's (`closeSubordinateForms` → `close`), which runs
-   * later in the bubble's teardown; this is the half that must happen first,
-   * before anything can observe the store, for the same reason the link form's
-   * `beginTeardown` bumps its epoch first.
-   */
-  function beginTeardown(): void {
-    input = null;
-    alt = "";
-  }
-
   return {
     get open() {
       return open;
@@ -130,11 +117,12 @@ export function createImageAltFormState(opts: {
     },
     openForm,
     close,
-    beginTeardown,
-    /** The teardown latch, closed LAST — after the bubble's funnel has run its
-     * `close()`, because a closed latch would refuse it. */
     destroy() {
+      input = null;
+      alt = "";
       latch.close();
     },
   };
 }
+
+export type ImageAltFormState = ReturnType<typeof createImageAltFormState>;

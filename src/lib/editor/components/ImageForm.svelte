@@ -3,7 +3,7 @@
 	import type { WithEditor } from '../actions';
 	import { Check } from '@lucide/svelte';
 	import { BUTTON_PROPS, PROSE_INPUT_ATTRS } from '../constants';
-	import { clampImageAlt, MAX_ALT_LENGTH } from '../upload';
+	import { clampImageAlt, MAX_ALT_LENGTH } from '../image-alt';
 	import FormShell from './FormShell.svelte';
 	import TextField from './TextField.svelte';
 	import { useLabels } from '../labels-context';

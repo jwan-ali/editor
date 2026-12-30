@@ -189,7 +189,7 @@ describe("the module's source", () => {
     // file, not the tree.
     const walked = testFileSources().map((entry) => entry.rel);
     expect(walked.length, "the test tree is walked").toBeGreaterThan(1);
-    expect(walked, "and other test files are in it").toContain("editor-menus.test.ts");
+    expect(walked, "and other test files are in it").toContain("menu-resolve.test.ts");
     expect(walked, "while this file — whose reader test names the shapes — is not").not.toContain(
       relative(MODULE_ROOT, THIS_FILE),
     );
@@ -1186,7 +1186,7 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
       expect(file, `${rel} is walked`).toBeTruthy();
       return blankSourceComments(file!.source);
     };
-    const body = read("state/context-menu.svelte.ts");
+    const body = read("state/bubble.svelte.ts");
     // The forms' stores are handed out as `bubble.link` / `bubble.imageAlt`, so
     // their setters are public accessors of this surface too.
     const linkBody = read("state/link-form.svelte.ts");
@@ -1202,15 +1202,22 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
       expect(fnBody, `set ${name} consults the latch`).toMatch(/latch\.guard\(\)/);
     }
 
-    // The three public WRITERS, which are not setters. Same claim, same shape:
-    // each is driven from outside the store (`mount-editor.ts`'s selection
-    // listener) and outlives it.
-    for (const name of ["blockSelectionMenu", "clearSelectionBlock"]) {
-      const fnBody = new RegExp(
-        `\\n\\t\\t${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n\\t\\t\\},`,
-      ).exec(body)?.[1];
-      expect(fnBody, `${name} is a writer this fence reads`).toBeDefined();
-      expect(fnBody, `${name} consults the latch`).toMatch(/latch\.guard\(\)/);
+    // The public methods that write. Each is driven from outside the store, by a listener that can
+    // outlive it, so the object that hands them out is where they are made to refuse.
+    for (const name of [
+      "blockSelectionMenu",
+      "clearSelectionBlock",
+      "bumpCaretTick",
+      "open",
+      "openTableMenu",
+      "refresh",
+      "reposition",
+      "onDocPointerDown",
+      "onDocPointerUp",
+    ]) {
+      expect(body, `${name} refuses after teardown`).toMatch(
+        new RegExp(`\\b${name}: latch\\.whileOpen\\(`),
+      );
     }
     // The link form's own writers are driven from outside too. They are function
     // declarations with a return type, so the pattern assumes neither shape.
@@ -1229,7 +1236,7 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
    * `settleActionResult` is what every dispatch surface delegates to — the
    * bubble's store does so deliberately, "shared string and all, so both
    * dispatch surfaces and both timings report in one dialect". Meanwhile
-   * `state/context-menu.svelte.ts#runMenuAction` routes its own SYNCHRONOUS
+   * `state/bubble-dispatch.ts` routes its own SYNCHRONOUS
    * catch through `reportDegradation`. So one fault was DEV-only on one path
    * and always-on on the other.
    *
@@ -1263,7 +1270,7 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
     // The other half of the same change, and the half a rename would undo: the
     // prefix is `reportDegradation`'s contract, so the builder carries none.
     const file = walkModule([".ts"], { includeServer: false }).find(
-      (f) => f.rel === "editor-menus.ts",
+      (f) => f.rel === "menu-actions.ts",
     );
     const body = blankSourceComments(file!.source);
     const fn =
@@ -1276,9 +1283,10 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
 
   it("the stores that hold their own resources all use the one latch", () => {
     for (const rel of [
-      "state/context-menu.svelte.ts",
+      "state/bubble.svelte.ts",
       "state/toolbar.svelte.ts",
       "state/upload.svelte.ts",
+      "state/upload-status.svelte.ts",
       "state/tooltip.svelte.ts",
       "state/panel.svelte.ts",
       "state/copy-flash.svelte.ts",
@@ -1356,8 +1364,7 @@ describe("an epoch guard is bumped on teardown, not left to a flag someone else 
 
   it("the link form's teardown bumps linkFormEpoch", () => {
     // The link form's state — and the epoch with it — lives in its own
-    // store, so the fence reads THAT file. The bump is in `beginTeardown`,
-    // which is the verb the bubble's own teardown calls FIRST.
+    // store, so the fence reads THAT file.
     const body = destroyBodyOf("state/link-form.svelte.ts");
     expect(body).toMatch(/\blinkFormEpoch\+\+\s*;/);
     // The POSITIVE half, so the fence above cannot be satisfied by an
@@ -1369,7 +1376,7 @@ describe("an epoch guard is bumped on teardown, not left to a flag someone else 
     const writes = [...body.matchAll(/(?:\+\+linkFormEpoch\b|\blinkFormEpoch\+\+)/g)];
     expect(writes, "linkFormEpoch is written in exactly two places").toHaveLength(2);
     expect(body, "one bump is in openLinkForm, one in the teardown").toMatch(
-      /const epoch = \+\+linkFormEpoch;[\s\S]*function beginTeardown[\s\S]*?linkFormEpoch\+\+;/,
+      /const epoch = \+\+linkFormEpoch;[\s\S]*\bdestroy\(\) \{[\s\S]*?linkFormEpoch\+\+;/,
     );
   });
 });

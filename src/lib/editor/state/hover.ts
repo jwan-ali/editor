@@ -12,8 +12,8 @@
 //
 // See docs/details/editor-bubbles.md §The hover tracker.
 
-import type { EditorMenusConfig } from "../editor-menus";
-import { hoverShowDelayMs, sectionOpensOnHover } from "../editor-menus";
+import type { ActiveMenus } from "../menu-config";
+import { hoverShowDelayMs, sectionOpensOnHover } from "../menu-config";
 import {
   composedElementFromEvent,
   elementFromPointFor,
@@ -24,15 +24,15 @@ import {
 import { HOVER_CLOSE_GRACE_MS } from "../placement";
 import { createLatch, createTimeout } from "./defer";
 import { createRafCoalescer } from "./raf-coalesce";
-import type { ContextMenuTarget } from "./context-menu.svelte";
+import type { OpenBubble } from "./bubble-geometry";
 
 export function createHoverTracker(opts: {
   /** Resolved menu config (never undefined). */
-  getMenus: () => EditorMenusConfig;
+  getMenus: () => ActiveMenus;
   getContainerEl: () => HTMLElement | null | undefined;
   isFormOpen?: () => boolean;
   /** Current bubble, if any — grace-close applies to link/image menus only. */
-  getMenu: () => ContextMenuTarget | null;
+  getMenu: () => OpenBubble | null;
   /** The bubble's DOM element (a pointer over the menu counts as "on it"). */
   getMenuEl: () => HTMLDivElement | null;
   /** Open the bubble for a link/image (after the config's showDelay). */

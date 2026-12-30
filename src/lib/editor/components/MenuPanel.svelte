@@ -10,7 +10,7 @@
 		type MenuId,
 		type PanelState
 	} from '../state/panel.svelte';
-	import { contextActionFailedMessage } from '../editor-menus';
+	import { contextActionFailedMessage } from '../menu-actions';
 	import { fireAndForget, reportDegradation } from '../state/defer';
 	import PanelShell from './PanelShell.svelte';
 	import { useLabels } from '../labels-context';

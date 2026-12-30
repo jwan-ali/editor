@@ -95,7 +95,7 @@ export function createModeListeners({ deps, editor, ownerId, flush }: ModeListen
       document.addEventListener("pointerdown", rememberReadonlyOwner, { capture: true, signal });
       document.addEventListener("focusin", rememberReadonlyOwner, { capture: true, signal });
       const claimReadonlyEscape = (e: KeyboardEvent) => {
-        if (e.key !== "Escape" || !(panel.openMenu || bubble.contextMenu)) return;
+        if (e.key !== "Escape" || !(panel.openMenu || bubble.current)) return;
         const t = composedElementFromEvent(e);
         if (t && containerEl?.contains(t)) claimEscape(e);
       };

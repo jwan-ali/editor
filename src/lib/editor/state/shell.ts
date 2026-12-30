@@ -21,7 +21,7 @@
 import type { Component } from "svelte";
 import { Highlighter, Palette } from "@lucide/svelte";
 import type { Editor } from "@tiptap/core";
-import type { EditorMenusConfig } from "../editor-menus";
+import type { ActiveMenus } from "../menu-config";
 import { createEditorActions, runSettled } from "../actions";
 import { TEXT_COLORS, HIGHLIGHT_COLORS } from "../constants";
 import { createPanelState, isCtxPaletteMenu, type PaletteId } from "./panel.svelte";
@@ -31,7 +31,7 @@ import { createPanelState, isCtxPaletteMenu, type PaletteId } from "./panel.svel
 export type { PaletteId };
 import { createToolbarState } from "./toolbar.svelte";
 import { createFindState } from "./find.svelte";
-import { createContextMenuState } from "./context-menu.svelte";
+import { createBubbleState } from "./bubble.svelte";
 import { createCaretTick } from "./caret-tick.svelte";
 import { createTooltipState } from "./tooltip.svelte";
 import { createTableGridState } from "./table-grid.svelte";
@@ -62,7 +62,7 @@ type EditorShellOpts = {
   /** Read lazily: the instance only exists after the tiptap chunk loads. */
   getEditor: () => Editor | null;
   getReadonly: () => boolean;
-  getMenus: () => EditorMenusConfig;
+  getMenus: () => ActiveMenus;
   /** App chrome height for the readonly find-bar clamp. */
   getHeaderHeight: () => number;
   getContainerEl: () => HTMLElement | null | undefined;
@@ -103,7 +103,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
   // tick.
   const caretTick = createCaretTick();
 
-  const bubble = createContextMenuState({
+  const bubble = createBubbleState({
     getEditor,
     getContainerEl: opts.getContainerEl,
     getReadonly,

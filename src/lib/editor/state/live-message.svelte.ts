@@ -3,7 +3,7 @@
 //
 // A live region announces a text CHANGE, so re-announcing the same sentence
 // means emptying it for one task first. That choreography was written out twice
-// — `state/panel.svelte.ts` and `state/context-menu.svelte.ts` — each with its
+// — `state/panel.svelte.ts` and `state/bubble.svelte.ts` — each with its
 // own `createTimeout`, its own latch read and its own teardown line. The upload
 // status row has a third repaint, but it is a payload envelope with its own
 // focus policy rather than a message, so it stays where it is.

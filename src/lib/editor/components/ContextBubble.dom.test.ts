@@ -2,20 +2,16 @@
  */
 import { Highlighter, Palette } from "@lucide/svelte";
 import { createCaretTick } from "../state/caret-tick.svelte";
-import { editorMenus } from "../editor-menus";
+import { editorMenus } from "../menu-config";
 import { resolve } from "node:path";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { mount, unmount, tick } from "svelte";
 import type { Editor } from "@tiptap/core";
 import ContextBubble from "./ContextBubble.svelte";
-import { createContextMenuState } from "../state/context-menu.svelte";
+import { createBubbleState } from "../state/bubble.svelte";
 import { createPanelState } from "../state/panel.svelte";
-import {
-  contextMenuRegistry,
-  withHostActions,
-  type ContextMenuAction,
-  type EditorMenusConfig,
-} from "../editor-menus";
+import { contextMenuRegistry, type ContextMenuAction } from "../menu-actions";
+import type { EditorMenusConfig } from "../menu-config";
 import { a11yNestingIsExercised, a11yNestingOffenders } from "../testing/a11y-nesting";
 import { blankSourceComments } from "../testing/fence-blank";
 import { HIGHLIGHT_COLORS, TEXT_COLORS, type PaletteId } from "../constants";
@@ -100,7 +96,7 @@ function makeChain() {
 
 /** A config holding one host action, as the component builds it from `actions`. */
 const hostMenus = (ids: string[], action: ContextMenuAction) =>
-  withHostActions({ text: { edit: ids } } as unknown as EditorMenusConfig, [action]);
+  ({ text: { edit: ids }, hostActions: [action] }) as unknown as EditorMenusConfig;
 
 async function mountBubble(opts: {
   inTable: boolean;
@@ -126,7 +122,7 @@ async function mountBubble(opts: {
   const chain = makeChain();
   const editor = makeEditor(opts.inTable, opts.inCodeBlock ?? false, chain);
   const panel = createPanelState({ getReadonly: () => opts.readonly });
-  const bubble = createContextMenuState({
+  const bubble = createBubbleState({
     getEditor: () => editor,
     getContainerEl: () => document.body,
     getReadonly: () => opts.readonly,
@@ -139,7 +135,7 @@ async function mountBubble(opts: {
   anchor.getBoundingClientRect = () =>
     ({ left: 100, top: 200, right: 150, bottom: 220, width: 50, height: 20 }) as DOMRect;
   document.body.append(anchor);
-  bubble.openContextMenu("text", anchor);
+  bubble.open("text", anchor);
 
   const instance = mount(ContextBubble, {
     target: document.body,
@@ -178,7 +174,7 @@ describe("the focus latch across a keyed surface swap", () => {
     // The CONTROL: without it, the case below would pass for a surface that
     // never reclaims at all.
     const { instance, bubble, chain } = await mountBubble({ inTable: false, readonly: false });
-    bubble.bubbleFocused = true;
+    bubble.focused = true;
     chain.focus!.mockClear();
     bubble.close();
     await settleReclaim();
@@ -192,7 +188,7 @@ describe("the focus latch across a keyed surface swap", () => {
     // latch left set makes the next close pull the caret out of whatever the
     // user clicked. See `releaseFocusLatch`.
     const { instance, bubble, chain } = await mountBubble({ inTable: false, readonly: false });
-    bubble.bubbleFocused = true;
+    bubble.focused = true;
     bubble.link.open = true;
     await tick();
     chain.focus!.mockClear();
@@ -259,7 +255,7 @@ describe("ContextBubble table section", () => {
     // The anchor moves before the promise settles.
     const moved = document.createElement("div");
     document.body.append(moved);
-    bubble.openContextMenu("text", moved);
+    bubble.open("text", moved);
     await settleTimers();
     expect(bubble.liveMessage, "nothing is announced for an abandoned target").toBe("");
     await unmount(instance);
@@ -338,7 +334,7 @@ describe("ContextBubble table section", () => {
       ).click();
       await tick();
       expect(chain.mergeCells).toHaveBeenCalled();
-      expect(bubble.contextMenu).toBe(null);
+      expect(bubble.current).toBe(null);
     } finally {
       await unmount(instance);
     }
@@ -462,7 +458,7 @@ describe("ContextBubble table section", () => {
       );
       await tick();
       expect(bubble.link.open, `${label}: the form closed`).toBe(false);
-      expect(bubble.contextMenu, `${label}: the bubble survived`).not.toBeNull();
+      expect(bubble.current, `${label}: the bubble survived`).not.toBeNull();
     } finally {
       await unmount(instance);
     }
@@ -496,7 +492,7 @@ describe("ContextBubble table section", () => {
       );
       await tick();
       expect(bubble.link.open, "the form closed").toBe(false);
-      expect(bubble.contextMenu, "the bubble survived").not.toBeNull();
+      expect(bubble.current, "the bubble survived").not.toBeNull();
     } finally {
       await unmount(instance);
     }
@@ -518,7 +514,7 @@ describe("ContextBubble table section", () => {
         edge.getBoundingClientRect = () =>
           ({ left: 900, top: 200, right: 950, bottom: 220, width: 50, height: 20 }) as DOMRect;
         document.body.append(edge);
-        bubble.openContextMenu("text", edge);
+        bubble.open("text", edge);
         await tick();
         const el = document.body.querySelector(".ed-bubble") as HTMLDivElement;
         // Anchor x 925, half-width 300 → left edge 625, clamped to
@@ -576,7 +572,7 @@ describe("ContextBubble link card: per-action disabled state", () => {
     const chain = makeChain();
     const editor = makeEditor(false, false, chain);
     const panel = createPanelState({ getReadonly: () => false });
-    const bubble = createContextMenuState({
+    const bubble = createBubbleState({
       getEditor: () => editor,
       getContainerEl: () => document.body,
       getReadonly: () => false,
@@ -590,7 +586,7 @@ describe("ContextBubble link card: per-action disabled state", () => {
     anchor.getBoundingClientRect = () =>
       ({ left: 100, top: 200, right: 150, bottom: 220, width: 50, height: 20 }) as DOMRect;
     document.body.append(anchor);
-    bubble.openContextMenu("link", anchor);
+    bubble.open("link", anchor);
 
     const instance = mount(ContextBubble, {
       target: document.body,
@@ -625,7 +621,7 @@ describe("ContextBubble link card: per-action disabled state", () => {
     const chain = makeChain();
     const editor = makeEditor(false, false, chain);
     const panel = createPanelState({ getReadonly: () => false });
-    const bubble = createContextMenuState({
+    const bubble = createBubbleState({
       getEditor: () => editor,
       getContainerEl: () => document.body,
       getReadonly: () => false,
@@ -639,7 +635,7 @@ describe("ContextBubble link card: per-action disabled state", () => {
     img.getBoundingClientRect = () =>
       ({ left: 100, top: 200, right: 150, bottom: 220, width: 50, height: 20 }) as DOMRect;
     document.body.append(img);
-    bubble.openContextMenu("image", img);
+    bubble.open("image", img);
 
     const instance = mount(ContextBubble, {
       target: document.body,
@@ -752,7 +748,7 @@ describe("ContextBubble link card: per-action disabled state", () => {
     const chain = makeChain();
     const editor = makeEditor(false, false, chain);
     const panel = createPanelState({ getReadonly: () => false });
-    const bubble = createContextMenuState({
+    const bubble = createBubbleState({
       getEditor: () => editor,
       getContainerEl: () => document.body,
       getReadonly: () => false,
@@ -765,7 +761,7 @@ describe("ContextBubble link card: per-action disabled state", () => {
     anchor.getBoundingClientRect = () =>
       ({ left: 100, top: 200, right: 150, bottom: 220, width: 50, height: 20 }) as DOMRect;
     document.body.append(anchor);
-    bubble.openContextMenu("text", anchor);
+    bubble.open("text", anchor);
     const instance = mount(ContextBubble, {
       target: document.body,
       props: {
@@ -1127,7 +1123,7 @@ describe("the bubble palette row goes through the disabled predicate too", () =>
  * nothing about the ORDER: the three inputs are exclusive for a single
  * `contextMenu`, so a ladder with its branches in any order produces the same
  * surface for every reachable state. The order is still load-bearing — the
- * three deriveds read `bubble.contextMenu` INDEPENDENTLY, and it is a
+ * three deriveds read `bubble.current` INDEPENDENTLY, and it is a
  * `$state.raw` the caret rewrites, so two of them can be evaluated against
  * different targets — and it is what the component's own docstring claims
  * ("the precedence between the surfaces is here, once, in the order the

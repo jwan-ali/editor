@@ -5,19 +5,18 @@
 // injected-getter idiom as the state modules, so tests can drive it without a
 // mounted editor.
 
-import type { ContextMenuState } from "./state/context-menu.svelte";
+import type { BubbleState } from "./state/bubble.svelte";
 import type { PanelState } from "./state/panel.svelte";
 import type { TooltipState } from "./state/tooltip.svelte";
-import { listenOnVisualViewport } from "./menu-dom";
+import { composedElementFromEvent, listenOnVisualViewport } from "./menu-dom";
 import { createRafCoalescer } from "./state/raf-coalesce";
 
 /** Everything the listener bundle needs from Editor.svelte's wiring. Not
  * exported: `attachDocListeners` infers it, and nothing names the shape. */
 type DocListenerDeps = {
   panel: PanelState;
-  /** The selection/link/image bubble store (named `bubble` to avoid colliding
-   * with the dispatch-target `ctx` vocabulary in actions.ts). */
-  bubble: ContextMenuState;
+  /** The selection, link and image bubble. */
+  bubble: BubbleState;
   tooltip: TooltipState;
 };
 
@@ -42,11 +41,18 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
   const onPointerDown = (e: PointerEvent) => {
     if (tooltip.holds(e)) return;
     tooltip.onDocPointerDown(e);
-    bubble.onDocPointerDown(e, panel.openPanelEl, panel.openTriggerEl, panel.closeMenu);
+    const { openPanelEl, openTriggerEl } = panel;
+    if (openPanelEl) {
+      // A press in the open panel, or on the button that toggles it, is the panel's own.
+      const target = composedElementFromEvent(e);
+      if (openPanelEl.contains(target) || openTriggerEl?.contains(target)) return;
+      panel.closeMenu();
+    }
+    bubble.onDocPointerDown(e);
   };
   const onPointerUp = () => bubble.onDocPointerUp();
   const onScrollOrResize = () => {
-    bubble.repositionContextMenu();
+    bubble.reposition();
     panel.repositionPanels();
     tooltip.hideTip();
   };

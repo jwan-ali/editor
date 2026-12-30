@@ -5,9 +5,9 @@ import { existsSync, readdirSync } from "node:fs";
 import { blankSourceComments } from "../testing/fence-blank";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { createContextMenuState } from "./context-menu.svelte";
+import { createBubbleState } from "./bubble.svelte";
 import type { MenuId } from "./panel.svelte";
-import { editorMenus } from "../editor-menus";
+import { editorMenus } from "../menu-config";
 import { readSource } from "../testing/read-source";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -35,7 +35,7 @@ function dispatchPointerMove(node: Node, handle: (e: PointerEvent) => void) {
 }
 
 function makeState(overrides: Record<string, unknown> = {}) {
-  return createContextMenuState({
+  return createBubbleState({
     getEditor: () => null,
     getContainerEl: () => document.createElement("div"),
     getReadonly: () => false,
@@ -53,10 +53,10 @@ describe("context-menu state", () => {
     const el = document.createElement("a");
     el.setAttribute("href", "https://example.com");
     // jsdom returns a 0 rect, so the placement depends on MENU_ABOVE_FLIP_PX
-    s.openContextMenu("link", el);
-    expect(s.contextMenu?.type).toBe("link");
-    expect(s.contextMenu?.href).toBe("https://example.com");
-    expect(s.contextMenu?.el).toBe(el);
+    s.open("link", el);
+    expect(s.current?.type).toBe("link");
+    expect(s.current?.href).toBe("https://example.com");
+    expect(s.current?.el).toBe(el);
   });
 
   it("openTableMenu declines a host config with no `edit` list instead of throwing", () => {
@@ -72,7 +72,7 @@ describe("context-menu state", () => {
     });
     expect(() => s.openTableMenu()).not.toThrow();
     expect(s.openTableMenu()).toBe(false);
-    expect(s.contextMenu).toBeNull();
+    expect(s.current).toBeNull();
   });
 
   it("openTableMenu declines a non-array `edit` list too", () => {
@@ -104,7 +104,7 @@ describe("context-menu state", () => {
     });
     expect(() => s.openTableMenu()).not.toThrow();
     expect(s.openTableMenu()).toBe(false);
-    expect(s.contextMenu).toBeNull();
+    expect(s.current).toBeNull();
   });
 
   // An armed hover open must not take over a bubble that opened AFTER it.
@@ -133,12 +133,10 @@ describe("context-menu state", () => {
       // A text bubble opens for a DIFFERENT element before the timer fires.
       const other = document.createElement("div");
       container.appendChild(other);
-      s.openContextMenu("text", other);
-      expect(s.contextMenu?.type).toBe("text");
+      s.open("text", other);
+      expect(s.current?.type).toBe("text");
       vi.advanceTimersByTime(editorMenus.showDelay + 100);
-      expect(s.contextMenu?.type, "the armed hover must not take the newer bubble over").toBe(
-        "text",
-      );
+      expect(s.current?.type, "the armed hover must not take the newer bubble over").toBe("text");
       s.destroy();
     } finally {
       vi.useRealTimers();
@@ -150,8 +148,8 @@ describe("context-menu state", () => {
     const s = makeState();
     const el = document.createElement("img");
     el.setAttribute("src", "/uploads/x.png");
-    s.openContextMenu("image", el);
-    expect(s.contextMenu?.src).toBe("/uploads/x.png");
+    s.open("image", el);
+    expect(s.current?.src).toBe("/uploads/x.png");
   });
 
   it("destroy is safe with no timers armed", () => {
@@ -167,7 +165,7 @@ describe("context-menu state", () => {
     const s = makeState();
     const el = document.createElement("a");
     el.setAttribute("href", "https://example.com");
-    s.openContextMenu("link", el);
+    s.open("link", el);
     s.link.open = true;
     s.imageAlt.open = true;
     // Bind the nodes the template's `bind:this` would normally own. Without
@@ -181,7 +179,7 @@ describe("context-menu state", () => {
     // rather than from the `bind:` sites, and the test bound the same three.
     // One list, written down in both places, is what a new field would have
     // to be added to twice.
-    s.contextMenuEl = document.createElement("div");
+    s.el = document.createElement("div");
     s.link.input = document.createElement("input");
     s.link.textInput = document.createElement("input");
     s.imageAlt.input = document.createElement("input");
@@ -200,8 +198,8 @@ describe("context-menu state", () => {
     s.link.text = "Draft label";
     s.imageAlt.alt = "Draft alt text";
     s.destroy();
-    expect(s.contextMenu).toBeNull();
-    expect(s.contextMenuEl).toBeNull();
+    expect(s.current).toBeNull();
+    expect(s.el).toBeNull();
     expect(s.link.input).toBeNull();
     expect(s.link.textInput).toBeNull();
     expect(s.imageAlt.input).toBeNull();
@@ -212,8 +210,8 @@ describe("context-menu state", () => {
     expect(s.link.text, "nor does a typed label").toBe("");
     expect(s.imageAlt.alt, "nor does a typed alt text").toBe("");
     // A late geometry refresh must be inert, not a live write.
-    expect(() => s.repositionContextMenu()).not.toThrow();
-    expect(s.contextMenu).toBeNull();
+    expect(() => s.reposition()).not.toThrow();
+    expect(s.current).toBeNull();
   });
 
   it("a CLOSE keeps the drafts (the non-vacuity half of destroy releasing them)", () => {
@@ -240,7 +238,7 @@ describe("context-menu state", () => {
     // teardown latch, so one call after teardown undid all of it:
     //
     //   s.destroy();
-    //   s.openContextMenu('link', el);   // -> contextMenu = <target>
+    //   s.open('link', el);   // -> contextMenu = <target>
     //
     // resurrecting the store with a live `$state.raw` write and a retained
     // anchor. `announce` and `focusContextMenu` already carried a latch;
@@ -254,11 +252,11 @@ describe("context-menu state", () => {
     el.setAttribute("href", "https://example.com");
     s.destroy();
 
-    s.openContextMenu("link", el);
-    expect(s.contextMenu).toBeNull();
+    s.open("link", el);
+    expect(s.current).toBeNull();
 
     s.openTableMenu();
-    expect(s.contextMenu).toBeNull();
+    expect(s.current).toBeNull();
 
     expect(s.openTableMenu()).toBe(false);
 
@@ -273,14 +271,14 @@ describe("context-menu state", () => {
     // `shell.destroy()`).
     const anchor = document.createElement("a");
     anchor.setAttribute("href", "https://example.com");
-    s.openContextMenu("link", anchor);
+    s.open("link", anchor);
     expect(() => {
-      s.refreshContextMenu();
-      s.repositionContextMenu();
-      s.onDocPointerDown(new PointerEvent("pointerdown", { bubbles: true }), null, null, () => {});
+      s.refresh();
+      s.reposition();
+      s.onDocPointerDown(new PointerEvent("pointerdown", { bubbles: true }));
       s.onDocPointerUp();
     }).not.toThrow();
-    expect(s.contextMenu, "the funnel never re-opened it").toBeNull();
+    expect(s.current, "the funnel never re-opened it").toBeNull();
 
     // The form flags are written directly, not through the funnel.
     s.link.openLinkForm("https://example.com");
@@ -299,8 +297,8 @@ describe("context-menu state", () => {
     const chain = vi.fn(() => ({ focus: () => ({ run: focus }) }));
     const editor = { isDestroyed: false, chain } as never;
     const s = makeState({ getEditor: () => editor });
-    s.openContextMenu("link", document.createElement("a"));
-    s.bubbleFocused = true;
+    s.open("link", document.createElement("a"));
+    s.focused = true;
     s.close();
     // `deferDocumentRefocus` defers one microtask.
     await Promise.resolve();
@@ -313,9 +311,9 @@ describe("context-menu state", () => {
     const chain = vi.fn(() => ({ focus: () => ({ run: focus }) }));
     const editor = { isDestroyed: false, chain } as never;
     const s = makeState({ getEditor: () => editor });
-    s.openContextMenu("link", document.createElement("a"));
+    s.open("link", document.createElement("a"));
     // Mouse-driven: the user never tabbed into the bubble.
-    s.bubbleFocused = false;
+    s.focused = false;
     s.close();
     await Promise.resolve();
     await Promise.resolve();
@@ -327,11 +325,11 @@ describe("context-menu state", () => {
     const chain = vi.fn(() => ({ focus: () => ({ run: focus }) }));
     const editor = { isDestroyed: false, chain } as never;
     const s = makeState({ getEditor: () => editor });
-    s.openContextMenu("link", document.createElement("a"));
-    s.bubbleFocused = true;
+    s.open("link", document.createElement("a"));
+    s.focused = true;
     s.close();
     // Re-open on another link before the deferred refocus runs.
-    s.openContextMenu("link", document.createElement("a"));
+    s.open("link", document.createElement("a"));
     await Promise.resolve();
     await Promise.resolve();
     expect(focus).not.toHaveBeenCalled();
@@ -339,17 +337,15 @@ describe("context-menu state", () => {
 
   it("repositionContextMenu is no-op when no menu", () => {
     const s = makeState();
-    expect(() => s.repositionContextMenu()).not.toThrow();
+    expect(() => s.reposition()).not.toThrow();
   });
 
   it("onDocPointerDown suppresses selection when clicking outside", () => {
     const s = makeState();
-    const panel = document.createElement("div");
-    const trigger = document.createElement("button");
     const outside = document.createElement("div");
     document.body.appendChild(outside);
     s.clearSelectionBlock("outside");
-    s.onDocPointerDown({ target: outside } as unknown as PointerEvent, panel, trigger, () => {});
+    s.onDocPointerDown({ target: outside } as unknown as PointerEvent);
     expect(s.selectionBlocked).toBe("outside");
     outside.remove();
   });
@@ -366,11 +362,11 @@ describe("context-menu state", () => {
       },
     } as never;
     const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
-    s.onDocPointerDown({ target } as unknown as PointerEvent, null, null, () => {});
-    s.refreshContextMenu();
-    expect(s.contextMenu).toBeNull();
+    s.onDocPointerDown({ target } as unknown as PointerEvent);
+    s.refresh();
+    expect(s.current).toBeNull();
     s.onDocPointerUp();
-    expect(s.contextMenu?.type).toBe("text");
+    expect(s.current?.type).toBe("text");
   });
 
   it("setters round-trip", () => {
@@ -409,8 +405,8 @@ describe("context-menu state", () => {
         },
       };
       const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
-      s.refreshContextMenu();
-      return s.contextMenu?.y;
+      s.refresh();
+      return s.current?.y;
     }
     type DOMRectLike = { top: number; bottom: number; left: number; right: number };
 
@@ -500,22 +496,22 @@ describe("context-menu state", () => {
       link.getBoundingClientRect = () =>
         ({ top: 20, left: 10, right: 90, bottom: 36, width: 80, height: 16 }) as DOMRect;
       document.body.append(link);
-      s.openContextMenu("link", link);
-      const open = s.contextMenu;
+      s.open("link", link);
+      const open = s.current;
       expect(open?.type).toBe("link");
 
       // The selection menu cannot be placed, so it does not open — and the
       // link bubble behind it is untouched rather than orphaned.
-      s.refreshContextMenu();
-      expect(s.contextMenu).toBe(open);
+      s.refresh();
+      expect(s.current).toBe(open);
 
       // The observable consequence: repositioning still knows its anchor, so
       // a scroll moves the bubble and a detached anchor still closes it.
-      s.repositionContextMenu();
-      expect(s.contextMenu).toBe(open);
+      s.reposition();
+      expect(s.current).toBe(open);
       link.remove();
-      s.repositionContextMenu();
-      expect(s.contextMenu).toBeNull();
+      s.reposition();
+      expect(s.current).toBeNull();
     });
 
     it("repositioning an ELEMENT bubble reads the anchor rect ONCE per frame", () => {
@@ -558,11 +554,11 @@ describe("context-menu state", () => {
       container.append(anchor);
 
       const s = makeState({ getContainerEl: () => container });
-      s.openContextMenu("link", anchor);
+      s.open("link", anchor);
       anchorReads = 0;
       containerReads = 0;
 
-      s.repositionContextMenu();
+      s.reposition();
       // ONE anchor read for two decisions (visible? where?), and ONE
       // container read for the clipping test.
       expect(anchorReads, "the anchor rect is taken once and shared").toBe(1);
@@ -574,15 +570,15 @@ describe("context-menu state", () => {
         return { top: 90, left: 10, right: 90, bottom: 106, width: 80, height: 16 } as DOMRect;
       }) as never;
       anchorReads = 0;
-      const beforeMove = s.contextMenu?.y;
-      s.repositionContextMenu();
+      const beforeMove = s.current?.y;
+      s.reposition();
       expect(anchorReads, "a real move does not re-read either").toBe(1);
       // The placement came from the ONE read: the anchor moved 50px down,
       // so the bubble did too. Asserting the relation rather than a literal
       // because which edge `y` names depends on the flip, and the flip is
       // `placement.dom.test.ts`'s subject, not this fence's.
-      expect(s.contextMenu?.y).not.toBe(beforeMove);
-      expect(s.contextMenu?.y).toBeGreaterThan((beforeMove ?? 0) + 40);
+      expect(s.current?.y).not.toBe(beforeMove);
+      expect(s.current?.y).toBeGreaterThan((beforeMove ?? 0) + 40);
       container.remove();
     });
 
@@ -612,10 +608,10 @@ describe("context-menu state", () => {
         isActive: () => false,
       } as never;
       const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
-      s.refreshContextMenu();
+      s.refresh();
       reads.clear();
 
-      s.repositionContextMenu();
+      s.reposition();
       expect(reads.size).toBe(2);
       expect(reads.get(7)).toBe(1);
       expect(reads.get(19)).toBe(1);
@@ -655,8 +651,8 @@ describe("context-menu state", () => {
       // on-demand surface for it.
       const { editor, coords } = tableEditor(true);
       const s = makeState({ getEditor: () => editor, getContainerEl: container });
-      s.refreshContextMenu();
-      expect(s.contextMenu).toBeNull();
+      s.refresh();
+      expect(s.current).toBeNull();
       // Refused BEFORE the two layout reads, not after.
       expect(coords).not.toHaveBeenCalled();
     });
@@ -664,9 +660,9 @@ describe("context-menu state", () => {
     it("still opens it over a text range inside a cell (the control)", () => {
       const { editor } = tableEditor(false);
       const s = makeState({ getEditor: () => editor, getContainerEl: container });
-      s.refreshContextMenu();
-      expect(s.contextMenu?.type).toBe("text");
-      expect(s.contextMenu?.tableMenu).toBeUndefined();
+      s.refresh();
+      expect(s.current?.type).toBe("text");
+      expect(s.current?.tableMenu).toBeUndefined();
     });
 
     it("closes an open text bubble when the selection becomes a CellSelection", () => {
@@ -674,11 +670,11 @@ describe("context-menu state", () => {
       const cells = tableEditor(true);
       let current = text.editor;
       const s = makeState({ getEditor: () => current, getContainerEl: container });
-      s.refreshContextMenu();
-      expect(s.contextMenu?.type).toBe("text");
+      s.refresh();
+      expect(s.current?.type).toBe("text");
       current = cells.editor;
-      s.refreshContextMenu();
-      expect(s.contextMenu).toBeNull();
+      s.refresh();
+      expect(s.current).toBeNull();
     });
 
     it("a link bubble repositions without reading the selection at all", () => {
@@ -706,12 +702,12 @@ describe("context-menu state", () => {
       link.getBoundingClientRect = () =>
         ({ top: 20, left: 10, right: 90, bottom: 36, width: 80, height: 16 }) as DOMRect;
       document.body.append(link);
-      s.openContextMenu("link", link);
+      s.open("link", link);
       reads = 0;
 
-      s.repositionContextMenu();
+      s.reposition();
       expect(reads).toBe(0);
-      expect(s.contextMenu?.type).toBe("link");
+      expect(s.current?.type).toBe("link");
       link.remove();
     });
 
@@ -719,15 +715,15 @@ describe("context-menu state", () => {
       const container = document.createElement("div");
       const editor = selectionEditor(0, 4);
       const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
-      s.refreshContextMenu();
-      const first = s.contextMenu;
+      s.refresh();
+      const first = s.current;
       expect(first?.type).toBe("text");
 
       // A second refresh with the identical selection and identical
       // geometry — the double-fire of one keystroke, or a no-op
       // transaction. Same object out, so nothing downstream re-renders.
-      s.refreshContextMenu();
-      expect(s.contextMenu).toBe(first);
+      s.refresh();
+      expect(s.current).toBe(first);
     });
 
     it("skips both layout reads when the selection range is unchanged", () => {
@@ -750,13 +746,13 @@ describe("context-menu state", () => {
         isActive: () => false,
       } as never;
       const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
-      s.refreshContextMenu();
-      const first = s.contextMenu;
+      s.refresh();
+      const first = s.current;
       expect(reads, "the first placement reads both edges").toBe(2);
 
-      s.refreshContextMenu();
+      s.refresh();
       expect(reads, "no second pair of coordsAtPos").toBe(2);
-      expect(s.contextMenu).toBe(first);
+      expect(s.current).toBe(first);
     });
 
     it("replaces the target when the selection range moves", () => {
@@ -775,8 +771,8 @@ describe("context-menu state", () => {
         isActive: () => false,
       } as never;
       const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
-      s.refreshContextMenu();
-      const first = s.contextMenu;
+      s.refresh();
+      const first = s.current;
 
       // Typing inside the selection: same anchor element, same rects (the
       // stub returns fixed coords), DIFFERENT range. The bubble's mark
@@ -784,10 +780,10 @@ describe("context-menu state", () => {
       // this is the case an epsilon guard would have wrongly swallowed.
       from = 1;
       to = 5;
-      s.refreshContextMenu();
-      expect(s.contextMenu).not.toBe(first);
-      expect(s.contextMenu?.selFrom).toBe(1);
-      expect(s.contextMenu?.selTo).toBe(5);
+      s.refresh();
+      expect(s.current).not.toBe(first);
+      expect(s.current?.selFrom).toBe(1);
+      expect(s.current?.selTo).toBe(5);
     });
   });
 
@@ -798,8 +794,8 @@ describe("context-menu state", () => {
     });
     const el = document.createElement("a");
     el.setAttribute("href", "https://example.com");
-    s.openContextMenu("link", el);
-    s.runMenuAction({
+    s.open("link", el);
+    s.runAction({
       id: "removeLink",
       label: "Remove",
       run: (ctx) => {
@@ -807,7 +803,7 @@ describe("context-menu state", () => {
       },
     });
     expect(seenType).toBe("link");
-    expect(s.contextMenu).toBe(null);
+    expect(s.current).toBe(null);
   });
 
   it("does not run a custom mutating action in readonly mode", () => {
@@ -817,8 +813,8 @@ describe("context-menu state", () => {
     });
     const el = document.createElement("a");
     el.setAttribute("href", "https://example.com");
-    s.openContextMenu("link", el);
-    s.runMenuAction({ id: "custom-mutate", label: "Mutate", run });
+    s.open("link", el);
+    s.runAction({ id: "custom-mutate", label: "Mutate", run });
     expect(run).not.toHaveBeenCalled();
   });
   it("runMenuAction keeps the menu open for copy (inline Copied feedback)", () => {
@@ -827,9 +823,9 @@ describe("context-menu state", () => {
     });
     const el = document.createElement("a");
     el.setAttribute("href", "https://example.com");
-    s.openContextMenu("link", el);
-    s.runMenuAction({ id: "copy", label: "Copy URL", copies: true, run: () => {} });
-    expect(s.contextMenu?.type).toBe("link");
+    s.open("link", el);
+    s.runAction({ id: "copy", label: "Copy URL", copies: true, run: () => {} });
+    expect(s.current?.type).toBe("link");
   });
 
   it("an action with no implementation declines instead of reporting success", () => {
@@ -842,14 +838,14 @@ describe("context-menu state", () => {
     const s = makeState({ getEditor: () => ({ chain: () => ({}) }) as never });
     const el = document.createElement("a");
     el.setAttribute("href", "https://example.com");
-    s.openContextMenu("link", el);
-    expect(s.contextMenu).not.toBe(null);
+    s.open("link", el);
+    expect(s.current).not.toBe(null);
 
-    const result = s.runMenuAction({ id: "no-implementation", label: "Does nothing" });
+    const result = s.runAction({ id: "no-implementation", label: "Does nothing" });
     expect(result).toBe(false);
     // Load-bearing: a "success" closes the bubble, so the assertion above
     // alone could pass on a decline that still tore the menu down.
-    expect(s.contextMenu, "a decline must not close the bubble").not.toBe(null);
+    expect(s.current, "a decline must not close the bubble").not.toBe(null);
   });
 
   it("closing the menu fires closeOrphanPalettes and resets the link form", () => {
@@ -864,8 +860,8 @@ describe("context-menu state", () => {
   it("replacing a target closes subordinate palettes", () => {
     const closeOrphanPalettes = vi.fn();
     const s = makeState({ closeOrphanPalettes });
-    s.openContextMenu("link", document.createElement("a"));
-    s.openContextMenu("image", document.createElement("img"));
+    s.open("link", document.createElement("a"));
+    s.open("image", document.createElement("img"));
     expect(closeOrphanPalettes).toHaveBeenCalledOnce();
   });
 
@@ -873,7 +869,7 @@ describe("context-menu state", () => {
     const closeOrphanPalettes = vi.fn();
     const s = makeState({ closeOrphanPalettes });
     const el = document.createElement("a");
-    s.openContextMenu("link", el);
+    s.open("link", el);
     s.close(); // real close: choreography fires
     s.close(); // already closed: no-op
     expect(closeOrphanPalettes).toHaveBeenCalledOnce();
@@ -902,10 +898,8 @@ describe("context-menu state", () => {
     } as never;
     const s = makeState({ getEditor: () => editor });
     const image = document.createElement("img");
-    s.openContextMenu("image", image);
-    expect(s.runMenuAction({ id: "editImage", label: "Edit alt text", hook: "editImage" })).toBe(
-      true,
-    );
+    s.open("image", image);
+    expect(s.runAction({ id: "editImage", label: "Edit alt text", hook: "editImage" })).toBe(true);
     expect(s.imageAlt.open).toBe(true);
     expect(s.imageAlt.alt).toBe("Network diagram");
   });
@@ -932,8 +926,8 @@ describe("context-menu state", () => {
       isActive: () => false,
     } as never;
     const s = makeState({ getEditor: () => editor });
-    s.openContextMenu(type, document.createElement(type === "link" ? "a" : "img"));
-    expect(s.runMenuAction({ id: hook, label: "Edit", hook })).toBe(true);
+    s.open(type, document.createElement(type === "link" ? "a" : "img"));
+    expect(s.runAction({ id: hook, label: "Edit", hook })).toBe(true);
     expect(chain.run).toHaveBeenCalled();
     expect(chain.focus).not.toHaveBeenCalled();
   });
@@ -958,13 +952,13 @@ describe("context-menu state", () => {
     } as never;
     const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
     try {
-      s.openContextMenu("image", image);
-      s.refreshContextMenu();
-      expect(s.contextMenu?.type).toBe("image");
+      s.open("image", image);
+      s.refresh();
+      expect(s.current?.type).toBe("image");
       // Another selection is the text bubble's again.
       Object.assign(selection, { from: 0, to: 2, node: undefined });
-      s.refreshContextMenu();
-      expect(s.contextMenu?.type).toBe("text");
+      s.refresh();
+      expect(s.current?.type).toBe("text");
     } finally {
       s.destroy();
       container.remove();
@@ -987,7 +981,7 @@ describe("context-menu state", () => {
       const s = makeState();
       s.link.open = true;
       const el = type === "link" ? document.createElement("a") : document.createElement("img");
-      s.openContextMenu(type, el);
+      s.open(type, el);
       expect(s.link.open, `${type} bubble behind a live form`).toBe(false);
     }
   });
@@ -997,8 +991,8 @@ describe("context-menu state", () => {
     // is true and nothing is live, so the reset must NOT fire. This is what keeps
     // the predicate from degrading into "the first bubble always clears".
     const s = makeState();
-    s.openContextMenu("link", document.createElement("a"));
-    expect(s.contextMenu?.type).toBe("link");
+    s.open("link", document.createElement("a"));
+    expect(s.current?.type).toBe("link");
     // Still open, and no form was fabricated by the reset path.
     expect(s.link.open).toBe(false);
   });
@@ -1014,11 +1008,11 @@ describe("context-menu state", () => {
     const s = makeState();
     s.link.open = true;
     const img = document.createElement("img");
-    s.openContextMenu("image", img);
+    s.open("image", img);
     expect(s.link.open).toBe(false);
     expect(s.imageAlt.open).toBe(false);
     // The image bubble itself is live.
-    expect(s.contextMenu?.type).toBe("image");
+    expect(s.current?.type).toBe("image");
   });
 
   it("a link bubble with no prior bubble CLEARS the link form flags it would double-bind", () => {
@@ -1038,10 +1032,10 @@ describe("context-menu state", () => {
     // is also true.
     const s = makeState();
     s.link.open = true;
-    s.openContextMenu("link", document.createElement("a"));
+    s.open("link", document.createElement("a"));
     expect(s.link.open, "no second form binds to the same fields").toBe(false);
     // The bubble itself is live, so the reset did not take the menu with it.
-    expect(s.contextMenu?.type).toBe("link");
+    expect(s.current?.type).toBe("link");
   });
 
   it("openLinkForm refuses in readonly mode", async () => {
@@ -1095,9 +1089,9 @@ describe("context-menu state", () => {
     el.textContent = label;
     document.body.appendChild(el);
     try {
-      s.openContextMenu("link", el);
+      s.open("link", el);
       expect(
-        s.runMenuAction({ id: "editLink", label: "Edit link", hook: "editLink" }),
+        s.runAction({ id: "editLink", label: "Edit link", hook: "editLink" }),
         "the hook opened the form",
       ).toBe(true);
       // The reseed runs after `openLinkForm`'s `tick()`.
@@ -1125,8 +1119,8 @@ describe("context-menu state", () => {
     const s = makeState({ getEditor: () => editor });
     try {
       const text = editor.getText();
-      s.openContextMenu("link", host.querySelector("a")!);
-      s.runMenuAction({ id: "editLink", label: "Edit link", hook: "editLink" });
+      s.open("link", host.querySelector("a")!);
+      s.runAction({ id: "editLink", label: "Edit link", hook: "editLink" });
       await new Promise((resolve) => setTimeout(resolve, 0));
       const caret = editor.state.selection.from;
       expect(applyLink(editor, "https://new.example", s.link.text)).toBe("applied");
@@ -1312,8 +1306,8 @@ describe("context-menu state", () => {
     // A live text bubble, as a selection or a tap would leave behind.
     const para = document.createElement("p");
     document.body.appendChild(para);
-    s.openContextMenu("text", para);
-    expect(s.contextMenu).not.toBeNull();
+    s.open("text", para);
+    expect(s.current).not.toBeNull();
     expect(s.link.open).toBe(false);
 
     hooks.onOpen!("link" as MenuId);
@@ -1322,7 +1316,7 @@ describe("context-menu state", () => {
     // The bubble is GONE, so exactly one of the two gates is true. Asserting
     // the invariant rather than "the panel opened" is the point: the panel
     // opening is not what was broken.
-    expect(s.contextMenu).toBeNull();
+    expect(s.current).toBeNull();
     expect(s.link.open).toBe(true);
     para.remove();
   });
@@ -1333,9 +1327,9 @@ describe("context-menu state", () => {
     } as never;
     const s = makeState({ getEditor: () => editor });
     const image = document.createElement("img");
-    s.openContextMenu("image", image);
+    s.open("image", image);
     s.imageAlt.open = true;
-    s.refreshContextMenu();
+    s.refresh();
     expect(s.imageAlt.open).toBe(true);
   });
 
@@ -1361,13 +1355,13 @@ describe("context-menu state", () => {
       ({ top: 100, bottom: 200, left: 10, right: 60, width: 50, height: 100 }) as DOMRect;
     container.appendChild(img);
     const s = makeState({ getContainerEl: () => container });
-    s.openContextMenu("image", img);
+    s.open("image", img);
     expect(s.imageAlt.open).toBe(false);
     s.imageAlt.open = true;
-    s.repositionContextMenu();
-    expect(s.contextMenu).not.toBeNull();
+    s.reposition();
+    expect(s.current).not.toBeNull();
     expect(s.imageAlt.open).toBe(true);
-    s.repositionContextMenu();
+    s.reposition();
     expect(s.imageAlt.open).toBe(true);
   });
 
@@ -1379,12 +1373,12 @@ describe("context-menu state", () => {
     const a = document.createElement("a");
     a.getAttribute = (name: string) => (name === "href" ? "https://old.example" : null);
     document.body.appendChild(a);
-    s.openContextMenu("link", a);
+    s.open("link", a);
     expect(s.link.href).toBe("https://old.example");
     const img = document.createElement("img");
     img.getAttribute = (name: string) => (name === "src" ? "/uploads/a.png" : null);
     document.body.appendChild(img);
-    s.openContextMenu("image", img);
+    s.open("image", img);
     expect(s.link.href).toBe("");
   });
 
@@ -1401,12 +1395,12 @@ describe("context-menu state", () => {
     const a = document.createElement("a");
     a.getAttribute = (name: string) => (name === "href" ? "https://old.example" : null);
     document.body.appendChild(a);
-    s.openContextMenu("link", a);
+    s.open("link", a);
     expect(s.link.href).toBe("https://old.example");
 
     const text = document.createElement("span");
     document.body.appendChild(text);
-    s.openContextMenu("text", text);
+    s.open("text", text);
     expect(s.link.href, "a text bubble carries no link URL").toBe("");
     document.body.replaceChildren();
   });
@@ -1427,7 +1421,7 @@ describe("context-menu state", () => {
     const a = document.createElement("a");
     a.getAttribute = (name: string) => (name === "href" ? "https://old.example" : null);
     document.body.appendChild(a);
-    s.openContextMenu("link", a);
+    s.open("link", a);
     expect(s.link.href).toBe("https://old.example");
 
     // A text target with a live selection and a caret.
@@ -1437,10 +1431,10 @@ describe("context-menu state", () => {
       state: { selection: { from: 0, to: 4, empty: false, $from: {} }, doc: {} },
     } as never;
     const live = makeState({ getEditor: () => editor });
-    live.openContextMenu("link", a);
+    live.open("link", a);
     expect(live.link.href).toBe("https://old.example");
-    live.refreshContextMenu();
-    expect(live.contextMenu?.type, "the text bubble opened").toBe("text");
+    live.refresh();
+    expect(live.current?.type, "the text bubble opened").toBe("text");
     expect(live.link.href, "and it carries no leftover link URL").toBe("");
     document.body.replaceChildren();
   });
@@ -1514,10 +1508,10 @@ describe("context-menu state", () => {
     first.href = "https://a.example";
     const second = document.createElement("a");
     second.href = "https://b.example";
-    s.openContextMenu("link", first);
+    s.open("link", first);
     await s.link.openLinkForm(first.href, "replace");
     s.link.url = "draft-a";
-    s.openContextMenu("link", second);
+    s.open("link", second);
     await s.link.openLinkForm(second.href, "accumulate");
     expect(s.link.url).toBe(second.href);
   });
@@ -1526,11 +1520,11 @@ describe("context-menu state", () => {
     const editor = { isDestroyed: false, isEditable: true, chain: () => ({}) } as never;
     const s = makeState({ getEditor: () => editor });
     const anchor = document.createElement("a");
-    s.openContextMenu("link", anchor);
-    expect(s.runMenuAction({ id: "fail", label: "Fail", run: () => false })).toBe(false);
-    expect(s.contextMenu).not.toBeNull();
+    s.open("link", anchor);
+    expect(s.runAction({ id: "fail", label: "Fail", run: () => false })).toBe(false);
+    expect(s.current).not.toBeNull();
     expect(() =>
-      s.runMenuAction({
+      s.runAction({
         id: "throws",
         label: "Throws",
         run: () => {
@@ -1538,7 +1532,7 @@ describe("context-menu state", () => {
         },
       }),
     ).not.toThrow();
-    expect(s.contextMenu).not.toBeNull();
+    expect(s.current).not.toBeNull();
   });
 });
 
@@ -1633,13 +1627,8 @@ describe("the selection block carries a REASON, not a boolean", () => {
   // setter cannot express that, because each release has to clear exactly its own
   // reason — and getting it wrong is not a wrong answer, it is a menu that
   // reappears mid-drag or one that never comes back.
-  // `openPanelEl: null` is load-bearing in this helper: passing a real element
-  // makes `openPanelEl.contains(t)` return before the container test, so every
-  // press reads as an outside one and the drag half is untestable. The other two
-  // arguments are irrelevant here — no panel is open, so the first branch is not
-  // taken.
   const press = (s: ReturnType<typeof makeState>, target: Element) =>
-    s.onDocPointerDown({ target } as unknown as PointerEvent, null, null, () => {});
+    s.onDocPointerDown({ target } as unknown as PointerEvent);
 
   it("clears the drag on pointer release", () => {
     const container = document.createElement("div");

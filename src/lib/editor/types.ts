@@ -19,7 +19,8 @@
 import type { Editor } from "@tiptap/core";
 import type { Component } from "svelte";
 import type { HTMLAttributes } from "svelte/elements";
-import type { ContextMenuAction, EditorMenusConfig } from "./editor-menus.js";
+import type { ContextMenuAction } from "./menu-actions.js";
+import type { EditorMenusConfig } from "./menu-config.js";
 import type { UploadProgress, UploadResult } from "./upload.js";
 import type { EditorMessages } from "./messages.js";
 import type { BlockTypeKey } from "./headings.js";

@@ -171,11 +171,7 @@ describe("upload state", () => {
     expect(state.imageStatus).toBe("too big");
   });
 
-  // One question, two names: `canCancelUpload` and `imageUploading` must answer
-  // together, in every phase, including the pick phase where both are false.
-  // The status row shows an indeterminate spinner beside a Cancel that
-  // disagrees with it when they do not.
-  it("agrees with imageUploading in every phase, because it IS that question", async () => {
+  it("is not uploading while the native dialog is open", async () => {
     let resolveUpload: (result: { url: string }) => void = () => {};
     const editor = {
       isDestroyed: false,
@@ -188,29 +184,23 @@ describe("upload state", () => {
           resolveUpload = resolve;
         }),
     });
-    // Idle.
-    expect(state.canCancelUpload).toBe(state.imageUploading);
-    // PICK phase: both false — a Cancel must not be offered while the native
-    // dialog is open, because `pickImage` reports a second press rather than
-    // killing the dialog. This is the phase where the two names differ.
+    expect(state.imageUploading).toBe(false);
+    // No spinner and no Cancel here: a second press reports the dialog, not kills it.
     const pending = state.pickImage();
+    expect(state.imageUploading).toBe(false);
     const input = document.body.querySelector('input[type="file"]');
     Object.defineProperty(input!, "files", { configurable: true, value: [] });
     input!.dispatchEvent(new Event("change"));
     await Promise.resolve();
     await Promise.resolve();
-    expect(state.canCancelUpload).toBe(state.imageUploading);
-    // Upload phase: both true.
     const file = new File([new Uint8Array(1)], "picked.png", { type: "image/png" });
     const done = state.uploadAndInsert([file]);
     await Promise.resolve();
     await Promise.resolve();
     expect(state.imageUploading).toBe(true);
-    expect(state.canCancelUpload).toBe(state.imageUploading);
     resolveUpload({ url: "/uploads/picked.png" });
     await done;
     await pending;
-    expect(state.canCancelUpload).toBe(state.imageUploading);
     expect(state.imageUploading).toBe(false);
   });
 
@@ -485,7 +475,7 @@ describe("upload state", () => {
     expect(document.body.querySelector('input[type="file"]'), "the dialog is open").not.toBeNull();
 
     // The view's own guard, first: this is the state the button is disabled by.
-    expect(state.canCancelUpload, "the view offers no Cancel").toBe(false);
+    expect(state.imageUploading, "the view offers no Cancel").toBe(false);
 
     state.cancelUpload();
 
@@ -751,7 +741,7 @@ describe("upload state", () => {
     // Two events have been delivered synchronously by the stub.
     expect(state.uploadPercent).toBe(50);
     expect(state.uploadProgressKnown).toBe(true);
-    expect(state.canCancelUpload).toBe(true);
+    expect(state.imageUploading).toBe(true);
     gate.resolve({ url: "/u.png" });
     await done;
     // …and the bar is gone with the attempt. The lease is the STORE's to
@@ -785,7 +775,7 @@ describe("upload state", () => {
     expect(state.uploadProgressKnown).toBe(false);
     // Still cancellable: an upload the user cannot see the size of is exactly
     // the one they most want to be able to stop.
-    expect(state.canCancelUpload).toBe(true);
+    expect(state.imageUploading).toBe(true);
     gate.resolve({ url: "/u.png" });
     await done;
   });
@@ -857,9 +847,9 @@ describe("upload state", () => {
     const { state, gate } = makeProgressState();
     const file = new File(["x"], "a.png", { type: "image/png" });
     const done = state.uploadAndInsert([file]);
-    expect(state.canCancelUpload).toBe(true);
+    expect(state.imageUploading).toBe(true);
     state.cancelUpload();
-    expect(state.canCancelUpload).toBe(false);
+    expect(state.imageUploading).toBe(false);
     expect(state.imageStatus).toBe(DEFAULT_MESSAGES.uploadCancelled);
     // It is a NOTICE, not an error: the row stays non-fault, so the view draws
     // it neutrally and announces it politely.
@@ -875,10 +865,10 @@ describe("upload state", () => {
   it("cancel during the native picker is not offered — it reports instead", () => {
     // `pickImage` deliberately does not kill the first dialog, so a Cancel
     // appearing there would promise something the module refuses to do. The
-    // state expresses that by leaving `canCancelUpload` false for the pick
+    // state expresses that by leaving `imageUploading` false for the pick
     // phase; this pins the shape of the guard without driving a file dialog.
     const { state } = makeState();
-    expect(state.canCancelUpload).toBe(false);
+    expect(state.imageUploading).toBe(false);
     state.cancelUpload();
     // A no-op, and specifically not a status write: there is nothing to
     // cancel, so saying "cancelled" would be a lie about an upload that never

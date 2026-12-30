@@ -92,9 +92,9 @@ fallback silently change this guard too.
 question.** `left + width / 2` and `(left + right) / 2` agree whenever
 `right === left + width`, so for every `DOMRect` the choice is a tidiness
 matter. It is NOT the same number for a rect carrying only the edges, and
-`placeAtSelectionGeometry` builds its geometry from tiptap's `coordsAtPos`, whose
+`readSelectionGeometry` builds its geometry from tiptap's `coordsAtPos`, whose
 `{ top, bottom, left, right }` has no `width`. Written as `left + width / 2` there
-it produced `NaN` — which `sameContextMenu`'s `x` comparison read as "the
+it produced `NaN` — which `sameBubble`'s `x` comparison read as "the
 position changed", so a no-op transaction replaced the whole context target and
 re-rendered the bubble.
 
@@ -134,7 +134,7 @@ derived from it for a difference nobody can see. Half a pixel is the natural
 threshold: it is the coarsest movement the compositor still rounds away.
 
 The epsilon is NOT the guard for the per-keystroke path, and the two are easy to
-confuse. `sameContextMenu` guards `refreshContextMenu`, where the content is the
+confuse. `sameBubble` guards `bubble.refresh`, where the content is the
 SELECTION and a stale toggle is worse than a redundant re-render. The epsilon
 guards a reposition, where only a sub-pixel MOVE is suppressed. See
 [editor-focus.md](editor-focus.md) for that argument in full.
@@ -261,7 +261,7 @@ the `background-color`/`color` fade, so no rule restates those two properties (a
 fades something else keeps it explicit alongside the token), and the whole `--ed-z-*` scale is a
 token — including `--ed-z-preview` for the table band overlay, which was the one hard-coded
 `z-index` in the module. The remaining hard-coded value is the transient file-picker input's
-top-layer `z-index` in `upload.ts`; see [editor-upload.md](editor-upload.md#the-picker-pickimagefile)
+top-layer `z-index` in `upload-picker.ts`; see [editor-upload.md](editor-upload.md#the-picker-pickimagefile)
 for why it cannot be a token.
 
 The type and spacing scale is tokenized: radius, duration, shadow, transition and z-index always

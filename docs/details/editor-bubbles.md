@@ -31,14 +31,11 @@ binds to `document` in readonly and is not. `resolveBubbleTarget` is also the wh
 the hit-test answer for `hover.ts`'s open path, which keeps that file's containment
 scope and the press paths' identical.
 
-**"May this trigger open this section?" is three named predicates** in
-`editor-menus.ts` — `sectionOpensOnPress`, `sectionOpensOnHover`,
-`sectionOpensOnHandle` — beside the config they read, rather than the inline
-`event !== 'hover' && event !== 'click'` at seven call sites. Three and not one because
-the three questions differ: `press` is the union the pointer/click/tap paths want,
-`hover` is narrower (a `click` section must NOT arm on hover), and `handle` is the
-table band. A `'selection'` section opens on none of them — that is the text bubble,
-caret-driven and never resolved from a target element.
+**"May this trigger open this section?" is one predicate per trigger**, in `menu-config.ts` beside
+the config: `sectionOpensOnPress` for the pointer, click and tap paths, and the narrower
+`sectionOpensOnHover`, since a `click` section must not arm on hover. The table handles ask
+`menusEnableTableHandles`. A `'selection'` section opens on none of them: that is the text bubble,
+which follows the caret.
 
 **The asymmetry on a MISSING section is deliberate** and stated on
 `sectionOpensOnPress`: the press path is additive, so an absent section must not turn a
@@ -53,7 +50,7 @@ The file holds no runes; the `.svelte` extension was dropped for exactly that re
 **The tracked target outlives the open timer — and that is a rule about SUCCESSFUL
 fires only, which the first version of it read far too widely.** The fire callback drops
 just `hoverTimer`, never `hoverTargetEl`, so a pointer resting on a link re-fires
-`openMenu` (a forced layout plus a fresh `setMenu` identity — a full bubble re-render)
+`openMenu` (a forced layout plus a fresh `setCurrent` identity — a full bubble re-render)
 on every `showDelay` if the handle is cleared there. But every ABORTED fire has to
 release it: the timer is gone once it fires, so each of the abort arms left
 `hoverTargetEl` naming an element nothing would ever act on again, the next
@@ -134,57 +131,36 @@ stubbed, as every neighbouring case does, the defect is invisible.
 
 ## The funnel: one slot, and the predicates read before the write
 
-`contextMenu` is ONE slot, and every write to it goes through `setMenu`. The funnel
-is what keeps the bubble's subordinate surfaces subordinate: the link and
-image-alt forms, the selection bubble's palettes, the retained anchor node and the
-mirror fields all die with the bubble, wherever it dies — selection change, outside
-press, blur, Escape, scroll-away.
+`current` is ONE slot, and every write to it goes through `setCurrent`. The funnel is what keeps the
+bubble's subordinate surfaces subordinate: the link and image-alt forms, the palettes, the mirrored
+link and the focus it held all end with the bubble, wherever it ends.
 
-**The predicates are read BEFORE the write, because after it they are
-unreachable.** `setMenu` assigns `contextMenu` partway through, so a predicate that
-reads `contextMenu === null` afterwards is false for every non-null menu. Statement
-ORDER is the only thing enforcing the rule, and the predicates invert cleanly, so a
-violation is a silently wrong boolean rather than a type error. `captureFunnelState`
-makes the rule unrepresentable instead of remembered: one function returns the
-values the funnel needs both before and after the write, and the name says what the
-block of values IS.
+**What it asks about the previous bubble is read BEFORE the write.** After it, "there was no bubble"
+is false for every bubble, and nothing but the order of the statements would show it.
 
-**A null write on a FULLY CLOSED state is a no-op, but a null write with a live FORM
-still runs.** Outside presses and Escape funnel through `setMenu` unconditionally, so
-the closed case has to be harmless. The toolbar's link form is the case that makes the
-rule more than a formality: it lives in the PANEL slot, so `contextMenu` is already
-`null` while the form is open — and the write is what clears the stale flag that would
-otherwise gate `refreshContextMenu` forever. A write skipped because the state "looked
-closed" would leave the selection menu gated for good.
+- `replaced`: the next bubble has a DIFFERENT target (`sameTarget`, inverted). The forms and the
+  palettes are reset, the hover timers cleared and the focus latch dropped.
+- `takesOverForm`: there was no bubble, and a form is open in the toolbar's panel. The bubble opening
+  over it closes the form.
 
-Three predicates, and what each one is:
+**A close with nothing open is a no-op, but a close with a live FORM still runs.** Outside presses
+and Escape close unconditionally. The toolbar's link form lives in the panel slot, so `current` is
+already `null` while it is open, and the close is what clears the flag that would otherwise gate
+`refresh`.
 
-- `replacesTarget` — the incoming target is a DIFFERENT target from the live one
-  (`sameContextTarget`, inverted). The subordinate forms and the palettes are reset,
-  the hover timers are cleared, and the focus latch is dropped.
-- `formTakesOver` — there was NO prior bubble, and a subordinate form is LIVE (the
-  toolbar's panel-slot link form, which renders with `contextMenu` already null).
-  The bubble opening behind it resets the form.
-- `noPriorBubble` — a LOCAL, not a returned field: it is the condition
-  `formTakesOver` reads, and nothing outside the capture needs it.
+**The same target with a new position resets nothing.** `reposition` rewrites it on every
+capture-phase window scroll, and a form must survive that.
 
-**A GEOMETRY-IDENTICAL refresh is deliberately not one of the arms.** Keying the
-reset on the incoming TARGET is what stops every scroll frame dismissing the form
-being typed in: `repositionContextMenu` rewrites the same target on every
-capture-phase window scroll, and a reset keyed on the type would fire on each of
-those frames.
-
-**The `replacesTarget` arm is re-asserted at the tail of the funnel**, because a
-panel-slot close hook can call `openLinkForm`
-synchronously between the two blocks and set the flag back.
+**The forms are closed last**, because a panel's close hook can call `openLinkForm` synchronously
+and set the flag again.
 
 The reset arms and the subordination rules they exist for are in
 [editor-shell.md](editor-shell.md#subordination-invariants-context-menu).
 
 ## One gate for the bubble's surface
 
-The bubble's RENDER gate is `bubble.contextMenu` alone. `menus.enabled` is read at
-EVENT time instead — the funnel's open guards, `refreshContextMenu`'s close arm and
+The bubble's RENDER gate is `bubble.current` alone. `menus.enabled` is read at
+EVENT time instead — the funnel's open guards, `bubble.refresh`'s close arm and
 `hover.ts` — and `Editor.svelte`'s one `$effect` is the only writer that turns a
 config flip into a close. Both gates used to be in the template, and with a host that
 mutates its `menus` object in place (the type is a plain object, and the module never
@@ -193,59 +169,30 @@ while the frozen template kept painting an already-open bubble over its anchor. 
 owner for "a bubble is open" removes the class — a surface can no longer be hidden by
 a gate that the store does not know about.
 
-## Two identities: `sameContextTarget` and `sameContextMenu`
+## Two identities: `sameTarget` and `sameBubble`
 
-**`sameContextTarget` is IDENTITY: same type and same element.** Four call sites
-depend on it being ONE rule with opposite polarity — `setMenu`'s `replacesTarget`,
-`runMenuAction`'s `finish`, the `editLink` reseed, and `bubble-view.svelte.ts`'s flash
-guard — and they gate the two halves of a single invariant (reset the subordinate
-forms / keep the bubble open). Dropping the `type` half fails nothing today,
-because a DOM element is either an `<a>` or an `<img>` and never both; that is not
-a safety margin, because a divergence is silent. Geometry is deliberately not part
-of it: the bubble is repositioned in place, so including `x`/`y` would make "same
-target" depend on scroll position.
+Both are in `state/bubble-geometry.ts`.
 
-**`sameContextMenu` is FULL OBSERVABLE IDENTITY: every field the template reads.**
-It is deliberately STRICTER than `sameContextTarget`, and stricter than `movedTo`'s
-epsilon (which exists to stop a bubble re-rendering on a sub-pixel scroll frame).
-All three groups the bubble derives from must match — the geometry, the anchor's
-`href`/`src`, and the selection's own range — because all three reach the
-template: the position, the Open/Copy safety gate and the preview card, and the
-copy-flash key.
+**`sameTarget` is the ANCHOR: same type and same element.** The funnel's `replaced`, the end of an
+action, the reseed of the link form and the view's copy flash all ask it, and they are halves of one
+rule (reset the forms, or keep the bubble open), so there is one spelling. Position is not part of
+it: the bubble moves with the page.
 
-**The selection range is the field that makes the skip safe at all.** The bubble's
-mark toggles are re-probed on every render, and a render happens only when the
-identity changes, so a changed range must always go through `setMenu`. A bubble
-whose selection genuinely moved always re-renders.
+**`sameBubble` is every field that is rendered**, so replacing the bubble would change nothing. It is
+stricter than `hasMoved`, whose epsilon only stops a render per sub-pixel scroll step. The selection
+range is one of the fields, and it is the one that makes the skip safe: the mark buttons are read
+again only when the identity changes, so a changed range must always replace the bubble.
 
-**The range is checked BEFORE the placement, and the epsilon trade still does not apply.** A
-`coordsAtPos` pair is the layout cost of a refresh, and a refresh whose selection range is
-IDENTICAL cannot produce a different target: every other field of a text target is constant for
-that branch, and `x`/`y` are derived from the range. Comparing `selFrom`/`selTo` against
-`editor.state.selection` is an integer read, so it runs first and skips both layout reads for the
-calls that used to pay them for nothing — the second half of one keystroke's double fire
-(`transaction` and `selectionUpdate` land in one coalesced frame, so the second call sees the same
-range) and every command that leaves the selection alone. This is not `movedTo`'s epsilon
-suppression: the comparison is exact, on the field the position is derived from, and a selection
-that genuinely moved still takes the placement below — so the bubble's mark toggles are never
-stale.
+**The range is compared BEFORE the layout is read.** An unchanged range cannot give a different text
+bubble, and one keystroke reaches `refresh` twice (`transaction` and `selectionUpdate`). Comparing
+two integers first spares both `coordsAtPos` reads. The comparison is exact, so it is not the epsilon
+skip above.
 
-**An empty selection closes the text bubble.** There is no exception any more: the
-empty-merged-cell target (and its `cellAnchored` geometry flag) went with the auto-opening
-merge/split pill — see [editor-tables.md](editor-tables.md#merge-and-split).
+**An empty selection closes the text bubble**, except the table menu a key asked for: see
+[editor-tables.md](editor-tables.md#merge-and-split).
 
-**A replacement is not free, and that is half of what the skip buys.** Deciding to make one
-costs a fresh `$state.raw` identity for `contextMenu`, which invalidates the bubble's `actions` /
-`tableActions` deriveds and its `contentKey` — so a target IDENTICAL in every observable field
-does not go through `setMenu` at all. That skip is a pure no-op, and it also covers the
-DOUBLE-FIRE of one keystroke: a `transaction` and a `selectionUpdate` both reach this path
-through the shared coalescer, and the second one carries an identical target.
-
-**The anchor is cleared AFTER the placement too.** `placeAtSelection` can return `null`, and
-clearing first leaves an OPEN link/image bubble with a nulled anchor element — which inverts both
-guards that key on that field: the visibility check skips its container-clipping test and the
-reposition path runs neither branch, so the bubble freezes and never closes on a detached anchor.
-A write that has to be paired with a fallible call belongs after it.
+**A placement can fail** (`coordsAtPos` throws on a detached view), and then the open bubble is left
+as it was.
 
 ## "No selection menu right now" is ONE field carrying a REASON
 
@@ -272,7 +219,7 @@ on release everywhere else. `mount-editor`'s blur handler therefore ignores a
 `relatedTarget` inside `editor.view.dom`; a `null` target still counts as leaving.
 
 **The two releases are not interchangeable in either direction:** an outside press is
-cleared by the caret MOVING, not by the finger lifting. `refreshContextMenu`'s guard is
+cleared by the caret MOVING, not by the finger lifting. `bubble.refresh`'s guard is
 therefore one branch rather than two, with `pointer` named inside it because it has a
 distinct consequence — a drag in progress closes a TEXT bubble, since the caret is about
 to be somewhere else and the menu is describing a position that no longer exists. Five
@@ -282,7 +229,7 @@ tests pin the four combinations plus the no-op.
 
 The shared link form — the state behind the bubble's Edit form and the toolbar's link
 panel — is `state/link-form.svelte.ts`, and the bubble store delegates to it. It was a
-half of `context-menu.svelte.ts`, and it is its own concern: the bubble owns a floating
+half of the bubble store, and it is its own concern: the bubble owns a floating
 surface and a geometry, and the form owns a form, a pair of drafts, and a MIRROR with two
 sources and two named writers.
 
@@ -302,10 +249,9 @@ one home rather than two.
 The image bubble's alt-text form is `state/image-alt-form.svelte.ts`, the same shape for
 the same reason: the bubble owns the funnel that decides WHEN the form closes, and the
 store owns the draft, the bound field and the teardown latch. It has no draft-target
-question (`getContextTarget`) because its opener — `editImage` → `openForm` — parks the
+question (`getTarget`) because its opener — `editImage` → `openForm` — parks the
 selection on the image before the form opens, so there is nothing to decide at commit
-time. The public surface is unchanged, exactly as for the link form:
-`bubble.contextImageAlt`, `…AltOpen` and `…AltInput` delegate.
+time. The components read it as `bubble.imageAlt`.
 
 ## The focus latch is a PAIR
 
@@ -319,12 +265,9 @@ would freeze whichever was read first. The table surfaces do not compose it them
 `createTableBubble` (`state/table-bubble.svelte.ts`) composes it once and
 `components/TableBubble.svelte`, which both render, hands its two halves to `BubbleShell`.
 
-**The teardown is a VERB, because the ORDER is a contract.** The epoch must be bumped
-before anything observable, so an open still awaiting its `tick()` resolves `false`
-instead of focusing a form that is going away. So `beginTeardown()` is one call — epoch,
-draft target, the two bound elements and the two drafts — and the bubble's own teardown
-calls it FIRST, then runs its funnel (which clears the form's flags through the same verb
-the live path uses), and closes the link store's latch LAST.
+**The teardown bumps the epoch first**, so an open still awaiting its `tick()` resolves `false`
+instead of focusing a form that is going away. Each form has one `destroy()`, and the bubble's own
+calls them after its last `close()`, which still needs their latches open.
 
 ## The link form has one action-error channel
 
@@ -357,7 +300,7 @@ opener going through one.
 
 `syncHrefFromAnchor(el, menuHref)` is the anchor writer, and it owns the fallback
 chain's two rungs — element → the menu's own copy — with the caller supplying a third
-when it has one: `runMenuAction` passes `menu.href ?? link.href`, and `openContextMenu`
+when it has one: `runAction` passes `bubble.href ?? link.href`, and `open`
 passes `''` (a fresh open has no prior menu to inherit from, which is also why a link
 with no `href` attribute must still clear the field rather than leave the previous
 link's URL in it).
@@ -378,39 +321,15 @@ value. The MARK wins for both: the form wraps or edits the document's link mark,
 show what the document currently holds, and the seed is the fallback for a selection with no mark
 yet.
 
-**The mirror field beside it is written through ONE verb, and that claim was false for
-three of its four writers.** `writeMirror(href, hasLink)` exists because `link.href` and
-`link.hasLink` are one datum — "the URL this link has" and "the mark is actually
-there" — and a caller holding the href has to set both or it has answered half a question.
-`setMenu` reached around it with a bare `link.hasLink = false` on its `!menu` arm,
-while 76 lines later the same function called `closeSubordinateForms()`, whose `!menu`
-predicate it already satisfies, and that verb routes the pair through `writeMirror('', false)`.
-`openLinkForm` and `panelHooks.onClose` each had their own spelling too. Both docstrings
-claimed a single writer, so **the code was the bug**; all three sites now go through the verb,
-and `openLinkForm`'s is the one that had both halves at once.
+**The mirror is written through ONE verb.** `writeMirror(href, hasLink)` sets `link.href` and
+`link.hasLink` together, because they are one datum: "the URL this link has" and "the mark is there".
 
-**The funnel clears the mirror, and it is the only thing that does.** `setMenu` is the one writer of
-`contextMenu`, and the mirror describes that target, so the funnel clears `link.href` through
-`setMirrorHref('')` for any target it installs that is not a link. The rule replaced three
-hand-written clears — `openContextMenu`'s non-link arm, `openTableMenu`, `refreshContextMenu` — and
-all three existed for the same hole: `setMenu` reaches `closeSubordinateForms()` only on `!menu`, on
-`replacesTarget` and on `formTakesOver`, and a non-link bubble opening with NO prior bubble and no
-live form is none of those. Missing the clear leaves a text or table bubble carrying the previous
-link's URL, and the bubble's Open and Copy actions then gate on an unrelated link. Which of its arms
-run is not a question an opener can answer, so the answer lives with the field's owner; the link
-arm's own re-seed (`syncHrefFromAnchor`) runs after the funnel returns and is untouched by it. The
-other `link.href` write in that family, `openLinkForm`'s `link.href = resolvedUrl`, is not a clear —
-it is the form seeding the mirror and the bound field from one source.
+**The funnel clears the mirror, and it is the only thing that does.** The mirror describes the open
+link, so `setCurrent` clears it for any bubble that is not a link's. An opener cannot know which of
+the funnel's arms will run, and a mirror left behind would make Open and Copy act on another link.
+The link's own seed (`syncHrefFromAnchor`) runs after the funnel returns.
 
-**And `openContextMenu`'s text half is covered by construction now.** Its signature accepts
-`'text'`, and a text bubble carries no link, so the field has nothing to preserve there — but
-there was no `text` arm, so the exported `openMenu` seam could open a text bubble carrying the
-previous link's URL. The shipped callers pass `'link' | 'image'` (`resolveBubbleTarget` returns
-no other kind), so it was latent in-repo and live on the seam. With the clear in the funnel the
-target's TYPE is the only thing that matters, so an image arm and a text arm are one rule rather
-than two arms somebody has to keep byte-identical.
-
-**`runMenuAction` applies the settle ladder ONCE, and callers must not apply it again.** It
+**`runAction` applies the settle ladder ONCE, and callers must not apply it again.** It
 returns an already-settled `boolean | Promise<boolean>` — the store owns the ladder and its
 own `finish`, which closes the bubble only on the resolved path. `ContextBubble` fed that
 value back through `settleActionResult` a second time, so the "did it work" contract ran
@@ -482,12 +401,12 @@ the user asked for (`openTableMenu`, `Alt+Shift+T` / the ContextMenu key), which
 
 **An image bubble stays over its own selected image.** A node selection is non-empty, and moving
 focus into the bubble blurs the editor, whose refresh then swapped in the text bubble. So
-`refreshContextMenu` leaves an `image` target alone while the selected node is its anchor. Arrowing
+`bubble.refresh` leaves an `image` target alone while the selected node is its anchor. Arrowing
 onto an image still shows the text bubble: the image actions are asked for with the context-menu
-key, which `contextTargetAtSelection` answers from `nodeDOM` (`domAtPos` returns the parent).
+key, which `bubbleTargetAtCaret` answers from `nodeDOM` (`domAtPos` returns the parent).
 
 **The on-request menu has its own lifetime.** It is a `text` target that opens at a bare caret or
-over a `CellSelection`, both of which close an automatic text bubble. So `refreshContextMenu` keeps
+over a `CellSelection`, both of which close an automatic text bubble. So `bubble.refresh` keeps
 a `tableMenu` target while the selection is where it was opened and `mergeOrSplitEnabled` still
 answers yes, and a scroll or resize repositions it. Without that the refresh after the opening
 transaction closed it one frame later. `openTableMenu` declines when there is nothing to merge or
@@ -495,18 +414,18 @@ split: the row would be one disabled button.
 
 **The header toggles used to be a third consumer and no longer are.** Their `aria-pressed` came
 from a walk of the caret row's cells; the toggles are BAND actions, so the selection bubble can no
-longer render one (see `SELECTION_TABLE_ACTION_IDS`) and that derived is gone with them.
+longer render one (see `resolveSelectionTableActions`) and that derived is gone with them.
 `TableHandles` computes the answer for its own bubble with `headerPressedState`.
 
 **What carried them before was an accident.** Every caret move that could change
-the answer also rewrote `bubble.contextMenu`, so those deriveds were dragged
+the answer also rewrote `bubble.current`, so those deriveds were dragged
 along by a dependency that has nothing to do with the question. Any transaction at
 all while a bubble is open on an ANCHOR element (link/image) rather than a
 selection leaves the bubble's table group — and, while they existed, the header
 toggles' `aria-pressed` — reading against a caret that has moved, because an
 anchor bubble carries no selection for the rewrite to be dragged along by.
 
-**A caret move inside one visual line is not in that list either.** `sameContextMenu`
+**A caret move inside one visual line is not in that list either.** `sameBubble`
 compares `selFrom`/`selTo`, so a selection change ALWAYS rewrites the target.
 
 **It is a COUNTER rather than a version object or a re-read of the editor** because
@@ -521,7 +440,7 @@ therefore cannot be showing a frame the rest of the chrome has already passed.
 
 **It is OWNED BY THE SHELL, not by the bubble.** The counter is an editor-wide signal — the
 bubble's editor-reading deriveds and `state/more-below.svelte.ts`'s content-edge effect both read it — but it
-was created inside `context-menu.svelte.ts`, so its lifetime ended with a surface it is not about
+was created inside `bubble.svelte.ts`, so its lifetime ended with a surface it is not about
 and every consumer had to reach through `bubble` to find it. `shell.ts` now creates it beside
 `panel`/`toolbar` and passes it in; `mount-editor.ts` still bumps through `bubble.bumpCaretTick()`
 and `bubble-view.svelte.ts` still reads `bubble.caretTick`, because both hold that handle.
@@ -575,7 +494,7 @@ strings alone collide across same-href anchors; the container element alone coll
 across text selections.
 
 **Both outcomes of an action are gated on that identity, and the FAILURE half is the
-one that has to be.** A `sameContextTarget` + range check guarded the flash, while the
+one that has to be.** A `sameTarget` + range check guarded the flash, while the
 "Could not copy" announce went out ungated. That is the more consequential half, because
 the region is always-mounted (so a stale write is always spoken) and the only async
 result producer is a clipboard action, whose rejection (permission prompt, non-secure
@@ -591,7 +510,7 @@ Check icon plus the label's styling — flipping the visible label to bare "Copi
 lose which action confirmed.
 
 Which actions get a confirmation is the action's `copies` flag, because two sites have to agree:
-the state store's `runMenuAction` keeps the bubble OPEN for exactly those, and the view's
+the state store's `runAction` keeps the bubble OPEN for exactly those, and the view's
 flash predicate is what draws the Check icon. As two separate id tests, a third copy action added
 to one only closed the bubble with no visual confirmation while `announce('Copied')` still spoke.
 
@@ -627,9 +546,9 @@ a COUNT can see it. The fence counts.
 
 **The identity is the TARGET's own `selFrom`/`selTo`, not the live selection.** A click can
 land in the coalesced window between a caret move and the refresh that replaces
-`contextMenu`, and reading `editor.state.selection` there gave ONE target two keys: the
+`bubble.current`, and reading `editor.state.selection` there gave ONE target two keys: the
 click stored one and the row compared the other, so a successful copy drew no Check.
-The recorded range is already what `sameContextMenu` compares, so the flash keys on the same
+The recorded range is already what `sameBubble` compares, so the flash keys on the same
 identity the bubble does rather than on a second, later read of the caret.
 
 ### `reason` — the sentence that says WHY
@@ -652,7 +571,7 @@ counterpart.
 
 ## The bubble's view state (`state/bubble-view.svelte.ts`)
 
-`context-menu.svelte.ts` owns the TARGET and the forms. `createBubbleView` turns them into what is
+`bubble.svelte.ts` owns the TARGET and the forms. `createBubbleView` turns them into what is
 on screen: which surface, its rows, its clamped position, the copy flash, and what a press does.
 `ContextBubble.svelte` is markup over it, which is the rule every other surface already followed
 (`TableHandles` over `table-band.svelte.ts`).
@@ -679,7 +598,7 @@ went with the mix, and the only divider left is the one before the first danger 
 deletes a row/column or toggles a header, and each of those is addressed by a handle: the
 `TableHandles` band menu exists for them, at the anchor they need. The selection bubble listed the
 whole section, so a table selection showed a second and larger copy of that menu a few pixels
-above the one the handles already own. `SELECTION_TABLE_ACTION_IDS` is the rule. A
+above the one the handles already own. `resolveSelectionTableActions` is the rule. A
 host-supplied action for a text selection — inside a table or not — goes in `menus.text.edit`,
 which applies to both.
 
@@ -702,7 +621,7 @@ same thing the same way. `copied` is a field of the row and is computed only for
 `copies` flag is set.
 
 **The row and the open gate read one list.** `bubbleRowActions(type, menus, readonly, inCodeBlock,
-tableMenu)` in `state/context-menu.svelte.ts` returns the actions: `bubble-view.svelte.ts` builds the rows from them, and
+tableMenu)` in `menu-resolve.ts` returns the actions: `bubble-view.svelte.ts` builds the rows from them, and
 an empty list means the store refuses to open and `view.visible` closes a bubble whose config
 just emptied. A host can empty `menus.text.edit` between opens or while a bubble is up.
 
@@ -728,15 +647,13 @@ axis (both derived from it) would move at once. So the shell is wrapped in `{#ke
 the element is re-created when the role changes, and the three are never out of step. Switching
 between two surfaces of the SAME role (the card and the link form) does not remount.
 
-## The focus latch is the store's verb
+## The focus latch is released with the view
 
 The bubble view's teardown is the one place that sees a bubble going away WITHOUT a
 close — `menus` is a live host prop, so `enabled = false` while the link form is open
 unmounts the component with the latch still `true`, and the next close then takes
 `refocusIfSlotFree`'s reclaim and yanks the caret into a host control the user just
-clicked. It calls `bubble.releaseFocusLatch()` rather than writing the field: the latch
-is the store's invariant (both close paths read it), and a view writing a store field it
-does not own is the shape that grows a second writer.
+clicked. It sets `bubble.focused` to `false`, the same field its `onfocus` and `onfocusout` write.
 
 ## Tooltips
 
@@ -806,9 +723,9 @@ deliberately registers no keydown handler of its own — see
 swapped in place on a node already in the a11y tree is one browsers may ignore.
 That remount replaces the subtree that may hold focus, and a removed focused node
 does not reliably fire `focusout` — so the latch is released at the same boundary,
-in an `$effect` of `bubble-view.svelte.ts` keyed on `isDialog` whose cleanup calls
-`releaseFocusLatch()`. Without it, a surface swap with focus on a row button left
-`bubbleFocused` set, and the next close took `refocusIfSlotFree` and pulled the
+in an `$effect` of `bubble-view.svelte.ts` keyed on `isDialog` whose cleanup
+sets `bubble.focused = false`. Without it, a surface swap with focus on a row button left
+`bubble.focused` set, and the next close took `refocusIfSlotFree` and pulled the
 caret out of whatever the user had clicked. The same cleanup runs
 at teardown, so the latch has one release and not two.
 
@@ -820,6 +737,6 @@ visual-viewport pair), a rAF
 coalescer and the copy-flash timer. Teardown releases all three, so nothing leaks; the cost is a
 handful of listener add/removes per open, paid against the tiptap transaction that opened the
 bubble in the first place. Rendering the component unconditionally was considered and rejected:
-its `{#key view.isDialog}` remount, focus latch, `observeSize` and the `contextMenuEl` adoption
+its `{#key view.isDialog}` remount, focus latch, `observeSize` and the `bubble.el` adoption
 all assume a live surface, and a permanently mounted, permanently surface-less shell is a new
 state for each of them. Accepted, not overlooked.

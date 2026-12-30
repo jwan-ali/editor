@@ -35,7 +35,7 @@ beside it, since a screen reader reads the slash form as a fraction or a slash.
 **The blank-then-write repaint is one implementation.** A live region speaks a text CHANGE, so
 saying the same sentence twice means emptying the region for one task first. That choreography (a
 `''` write followed by a 0 ms timer) lived in `state/panel.svelte.ts` and
-`state/context-menu.svelte.ts` separately; it is now `createLiveMessage()` in
+`state/bubble.svelte.ts` separately; it is now `createLiveMessage()` in
 `state/live-message.svelte.ts`, whose own latch refuses a write after teardown and whose
 `destroy()` blanks the region. The upload status row keeps a third repaint because it is a payload
 envelope (`{ message, kind }`) with a focus-policy guard rather than a message. `Editor.svelte`'s load status

@@ -16,10 +16,9 @@ import {
   contextActionFailedMessage,
   contextMenuRegistry,
   missingContextTypeWarning,
-  resetWarnOnceLedger,
   unknownContextActionWarning,
-  warnOnce,
-} from "./editor-menus";
+} from "./menu-actions";
+import { resetWarnOnceLedger, warnOnce } from "./warn-once";
 import { readSource } from "./testing/read-source";
 
 /** A registry entry for one test: `runContextAction` dispatches the built-ins only. */
@@ -206,7 +205,7 @@ describe("runContextAction", () => {
   it("reads an action's readonly flag in exactly one place, the definition", () => {
     const readers: string[] = [];
     for (const { rel, source } of walkModule([".ts", ".svelte"], { includeServer: true })) {
-      if (rel === "editor-menus.ts") continue;
+      if (rel === "menu-actions.ts") continue;
       blankSourceComments(source)
         .split("\n")
         .forEach((line, i) => {
@@ -218,7 +217,7 @@ describe("runContextAction", () => {
     expect(readers).toEqual([]);
     // …and the definition itself is still there, so the fence cannot pass by
     // the field having been renamed out of existence.
-    const menus = readSource(resolve(process.cwd(), "src/lib/editor/editor-menus.ts"));
+    const menus = readSource(resolve(process.cwd(), "src/lib/editor/menu-actions.ts"));
     expect(menus).toMatch(/function actionAllowedInReadonly\s*\(/);
     expect(menus).toMatch(/action\.showInReadonly === true/);
   });

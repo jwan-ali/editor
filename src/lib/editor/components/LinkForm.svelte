@@ -4,7 +4,7 @@
 	import type { WithEditor } from '../actions';
 	import { applyLink, openInNewTab, safeRenderableHrefOrNull } from '../link-url';
 	import { focusedChain, lastResortMount, mountFromElement } from '../menu-dom';
-	import type { ContextMenuState } from '../state/context-menu.svelte';
+	import type { BubbleState } from '../state/bubble.svelte';
 	import { BUTTON_PROPS, PLAIN_TEXT_INPUT_ATTRS } from '../constants';
 	import TextField from './TextField.svelte';
 	import TipWrap from './TipWrap.svelte';
@@ -27,7 +27,7 @@
 	}: {
 		/** Owns the drafts, the two bound inputs and "does the target already carry a
 		 * link" (which shows Remove). */
-		link: ContextMenuState['link'];
+		link: BubbleState['link'];
 		/** The current href, shown by the `panel` variant as a "test before applying" link. REQUIRED:
 		 * a prop default is read once, so it would keep the link the document had at mount. */
 		href: string;

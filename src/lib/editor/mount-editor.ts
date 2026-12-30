@@ -27,7 +27,7 @@ import { createStoredDocument } from "./stored-document";
 import { EDITOR_OWNER_ATTR, UPDATE_DEBOUNCE_MAX_MS } from "./constants";
 import { liveEditor } from "./panel-focus";
 import { asElement } from "./menu-dom";
-import { warnUnreachableMenus } from "./editor-menus";
+import { warnUnreachableMenus } from "./menu-config";
 import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
 import { createPressHandlers } from "./mount-pointer.js";
 import { createClipboardHandlers } from "./mount-paste.js";
@@ -182,7 +182,7 @@ function wireEditorEvents(deps: EditorInstanceDeps, editor: Editor): () => void 
       // FIRST, so a consumer that depends on it re-reads against the frame the
       // rest of this block is about to produce — see `caret-tick.svelte.ts`.
       bubble.bumpCaretTick();
-      bubble.refreshContextMenu();
+      bubble.refresh();
       if (!deps.getReadonly()) toolbar.refreshToolbar();
     });
   }
@@ -213,7 +213,7 @@ function wireEditorEvents(deps: EditorInstanceDeps, editor: Editor): () => void 
     const next = asElement((event as FocusEvent).relatedTarget);
     if (next && editor.view.dom.contains(next)) return;
     // Nor is focus going into the bubble: a failed action hands it back to its button.
-    if (next && bubble.contextMenuEl?.contains(next)) return;
+    if (next && bubble.el?.contains(next)) return;
     // Opening a bubble palette is exempt: its trigger's press is
     // preventDefault'd by the bubble, so focus should never leave.
     if (

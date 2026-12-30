@@ -255,7 +255,7 @@ be able to fail — including a fence that has never needed to.
 
 ## 14. A rule stated in prose and not fenced is a rule the next edit breaks
 
-`editor-menus.ts` states the rule outright — _"a count beside a 'these are all of them' claim has to be
+The module stated the rule outright — _"a count beside a 'these are all of them' claim has to be
 re-derived every time a site moves"_ — and three places broke it anyway: a `focusedChain` docstring
 saying the chain was spelled out _61_ times when the module had 59, its own fence's comment repeating
 the 61, and three `:NNN` line references inside `mount-editor.ts` pointing at code four dozen lines away
@@ -376,7 +376,7 @@ same string.
 
 `resolveMenuActionsMemo` memoised on `(menus, type, isReadonly)` and served the result to a host
 that called `registerContextAction` _after_ a bubble had rendered. The override was not rendered,
-and then `runMenuAction`'s `action === registered` identity check failed and ran the STALE
+and then `runAction`'s `action === registered` identity check failed and ran the STALE
 `action.run` — so it was not merely hidden, it was unreachable. The key covered every input the
 function took as a parameter and missed the one it read out of module state.
 
@@ -465,18 +465,18 @@ neighbouring case does, the coalescer's deferral is invisible.
 
 ## 23. A duplicate key is a CRASH, and only one of two resolvers had been taught that
 
-`editor-menus.ts#resolveMenuActions` deduplicated its configured action ids with a `seen` Set.
+`menu-resolve.ts#resolveMenuActions` deduplicated its configured action ids with a `seen` Set.
 `table-handle-actions.ts#resolveBandActions` — the other resolver of the same host config —
 did not. `TableHandles.svelte` keys its bubble band as `{#each … as a (a.id)}`, so a config naming
 `deleteRow` twice reached Svelte's `each_key_duplicate`, which **unmounts the whole component**,
 in production as well as in dev.
 
 `menus` is a plain-JS host prop that nothing type-checks, so a repeated entry is an ordinary
-authoring slip rather than a malformed type — and the `Array.isArray` guard `sectionActionIds`
+authoring slip rather than a malformed type — and the `Array.isArray` guard `menuActionIds`
 already carried existed for exactly that class of input. The guard was on the SHAPE of the list;
 nobody had asked what happens when the list is well-shaped and wrong in its contents.
 
-The repair was not "add the `seen` Set", it was **moving the answer**: `sectionActionIds` now
+The repair was not "add the `seen` Set", it was **moving the answer**: `menuActionIds` now
 de-duplicates and `resolveMenuActions` dropped its own copy, so the two resolvers cannot disagree
 about whether a repeat is legal. That is §"a duplicated definition is a shared definition not yet
 written", arriving from the other direction.

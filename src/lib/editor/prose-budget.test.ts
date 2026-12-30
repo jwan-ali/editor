@@ -27,7 +27,7 @@ import { moduleSources } from "./testing/fence-blank";
  * this size), not room for an essay. Re-measure with the test's own message
  * rather than guessing, and lower both when a change removes prose.
  */
-const BUDGET = { comments: 12707, ratio: 0.414 };
+const BUDGET = { comments: 10807, ratio: 0.38 };
 
 describe("prose budget", () => {
   it("the module does not grow more comment prose than it already has", () => {

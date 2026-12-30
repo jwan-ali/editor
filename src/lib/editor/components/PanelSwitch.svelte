@@ -5,7 +5,7 @@
 	import type { ToolbarState } from '../state/toolbar.svelte';
 	import type { FindState } from '../state/find.svelte';
 	import type { TableGridState } from '../state/table-grid.svelte';
-	import type { ContextMenuState } from '../state/context-menu.svelte';
+	import type { BubbleState } from '../state/bubble.svelte';
 	import type { PaletteConfig, PaletteId } from '../state/shell';
 	import type { WithEditor } from '../actions';
 	import { isPaletteMenu } from '../state/panel.svelte';
@@ -42,7 +42,7 @@
 		toolbar: ToolbarState;
 		find: FindState;
 		tableGrid: TableGridState;
-		bubble: ContextMenuState;
+		bubble: BubbleState;
 		palettes: Record<PaletteId, PaletteConfig>;
 		withEditor: WithEditor;
 		readonly: boolean;

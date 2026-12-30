@@ -1,10 +1,10 @@
 // What the tiptap wiring takes from `Editor.svelte`, shared by the `mount-*` modules.
 
 import type { MarkdownOfferState } from "./state/markdown-offer.svelte";
-import type { EditorMenusConfig } from "./editor-menus";
+import type { ActiveMenus } from "./menu-config";
 import type { EditorHandle, EditorProps } from "./types";
 import type { PanelState } from "./state/panel.svelte";
-import type { ContextMenuState } from "./state/context-menu.svelte";
+import type { BubbleState } from "./state/bubble.svelte";
 import type { ToolbarState } from "./state/toolbar.svelte";
 import type { FindState } from "./state/find.svelte";
 import type { UploadState } from "./state/upload.svelte";
@@ -40,7 +40,7 @@ export type EditorInstanceDeps = {
   getDisabled: () => boolean;
   /** Live read (same getter idiom as the shell/hover states): the readonly
    * click fallback honors a swapped config without remounting. */
-  getMenus: () => EditorMenusConfig;
+  getMenus: () => ActiveMenus;
   /** Live read of the host's own slash commands. */
   getSlashCommands: () => EditorProps["slashCommands"];
   /** Live read: whether an uploader is configured. */
@@ -51,7 +51,7 @@ export type EditorInstanceDeps = {
   panel: PanelState;
   /** The selection/link/image bubble store (named `bubble` to avoid colliding
    * with the dispatch-target `ctx` vocabulary in actions.ts). */
-  bubble: ContextMenuState;
+  bubble: BubbleState;
   toolbar: ToolbarState;
   find: FindState;
   /** Pasted and dropped images, the slash palette's Image row and `EditorHandle.insertImage`.

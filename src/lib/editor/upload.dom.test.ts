@@ -1,14 +1,9 @@
 /**
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import {
-  PICKER_CEILING_MS,
-  pickImageFile,
-  UPLOAD_FETCH_TIMEOUT_MS,
-  uploadAndInsertImageAt,
-  uploadFailedMessage,
-  uploadImageFile,
-} from "./upload";
+import { UPLOAD_FETCH_TIMEOUT_MS, uploadFailedMessage, uploadImageFile } from "./upload";
+import { uploadAndInsertImageAt } from "./upload-insert";
+import { PICKER_CEILING_MS, pickImageFile } from "./upload-picker";
 import { UPLOAD_NOT_CONFIGURED_HINT } from "./constants";
 import { DEFAULT_MESSAGES } from "./messages";
 

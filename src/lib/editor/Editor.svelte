@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import { editorMenus, menusEnableTableHandles, withHostActions } from './editor-menus';
+	import { editorMenus, menusEnableTableHandles, type ActiveMenus } from './menu-config';
 	import { uploadImageFileWith, type UploadProgress } from './upload';
 	import { createLabels, provideLabels } from './labels-context';
 	import {
@@ -158,10 +158,11 @@
 		);
 	});
 	// Disabled opens nothing: hover, press, context key and table handles all gate on this.
-	const activeMenus = $derived.by(() => {
+	const activeMenus = $derived.by((): ActiveMenus => {
 		const menus = props.menus ?? editorMenus;
-		const own = props.actions?.length ? withHostActions(menus, props.actions) : menus;
-		return isDisabled ? { ...own, enabled: false } : own;
+		// The same object unless something is added: its identity is what the actions are cached by.
+		if (!props.actions?.length && !isDisabled) return menus;
+		return { ...menus, hostActions: props.actions, enabled: menus.enabled && !isDisabled };
 	});
 	let toolbarEl: HTMLDivElement | null = $state(null);
 	let toolbarHeight = $state(0);
@@ -333,7 +334,7 @@
 	// every keystroke for an answer that only changes on open/close — and the
 	// template gate below to the same. A `$derived` boolean re-runs its readers
 	// only when the boolean moves. `ContextBubble`'s `hasMenu` is the same seam.
-	const bubbleOpen = $derived(bubble.contextMenu !== null);
+	const bubbleOpen = $derived(bubble.current !== null);
 
 	$effect(() => {
 		if (!activeMenus.enabled && bubbleOpen) bubble.close();

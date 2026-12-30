@@ -3,7 +3,6 @@
 // `components/TableHandles.svelte` renders it.
 
 import { tick, untrack } from "svelte";
-import { bandActionDeclinedMessage } from "../editor-menus";
 import {
   asElement,
   composedElementFromEvent,
@@ -719,7 +718,10 @@ export function createTableBand(options: TableSurfaceOptions) {
     // Not awaited when already known, so a synchronous action is announced at once.
     const ok = typeof outcome === "boolean" ? outcome : await outcome;
     if (!alive.guard()) return;
-    surface.report(ok, bandActionDeclinedMessage(id));
+    surface.report(
+      ok,
+      `table band action "${id}" declined — the band is stale; the bubble was torn down.`,
+    );
   }
 
   // Header toggles are band-scoped (not caret-scoped): pressed state comes

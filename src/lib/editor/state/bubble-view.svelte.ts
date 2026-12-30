@@ -11,7 +11,9 @@
 import type { Editor } from "@tiptap/core";
 import { untrack } from "svelte";
 import { createBubbleActionPredicates, isEditorReadingAction } from "../bubble-actions";
-import { editorMenus, type EditorMenusConfig, type MenuAction } from "../editor-menus";
+import { editorMenus, type ActiveMenus } from "../menu-config";
+import type { MenuAction } from "../menu-actions";
+import { bubbleRowActions } from "../menu-resolve";
 import type { LabelsContext } from "../labels-context";
 import { composedActiveElement, isDetached } from "../menu-dom";
 import { isNodeActive } from "../node-active";
@@ -19,7 +21,8 @@ import { makeEditorSeam } from "../panel-focus";
 import { BUBBLE_GAP_PX, clampBubbleY, clampCenter } from "../placement";
 import { BUBBLE_CARD_ROVE_SELECTOR, bubbleFocusLatchPair } from "../roving";
 import { runSignal } from "../run-signal";
-import { bubbleRowActions, sameContextTarget, type ContextMenuState } from "./context-menu.svelte";
+import { sameTarget } from "./bubble-geometry";
+import type { BubbleState } from "./bubble.svelte";
 import { createCopyFlash } from "./copy-flash.svelte";
 import { fireAndForget } from "./defer";
 import { followSize } from "./follow-size";
@@ -48,12 +51,12 @@ type Surface = {
 
 export type BubbleViewProps = {
   /** The selection/link/image bubble store. */
-  bubble: ContextMenuState;
+  bubble: BubbleState;
   readonly: boolean;
   /** The live editor INSTANCE, or `null` before it resolves: a value, because it is the reactive
    * edge. See docs/details/editor-focus.md. */
   editor?: Editor | null;
-  menus?: EditorMenusConfig;
+  menus?: ActiveMenus;
 };
 
 const UNMEASURED = { width: 0, height: 0 };
@@ -73,9 +76,9 @@ export function createBubbleView(options: {
   // The payload is the anchor's identity, so a late timer cannot confirm another link's copy.
   const copyFlash = createCopyFlash<{ el: HTMLElement | null; extra: string }>();
 
-  const type = $derived(bubble.contextMenu?.type ?? null);
-  const hasMenu = $derived(bubble.contextMenu !== null);
-  const tableMenu = $derived(bubble.contextMenu?.tableMenu === true);
+  const type = $derived(bubble.current?.type ?? null);
+  const hasMenu = $derived(bubble.current !== null);
+  const tableMenu = $derived(bubble.current?.tableMenu === true);
   const inCodeBlock = $derived.by(() => {
     track(bubble.caretTick);
     return isNodeActive(activeEditor(), "codeBlock");
@@ -119,7 +122,9 @@ export function createBubbleView(options: {
   // the latch's one release.
   $effect(() => {
     track(isDialog);
-    return () => bubble.releaseFocusLatch();
+    return () => {
+      bubble.focused = false;
+    };
   });
 
   // --- Placement ---------------------------------------------------------------------------------
@@ -136,35 +141,35 @@ export function createBubbleView(options: {
       return;
     }
     track(contentKey);
-    const el = bubble.contextMenuEl;
+    const el = bubble.el;
     if (!el) return;
     return followSize(el, (next) => (size = next));
   });
 
-  const below = $derived(bubble.contextMenu?.below ?? false);
+  const below = $derived(bubble.current?.below ?? false);
   // Both halves fall back to the raw anchor while unmeasured (`clampBubbleY` does so itself).
   const left = $derived.by(() => {
-    const x = bubble.contextMenu?.x ?? 0;
+    const x = bubble.current?.x ?? 0;
     return size.width > 0 ? clampCenter(x, size.width, viewport.width) : x;
   });
   const top = $derived(
-    clampBubbleY(bubble.contextMenu?.y ?? 0, below, size.height, viewport.height, BUBBLE_GAP_PX),
+    clampBubbleY(bubble.current?.y ?? 0, below, size.height, viewport.height, BUBBLE_GAP_PX),
   );
 
   // --- Rows --------------------------------------------------------------------------------------
 
-  const href = $derived(bubble.link.resolveDisplayHref(bubble.contextMenu?.href));
+  const href = $derived(bubble.link.resolveDisplayHref(bubble.current?.href));
   const predicates = createBubbleActionPredicates({
     messages,
     getEditor: activeEditor,
     // The header toggles are band actions and never appear in this bubble.
     getHeaderState: () => null,
     // An image target carries `src` and no link, so this is where the two shapes meet.
-    getTargetUrl: () => href || bubble.contextMenu?.src || "",
-    getAnchor: () => ({ linkHref: bubble.link.href, menu: bubble.contextMenu }),
+    getTargetUrl: () => href || bubble.current?.src || "",
+    getAnchor: () => ({ linkHref: bubble.link.href, menu: bubble.current }),
   });
 
-  const anchorEl = $derived(bubble.contextMenu?.el ?? null);
+  const anchorEl = $derived(bubble.current?.el ?? null);
   const anchorExtra = $derived(predicates.anchorExtra());
   const flashIsHere = (flash: { el: HTMLElement | null; extra: string }) =>
     flash.el === anchorEl && flash.extra === anchorExtra;
@@ -187,10 +192,10 @@ export function createBubbleView(options: {
     // The predicate behind the button's `disabled`, so the guard and the attribute cannot drift.
     if (action.needsSafeHref && predicates.disabled(action)) return;
     // Read BEFORE the await: the caret and every scroll replace `contextMenu`.
-    const target = bubble.contextMenu;
+    const target = bubble.current;
     const extra = predicates.anchorExtra(target);
     const stillOnTarget = () =>
-      sameContextTarget(bubble.contextMenu, target) && predicates.anchorExtra(target) === extra;
+      sameTarget(bubble.current, target) && predicates.anchorExtra(target) === extra;
 
     // By keyboard the pressed button holds focus, and the bubble unmounts under it. The action may
     // open a dialog, so the text gets focus back BEFORE it runs: a closing bubble's own reclaim
@@ -198,13 +203,13 @@ export function createBubbleView(options: {
     // bubble, and a `hook` opens a form of its own.
     const editor = activeEditor();
     const held = action.copies || action.hook ? null : composedActiveElement();
-    const pressed = held && bubble.contextMenuEl?.contains(held) ? (held as HTMLElement) : null;
+    const pressed = held && bubble.el?.contains(held) ? (held as HTMLElement) : null;
     if (pressed) editor?.view?.focus();
 
     // Read after that focus move, which may run host code that tears the editor down.
     const live = activeEditor();
     const signal = live ? runSignal(live) : undefined;
-    const ok = await bubble.runMenuAction(action);
+    const ok = await bubble.runAction(action);
     // Aborted: this may be a new bubble on the same target, which the run is not about.
     if (signal?.aborted) return;
     // BOTH outcomes: the live region outlives the bubble, so a late "Could not copy" would be
@@ -221,14 +226,14 @@ export function createBubbleView(options: {
   }
 
   const focusLatch = bubbleFocusLatchPair(
-    () => bubble.contextMenuEl,
-    (focused) => (bubble.bubbleFocused = focused),
+    () => bubble.el,
+    (focused) => (bubble.focused = focused),
   );
 
   /** `BubbleShell`'s keyboard options. The card takes its own two: it is not the action row, and
    * it is the one two-dimensional surface. */
   const keys = $derived({
-    container: bubble.contextMenuEl,
+    container: bubble.el,
     close: () => bubble.close(),
     focusDocument,
     ...(surface.kind === "card" && {

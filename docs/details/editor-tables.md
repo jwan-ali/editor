@@ -182,7 +182,7 @@ grid silently loses its single tab stop.
 own `occupied` `Set`, so the column check was O(rows² × cells) — 7,200 cell visits on a
 30×8 table and 20,000 on 50×8, counted, for a table with no merged cells anywhere, and it
 re-ran per keystroke because the bubble's `headerState` derived depends on
-`contextMenu`. One `hasSpans` answer for the whole column now decides between
+`bubble.current`. One `hasSpans` answer for the whole column now decides between
 `cells[col - 1]` (O(rows), no allocation) and the per-row walk: 270 and 450.
 
 **`hasSpans` is deliberately NOT memoised on the element.** A merge changes the cell
@@ -383,7 +383,7 @@ and only one of them is a finding.** See
 the CSS half.
 
 `headerPressedState` reads the band a handle owns. The selection bubble needs no caret-scoped
-form: the header toggles are band actions, so it never renders one (`SELECTION_TABLE_ACTION_IDS`).
+form: the header toggles are band actions, so it never renders one (`resolveSelectionTableActions`).
 
 ## Handle set vs preview band
 
@@ -607,7 +607,7 @@ than naming the two header ids again.
 and the resolved list is what the bubble renders top to bottom — so this record, not a
 list elsewhere, is where a row is inserted. `mergeOrSplit` sits before `deleteTable`
 (merge/split the caret's cells, then delete the table); moving it changes the UI, and
-`editor-menus.test.ts` pins the order precisely so that is a visible decision rather than
+`menu-resolve.test.ts` pins the order precisely so that is a visible decision rather than
 an accident.
 
 **The band DISPATCH reads the same record, so a band action cannot lose its band.** The
@@ -631,7 +631,7 @@ now record the refusal before the call, so a layout shift under a focused handle
 ends at the next blur instead of painting a band over new layout.
 
 **The bubble's latch is released by the CLOSE, not by the unmount.** `closeBubble`
-reads `bubbleFocused` (that read is what decides whether the close hands the caret
+reads `bubble.focused` (that read is what decides whether the close hands the caret
 back) and then clears it, because the `{#if openHandle …}` subtree unmounts on the
 same write and a removed focused node fires no `focusout`. Left set, a keyboard close —
 Escape from inside the bubble — stranded the latch for the rest of the component's
@@ -713,7 +713,7 @@ band is not stale, and announcing "Action could not be completed" for a user who
 would be a lie that also tears the bubble down.
 
 **The move commands are `async`, because the package is imported ON DEMAND.** `table-commands.ts`
-is statically reachable from the eager barrel (`index.ts` → `editor-menus.ts` → here), and a
+is statically reachable from the eager barrel (`index.ts` → `menu-config.ts` → here), and a
 static value import of a `@tiptap/*` package there would pull the whole tiptap graph into the
 chunk every host page loads — the deferral `surface.dom.test.ts` fences. So the first move pays one
 `import('@tiptap/pm/tables')` and every later one reuses it. `BandCommand` is therefore
@@ -833,7 +833,7 @@ at the outcome, so a decline cannot skip it.
 
 **The synchronous `focusDocument` is not redundant with the bubble's DEFERRED reclaim.** That one
 queues only when the BUBBLE held focus, and this action is dispatched from a handle button, so
-`bubbleFocused` is false and the synchronous call is the only reclaim. Both go through
+`bubble.focused` is false and the synchronous call is the only reclaim. Both go through
 `focusEditor`, so there is one policy and the deferred one is a no-op safety net rather than a
 second differently-behaving implementation.
 
@@ -1127,7 +1127,7 @@ CHANGES. A hover target is a cell the user never selected, so the action first p
 places the caret and the selection source serves it.
 
 **The selection bubble no longer carries the group at all.** `CellSelection` is refused by
-`refreshContextMenu` (`isCellSelection`, before the two layout reads), `ContextBubble` has no
+`bubble.refresh` (`isCellSelection`, before the two layout reads), `ContextBubble` has no
 automatic `tableActions`, and the empty-merged-cell arm (`mergeOrSplitAtEmptyCell`,
 `emptySpanningCellRect`, `cellAnchored`) is gone — its job, making the split pointer-reachable for a
 cell with nothing to select, is the hover source's. Formatting a multi-cell selection is still the

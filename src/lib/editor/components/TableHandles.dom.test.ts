@@ -9,7 +9,7 @@ import { moveTableColumn, moveTableRow } from "@tiptap/pm/tables";
 import TableHandles from "./TableHandles.svelte";
 import { computeHandles, pointerToCell } from "../table-handles";
 import { blankSourceComments } from "../testing/fence-blank";
-import { editorMenus, type EditorMenusConfig } from "../editor-menus";
+import { editorMenus, type EditorMenusConfig } from "../menu-config";
 import { readSource } from "../testing/read-source";
 
 // The component is thin glue over table-handles.ts (whose math is pinned in

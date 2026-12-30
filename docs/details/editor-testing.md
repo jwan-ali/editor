@@ -250,7 +250,7 @@ is a reader that cannot police anything. Every other test file is still walked.
 ## A source-walking fence is the right tool for "no OTHER spelling exists"
 
 A runtime assertion cannot see that a policy has one seam rather than two: `callHostCallback` logging
-unguarded beside `editor-menus.ts#warnOnce` gating on `import.meta.env.DEV` is two policies, and both
+unguarded beside `warn-once.ts#warnOnce` gating on `import.meta.env.DEV` is two policies, and both
 behave correctly in isolation. The same is true of "every `state/` store logs through
 `reportDegradation" and of a stylesheet's declaration ORDER — no rendering assertion distinguishes a
 `font: inherit`that precedes the`font-size` it resets from one that follows it.
@@ -283,7 +283,7 @@ fence's reader test has to spell the shape it exists for (the mutation is writte
 string literal). A derived exclusion follows the file if it is renamed; a name in a list does not.
 
 **The MECHANISM — what the code does.** A comment that describes a mechanism no assertion reads is
-not a weaker claim, it is a CLAIM with no instrument. `editor-menus.test.ts` said the memo's outer key
+not a weaker claim, it is a CLAIM with no instrument. `menu-resolve.test.ts` said the memo's outer key
 was a `WeakMap` next to `expect(Object.getPrototypeOf(config)).toBe(Object.prototype)`, which reads
 the CONFIG's prototype and cannot see the cache at all. When the property has no observable
 consequence — the cache is module-private, so no caller can see whether the key is weak — the honest
@@ -294,7 +294,7 @@ it. Either way the comment and the assertion have to describe the same property.
 precedence.** If only one branch can be true, every order produces the same answer, so no
 behavioural test can see the order at all — which is why `ContextBubble`'s surface ladder was
 asserted only by mutual exclusivity and its precedence was unpinned. The order still decides the
-surface, because the three deriveds read `bubble.contextMenu` INDEPENDENTLY and it is a
+surface, because the three deriveds read `bubble.current` INDEPENDENTLY and it is a
 `$state.raw` the caret rewrites: two of them can be evaluated against different targets. The fence
 reads the ladder's own branches, in order, and cross-checks the TEMPLATE's `{#if}` chain against
 them — one precedence, two spellings.

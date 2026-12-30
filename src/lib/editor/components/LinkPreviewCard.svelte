@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Check } from '@lucide/svelte';
-	import type { MenuAction } from '../editor-menus';
+	import type { MenuAction } from '../menu-actions';
 	import { isRenderableHref } from '../link-url';
 	import type { BubbleRow } from '../state/bubble-view.svelte';
 	import TipWrap from './TipWrap.svelte';

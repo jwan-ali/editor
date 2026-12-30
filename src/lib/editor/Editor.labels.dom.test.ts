@@ -311,7 +311,7 @@ describe("labels", () => {
     // `DEFAULT_MESSAGES` is also the fallback of the two functions that run without an editor.
     const readers = {
       DEFAULT_NAMES: ["names.ts"],
-      DEFAULT_MESSAGES: ["messages.ts", "upload-lock.ts", "upload.ts"],
+      DEFAULT_MESSAGES: ["messages.ts", "upload-insert.ts", "upload-lock.ts", "upload.ts"],
     };
     const sources = moduleSources(["ts", "svelte"], { includeServer: false });
     for (const [defaults, allowed] of Object.entries(readers)) {

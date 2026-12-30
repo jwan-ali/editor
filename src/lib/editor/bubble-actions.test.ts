@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Editor } from "@tiptap/core";
 import { createBubbleActionPredicates, isEditorReadingAction } from "./bubble-actions";
-import { contextMenuRegistry, type MenuAction } from "./editor-menus";
-import type { ContextMenuTarget } from "./state/context-menu.svelte";
+import { contextMenuRegistry, type MenuAction } from "./menu-actions";
+import type { OpenBubble } from "./state/bubble-geometry";
 import { DEFAULT_MESSAGES } from "./messages";
 
 /**
@@ -51,7 +51,7 @@ function makePredicates(
     headerState?: Partial<Record<"row" | "column", boolean>> | null;
     targetUrl?: string;
     linkHref?: string;
-    menu?: ContextMenuTarget | null;
+    menu?: OpenBubble | null;
   } = {},
 ) {
   const predicates = createBubbleActionPredicates({
@@ -243,10 +243,9 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
   // anchor's FIELDS and the editor, so this suite needs no DOM at all.
   const NO_EL = {} as HTMLElement;
   const linkAnchor = (href?: string) =>
-    ({ type: "link", el: NO_EL, x: 0, y: 0, below: false, href }) as ContextMenuTarget;
+    ({ type: "link", el: NO_EL, x: 0, y: 0, below: false, href }) as OpenBubble;
 
-  const textAnchor = () =>
-    ({ type: "text", el: NO_EL, x: 0, y: 0, below: false }) as ContextMenuTarget;
+  const textAnchor = () => ({ type: "text", el: NO_EL, x: 0, y: 0, below: false }) as OpenBubble;
 
   it("prefers the link mirror over the anchor attribute", () => {
     // The mirror is what the form commits, so it is the fresher copy; the
@@ -278,7 +277,7 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
     // the flash uses: reading the live selection there gave ONE target two
     // keys — the click stored one and the row compared the other, so a
     // successful copy rendered no confirmation.
-    const anchor = { ...textAnchor(), selFrom: 1, selTo: 4 } as ContextMenuTarget;
+    const anchor = { ...textAnchor(), selFrom: 1, selTo: 4 } as OpenBubble;
     const predicates = makePredicates({
       editor: stubEditor({ selection: { from: 9, to: 12 } }),
     });
@@ -293,7 +292,7 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
       y: 0,
       below: false,
       src: "/uploads/a.png",
-    } as ContextMenuTarget;
+    } as OpenBubble;
     expect(makePredicates().anchorExtra(anchor)).toBe("/uploads/a.png");
   });
 
@@ -442,7 +441,7 @@ describe("a host action's own flags", () => {
   it("reads `pressed` with the target, and treats a throw as not pressed", () => {
     const { predicates } = makePredicates({
       editor: stubEditor(),
-      menu: { type: "link" } as unknown as ContextMenuTarget,
+      menu: { type: "link" } as unknown as OpenBubble,
     });
     expect(predicates.pressed(own)).toBe(true);
     expect(isEditorReadingAction(own)).toBe(true);

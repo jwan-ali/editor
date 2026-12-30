@@ -1,4 +1,4 @@
-import { warnOnce } from "./editor-menus.js";
+import { warnOnce } from "./warn-once.js";
 
 /**
  * A host's actions or slash commands by id, unusable and repeated ones dropped

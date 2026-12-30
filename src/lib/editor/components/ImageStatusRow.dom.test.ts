@@ -18,7 +18,6 @@ function makeUpload() {
     uploadProgressKnown: false,
     uploadPercent: null,
     imageUploading: false,
-    canCancelUpload: false,
     canRetryUpload: true,
     pauseStatusExpiry: vi.fn(),
     resumeStatusExpiry: vi.fn(),
@@ -202,7 +201,6 @@ describe("ImageStatusRow during an upload", () => {
     imageStatusKind: null,
     canRetryUpload: false,
     imageUploading: true,
-    canCancelUpload: true,
   });
 
   it("shows the row, bar and Cancel with nothing reported, and says so", async () => {

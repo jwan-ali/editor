@@ -1,10 +1,10 @@
 // Which bubble a press opens, and the pointer half of the `editorProps`.
 
 import type { EditorView } from "@tiptap/pm/view";
-import type { EditorMenusConfig } from "./editor-menus";
+import type { ActiveMenus } from "./menu-config";
 import { createTabExit } from "./tab-exit";
 import { composedElementFromEvent, resolveBubbleTarget, type BubbleTarget } from "./menu-dom";
-import { sectionOpensOnPress } from "./editor-menus";
+import { sectionOpensOnPress } from "./menu-config";
 import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
 
 /**
@@ -42,7 +42,7 @@ export function pressBubbleTarget(
    * `$derived` — is exactly the case where two reads would differ. A seam its
    * own callers re-read is not a seam.
    */
-  menusConfig?: EditorMenusConfig,
+  menusConfig?: ActiveMenus,
 ): BubbleTarget | null {
   // `enabled` belongs here rather than at each caller: all three press paths
   // want it. ONE read when the caller has none, and the two decisions both read
@@ -126,7 +126,7 @@ export function createPressHandlers(deps: EditorInstanceDeps) {
         // stops the navigation.
         event.preventDefault();
         claimedEl = target.el;
-        bubble.openContextMenu(target.type, target.el);
+        bubble.open(target.type, target.el);
         return true;
       },
       click: (_view: unknown, event: MouseEvent) => {
@@ -171,7 +171,7 @@ export function createPressHandlers(deps: EditorInstanceDeps) {
           // A pointer click nothing claimed: the browser's.
           return false;
         }
-        if (!claimed) bubble.openContextMenu(target.type, target.el);
+        if (!claimed) bubble.open(target.type, target.el);
         claimedEl = null;
         event.preventDefault();
         return true;
@@ -201,7 +201,7 @@ export function createPressHandlers(deps: EditorInstanceDeps) {
       // is the CLICK's default action, so the guard is the click
       // handler's, and it needs to know which element was claimed.
       claimedEl = target.el;
-      bubble.openContextMenu(target.type, target.el);
+      bubble.open(target.type, target.el);
       return true;
     },
   };

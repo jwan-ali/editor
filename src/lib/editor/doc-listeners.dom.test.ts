@@ -2,14 +2,14 @@
  * @vitest-environment jsdom
  */
 import { createCaretTick } from "./state/caret-tick.svelte";
-import { editorMenus } from "./editor-menus";
+import { editorMenus } from "./menu-config";
 import { existsSync, readdirSync } from "node:fs";
 import { blankSourceComments, moduleSources as walkModule } from "./testing/fence-blank";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { attachDocListeners } from "./doc-listeners";
 import { createPanelState } from "./state/panel.svelte";
-import { createContextMenuState } from "./state/context-menu.svelte";
+import { createBubbleState } from "./state/bubble.svelte";
 import { createTooltipState } from "./state/tooltip.svelte";
 import { readSource } from "./testing/read-source";
 
@@ -20,7 +20,7 @@ function makeDeps() {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const panel = createPanelState({ getReadonly: () => false });
-  const bubble = createContextMenuState({
+  const bubble = createBubbleState({
     getEditor: () => null,
     getContainerEl: () => container,
     getReadonly: () => false,
@@ -77,7 +77,7 @@ describe("attachDocListeners", () => {
     deps.container.appendChild(link);
     window.dispatchEvent(pointerEvent("pointermove", link));
     vi.advanceTimersByTime(350); // editorMenus.showDelay
-    expect(deps.bubble.contextMenu?.type).toBe("link");
+    expect(deps.bubble.current?.type).toBe("link");
     detach();
     vi.useRealTimers();
   });
@@ -112,7 +112,7 @@ describe("attachDocListeners", () => {
     deps.container.appendChild(link);
     window.dispatchEvent(pointerEvent("pointermove", link));
     vi.advanceTimersByTime(1000);
-    expect(deps.bubble.contextMenu).toBeNull();
+    expect(deps.bubble.current).toBeNull();
     vi.useRealTimers();
   });
 
@@ -210,7 +210,7 @@ describe("attachDocListeners", () => {
     expect(deps.bubble.selectionBlocked).toBe("outside");
     window.dispatchEvent(pointerEvent("pointermove", link));
     vi.advanceTimersByTime(1000);
-    expect(deps.bubble.contextMenu).not.toBeNull();
+    expect(deps.bubble.current).not.toBeNull();
 
     detach();
     document.dispatchEvent(pointerEvent("pointerover", link));
@@ -277,13 +277,13 @@ describe("no hand-mirrored listener pairs outside the abort-signal shape", () =>
   it("has no removeEventListener outside the three reasoned exemptions", () => {
     const EXEMPT = new Set(["menu-dom.ts"]);
     /**
-     * `signal?.removeEventListener('abort', …)` — a listener on the CALLER's
+     * `caller?.removeEventListener('abort', …)` — a listener on the CALLER's
      * signal, so it is exempt wherever it appears rather than by file. Spelled
      * as the whole shape it is exempting, so a bare
      * `window.removeEventListener` cannot inherit the exemption by sitting on
      * the same line.
      */
-    const CALLER_SIGNAL = /^\s*signal\?\.removeEventListener\(/;
+    const CALLER_SIGNAL = /^\s*caller\?\.removeEventListener\(/;
     const root = resolve(process.cwd(), "src/lib/editor");
     const offenders: string[] = [];
     const walk = (dir: string): void => {
@@ -315,20 +315,19 @@ describe("no hand-mirrored listener pairs outside the abort-signal shape", () =>
     }
   });
 
-  it("still has the fourteen controllers, so the fence is not passing by absence", () => {
+  it("still has the thirteen controllers, so the fence is not passing by absence", () => {
     // A fence that reads "no removeEventListener" passes just as happily on a
     // module that never registered anything, so the positive count is asserted
     // here — and comments are blanked first, because a comment NAMES
     // `new AbortController()` without the code having one.
     //
-    // FOURTEEN runtime controllers: ELEVEN are listener bundles (the `doc-listeners`
+    // THIRTEEN runtime controllers: TEN are listener bundles (the `doc-listeners`
     // bundle, `state/viewport-watch.svelte.ts`, `Editor.svelte`'s scroll-more
     // listener, `mount-editor`'s mode bundle, `Editor.svelte`'s `formdata` listener,
-    // the upload's file-picker, the upload ATTEMPT's own — which is what lets the
-    // timeout ceiling cancel the request rather than only the answer —
+    // the upload's file-picker,
     // `TableHandles`' layout-shift re-anchor pair,
-    // the toolbar's `focusin`, `state/focus-within.ts` and `state/follow-anchor.ts`), and THREE are not listeners at all (the fetch
-    // request in `upload.ts`, the per-editor upload lease in `upload-lock.ts` and the signal a
+    // the toolbar's `focusin`, `state/focus-within.ts` and `state/follow-anchor.ts`), and THREE are not listeners at all (the upload
+    // attempt in `upload.ts`, the per-editor upload lease in `upload-lock.ts` and the signal a
     // host's `run` gets, in `run-signal.ts`).
     //
     // The count is a NON-VACUITY FLOOR: a `removeEventListener` fence whose walk
@@ -338,6 +337,6 @@ describe("no hand-mirrored listener pairs outside the abort-signal shape", () =>
       if (rel === "doc-listeners.dom.test.ts") continue;
       controllers += (blankSourceComments(source).match(/new AbortController\(\)/g) ?? []).length;
     }
-    expect(controllers).toBe(14);
+    expect(controllers).toBe(13);
   });
 });

@@ -1,7 +1,7 @@
 // The editor's wording for the components under it; one mounted alone reads the defaults.
 
 import { getContext, setContext } from "svelte";
-import { contextMenuRegistry, type MenuAction } from "./editor-menus.js";
+import { contextMenuRegistry, type MenuAction } from "./menu-actions.js";
 import { liveMessages, type EditorMessages } from "./messages.js";
 import { liveNames, type EditorNames } from "./names.js";
 import type { EditorLabels, MenuActionLabelId } from "./types.js";

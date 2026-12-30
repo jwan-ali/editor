@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLabels } from "./labels-context";
-import { contextMenuRegistry } from "./editor-menus";
+import { contextMenuRegistry } from "./menu-actions";
 import { onEditorError } from "./state/defer";
 import type { EditorLabels } from "./types";
 

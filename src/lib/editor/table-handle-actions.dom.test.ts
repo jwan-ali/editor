@@ -8,7 +8,8 @@
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { createTableHandleActions } from "./table-handle-actions";
-import { editorMenus, type EditorMenusConfig } from "./editor-menus";
+import { lookupOrWarn } from "./menu-actions";
+import { editorMenus, type EditorMenusConfig } from "./menu-config";
 import type { HandlePosition } from "./table-handles";
 
 /**
@@ -133,14 +134,14 @@ describe("resolveBandActions — the band filter", () => {
     // the REGISTRY's and a host that relabels an action is honoured. Hardcoding
     // the band would silently ignore that override — which is the same reason
     // `deleteTable` is resolved through the registry rather than spelled out.
-    const { resolveBandActions, resolveTableAction } = createTableHandleActions(() => ({
+    const { resolveBandActions } = createTableHandleActions(() => ({
       ...editorMenus,
       table: { ...editorMenus.table, edit: ["deleteRow"] },
     }));
     const [action] = resolveBandActions(ROW);
     expect(action?.id).toBe("deleteRow");
     expect(action?.label, "the same answer as the direct registry read").toBe(
-      resolveTableAction("deleteRow")?.label,
+      lookupOrWarn("deleteRow")?.label,
     );
     expect(action?.label, "and it is a real label, not an id").toBeTruthy();
   });
@@ -194,10 +195,10 @@ describe("resolveBubbleButtons — the band buttons plus the band-LESS one", () 
       ...editorMenus,
       table: { ...editorMenus.table, edit: ["deleteRow", "noSuchAction"] },
     };
-    const { resolveBandActions, resolveTableAction } = createTableHandleActions(() => config);
+    const { resolveBandActions } = createTableHandleActions(() => config);
     resolveBandActions(ROW);
     resolveBandActions(ROW);
-    resolveTableAction("noSuchAction");
+    lookupOrWarn("noSuchAction");
     expect(
       resolveBandActions(ROW).map((a) => a.id),
       "the unknown id is dropped",

@@ -14,11 +14,11 @@
 // docs/details/editor-accessibility.md for the name/tip split they exist to keep.
 
 import type { Editor } from "@tiptap/core";
-import type { MenuAction } from "./editor-menus";
+import type { MenuAction } from "./menu-actions";
 import { actionHref, isRenderableHref } from "./link-url";
 import { makeEditorSeam } from "./panel-focus";
 import { headerAxisFor, mergeOrSplitEnabled } from "./table-commands";
-import type { ContextMenuTarget } from "./state/context-menu.svelte";
+import type { OpenBubble } from "./state/bubble-geometry";
 import { runSignal } from "./run-signal.js";
 import type { EditorMessages } from "./messages.js";
 
@@ -86,7 +86,7 @@ export function createBubbleActionPredicates(opts: {
    * signature that took them separately would let a caller read the href from
    * one frame and the menu from another.
    */
-  getAnchor: () => { linkHref: string; menu: ContextMenuTarget | null };
+  getAnchor: () => { linkHref: string; menu: OpenBubble | null };
 }) {
   // The one liveness-wrapped read every predicate below uses. See `getEditor`'s
   // note for why the check lives here rather than being the caller's job.
@@ -198,7 +198,7 @@ export function createBubbleActionPredicates(opts: {
    * a caller that passes an anchor is still saying "use this element"; it is
    * not licensing a second, unpaired read of the mirror.
    */
-  function anchorExtra(anchor?: ContextMenuTarget | null): string {
+  function anchorExtra(anchor?: OpenBubble | null): string {
     const { linkHref, menu } = opts.getAnchor();
     const target = anchor === undefined ? menu : anchor;
     if (!target) return "";

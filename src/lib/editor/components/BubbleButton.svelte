@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Button } from '@ja/ui';
 	import type { Component } from 'svelte';
-	import type { MenuAction } from '../editor-menus';
+	import type { MenuAction } from '../menu-actions';
 
 	// The `.ed-cmb` toggle button shared by BOTH floating surfaces — the
 	// selection/link/image bubble (`ContextBubble`) and the table handle bubble

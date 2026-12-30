@@ -22,7 +22,7 @@
 
 import { tick } from "svelte";
 import type { Editor } from "@tiptap/core";
-import type { BubbleTargetType } from "../editor-menus";
+import type { BubbleTargetType } from "../menu-config";
 import { isNodeActive } from "../node-active";
 import { isSameLiveEditor, liveEditor } from "../panel-focus";
 import { createLatch, fireAndForget, reportDegradation } from "./defer";
@@ -30,12 +30,12 @@ import { boundedSelectionText } from "../selection-text";
 
 /** The minimum the form needs to know about the bubble it belongs to.
  *
- * A STRUCTURAL type rather than an import of `ContextMenuTarget`, and the
+ * A STRUCTURAL type rather than an import of `OpenBubble`, and the
  * reason is the module's own: the link store is a child of the bubble store,
  * and a runtime import back would be a cycle. A type-only import would be
  * erased and harmless, but the structural shape is honest about what the form
  * actually asks for — "is the current bubble a LINK, and on which element". */
-type LinkFormContextTarget = {
+type LinkFormTarget = {
   type: BubbleTargetType;
   el: HTMLElement;
 };
@@ -51,7 +51,7 @@ export function createLinkFormState(opts: {
   /** The form is an EDIT operation: never in view mode. */
   getReadonly: () => boolean;
   /** The bubble's current target, for the draft-target question. */
-  getContextTarget: () => LinkFormContextTarget | null;
+  getTarget: () => LinkFormTarget | null;
   /**
    * The bubble must close BEFORE the panel's link form opens.
    *
@@ -174,7 +174,7 @@ export function createLinkFormState(opts: {
    * range in the document, and the range is what the commit replaces.
    */
   function currentLinkDraftTarget(editor: Editor | null): LinkDraftTarget {
-    const target = opts.getContextTarget();
+    const target = opts.getTarget();
     if (target?.type === "link") return { anchor: target.el, from: null, to: null };
     try {
       // `liveEditor`, like every decision point in this file: a destroyed
@@ -469,32 +469,6 @@ export function createLinkFormState(opts: {
     linkDraftTarget = null;
   }
 
-  /**
-   * The teardown, in the ORDER the bubble's own teardown needs.
-   *
-   * The order is a CONTRACT and not an implementation detail: the epoch must
-   * be bumped BEFORE anything observable, so an open still awaiting its
-   * `tick()` resolves `false` instead of reaching its focus call on a form
-   * that is going away. That is why this is one verb rather than a set of
-   * field writes the caller sequences.
-   */
-  function beginTeardown(): void {
-    // The epoch is the gate that says what it means; the flag is state.
-    linkFormEpoch++;
-    linkDraftTarget = null;
-    // The bound elements and the drafts, released. The drafts are what the
-    // user TYPED, and no close clears them on purpose — `accumulate` depends
-    // on a draft surviving a re-open, so a close must keep it. That is a
-    // correct answer for a close and the wrong one for a TEARDOWN: there is
-    // nothing left to re-open into, and the handlers stay reachable,
-    // so the drafts would hold a URL and a label the user
-    // had typed into a component that no longer exists.
-    linkInput = null;
-    linkTextInput = null;
-    linkUrl = "";
-    linkText = "";
-  }
-
   return {
     get href() {
       return linkHref;
@@ -556,12 +530,17 @@ export function createLinkFormState(opts: {
     closeSubordinateForms,
     panelHooks,
     forgetDraft,
-    beginTeardown,
-    /** The teardown latch, closed LAST — after the bubble's funnel has run,
-     * because the funnel clears the form's flags through the same verb the
-     * live path uses, and a closed latch would refuse it. */
     destroy() {
+      // An open that is still waiting for its `tick()` must not focus a form that has gone.
+      linkFormEpoch++;
+      forgetDraft();
+      linkInput = null;
+      linkTextInput = null;
+      linkUrl = "";
+      linkText = "";
       latch.close();
     },
   };
 }
+
+export type LinkFormState = ReturnType<typeof createLinkFormState>;

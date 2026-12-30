@@ -307,7 +307,7 @@ export function isContainingShadowHost(
 }
 
 /** A resolved link/image press target, with the section that owns it. The
- * shape `ContextMenuState#openContextMenu` takes, so no call site rebuilds it. */
+ * shape `BubbleState#open` takes, so no call site rebuilds it. */
 export type BubbleTarget = { type: "link" | "image"; el: HTMLElement };
 
 /**

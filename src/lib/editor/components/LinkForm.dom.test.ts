@@ -1,12 +1,12 @@
 /**
  */
 import { createCaretTick } from "../state/caret-tick.svelte";
-import { editorMenus } from "../editor-menus";
+import { editorMenus } from "../menu-config";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { mount, unmount, tick } from "svelte";
 import type { ComponentProps } from "svelte";
 import LinkForm from "./LinkForm.svelte";
-import { createContextMenuState } from "../state/context-menu.svelte";
+import { createBubbleState } from "../state/bubble.svelte";
 import { createPanelState } from "../state/panel.svelte";
 import type { WithEditor } from "../actions";
 
@@ -260,7 +260,7 @@ describe("LinkForm", () => {
 
   /** The REAL store the form edits, seeded the way `openLinkForm` leaves it. */
   function makeBubble(url: string, hasLink = false) {
-    const bubble = createContextMenuState({
+    const bubble = createBubbleState({
       getEditor: () => null,
       getContainerEl: () => null,
       getReadonly: () => false,

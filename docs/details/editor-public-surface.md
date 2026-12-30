@@ -330,7 +330,7 @@ reach. Packaging drops `import type {}` lines, and TypeScript drops a reference 
 
 `needsSafeHref` disables a row on an unsafe link. It has to be a flag per action: one test applied
 to every row once disabled `editLink` and `removeLink` too, the only in-place ways to fix or delete
-such a link. `editor-menus.test.ts` asserts that exactly the built-ins whose `run` consults
+such a link. `menu-resolve.test.ts` asserts that exactly the built-ins whose `run` consults
 `isRenderableHref` carry it. "No URL" is not "an unsafe URL": the predicate keeps a `url !== ''`
 conjunct, so a `copy` on a plain text selection stays live.
 
@@ -403,7 +403,7 @@ whose `then` invokes neither callback leaves it pending forever. That boundary i
 repaired, because the repair is a timeout and a timeout misreports a merely SLOW host action as a
 fault.
 
-A **rejected promise is a fault, not a decline**, and both `runContextAction` and `runMenuAction`
+A **rejected promise is a fault, not a decline**, and both `runContextAction` and `runAction`
 folded one to `false` with no log — the same value a deliberately-declining action returns, so the
 documented contract made the failure look intentional. Both arms now report through one shared
 `contextActionFailedMessage`, and `false` alone is not logged — otherwise the real faults are
@@ -413,7 +413,7 @@ module as an unhandled rejection; `TableHandles` swallowed it in a bare `catch {
 returned _past_ its own `closeBubble()`/`clearHandles()`/`focusDocument()`, stranding a mounted handle
 bar with focus on `<body>`.
 
-`onOk` is how `runMenuAction` threads its `finish` through without re-spelling the `.then` pair, and
+`onOk` is how `runAction` threads its `finish` through without re-spelling the `.then` pair, and
 it runs on the resolved path only: a rejection must not close a panel on the strength of an action that
 never reported. `isPromiseResult` is no longer reachable from any dispatch site (a rule applied in four
 places is four chances to apply it three times), and `actions.dom.test.ts` fences that.
@@ -452,7 +452,7 @@ An unknown id warns in DEV instead of silently rendering a dead button, and a mi
 anchor warns in DEV but still dispatches with an anchor-derived fallback (`href` → link, `src` → image,
 else table — never a silent no-op). The warning tests the SAME three anchor fields the fallback reads;
 tested against `ctx.el` alone it lets a link- or image-bearing dispatch that passes neither
-warn nothing. Both warnings are shared builders in `editor-menus.ts`, because `actions.ts` otherwise held
+warn nothing. Both warnings are shared builders in `menu-actions.ts`, because `actions.ts` otherwise held
 the module's only two `console.*` calls without the `Editor: ` prefix its neighbours carried.
 
 ## Label callbacks must be referentially stable

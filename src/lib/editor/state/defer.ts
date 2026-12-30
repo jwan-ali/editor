@@ -306,6 +306,9 @@ type Latch = {
   guard(): boolean;
   /** Tear down. Idempotent; returns `true` only for the call that closed it. */
   close(): boolean;
+  /** `fn` for a store's public side: once closed it does nothing, and answers `refused`. */
+  whileOpen<A extends unknown[]>(fn: (...args: A) => void): (...args: A) => void;
+  whileOpen<A extends unknown[], R>(fn: (...args: A) => R, refused: R): (...args: A) => R;
 };
 
 export function createLatch(): Latch {
@@ -321,6 +324,9 @@ export function createLatch(): Latch {
       if (closed) return false;
       closed = true;
       return true;
+    },
+    whileOpen<A extends unknown[], R>(fn: (...args: A) => R, refused?: R) {
+      return (...args: A) => (closed ? (refused as R) : fn(...args));
     },
   };
 }
