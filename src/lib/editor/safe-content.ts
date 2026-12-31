@@ -29,14 +29,12 @@ export function safeCodeLanguage(value: unknown): string {
 
 /** The only link `target` that may be stored or rendered. `_self` is what "no
  * target" already means, and it is the one value no `rel` can weaken. */
-// NOT exported: `safeLinkTarget` is the seam.
 const SAFE_LINK_TARGETS: ReadonlySet<string> = new Set(["_blank", "_self"]);
 
 /**
  * Where a link opens when the DOCUMENT does not say: tiptap's own default. See
  * `effectiveLinkTarget`.
  */
-// NOT exported: `effectiveLinkTarget` is the seam, and it is the only reader.
 const DEFAULT_LINK_TARGET = "_blank";
 
 /**
@@ -49,8 +47,6 @@ export const SAFE_LINK_REL = "noopener noreferrer nofollow";
  * A link's `class`: one well-formed word. Only its SHAPE: `ed-panel` passes, and `safe-link.ts`
  * drops every class at render.
  */
-// NOT exported: the store gate below is the only reader, and a host that needs the
-// rule takes it as `safeLinkClass`'s answer rather than as its regex.
 const SAFE_LINK_CLASS_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** A list of `rel` words, or `null` for an empty one. */
@@ -194,8 +190,54 @@ export function isStorableImageSource(value: string | null | undefined): boolean
 }
 
 /** The type first: `String(value)` would check something the renderer never sees. */
-function isSafeStringAttr(value: unknown, isSafe: (candidate: string) => boolean): boolean {
-  return typeof value === "string" && isSafe(value);
+const text =
+  (isSafe: (value: string) => boolean): AttributeRule =>
+  (value) =>
+    typeof value === "string" && isSafe(value);
+
+type AttributeRule = (value: unknown, attrs: Record<string, unknown>) => boolean;
+type AttributeRules = Readonly<Record<string, AttributeRule>>;
+
+const COLOR: AttributeRules = { color: isSafeCssColor };
+const TEXT_BLOCK: AttributeRules = { textAlign: text((value) => TEXT_ALIGNMENTS.has(value)) };
+const CELL: AttributeRules = {
+  align: text((value) => TABLE_ALIGNMENTS.has(value)),
+  colspan: isSafeTableSpan,
+  rowspan: isSafeTableSpan,
+  colwidth: isSafeColwidth,
+};
+
+// What the stored attributes may hold, by type. An absent one is always fine: it renders as the
+// extension's default. Maps, because a type comes from the document and may be `constructor`.
+const NODE_RULES: ReadonlyMap<string, AttributeRules> = new Map([
+  ["textStyle", COLOR],
+  ["highlight", COLOR],
+  ["tableCell", CELL],
+  ["tableHeader", CELL],
+  ["heading", TEXT_BLOCK],
+  ["paragraph", TEXT_BLOCK],
+  ["codeBlock", { language: (value) => safeCodeLanguage(value) !== "" }],
+]);
+const MARK_RULES: ReadonlyMap<string, AttributeRules> = new Map([
+  ["textStyle", COLOR],
+  ["highlight", COLOR],
+  [
+    "link",
+    {
+      href: text(isSafeHref),
+      class: text((value) => SAFE_LINK_CLASS_RE.test(value)),
+      target: (value) => safeLinkTarget(value) !== null,
+      rel: (value, attrs) => safeLinkRel(value, effectiveLinkTarget(attrs.target)) !== null,
+      title: (value) => typeof value === "string",
+    },
+  ],
+]);
+
+function hasSafeAttributes(rules: AttributeRules | undefined, attrs: unknown): boolean {
+  if (!rules || !isRecord(attrs)) return true;
+  return Object.entries(rules).every(
+    ([name, isSafe]) => attrs[name] == null || isSafe(attrs[name], attrs),
+  );
 }
 
 /**
@@ -203,82 +245,17 @@ function isSafeStringAttr(value: unknown, isSafe: (candidate: string) => boolean
  * throw, for anything that is no document: it is pointed at `JSON.parse` of a stranger's text.
  */
 export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
-  if (!isContentShape(node)) return false;
-  if (depth > MAX_CONTENT_WALK_DEPTH) return false;
-  const attrs = isRecord(node.attrs) ? node.attrs : {};
-  // The image src goes through the same helper so the next audited attribute cannot
-  // pick the coercing form up by copying its neighbour.
-  if (node.type === "image" && !isSafeStringAttr(attrs.src, isStorableImageSource)) return false;
-  // `isSafeCssColor` type-guards internally, so the colour arms need no wrapper.
-  if (
-    (node.type === "textStyle" || node.type === "highlight") &&
-    attrs.color != null &&
-    !isSafeCssColor(attrs.color)
-  )
-    return false;
-  if (
-    (node.type === "tableCell" || node.type === "tableHeader") &&
-    attrs.align != null &&
-    !(typeof attrs.align === "string" && TABLE_ALIGNMENTS.has(attrs.align))
-  )
-    return false;
-  // The span arms are a WORK bound, not a style one — see {@link MAX_TABLE_SPAN}.
-  // `!= null` because an ABSENT span is the extension's own `default: 1`.
-  if (
-    (node.type === "tableCell" || node.type === "tableHeader") &&
-    (attrs.colspan != null || attrs.rowspan != null) &&
-    !(isSafeTableSpan(attrs.colspan ?? 1) && isSafeTableSpan(attrs.rowspan ?? 1))
-  )
-    return false;
-  if (
-    (node.type === "tableCell" || node.type === "tableHeader") &&
-    attrs.colwidth != null &&
-    !isSafeColwidth(attrs.colwidth)
-  )
-    return false;
-  if (
-    (node.type === "heading" || node.type === "paragraph") &&
-    attrs.textAlign != null &&
-    !(typeof attrs.textAlign === "string" && TEXT_ALIGNMENTS.has(attrs.textAlign))
-  )
-    return false;
-  // It ends up in a class and in a Markdown fence.
-  if (node.type === "codeBlock" && attrs.language != null && !safeCodeLanguage(attrs.language))
-    return false;
-  for (const mark of Array.isArray(node.marks) ? node.marks : []) {
-    if (!isRecord(mark)) return false;
-    const markAttrs = isRecord(mark.attrs) ? mark.attrs : undefined;
-    // Absent is fine: tiptap writes `href: null` for a link made without one.
-    if (
-      mark.type === "link" &&
-      markAttrs?.href != null &&
-      !isSafeStringAttr(markAttrs.href, isSafeHref)
-    )
-      return false;
-    // The other link attributes, which nothing else checks. `rel` and `target` only mean something
-    // TOGETHER.
-    if (mark.type === "link" && markAttrs) {
-      if (
-        markAttrs.class != null &&
-        !(typeof markAttrs.class === "string" && SAFE_LINK_CLASS_RE.test(markAttrs.class))
-      )
-        return false;
-      if (markAttrs.target != null && safeLinkTarget(markAttrs.target) === null) return false;
-      if (
-        markAttrs.rel != null &&
-        safeLinkRel(markAttrs.rel, effectiveLinkTarget(markAttrs.target)) === null
-      )
-        return false;
-      if (markAttrs.title != null && typeof markAttrs.title !== "string") return false;
-    }
-    if (
-      (mark.type === "textStyle" || mark.type === "highlight") &&
-      markAttrs?.color != null &&
-      !isSafeCssColor(markAttrs.color)
-    )
-      return false;
+  if (!isContentShape(node) || depth > MAX_CONTENT_WALK_DEPTH) return false;
+  // The one attribute that must be there.
+  if (node.type === "image") {
+    const src: unknown = node.attrs?.src;
+    if (typeof src !== "string" || !isStorableImageSource(src)) return false;
   }
-  return (node.content ?? []).every((child) => hasSafeContentAttributes(child, depth + 1));
+  return (
+    hasSafeAttributes(NODE_RULES.get(node.type!), node.attrs) &&
+    (node.marks ?? []).every((mark) => hasSafeAttributes(MARK_RULES.get(mark.type), mark.attrs)) &&
+    (node.content ?? []).every((child) => hasSafeContentAttributes(child, depth + 1))
+  );
 }
 
 /** A plain object: not an array, not null. */

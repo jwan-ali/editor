@@ -4,9 +4,7 @@
 
 import { resolve } from "node:path";
 
-/** Public (URL-space) base path for uploaded images, as the importer rewrites
- * a written file's `src` to. Injectable per call via `uploadsBase`; this is the
- * WebLARS default. */
+/** Where uploads are served from, when a call names no `uploadsBase`. */
 export const DEFAULT_UPLOADS_BASE = "/uploads";
 
 /**
@@ -17,8 +15,7 @@ export function uploadsPrefix(base: string = DEFAULT_UPLOADS_BASE): string {
   return `${base.replace(/\/+$/, "")}/`;
 }
 
-/** Disk directory the importer writes into and the exporter reads from.
- * Injectable per call via `uploadsDir`; this is the WebLARS default. */
+/** Where uploads are on disk, when a call names no `uploadsDir`. */
 export const DEFAULT_UPLOADS_DIR = resolve("static/uploads");
 
 /**

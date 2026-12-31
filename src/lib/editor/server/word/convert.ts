@@ -328,46 +328,23 @@ export function truncateWordTitle(title: string, maxLength = WORD_TITLE_MAX): st
   return Array.from(title).slice(0, maxLength).join("");
 }
 
-/**
- * The first heading's text, or null. Found with `indexOf`, because a pattern for it is quadratic on
- * `<h1` repeated without an end.
- */
-const TITLE_SEARCH_BYTES = 64 * 1024;
+const TITLE_SEARCH_CHARS = 64 * 1024;
 
+/**
+ * The first heading's text, or null. In steps, because one pattern for the whole heading is
+ * quadratic on `<h1` repeated without an end.
+ */
 function extractTitle(html: string, decodeEntities: (s: string) => string): string | null {
-  // In UTF-16 units, which is close enough.
-  const window = html.length > TITLE_SEARCH_BYTES ? html.slice(0, TITLE_SEARCH_BYTES) : html;
-  let open = -1;
-  let tagEnd = -1;
-  for (let i = 0; i < window.length - 2; i++) {
-    if (window.charCodeAt(i) !== 60 /* < */) continue;
-    const level = window.charCodeAt(i + 1);
-    // `h` or `H`, then 1–6.
-    if (level !== 104 && level !== 72) continue;
-    const digit = window.charCodeAt(i + 2);
-    if (digit < 49 || digit > 54) continue;
-    open = i;
-    const close = window.indexOf(">", i + 3);
-    tagEnd = close < 0 ? -1 : close + 1;
-    break;
-  }
-  if (open < 0 || tagEnd < 0) return null;
-  const inner = window.slice(tagEnd);
-  let closeStart = -1;
-  for (let i = 0; i < inner.length - 3; i++) {
-    if (inner.charCodeAt(i) !== 60 /* < */ || inner.charCodeAt(i + 1) !== 47 /* / */) continue;
-    const level = inner.charCodeAt(i + 2);
-    if (level !== 104 && level !== 72) continue;
-    const digit = inner.charCodeAt(i + 3);
-    if (digit < 49 || digit > 54) continue;
-    closeStart = i;
-    break;
-  }
-  if (closeStart < 0) return null;
+  const window = html.slice(0, TITLE_SEARCH_CHARS);
+  const open = window.search(/<h[1-6]/i);
+  const tagEnd = open < 0 ? -1 : window.indexOf(">", open);
+  if (tagEnd < 0) return null;
+  const inner = window.slice(tagEnd + 1);
+  const close = inner.search(/<\/h[1-6]/i);
+  if (close < 0) return null;
   // Strip tags without breaking on `a > b`: only `<letter …>` looks like a tag.
-  const text = decodeEntities(inner.slice(0, closeStart).replace(/<\/?[a-zA-Z][^>]*>/g, "")).trim();
-  if (!text) return null;
-  return truncateWordTitle(text);
+  const text = decodeEntities(inner.slice(0, close).replace(/<\/?[a-zA-Z][^>]*>/g, "")).trim();
+  return text ? truncateWordTitle(text) : null;
 }
 
 /**

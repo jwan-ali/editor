@@ -43,98 +43,89 @@ function exportImageMime(name: string, bytes: Buffer): string | null {
   return image && image.ext === (extension === "jpeg" ? "jpg" : extension) ? image.mime : null;
 }
 
+type ExportImage = { src: string; bytes: number };
+
+/**
+ * Turns the `src` of an upload into a `data:` URL, or into `""` for one that is missing, not an
+ * image, or past the limits of the export.
+ */
+function createImageEmbedder(uploadsDir: string, uploadPrefix: string) {
+  // By name. `null` is an image that was looked at and cannot be used.
+  const cache = new Map<string, ExportImage | null>();
+  // In bytes, because what the cache holds need not be embedded.
+  let cachedBytes = 0;
+  // Attempts: with a wrong `uploadsDir` every image is missing, and a count of successes would
+  // never stop.
+  let probes = 0;
+  let embedded = 0;
+  let embeddedBytes = 0;
+
+  async function read(name: string): Promise<ExportImage | null> {
+    try {
+      const path = resolve(uploadsDir, name);
+      // The size before the content, which would be read into memory whole.
+      const { size } = await stat(path);
+      if (size > MAX_IMAGE_BYTES || cachedBytes + size > MAX_DOCX_IMAGE_BYTES) return null;
+      const file = await readFile(path);
+      const mime = exportImageMime(name, file);
+      if (!mime || file.length > MAX_IMAGE_BYTES) return null;
+      cachedBytes += file.length;
+      return { src: `data:${mime};base64,${file.toString("base64")}`, bytes: file.length };
+    } catch {
+      // Missing or unreadable: the image is left out.
+      return null;
+    }
+  }
+
+  async function load(name: string): Promise<ExportImage | null> {
+    const cached = cache.get(name);
+    if (cached !== undefined) return cached;
+    // Not remembered, or the cache would grow without a limit.
+    if (probes >= MAX_DOCX_IMAGES || embeddedBytes >= MAX_DOCX_IMAGE_BYTES) return null;
+    probes++;
+    const image = await read(name);
+    cache.set(name, image);
+    return image;
+  }
+
+  return async function embed(src: string): Promise<string> {
+    const name = exportImageName(src, uploadPrefix);
+    const image = name ? await load(name) : null;
+    if (
+      !image ||
+      embedded >= MAX_DOCX_IMAGES ||
+      embeddedBytes + image.bytes > MAX_DOCX_IMAGE_BYTES
+    ) {
+      return "";
+    }
+    embedded++;
+    embeddedBytes += image.bytes;
+    return image.src;
+  };
+}
+
+/**
+ * The tree with its uploads embedded. Without a depth cap: `sanitizeExportImages` runs first and
+ * cuts the tree. Only what leads to a changed image is copied, because a document can be 10 MB.
+ */
 async function inlineLocalExportImages(
   node: JSONContent,
-  uploadsDir: string,
   uploadPrefix: string,
-  budget: ExportImageBudget,
+  embed: (src: string) => Promise<string>,
 ): Promise<JSONContent> {
-  // No depth cap of its own: `sanitizeExportImages` runs first and cuts the tree. A second caller
-  // has to go through it too.
-  const source = isRecord(node) ? node : emptyDoc();
-  const attrs = isRecord(source.attrs) ? { ...source.attrs } : {};
-  // Only what leads to a changed image is copied; the document can be 10 MB.
-  let changed = false;
-  if (
-    source.type === "image" &&
-    typeof attrs.src === "string" &&
-    attrs.src.startsWith(uploadPrefix)
-  ) {
-    changed = true;
-    const name = exportImageName(attrs.src, uploadPrefix);
-    if (!name) {
-      attrs.src = "";
-    } else {
-      // `undefined` is "not looked at", `null` is "looked at, and unusable".
-      let cached = budget.cache.get(name);
-      if (cached === undefined) {
-        // Counts ATTEMPTS: with a wrong `uploadsDir` every image is missing, and a count of
-        // successes would never stop. A name past the limit is not remembered either, or the cache
-        // would grow without one.
-        if (budget.probes >= MAX_DOCX_IMAGES || budget.bytes >= MAX_DOCX_IMAGE_BYTES) {
-          cached = null;
-        } else {
-          budget.probes++;
-          try {
-            // The size before the content, which would be read into memory whole.
-            const path = resolve(uploadsDir, name);
-            const { size } = await stat(path);
-            if (size > MAX_IMAGE_BYTES) {
-              cached = null;
-            } else if (budget.cacheBytes + size > MAX_DOCX_IMAGE_BYTES) {
-              // The cache has a limit in BYTES, because what it holds need not be embedded.
-              cached = null;
-            } else {
-              const bytes = await readFile(path);
-              const actualMime = exportImageMime(name, bytes);
-              cached =
-                actualMime && bytes.length <= MAX_IMAGE_BYTES
-                  ? {
-                      src: `data:${actualMime};base64,${bytes.toString("base64")}`,
-                      bytes: bytes.length,
-                    }
-                  : null;
-              if (cached) budget.cacheBytes += cached.bytes;
-            }
-          } catch {
-            // Missing or unreadable: the image is left out.
-            cached = null;
-          }
-          budget.cache.set(name, cached);
-        }
-      }
-      if (
-        cached &&
-        budget.count < MAX_DOCX_IMAGES &&
-        budget.bytes + cached.bytes <= MAX_DOCX_IMAGE_BYTES
-      ) {
-        budget.count++;
-        budget.bytes += cached.bytes;
-        attrs.src = cached.src;
-      } else {
-        attrs.src = "";
-      }
-    }
-  }
+  const src: unknown = node.type === "image" ? node.attrs?.src : undefined;
+  const isUpload = typeof src === "string" && src.startsWith(uploadPrefix);
+  const attrs = isUpload ? { ...node.attrs, src: await embed(src) } : node.attrs;
+  let changed = isUpload;
   const content: JSONContent[] = [];
-  if (Array.isArray(source.content)) {
-    for (const child of source.content) {
-      const next = await inlineLocalExportImages(
-        child as JSONContent,
-        uploadsDir,
-        uploadPrefix,
-        budget,
-      );
-      if (next !== child) changed = true;
-      content.push(next);
-    }
+  // One after the other: the limits count in document order.
+  for (const child of node.content ?? []) {
+    const next = await inlineLocalExportImages(child, uploadPrefix, embed);
+    if (next !== child) changed = true;
+    content.push(next);
   }
-  if (!changed) return source as JSONContent;
-  return {
-    ...source,
-    ...(Object.keys(attrs).length ? { attrs } : {}),
-    ...(content.length ? { content } : {}),
-  } as JSONContent;
+  if (!changed) return node;
+  return { ...node, ...(attrs && { attrs }), ...(content.length > 0 && { content }) };
 }
 
 /**
@@ -195,6 +186,9 @@ function parseContent(content: string): JSONContent {
   return parsed;
 }
 
+// Exported for `convert.test.ts`, which compares it with the import's limits.
+export const MAX_DOCX_EXPORT_BYTES = 100 * 1024 * 1024;
+
 /**
  * Convert stored content (JSON, `''` for empty) to a .docx file. `title` goes into its properties,
  * cut at `WORD_TITLE_MAX` code points.
@@ -202,22 +196,6 @@ function parseContent(content: string): JSONContent {
  * `uploadsDir` and `uploadsBase` must be the pair the IMPORT was given. With another base every
  * image is left out, and nothing says so.
  */
-// Exported for `convert.test.ts`, which compares it with the import's limits.
-export const MAX_DOCX_EXPORT_BYTES = 100 * 1024 * 1024;
-
-type CachedExportImage = { src: string; bytes: number };
-
-type ExportImageBudget = {
-  /** By upload name, limited in entries and in bytes. */
-  cache: Map<string, CachedExportImage | null>;
-  /** Bytes of base64 held by `cache`, charged when an entry is added. */
-  cacheBytes: number;
-  /** Files tried, which limits the reads. `count` is what was embedded. */
-  probes: number;
-  count: number;
-  bytes: number;
-};
-
 export async function pageContentToDocx(
   content: string,
   title: string,
@@ -233,15 +211,8 @@ export async function pageContentToDocx(
   const uploadPrefix = uploadsPrefix(uploadsBase);
   const doc = await inlineLocalExportImages(
     sanitizeExportImages(parsed, 0, uploadPrefix),
-    uploadsDir,
     uploadPrefix,
-    {
-      cache: new Map(),
-      cacheBytes: 0,
-      probes: 0,
-      count: 0,
-      bytes: 0,
-    },
+    createImageEmbedder(uploadsDir, uploadPrefix),
   );
 
   // Loaded here so `docx` is read only when an export runs.
