@@ -1,30 +1,16 @@
-/* Shared design tokens for the editor — imported by `editor.css` (which every
-   consumer reaches through the barrel) as well as directly by
-   SlashCommandList.svelte, which must not pull in the editor chrome.
+/* The editor's design tokens, and the few rules that the slash popup shares, which loads this file
+   alone. A `var(--ed-x, fallback)` elsewhere must repeat the value declared here:
+   `placement.dom.test.ts` checks it. See docs/details/editor-styling.md. */
 
-   The palette has exactly one home: this file. The `var(--ed-*, <fallback>)`
-   second argument at a use site is a DUPLICATE of the value below, not an
-   alternative — and the popup's had already drifted from it: a popover ink
-   that was not the popover ink, a focus ring at 2.5:1 against white where the
-   token is 7.8:1, and a muted that was Tailwind's neutral-500. So the
-   duplication is now FENCED: `placement.dom.test.ts` reads this file and asserts
-   every fallback in the module quotes a value declared here. Keep a use site
-   to `var(--ed-*)` where the token is in scope, and where a fallback is
-   unavoidable, copy it from here verbatim. */
-
-/* `.sc-portal` is the wrapper `slash-command.svelte.ts` creates on
-   document.body and mounts the popup into; it carries the popup's inline
-   `z-index: var(--ed-z-slash)`, so it must be in this list or the var() falls
-   back and a host's own `--ed-z-slash` is ignored. The other three are the
-   surfaces themselves. */
+/* `.sc-portal` is the slash popup's wrapper on `document.body`. It reads `--ed-z-slash` itself, so
+   it is a token root too. */
 .tiptap-wrap,
 .sc-portal,
 .sc-pop,
 .code-lang-menu {
   color-scheme: light;
   --ed-border: var(--color-border);
-  /* The BOUNDARY of an interactive control (WCAG 1.4.11, 3:1). `--ed-border` is the
-	   decorative rule between sections and is not one. */
+  /* The boundary of a control (WCAG 1.4.11, 3:1). `--ed-border` is only decorative. */
   --ed-ctl-border: var(--color-border-control);
   --ed-accent-bg: var(--color-state-hover);
   --ed-accent-fg: var(--color-text);
@@ -39,34 +25,15 @@
   --ed-primary-fg: var(--color-on-primary);
   --ed-destructive: var(--color-danger-text);
   --ed-amber: var(--color-warning-text);
-  /* Find-and-replace decorations are a HIGHLIGHT tint, not body text, so
-	   they cannot borrow `--ed-amber` (which is a readable text amber:
-	   #b45309 light / #fbbf24 dark). Their own pair, with a real light and
-	   dark value each: a host changing `--ed-amber` would otherwise move the
-	   wrong surface.
-
-	   **TWO names, ONE value, and the split is the API rather than a leftover:**
-	   `-match` tints every result and `-current` the one under the cursor. They
-	   ship identical so the defaults do not over-signal, and a host that wants
-	   the active hit to stand out retunes ONE of them — which is a supported
-	   difference, so neither name may be collapsed into the other. */
+  /* A highlight tint, not a text colour. Two names, so that a host can make the current match stand
+     out. */
   --ed-find-match: #f59e0b;
   --ed-find-current: #f59e0b;
-  /* Ink over an authored highlight tint. Constant across themes by design:
-	   every `HIGHLIGHT_COLORS` entry is a light pastel, so the text on top of
-	   one stays dark even in dark mode. (Distinct from `--ed-primary`, which
-	   IS theme-branched, and from `--ed-primary-fg`, which is its dark-mode
-	   twin — a bare `#171717` literal in prose would drift from both.) */
+  /* Ink over an authored highlight. The same in both themes, because every highlight is a light
+     pastel. */
   --ed-on-tint: #171717;
-  /* Code semantics — the highlight.js GitHub palette. These are the colours a
-	   code block's TOKENS take, not a re-skin of the chrome, and they are tokens
-	   anyway because a palette no fence can read is a palette that drifts:
-	   tokens-contrast.test.ts measures all eight against `--ed-muted-bg` (the
-	   `pre` background) in both themes. Light comment is `#57606a` — 5.87:1 on
-	   `#f5f5f5`, where GitHub's older `#6e7781` was 4.17:1. A host MAY retune
-	   them; the defaults track upstream, so an unthemed host renders exactly the
-	   colours it shipped with. See docs/details/editor-styling.md §"The
-	   syntax-highlighting palette". */
+  /* The highlight.js GitHub palette. `tokens-contrast.test.ts` measures each against
+     `--ed-muted-bg` in both themes. */
   --ed-code-comment: #57606a;
   --ed-code-keyword: #cf222e;
   --ed-code-string: #0a3069;
@@ -75,196 +42,65 @@
   --ed-code-attr: #953800;
   --ed-code-builtin: #116329;
   --ed-code-deletion: #82071e;
-  /* Layout rhythm — single home so the skeleton, loader and editor stay in
-	   sync and a re-skinned host cannot drift one surface. */
+  /* Shared by the skeleton, the loader and the editor. */
   --ed-doc-min-h: 400px;
-  /* The compact popover's width, and the slash popup's height ceiling. The same
-	   16rem was written by hand on three surfaces — `.sc-pop` (its own scoped
-	   sheet), `.ed-form--compact` and `.ed-linkcard` — so a host widening one left
-	   the other two narrow. The 24rem ceiling belongs to the popup alone: the
-	   table panel and the bubble fill the viewport instead (see the shared-surface
-	   block at the end of this file). */
+  /* The compact popovers' width, and the slash popup's height ceiling. */
   --ed-pop-w: 16rem;
-  /* The link-preview card's ceiling: wide enough for a URL, but a TOKEN rather
-	   than the literal `24rem` it used to be, so a theme that resizes the popover
-	   can bound the card too. */
   --ed-pop-w-lg: 24rem;
   --ed-pop-max-h: 24rem;
-  /* Table size picker's dimension. The source of truth is
-	   `TABLE_GRID_SIZE` in state/table-grid.svelte.ts (the labels and the cell
-	   count are built from it); this is its CSS twin, pinned by
-	   table-grid.dom.test.ts the same way `--ed-viewport-margin` is. The token is
-	   declared only on the four token roots, so both `repeat()` rules carry an
-	   unpinned literal `10` fallback that the inline
-	   `style:--ed-tgrid-size` always shadows. */
+  /* The CSS twin of `TABLE_GRID_SIZE`, pinned by `table-grid.dom.test.ts`. */
   --ed-tgrid-size: 10;
-  /* Daylight below the editor's scroll clamp, so the last line is never
-	   flush against the fold. A hand-edited `0.25rem` pair in the clamp
-	   itself would be duplicated across its vh/dvh twin. */
+  /* Below the editor's scroll clamp, so that the last line is not flush against the fold. */
   --ed-editor-daylight: 0.25rem;
-  /* The DOCUMENT rhythm — the vertical scale of the article, which is a
-	   different axis from the chrome's `--ed-pad-*`/`--ed-gap-*`: those step off
-	   a control's padding, these step off a paragraph's breathing room, and the
-	   two only coincide by accident (a heading's bottom is 0.5rem, a paragraph's
-	   is 0.75rem).
-
-	   They were bare literals in `editor-prose.css` — `2rem`, `1.75rem`,
-	   `1.5rem`, `1rem`, `0.75rem` at ten sites — while every chrome gap beside
-	   them read a token, so a re-skin could move the whole toolbar and not one
-	   line of the article. Two of the ten read `--ed-pad-sm` instead, which is
-	   how a document rule came to take its spacing from the toolbar's axis.
-
-	   **Values are unchanged.** This is a naming change, not a re-spacing: an
-	   unthemed host renders exactly the pixels it did before. */
+  /* The vertical rhythm of the document. Not the `--ed-pad-*` axis, which belongs to the controls. */
   --ed-doc-gap-2xl: var(--space-8);
   --ed-doc-gap-xl: 1.75rem;
   --ed-doc-gap-lg: var(--space-6);
   --ed-doc-gap-md: var(--space-4);
   --ed-doc-gap-sm: var(--space-3);
   --ed-doc-gap-xs: var(--space-2);
-  /* The MONOSPACE stack, one home. It was written out four times — twice in
-	   editor-prose.css (`pre code`, `kbd`) and twice in editor-floating.css
-	   (`code`, a `kbd` chip) — and had already DRIFTED: the two prose copies
-	   carried `'Courier New'` and neither floating copy did. On a host with no
-	   `Consolas` (any Linux, most Android webviews) prose therefore fell through
-	   to `'Courier New'` and floating fell straight to `monospace`, so a `kbd`
-	   chip in a tooltip and one in a code block rendered in different
-	   typefaces on the same screen. `'Courier New'` is the odd one out and is
-	   the one kept: the generic `monospace` at the end already covers hosts
-	   without it, and `Courier New` exists here to improve Windows, where
-	   `Consolas` is present anyway — so the fix is to make the four sites
-	   AGREE, not to settle which was right.
-
-	   **The four sites read `var(--ed-font-mono)` — the generic tail,
-	   not a copy of this value.** Pasting the whole stack in as the fallback
-	   (which is what shipped first) put the five-line literal back at four sites
-	   and made a retune a five-file edit, for a fallback that resolves to the
-	   `monospace` this value already ends in. `placement.dom.test.ts`'s
-	   `GENERIC_TAIL` records why that exemption is sound. */
+  /* Use sites fall back to the generic `monospace`, not to a copy of this value. */
   --ed-font-mono: var(--font-mono);
-  /* Shape + motion primitives — single home so hover/focus/disabled states
-	   cannot drift between surfaces. Consumed in editor-chrome.css (radius on
-	   buttons/inputs, the toolbar's quick transition on icon buttons) and
-	   editor-floating.css (radius on panels/bubbles/swatches, ring-outline on
-	   every :focus-visible, disabled-opacity on every :disabled,
-	   viewport-margin on the .ed-panel/.ed-bubble clamp) — `editor.css` itself
-	   is only the @import barrel, so it reads none of them. Keep them wired,
-	   don't re-hardcode. */
+  /* Shape and motion. */
   --ed-radius-xs: var(--radius-xs);
   --ed-radius-sm: var(--radius-sm);
   --ed-radius-md: var(--radius-md);
   --ed-radius-lg: var(--radius-lg);
-  /* The PILL radius, and the one radius that is not a size: `9999px` is
-	   the fully-rounded corner, and it sat as a bare literal at three sites
-	   in two files — the scroll-more label, the upload bar and the colour
-	   swatch. The swatch's OVERLAP geometry is tuned to a circle, so a
-	   re-skin that squared one of the three broke the fourteen-swatch row
-	   while the other two kept the old value. */
   --ed-radius-pill: var(--radius-pill);
   --ed-ring-outline: var(--ring-width) solid var(--ed-ring);
-  /* The INSET ring's offset — the ring drawn inside the control's own box
-	   rather than outside it, which is what the menu rows, the table-grid
-	   cells and the code-language options use. The offset was spelled `-2px`
-	   at two sites in two files, so changing it in one left the other on the
-	   old value; this is the single home. */
+  /* The ring inside the control's own box: menu rows, grid cells, language options. */
   --ed-ring-inset: var(--ring-offset-inset);
-  /* Its OUTSET twin: the ring drawn just outside the control, used by the
-	   toolbar's control ring, the `TipWrap` disabled proxy and every
-	   forced-colors arm. It was spelled `1px` at nine sites across three files —
-	   the same shape as the token above, and the same fix: one home. */
+  /* The ring just outside the control. */
   --ed-ring-outset: var(--ring-offset);
   --ed-disabled-opacity: var(--opacity-disabled);
-  /* Type + spacing scale. This is the one scale that was never tokenized while
-	   radius, duration, shadow and z-index all were, and the same rule applies:
-	   `docs/editor.md` puts "a colour or a DIMENSION that more than one module
-	   reads" here, and these were read 8–14 times each across three files.
-
-	   `.ed-gap` is the sharpest of them: the module already shipped a CLASS whose
-	   entire job is to name 0.375rem, and six rules restated the literal anyway,
-	   so the value had two homes and the class was the one nobody used.
-	   `--ed-lh-sm` is the companion of `--ed-fs-xs` and is almost always set
-	   beside it — a small label at a fixed line box — so it moves with it.
-
-	   **No site counts here, and that is the fix rather than a simplification.**
-	   A count beside a token is a claim about fan-out that goes stale on the next
-	   edit and is never checked; the structural argument — one name per value —
-	   does not need it. `docs/details/editor-styling.md` records this exact shape
-	   of tally being wrong twice already, and states the remedy: "the fix is the
-	   removal rather than a corrected number". */
+  /* Type and spacing: one name for each value that more than one file reads. */
   --ed-fs-xs: var(--font-size-xs);
   --ed-fs-sm: var(--font-size-md);
-  /* The two sizes BELOW the scale floor, which is what makes the claim "it is the
-	   only non-tokenised size left in the module" false: `0.625rem` and
-	   `0.6875rem` sat as bare literals at the three sites that use them (a
-	   `.code-lang-group` heading, a tooltip `kbd` chip, and the find bar's `.ed-ftgl`
-	   toggles), with nothing between them and `--ed-fs-xs`. A re-skin that moved
-	   the floor left all three behind — the same `.ed-gap` shape two tokens up,
-	   which is why these needed names too. */
+  /* Below the scale's floor: language group headings, tooltip keys, the find bar's toggles. */
   --ed-fs-xxs: 0.6875rem;
   --ed-fs-xxxs: 0.625rem;
-  /* The RELATIVE size step, and the only one in the module: `0.85em` is a
-	   fraction of the SURROUNDING text rather than an absolute size, which is
-	   the right choice for both of its uses — inline `<code>` inside a paragraph,
-	   and the URL suffix the print sheet appends after a link.
-
-	   It had two homes (one in `editor-prose.css`, one in `editor-floating.css`)
-	   and no name, so a re-skin that wanted to retune the inline-code size had
-	   two files to find and no token to move. The name says what it is rather
-	   than which element uses it, because there are two of those too. */
+  /* Relative to the text around it: inline code, and the printed URL after a link. */
   --ed-fs-inline: 0.85em;
   --ed-lh-sm: var(--line-height-box-sm);
   --ed-fw-medium: var(--font-weight-medium);
   --ed-gap: 0.375rem;
-  /* The sub-floor step. `gap: 2px` appeared at four rules across two files and
-	   `padding: 2px` at a fifth, with nothing in the scale below `--ed-gap` to
-	   point at — the same shape this axis had before it was tokenized at all. */
   --ed-gap-xs: var(--space-0h);
-  /* Durations. `-quick` is the module-wide rhythm and `-pop` the popup rhythm;
-	   both are the kit's `--duration-normal` by default and stay two names so a
-	   re-skin can retune one. The two reduced-motion overrides are tokens too, for
-	   the same reason: `1.8s` is a DECISION (slow the spinner rather than stop
-	   it) and it is quoted three lines above the rule that sets it. */
+  /* `-quick` for controls, `-pop` for popups. Two names, so that a host can change one. */
   --ed-dur-quick: var(--duration-normal);
   --ed-dur-pop: var(--duration-normal);
   --ed-dur-spin: 1s;
   --ed-dur-spin-reduced: 1.8s;
   --ed-transition-quick: background-color var(--ed-dur-quick), color var(--ed-dur-quick);
-  /* Control pitch and glyph boxes. The three sizes below are read at
-	   `width`/`height`/`padding` sites across all three consumer files, and the
-	   coarse-pointer block re-declares two of them at a LARGER value, so a
-	   re-skin that moved only the desktop pitch left touch on the old one.
-
-	   No per-token site counts here, and that is the fix rather than a
-	   simplification. This paragraph carried them — "`--ed-target` 6 sites,
-	   `--ed-target-touch` 8" — in the present tense, and they were wrong by about
-	   half. It also mixed units: the two it quantified in "sites" were wrong
-	   while the two it counted in "rules" (`--ed-icon`, `--ed-icon-sm`) were
-	   right, so a reader could not tell which numbers were load-bearing.
-
-	   `docs/details/editor-styling.md` records this exact shape of tally being
-	   wrong twice already ("20 claimed, with chrome at 8 rather than 5") and states
-	   the remedy: "the fix is the removal rather than a corrected number". A count
-	   beside a token is a claim about fan-out that goes stale on the next edit and
-	   is never checked; the structural argument — one name per control pitch — does
-	   not need it. */
+  /* Control pitch and glyph boxes. The coarse-pointer block uses the `-touch` sizes. */
   --ed-target: 1.5rem;
   --ed-target-touch: 1.75rem;
-  /* The coarse-pointer control box: the minimum the touch block gives buttons
-	   and fields, and the table handle's touch height. Taller than
-	   `--ed-target-touch`, which governs the icon targets. */
+  /* The height of buttons and fields on touch, and of the table handle. */
   --ed-ctl-panel: 2rem;
-  /* The TEXT-BUTTON min-width, which the find bar's Replace / Replace-all
-	   and the link form's Apply / Cancel are MEANT to share — the floating
-	   sheet says so in a comment — and which sat as a bare `3.25rem` at the
-	   two sites. A re-skin that moved one moved half of the pair, and the
-	   two rows the module calls 'one notch under the 2rem panel default'
-	   stopped matching. */
+  /* Shared by the find bar's and the link form's text buttons. */
   --ed-ctl-text-min-w: 3.25rem;
-  /* The CONTEXTUAL text-button min-width: `button.ed-btn--find` reads it, and a
-	   surface that needs a tighter pitch SETS it on itself. */
+  /* Read by `button.ed-btn--find`; a tighter surface sets it on itself. */
   --ed-btn-min-w: var(--ed-ctl-text-min-w);
-  /* The floating panels' own widths. They sat as literals in
-	   `editor-floating-panels.css` while the clamps beside them were tokens. */
+  /* The panels' own widths. */
   --ed-panel-w-menu: 11rem;
   --ed-panel-w-menu-narrow: 9rem;
   --ed-panel-h-code-lang: 10rem;
@@ -272,157 +108,51 @@
   --ed-panel-w-find: 27rem;
   --ed-icon: 0.875rem;
   --ed-icon-sm: 0.75rem;
-  /* `--ed-gap-lg`, for the same reason `--ed-gap` exists: six rules restated
-	   `0.5rem` while the module already shipped a token and a class for the
-	   0.375rem beside it, so the pair read as a scale with a gap in it. */
   --ed-gap-lg: var(--space-2);
-  /* And the step ABOVE that one, which is the shape the two comments above
-	   describe and did not finish: `0.625rem` was the next rung in the scale and
-	   had no token, so it sat as a bare literal at six padding/gap sites across
-	   three files while the module shipped three named steps and a hole where
-	   the fourth belonged. Padding steps off this token, not the gap steps —
-	   they are the same length and the same decision, and reading it as "the
-	   gap past `-lg`" is why the hole was invisible. */
   --ed-pad-md: 0.625rem;
-  /* The REST of the padding axis, which had the same hole the step above
-	   describes and in the opposite direction: the `padding` declarations
-	   spelled `0.125rem`, `0.25rem`, `0.375rem`, `0.5rem` and `2px` as bare
-	   literals — thirty-odd sites across three files — while the `gap`
-	   declarations beside them read tokens. So one rule could carry the SAME
-	   length twice, once named and once literal, and a re-skin that moved the
-	   scale moved the gap and left the padding.
-
-	   **Padding and margin step off this axis, not the gap axis** — the same
-	   reasoning as the step above: they are the same lengths and the same
-	   decisions, and reading them as "the gap past `-lg`" is what made the
-	   holes invisible.
-
-	   The last step is a HAIRLINE, not a size: `2px` is an inset of one
-	   device pixel, not a step on a scale, and a name that says so is what
-	   keeps it from being "the smallest padding".
-
-	   The lengths BETWEEN the steps are deliberate one-offs, not missing
-	   rungs: `0.75rem` is the inline padding of a `sm` button and the
-	   document viewer's gutter, `0.875rem` the viewer's other side. Each is
-	   the geometry of one control, and a token per one-off would invite a
-	   re-skin to move them together when they are separate decisions. */
+  /* Padding and margin use this axis, not the gaps. A length between two steps, such as `0.75rem`,
+     belongs to one control and has no token. */
   --ed-pad-3xs: 0.125rem;
   --ed-pad-2xs: var(--space-1);
   --ed-pad-xs: 0.375rem;
   --ed-pad-sm: var(--space-2);
   --ed-pad-hair: var(--space-0h);
-  /* Single home for the value `VIEWPORT_MARGIN_PX` mirrors in
-	   placement.ts (pinned against it by placement.dom.test.ts). Every viewport
-	   gutter in the module reads this rather than restating `1rem`, which also
-	   scaled with the host's root font-size while this does not. The `-lg` twin
-	   is the wider gutter the menus and link card use. */
+  /* The CSS twin of `VIEWPORT_MARGIN_PX`, pinned by `placement.dom.test.ts`. In px, because a
+     gutter must not grow with the host's root font size. `-lg` is for the menus and the link card. */
   --ed-viewport-margin: 8px;
   --ed-viewport-margin-lg: 16px;
-  /* The CLAMP built from those margins — and it was the single most-repeated
-	   expression in the module: twenty `max-width`/`min-width`/`width` declarations
-	   spelling `calc(100{d,}vw - (var(--ed-viewport-margin, 8px) * 2))` or its `-lg`
-	   twin. Tokenizing the margin (above) and not the clamp composed from it left
-	   the expensive half duplicated.
-
-	   **ONE token per margin, and `@supports` is what makes the fallback real.**
-	   The cascade runs FIRST: within one rule the later declaration wins outright
-	   and the `vw` line is discarded — it never becomes a candidate. Only then is
-	   the winner's value computed, and a `var()` whose substitution contains an
-	   unsupported `dvw` makes the DECLARATION invalid at computed-value time,
-	   which resolves to `unset` → `initial` → `none`. So the un-enhanced browser
-	   would drop the clamp entirely rather than falling back to it.
-
-	   So the gate moves to where it can work: `--ed-clamp` holds `vw`
-	   unconditionally and is redefined to `dvw` inside `@supports` below, and a
-	   use site spends ONE declaration that resolves correctly in both worlds. The
-	   `-lg` twin likewise. `media-queries.test.ts` asserts the `@supports` block
-	   redefines both, and that no use site still spells the two-token pair.
-	   See docs/details/editor-styling.md. */
+  /* The width clamp. `@supports` below redefines it with `dvw`; a `vw`/`dvw` pair at a use site
+     would not fall back, because a `var()` makes the later line win and then fail. See
+     docs/details/editor-styling.md. */
   --ed-clamp: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
   --ed-clamp-lg: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
-  /* The HEIGHT axis's `100vh`, which is the whole token — no margin, no
-	   `calc`. `--ed-clamp` had to be composed because it is a margin applied
-	   twice; a viewport height is a bare unit, so the use site supplies the rest
-	   of the expression and reads this for the `vh`/`dvh` half only:
-
-	     max-height: calc(var(--ed-vh) - var(--ed-header-h, 0px) - …);
-
-	   It exists because the height clamps did NOT come for free with the width
-	   tokens: they were the hand-written `vh`→`dvh` pairs, and the exemption
-	   this block's comment above claimed for them is what kept the defect — both
-	   halves contained a `var()`, so the `dvh` half was chosen by the cascade
-	   and then failed at computed-value time to `unset` → `initial` → `none`. The
-	   editor's scroll clamp, the panel's, the bubble's and the slash popup's all
-	   silently vanished on exactly the browsers the progressive-enhancement pair
-	   existed to protect.
-
-	   So a height use site must NEVER spell the pair. One `--ed-vh`, one
-	   `@supports (height: 1dvh)` block, one declaration per site. */
+  /* The same for heights: write `calc(var(--ed-vh) - …)`, never a `vh`/`dvh` pair. */
   --ed-vh: 100vh;
-  /* Stacking order — single home (placement.ts documents the same scale
-	   for JS-positioned surfaces): toolbar 20 < table preview 40
-	   < bubble/slash 50 < handles 60 < panels 70 < tooltip 90. */
+  /* The stacking order: toolbar, table preview, bubble and slash popup, handles, panels, tooltip.
+     `placement.ts` documents it for the surfaces placed by script. */
   --ed-z-toolbar: var(--z-sticky);
-  /* The translucent band preview paints under the bubble but over the
-	   document, and must not sit above the handles it belongs to. */
+  /* Under the bubble and the handles, over the document. */
   --ed-z-preview: calc(var(--z-panel) - 30);
   --ed-z-bubble: calc(var(--z-panel) - 20);
   --ed-z-slash: calc(var(--z-modal) + 1);
   --ed-z-handles: calc(var(--z-panel) - 10);
   --ed-z-panel: var(--z-panel);
   --ed-z-tip: calc(var(--z-panel) + 10);
-  /* NOT a surface tier: an intra-stack lift for the swatch row, where
-	   adjacent swatches overlap by design and a hovered/selected one must come
-	   off the top. */
+  /* Within the swatch row only: the hovered or selected swatch comes to the top. */
   --ed-z-lift: 1;
-  /* Elevation, shared by every surface in the module. --ed-shadow-sm: the
-	   hairline lift on small chrome (toolbar, code-lang trigger, table
-	   handles); --ed-shadow-pop: the floating-surface shadow (panels,
-	   bubbles, slash popup). The tooltip is the kit's and brings its own. */
+  /* `-sm` for small controls, `-pop` for floating surfaces. The tooltip is the kit's. */
   --ed-shadow-sm: var(--shadow-control);
   --ed-shadow-pop: var(--shadow-overlay);
-  /* Print overrides (see the @media print block in editor-floating.css).
-	   Named rather than spelled as `#f5f5f5` / `#000` / `#fff` at the use
-	   site: those were byte-duplicates of `--ed-muted-bg` / a missing ink
-	   token / `--ed-popover-bg`, so a re-skin that moved the palette silently
-	   did not reach paper. They are deliberately NOT theme-branched — paper is
-	   always light, which is the point of the block. */
+  /* The same in both themes, because paper is always light. */
   --ed-print-surface: #f5f5f5;
   --ed-print-ink: #000;
-  /* The swatch row's separation hairline: a black ring is invisible on a
-	   dark popover, so the dark branch inverts it to white. */
+  /* The swatches' separation ring. */
   --ed-sw-hairline: rgb(0 0 0 / 0.16);
-  /* Its forced-colors twin. Under HCM the swatch opts out of the adjustment
-	   (its colour IS the content) and forced-colors does not paint the
-	   `box-shadow` ring, so the separation is re-expressed as a border — and it
-	   has to be a REAL colour, which rules the token above out: 0.16-alpha black
-	   is near-invisible against a forced Canvas, which is the exact failure the
-	   HCM rule exists to prevent. Deliberately a third value rather than either
-	   theme branch, so a `.dark`-less HCM page and a `.dark` one stay legible. */
+  /* Its forced-colors twin, a border: strong enough to show on any Canvas. */
   --ed-sw-hairline-hcm: rgb(0 0 0 / 0.45);
 }
 
-/* The dynamic-viewport half of the viewport CLAMP, and the ONLY mechanism in
-   this file that can produce a working fallback for it.
-
-   `100vw` is the LAYOUT viewport, which on a phone with collapsed browser
-   chrome is wider than what the reader can actually see — so a panel sized in
-   `vw` can hang off the right edge exactly where these surfaces live. `100dvw`
-   is the fix, and it is not universally supported.
-
-   The reason this is an `@supports` block rather than a second token + a second
-   declaration at each use site is written out at the tokens' own declaration
-   above: within one rule the cascade picks the later declaration outright, so
-   the `vw` line is not a fallback candidate, and the winner's value only fails
-   AT COMPUTED-VALUE TIME — which resolves to `unset`, not to the earlier line.
-   Redefining the token inside a feature query means the un-enhanced browser
-   simply never sees a `dvw` value, and the single use-site declaration reads
-   the `vw` one.
-
-   Spelled on the same four roots as the light token block, for the same reason
-   those exist: the floating surfaces float at document level, and a token
-   declared on one root set and overridden on another would leave the popup and
-   the code-language menu on the un-enhanced value while the editor moved. */
+/* The dynamic viewport, which a phone's browser bars shrink. On the same roots as the tokens above. */
 @supports (width: 1dvw) {
   .tiptap-wrap,
   .sc-portal,
@@ -433,18 +163,7 @@
   }
 }
 
-/* The height axis's twin, and a SEPARATE query rather than an `and` with the
-   width one above: `dvw` and `dvh` shipped together in every engine that has
-   either, but nothing guarantees it, and one query per unit means an engine
-   that gained only one gets only that one. Same four roots for the same
-   reason — the floating surfaces float at document level, so a token declared
-   on one root set and not the other leaves the portalled popup behind.
-
-   `media-queries.test.ts` asserts this block redefines `--ed-vh`, and that no
-   stylesheet or component spells a hand-written `vh`/`dvh` pair — the second
-   half is the fence that matters, because the pair is what a bare
-   `calc(100dvh …)` looks like and what the cascade-then-computed-value
-   mechanism defeats. */
+/* A query of its own: an engine may have one unit and not the other. */
 @supports (height: 1dvh) {
   .tiptap-wrap,
   .sc-portal,
@@ -454,10 +173,8 @@
   }
 }
 
-/* Dark mode follows the kit: `[data-theme="dark"]` on <html>, on any ancestor, or on
-   the editor surface itself. The kit's own tokens switch on the same attribute, so only
-   the values the kit does not define are restated here. `.sc-portal` is the wrapper
-   mounted on document.body for the slash popup, hence a token root of its own. */
+/* Dark mode follows the kit: `[data-theme="dark"]` on an ancestor or on the editor itself. Only
+   what the kit does not define is restated here. */
 [data-theme="dark"] .tiptap-wrap,
 [data-theme="dark"] .sc-pop,
 [data-theme="dark"] .code-lang-menu,
@@ -469,11 +186,7 @@
   color-scheme: dark;
   --ed-find-match: #fbbf24;
   --ed-find-current: #fbbf24;
-  /* Code semantics, dark branch — see the light block's note. `attr` and
-	   `builtin` collapse onto ONE amber here: the light pair (`#953800` brown /
-	   `#116329` green) is unreadable on `#262626`, and GitHub's dark theme draws
-	   both families in the same `#ffa657`. The two token names stay separate
-	   because the light branch distinguishes them. */
+  /* `attr` and `builtin` share one amber here, as in GitHub's dark theme. */
   --ed-code-comment: #8b949e;
   --ed-code-keyword: #ff7b72;
   --ed-code-string: #a5d6ff;
@@ -482,74 +195,13 @@
   --ed-code-attr: #ffa657;
   --ed-code-builtin: #ffa657;
   --ed-code-deletion: #ffa198;
-  /* Elevation must survive dark surfaces: 0.1-alpha black vanishes on
-	   #202020/#262626, so lift the alphas (tooltip keeps its own darker pair). */
-  /* The swatch row's separation hairline, for the same reason: a black ring
-	   is invisible on a dark popover, so dark mode inverts it to white. */
+  /* Black would not show on a dark popover. */
   --ed-sw-hairline: rgb(255 255 255 / 0.24);
 }
 
-/* Base tokens live on all four scopes above so body-portalled surfaces
-   (.sc-pop, .code-lang-menu) resolve them even under a per-instance
-   `.tiptap-wrap[data-theme='dark']` theme (they only see an ancestor
-   attribute when the host sets it higher). */
-
-/* HOST-RESET INDEPENDENCE: `box-sizing: border-box`.
-
-   This is the one declaration the module was getting from its host and never
-   asked for. `editor-chrome.css` hand-rolls FIVE of the six Tailwind preflight
-   resets its buttons need (`font`, `color`, `background`, `border`, `padding`
-   — see its `button` block) precisely so the module does not depend on a host
-   reset, and the sixth — `box-sizing` — was the one left behind. The host
-   supplied it: a Tailwind v4 build's preflight is `*, ::before, ::after {
-   box-sizing: border-box }`. A ported host without Tailwind gets `content-box`,
-   the CSS initial value, and **every dimension in this module is authored as a
-   border box.**
-
-   The decisive case is a rule that states its own contract three declarations
-   above the one that defeats it. `.ed-panel` in editor-floating.css:
-
-     max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
-     padding: 0.5rem;
-
-   The comment above the `max-width` says the clamp "keeps it on-screen instead
-   of overflowing right". As a border box that is true with an 8px gutter per
-   side. As a content box the padding and the 1px border (declared with the
-   other shared surface declarations further down this file) fall OUTSIDE the
-   clamp: `100dvw - 16px + 16px + 2px` = `100dvw + 2px`. The guard inverts into
-   the overflow it was written to prevent, and it inverts on exactly the narrow
-   viewports that motivated it.
-
-   Specificity is the same idiom as editor-chrome.css's `:where(button)` block:
-   `:where()` contributes zero, so the descendant arm lands at (0,1,0) and ties
-   no rule — the host-override contract at the top of editor-chrome.css ("keep
-   it at a single class and let source order decide") is preserved, and a host
-   that genuinely wants `content-box` on a descendant can still win with its own
-   bare class in its own sheet.
-
-   The ROOT LIST IS THE ONE ABOVE, deliberately, and not a second list: per
-   editor-floating.css's scope contract, `.ed-panel`, `.ed-bubble` and the
-   `.tbl-*` handles are `.tiptap-wrap` DESCENDANTS that merely paint outside the
-   wrap via `position: fixed`, so they are covered by the first arm. Only the
-   two genuinely portalled families need their own — `.sc-portal`/`.sc-pop`
-   (slash-command.svelte.ts) and `.code-lang-menu`, which is itself an
-   `ed-panel` node mounted on document.body (CodeLanguageMenu.svelte). Adding a
-   surface that portals somewhere new means adding it HERE and to the token
-   scope block above, which is the point of sharing the list.
-
-   FENCED, and narrowed to the half a CSS fence can actually answer.
-   `placement.dom.test.ts` asserts that each ROOT family below has both a root rule
-   and a `:where(*)` descendant arm, and that no stylesheet spells a raw
-   `content-box`. It does NOT do the prefix check ("fails if no `box-sizing:
-   border-box` rule's subject is a prefix of that rule's subject"), because
-   that check cannot be built here: the module's stylesheets are UNSCOPED,
-   so `.ed-in` and `.ed-tb` name no ancestor and rely on the DOM nesting
-   instead. "Is this element inside `.tiptap-wrap`?" therefore has no answer in
-   the selector text, and a prefix test reports every rule in the module.
-
-   The narrowed check is the half with the real defect: `.code-lang-menu` had a
-   root rule and no descendant arm, so its rows were `content-box` in the
-   `document.body` mount case. See docs/details/editor-styling.md. */
+/* Every dimension in the module is a border box, whether or not the host has a reset. `:where()`
+   adds no specificity, so a host's class still wins. A surface that is portalled somewhere new must
+   be added here and to the token roots; `placement.dom.test.ts` checks the pairs. */
 .tiptap-wrap,
 .tiptap-wrap :where(*, *::before, *::after),
 .sc-portal,
@@ -560,11 +212,7 @@
   box-sizing: border-box;
 }
 
-/* Shared entrance: panels, bubbles and the slash popup scale-fade
-   identically (`--ed-dur-pop`, from scale 0.97). Single home — editor.css and
-   SlashCommandList.svelte reference it; the tooltip keeps its own
-   (from scale 0.95). The independent `scale` property preserves each
-   surface's positioning transform while it animates. */
+/* The shared entrance. `scale` leaves each surface's positioning `transform` alone. */
 @keyframes ed-pop-in {
   from {
     opacity: 0;
@@ -572,9 +220,6 @@
   }
 }
 
-/* Self-contained spinner — single home so the toolbar button (editor.css)
-   and the slash Image row (SlashCommandList.svelte, which imports only
-   tokens.css) cannot drift. */
 .ed-spin {
   animation: ed-spin var(--ed-dur-spin) linear infinite;
 }
@@ -584,75 +229,39 @@
   }
 }
 
-/* Visually-hidden utility shared by the editor shell (`.ed-sr-only` labels)
-   and the body-portalled slash popup (`.sc-live` live region): one
-   declaration, two names — the popup imports only tokens.css, so it cannot
-   reuse the editor.css class. (`.sc-live` lives beside the menu, not inside
-   it — a menu may only contain menuitems — which is why the selector is the
-   WRAPPER. Simplifying the selector to a bare `.sc-live`, or moving the region
-   back inside `.sc-pop`, would silently un-hide a region that announces every
-   keystroke of the slash query.) */
+/* Visually hidden: the editor's labels, and the slash popup's live region, which sits beside the
+   menu because a menu may contain only menu items. */
 .tiptap-wrap .ed-sr-only,
 .sc-pop-wrap .sc-live {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
-  /* Legacy twin, then the modern form. Without `clip`, an engine that
-	   lacks `clip-path` still has `overflow: hidden` + a 1px box + nowrap,
-	   which paints a 1px sliver of the label. Every other progressive pair in
-	   the module ships both. */
+  /* For engines without `clip-path`. */
   clip: rect(0, 0, 0, 0);
   clip-path: inset(50%);
   white-space: nowrap;
 }
 
-/* The popover SURFACE, shared by the THREE surfaces that paint one:
-   `.ed-panel` (editor-floating.css), `.sc-pop` (the slash popup's own scoped
-   sheet) and `.ed-bubble` (the selection / link / image bubble and the table
-   handle bubble, which render `class="ed-bubble …"`): one declaration, three
-   names, for the reason the sr-only pair above gives — the popup imports only
-   tokens.css, so it cannot reuse the editor.css class, and seven shared
-   declarations had been restated in its scoped sheet.
-
-   The bubble is a member, and it is the one that would have drifted: a
-   hand-written copy of the shared declarations in `editor-floating.css` would
-   keep the bubble's own corner radius and its absence of the entrance
-   animation, while the reduced-motion block below still listed `.ed-bubble`
-   and neutralised an `animation-duration` it never had. The two rules that are
-   genuinely per-surface stay with their surfaces: the `max-height` ceiling
-   (the panel and the bubble fill the viewport, the popup stops at 24rem) and
-   the padding (`0.5rem` / `0.5rem` / the popup's tighter `0.25rem`). The
-   width and height CLAMPS are not in this list — they are `--ed-clamp` and
-   `--ed-vh`, read by all three surfaces.
-
-   The fallbacks move with the declarations, and they are load-bearing: a ported
-   host that loads the popup without tokens.css gets them. `placement.dom.test.ts`
-   checks each one against the token's declared value, so they cannot drift. */
+/* The surface that panels, bubbles and the slash popup share. Padding and the height ceiling belong
+   to each. The fallbacks serve a host that loads the popup without the tokens. */
 .sc-pop,
 .ed-panel,
-/* `.ed-bubble`'s rules are split across THREE files by layer, and none of the
-   other two can see this one: PAINT here, PLACEMENT (position/transform/clamp)
-   in `editor-floating-bubble.css`, and the popover shadow in
-   `editor-floating-panels.css`. Editing the bubble's box means editing all
-   three. `.code-lang-menu` is split the same way (paint here, layout there). */
+/* Paint only: the bubble's placement is in `editor-floating-bubble.css`, its shadow in
+   `editor-floating-panels.css`. */
 .ed-bubble {
   background: var(--ed-popover-bg);
   color: var(--ed-popover-fg);
   border: 1px solid var(--ed-border);
   border-radius: var(--ed-radius-lg);
   overflow-y: auto;
-  /* Scrolling a long menu must not chain-scroll the page behind it — and the
-	   popup is portalled on `document.body`, where there is no editor scroller
-	   behind it at all, so this matters MORE there than on a panel. */
+  /* A long menu must not scroll the page behind it. */
   overscroll-behavior: contain;
-  /* Shared entrance (keyframes in this file, so the popup gets it too). */
   animation: ed-pop-in var(--ed-dur-pop) ease-out;
 }
 
-/* The exit: `fade-on-close.ts` puts this on an inert copy of a closed panel or bubble. After the
-   entrance above, which it replaces, and one class, so that the forced-colors `animation: none`
-   still wins. */
+/* `fade-on-close.ts` puts this on an inert copy of a closed surface. One class, after the entrance,
+   so that the forced-colors `animation: none` still wins. */
 @keyframes ed-pop-out {
   to {
     opacity: 0;
@@ -664,15 +273,8 @@
   pointer-events: none;
 }
 
-/* A menu ROW, shared by the two portalled menus for the reason above: the slash
-   popup's `.sc-item` (which imports only this file) and the code-language menu's
-   `.code-lang-opt`. Each keeps its own padding, radius and type scale.
-
-   The button reset is part of it because either menu can mount outside
-   `.tiptap-wrap`, where the wrap's preflight (`editor-chrome.css`) does not reach
-   and a row would render in the UA's `<button>` typeface. `font` is a shorthand
-   that resets `font-size`, so the per-menu sizes have to come later: this file
-   loads first. */
+/* A row of the slash popup or the language menu. With its own button reset, because either can
+   mount outside `.tiptap-wrap`. `font` resets the size, so each menu sets its own later. */
 .sc-item,
 .code-lang-opt {
   display: flex;
@@ -688,31 +290,12 @@
   transition: var(--ed-transition-quick);
 }
 
-/* Reduced motion: neutralize the module's transitions and entrance
-   animations (skeleton pulse, tooltip entrance, hover fades). Lives here —
-   not editor.css — so the slash popup, which imports only tokens.css, is
-   covered too.
-
-   Durations collapse instead of `none` so `transitionend` fires, which the
-   two INFINITE animations below are the reason to keep saying: the blanket
-   rule sets a DURATION, and a duration is meaningless without an iteration
-   count — so for an `infinite` animation `0.01ms` is not a fade, it is
-   thousands of passes per second. Both infinite cases are therefore opted out
-   by name below, and both `!important` because an important declaration beats
-   a more specific non-important one, so without the flag the blanket rule
-   would win over `none` on specificity alone. */
+/* Reduced motion. Durations collapse instead of `none`, so that `transitionend` still fires. The
+   infinite animations are named below, because 0.01ms would make them strobe. */
 @media (prefers-reduced-motion: reduce) {
-  /* Every root that is portalled OUT of `.tiptap-wrap` needs its descendants
-	   named too: the panels, the bubble and the slash popup all land on
-	   `document.body`, so a `*` scoped to the wrap would leave their hover
-	   fades and entrance transitions at full duration. `.sc-pop` and
-	   `.code-lang-menu` already carried their `*`; the panel, the bubble and
-	   the tooltip did not. */
+  /* Surfaces outside the wrap need their descendants named too. */
   .tiptap-wrap *,
-	/* The table handle's mark is a PSEUDO-element transitioning its own size —
-	   `transition-*` is not inherited, so the wrap's `*` leaves it at full
-	   duration and the handle would still grow on hover for exactly the user
-	   this block is for. */
+	/* `transition` is not inherited by a pseudo-element. */
 	.tiptap-wrap .tbl-handle::before,
 	.sc-pop,
 	.sc-pop *,
@@ -727,37 +310,8 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
-  /* The skeleton pulse is decorative, so stopping it entirely is the right
-	   reduced-motion rendering. The SPINNER is not: it is the only progress
-	   affordance for an in-flight image upload (the toolbar Image button and
-	   the slash palette's Image row both swap to it), and `animation: none`
-	   fires no events at all — directly negating the `0.01ms` rationale above
-	   and leaving a frozen icon with no indication that work is happening.
-	   Slowing it keeps the animation (so `iteration`/`animationend` still
-	   fire) and keeps the state legible.
-
-	   Both overrides NEED their `!important`: an important declaration beats
-	   a more specific non-important one, so without the flag the `0.01ms`
-	   above would still win over `none` / `1.8s` regardless of specificity.
-	   The selector is still load-bearing — it picks the spinner out of the
-	   blanket `*` — and among two important declarations specificity decides,
-	   which is why `.ed-spin` is named rather than left to `*`. */
-  /* The explicit root list mirrors the blanket: with `.ed-panel *` covered,
-	   a skeleton moved into a panel would otherwise strobe at 0.01ms. `:is()`
-	   takes its most specific argument, so this is (0,2,0) and still beats the
-	   blanket's (0,1,0). */
-  /* The third infinite animation, and the one the blanket rule was actively
-	   harmful to. The indeterminate upload bar runs an `infinite` sheen to say
-	   "working, progress not measurable" — the `FormData` body gives `total` as
-	   0, so a determinate percentage would read as stalled. Collapsing its
-	   duration to 0.01ms does not stop it; it strobes, which is the one thing
-	   `prefers-reduced-motion` is asking the browser not to do to someone.
-
-	   Stopped outright rather than slowed, because the bar still reads as
-	   progress with its static 40% width and the spinner beside it is slowed
-	   rather than stopped — so the affordance survives. `animation: none` fires
-	   no events, which the comment above weighs and accepts for the skeleton
-	   (decorative); here there is no listener to lose either. */
+  /* The skeleton stops. The spinner only slows down: it is the one sign that an upload is running. */
+  /* The upload bar stops too: its static width still reads as progress. */
   :is(.tiptap-wrap, .sc-pop, .code-lang-menu, .ed-panel, .ed-bubble, .ed-tip) .ed-spin {
     animation-duration: var(--ed-dur-spin-reduced) !important;
   }

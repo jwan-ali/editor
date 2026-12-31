@@ -302,17 +302,12 @@ two of them are body-portalled, so they must stay out of the host's cascade).
 prefixing would raise its selectors from `(0,1,0)/(0,1,1)` to
 `(0,2,0)/(0,2,1)` and re-break the bare-class-wins-by-order ladder that
 `editor-chrome.css`, `.code-lang-menu` and `button.ed-danger` all document — so
-most of floating is still bare, and only new rules take the prefix. Each file's
-header says this and points at the other; never mix them in one selector. Two
-block rules inside floating are deliberately MIXED and argue themselves
-selector by selector, because `display: none` in the `@media print` block is
-the one declaration where being unscoped cannot leak, while the
-`forced-colors` block's overrides have to match the specificity of the base
-rules they are overriding. Each header states its OWN policy, and the mirror in
-the other one is a pointer, not a summary: `editor-chrome.css`'s header says
-"prefix with `.tiptap-wrap`", which contradicts floating's own header and leads
-the next rule added there out of the host's cascade by "fixing" the
-deliberately-bare selectors. Read the header of the file you are editing.
+most of floating is still bare, and only new rules take the prefix. The headers of `editor-chrome.css`
+and `editor-floating.css` each state their own rule; follow the one of the file
+you are editing, and never mix them in one selector. Two blocks of floating are
+mixed on purpose. `@media print` uses bare selectors, because `display: none` on
+the module's own class names cannot leak. The `forced-colors` block takes the
+prefix only where it has to outrank a `button.` base rule.
 
 ## The focus ring
 

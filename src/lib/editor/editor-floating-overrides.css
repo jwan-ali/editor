@@ -1,42 +1,10 @@
-/* Editor floating surfaces — the media overrides: coarse pointers, the
-   body-portalled code-language menu, narrow viewports, forced colors and print.
- *
- * PART of the editor's floating-surface module. The module is one CASCADE
- * in five files, and the ORDER is the contract: `editor-floating.css`
- * imports these in order, and a CSS-native `@import` is INLINED by the
- * pipeline, so the emitted order is exactly the order written here — the
- * same order the single sheet used to carry, and the order the
- * bare-class-wins-by-order rules assume.
- *
- * LAST, and that is the whole point: every one of these OVERRIDES a rule above,
-   and a media query adds no specificity, so an override that sits above the
-   rule it amends is INERT.
- *
- * See docs/details/editor-styling.md. */
+/* Floating surfaces, last part: coarse pointers, narrow viewports, forced colors and print. It must
+   stay last: a media query adds no specificity, so these rules win by order. See
+   docs/details/editor-styling.md. */
 
-/* Sub-24px controls (WCAG 2.5.8): widen pitch on touch so swatches, grid
-   cells, handles, find toggles and task checkboxes are tappable. Same scoping
-   as the base rules above (see the scope contract at the top of this file):
-   the portalled code-language menu needs its own block below, everything else
-   stays wrap-scoped.
-
-   The ONE subject in the first block that is bare by necessity is
-   `.ed-form-open`: it is an `<a>`, not a `<button>`, so the bare form is the only
-   one that matches it (see the rule's own comment in editor-chrome.css). It is
-   called out here because this block's header otherwise claims uniform scoping,
-   and "uniform except one, for a reason written in another file" is exactly the
-   kind of omission a reader auditing scope coverage will find and cannot resolve
-   from here.
-
-   The two blocks are a SCOPE split, not a duplicate: `mediaBlock` in
-   `media-queries.test.ts` returns the first match, so that test collects them
-   by index and pins the count at two. They are four lines apart and could be
-   one block with a mixed selector list, which would read tidily and would
-   dissolve the distinction the whole file is organised around. */
+/* Touch targets (WCAG 2.5.8). Two blocks, because the language menu is portalled and cannot be
+   scoped to the wrap; `media-queries.test.ts` counts them. */
 @media (pointer: coarse) {
-  /* The grid rules below widen to `--ed-target-touch`, matching the swatches
-	   and handles in this same block, which is what the block exists to do. A
-	   10-column picker at that pitch plus gaps still fits a phone. */
   .tiptap-wrap button.ed-tcell {
     width: var(--ed-target-touch);
     height: var(--ed-target-touch);
@@ -46,13 +14,7 @@
   }
   .tiptap-wrap .ed-pal-grid {
     --sw-overlap: 0;
-    /* `row-gap` and `column-gap`, not the `gap` shorthand. The base rule
-		   declares only a row-gap, and its horizontal separation comes from the
-		   negative margin that `--sw-overlap: 0` removes here — so the column
-		   gap was the ONLY thing keeping neighbouring swatches apart on a
-		   coarse pointer, and it was reaching that role through the
-		   shorthand's accidental second axis. Stated explicitly, on the gap
-		   scale. */
+    /* Both axes: without the overlap, the column gap is what separates the swatches. */
     row-gap: var(--ed-gap, 0.375rem);
     column-gap: var(--ed-gap, 0.375rem);
   }
@@ -64,8 +26,7 @@
     width: var(--ed-target-touch);
     height: var(--ed-ctl-panel);
   }
-  /* No hover on touch: the mark cannot be grown under a finger, so it ships
-	   ALREADY expanded — the whole box, which is a rectangle at this pitch too. */
+  /* No hover on touch, so the mark is always expanded. */
   .tiptap-wrap .tbl-handle::before {
     width: 100%;
     height: 100%;
@@ -78,41 +39,16 @@
     height: var(--ed-target-touch);
     padding: 0 var(--ed-pad-xs, 0.375rem);
   }
-  /* Task checkboxes meet the touch target alongside the other controls, and
-	   they take the TOUCH pitch like every other control in this block — the base
-	   `--ed-target` would be a restatement of the value that is already in force
-	   at desktop size, which is the defect `media-queries.test.ts` fences. */
   .tiptap-wrap .tiptap ul[data-type="taskList"] > li input[type="checkbox"] {
     width: var(--ed-target-touch);
     height: var(--ed-target-touch);
   }
-  /* Coarse toggles run wider (taller box, wider side padding): grow the
-	   input's right clearance with them so typed text never slides under. The
-	   OVERRIDE is on the token, so the declaration exists once — in
-	   `editor-floating-panels.css`, beside the arithmetic it encodes. */
+  /* The toggles are wider here, so the input keeps more room for them. */
   .tiptap-wrap .ed-findbox {
-    /* Derived from the base `5rem`, never typed as a total. This block widens
-		   each toggle's side padding from 0.25rem to 0.375rem — 0.125rem per side,
-		   so 3 × 0.25rem of extra clearance across the three toggles. `5.75rem` was
-		   the same number by hand, and silently wrong the day the base token or the
-		   toggle count moves. */
+    /* Three toggles, each with 0.125rem more padding on both sides. */
     --ed-find-clear: calc(var(--ed-find-clear-base) + var(--ed-find-toggles) * 0.25rem);
   }
-  /* Sub-24px chrome that stays small on desktop: meet the 24px target on touch.
-	   `button.ed-clear` (the palette's "None" row), `.ed-form-open` (the link
-	   form's Open control), the FIND BAR's six buttons (stepper, close, replace,
-	   replace-all, and the two flag toggles), and the `ed-btn--icon` family.
-	   The visible symptom of the find-bar omission was narrower than a
-	   target-size failure: `.ed-in` below grows the bar's INPUTS to 2rem while
-	   those stayed at 1.7rem, in the one panel whose entire layout premise is
-	   "all three rows are the same height" (see `.ed-findbox`'s row rules above).
-	   They still clear 24px, so this is a consistency repair rather than an a11y
-	   one — which is exactly why it survived.
-	   `.ed-form-open` is listed BARE: it is the one control here that is not a
-	   <button> — LinkForm.svelte renders it as an <a> — so a `button.` prefix
-	   would make the rule inert. It already clears the bar via the shared
-	   `--ed-target-touch` icon box in editor-chrome.css; this raises it to 2rem
-	   like the rest. */
+  /* `.ed-form-open` is an `<a>`, so it takes no `button.` prefix. */
   .tiptap-wrap button.ed-tbb,
   .tiptap-wrap button.ed-cmb,
   .tiptap-wrap button.ed-linkcard-act,
@@ -123,14 +59,13 @@
     min-width: var(--ed-ctl-panel);
     min-height: var(--ed-ctl-panel);
   }
-  /* No hover on touch — the code-language picker would stay invisible. */
+  /* No hover on touch. */
   .tiptap-wrap .tiptap .code-lang-btn {
     opacity: 1;
     pointer-events: auto;
   }
 }
-/* Body-portalled language options (unscoped like .ed-panel above — the menu
-   mounts at document.body outside .tiptap-wrap): meet the 24px touch target. */
+/* The portalled language menu. */
 @media (pointer: coarse) {
   .code-lang-opt {
     min-height: 2.5rem;
@@ -138,79 +73,28 @@
   }
 }
 
-/* Narrow viewports (≤380px): the find field's toggle clearance (5rem) eats
-   ~30% of the input — stack the bar's rows instead of squeezing one line. The
-   link row already wraps via flex-wrap; the find bar stacks here.
-
-   There is deliberately NO `max-width` override: `.ed-panel--find`'s own width
-   is `min(27rem, 100dvw - 32px)`, which is already <= `100dvw - 16px`, so an
-   override here could never bind. The width is the base rule's; only the
-   stacking is this block's. */
+/* Stack the find bar's rows instead of squeezing the input beside its toggles. */
 @media (max-width: 380px) {
-  /* Scoped like the coarse-pointer block 20 lines above, which scopes all
-	   eleven of its rules. Both classes are wrap descendants, and a media block
-	   that scopes nothing in a file whose scope contract is the first thing its
-	   header says is the inconsistency a reader copies from. Last rule in the
-	   block, so raising it to (0,3,0) breaks nothing. */
   .tiptap-wrap .ed-panel--find .ed-row {
     flex-wrap: wrap;
   }
 }
 
-/* Box-shadow rings and translucent washes flatten in forced-colors mode,
-   so selection and focus fall back to system-Highlight outlines.
-
-   Scope note (read the contract at the top of this file first): this block is
-   MIXED, not uniformly scoped, and for two DIFFERENT reasons — which is worth
-   separating.
-
-   1. Bare, tying with a bare base and winning on ORDER: `button.ed-sw`,
-      `button.ed-tcell`, `button.ed-item` and `.code-lang-opt`. The first three
-      are `.tiptap-wrap` DESCENDANTS (swatches, grid cells and menu rows are
-      rendered inside the wrap, not portalled) whose own base rules are equally
-      bare, so `button.ed-tcell.is-on` here ties `button.ed-tcell.is-on` at the
-      top of this file and takes it on order. The fourth IS portalled.
-
-   2. Scoped, RAISING above a bare base: `.ed-tbb`, `.ed-trig`, `.ed-cmb`,
-      `.ed-ftgl` and `button.ed-clear` are written `.tiptap-wrap X.is-on` here
-      because their base rules are `button.X` — (0,1,1) — and a tie would go to
-      the base. So the prefix is not an exemption, it is the mechanism.
-
-   `.ed-panel`/`.ed-bubble` and `.ed-tip` are bare for a third reason: they are
-   wrap DESCENDANTS whose BASE rules carry no `.tiptap-wrap` prefix either, so a
-   bare selector here matches them the same way it matches `button.ed-tcell` —
-   not because they are portalled. They are not: `position: fixed` paints them
-   outside the wrap without moving them in the DOM. The only genuinely
-   portalled families are `.code-lang-opt` (the code-language menu) and the
-   `.sc-*` slash popup. A false portalling claim reads as a licence, so it is
-   worth restating. See docs/details/editor-styling.md. */
+/* Forced colors drop shadows and translucent fills, so state and focus use system colours. A
+   `.tiptap-wrap` prefix below is there to outrank a `button.` base rule; the bare selectors win by
+   order. See docs/details/editor-styling.md. */
 @media (forced-colors: active) {
-  /* Swatches. `background-color` is forced to Canvas for every swatch and
-	   the separation ring is a box-shadow, which forced-colors does not paint
-	   — so 14 overlapping swatches collapsed into one indistinguishable blob
-	   and a core feature became unusable in Windows HCM. Opt the swatch out
-	   of the adjustment (it is a colour sample, so its colour IS the content)
-	   and re-express the separation as a border, which does paint. */
+  /* A swatch keeps its colour, which is its content, and gets a border in place of the shadow ring. */
   button.ed-sw {
     forced-color-adjust: none;
     box-shadow: none;
     border: 1px solid var(--ed-sw-hairline-hcm);
   }
-  /* The selected swatch is a heavier BORDER, leaving the outline to focus and hover:
-	   as an outline it looked the same as the focus ring. */
+  /* A heavier border, because an outline would look like the focus ring. */
   button.ed-sw.is-on {
     border: 3px solid Highlight;
   }
-  /* Hover feedback, which forced-colors otherwise erases module-wide: the
-	   whole editor expresses hover as a background+color pair, and BOTH are
-	   forced (background → Canvas, color → CanvasText), so a pointer user got
-	   no feedback at all on any control.
-
-	   `.ed-form-open` is the fourth member: it is the link form's open-link
-	   ANCHOR, so it is an `<a>` and not a `button`, and its only hover rule
-	   anywhere in the module is the `background` + `color` pair at
-	   `editor-chrome.css` — exactly the pair this comment says is erased. Focus was
-	   already covered by the base ring's `a` arm; hover had nothing. */
+  /* Hover is a background and a colour everywhere, and both are forced. */
   .tiptap-wrap button:hover,
   .tiptap-wrap .ed-form-open:hover,
   .code-lang-opt:hover,
@@ -218,54 +102,19 @@
     outline: 1px solid Highlight;
     outline-offset: var(--ed-ring-outset);
   }
-  /* The handle's mark is a BACKGROUND on a pseudo-element, and forced colors
-	   paints an adjust-able background as Canvas — so the rest state dissolved
-	   into the page and the handle was findable only by hovering it. Canvas
-	   fills the mark and CanvasText draws the edge, which is the one cue the
-	   idle rectangle has. */
+  /* The mark is a background, which would be painted as Canvas. */
   .tiptap-wrap .tbl-handle::before {
     background: Canvas;
     border-color: CanvasText;
   }
-  /* Focus, which is the same class of loss: the module's own ring
-	   (`--ed-ring-outline`) resolves to CanvasText under HCM so it does paint,
-	   but it is the one ring in the module that does not go through `Highlight`,
-	   the system colour HCM designs focus indication around, and the popup's is
-	   the one whose fallback path is least predictable.
-
-	   `[contenteditable]` is here even though the light-mode ring does not cover
-	   the document surface: the surface paints no ring by design there, but under
-	   forced colors a suppressed indicator is most likely to be load-bearing, so
-	   HCM keeps a `Highlight` ring for it.
-
-	   **`a` is here too, and it is load-bearing.** The light-mode ring
-	   (`editor-chrome.css`) covers `:where(button, input, a)`, so an anchor in
-	   the module DOES get a ring — but that ring is `--ed-ring-outline`, which
-	   resolves to `CanvasText` under HCM. This block exists to move focus
-	   indication onto `Highlight`, and the anchors are the one subject it must
-	   carry: the link form's open-link control (`.ed-form-open`), the link
-	   preview card's URL (`.ed-linkcard-url a`), and every document link
-	   (`.tiptap-wrap .tiptap a`). The HOVER group in this same block already
-	   carries `.ed-form-open:hover` — an ANCHOR — so the anchor is the one
-	   subject the block would otherwise leave behind. */
+  /* The normal ring would be CanvasText; focus belongs on Highlight. The document gets a ring here
+     too, though not in the normal themes. */
   .tiptap-wrap button:focus-visible,
 	.tiptap-wrap input:focus-visible,
 	.tiptap-wrap a:focus-visible,
 	.tiptap-wrap [contenteditable]:focus-visible,
 	.code-lang-opt:focus-visible,
-	/* The `TipWrap` PROXY — `components/TipWrap.svelte` renders it as a
-	   `<span role="button" tabindex={disabled ? 0 : undefined}>`, matched by none of
-	   the five above (and by none of the light-mode ring's subjects in
-	   `editor-chrome.css` either, which lists `button, input, a`). It kept its own rule there, whose
-	   `--ed-ring-outline` resolves to `CanvasText` under HCM — so the ring does
-	   paint, but not through `Highlight`, the system colour this block's own comment
-	   says HCM focus indication is designed around.
-
-	   It matters more than the ring's absence would suggest, because the proxy is
-	   what a DISABLED control exposes to a keyboard: `tabindex="0"` exists only in
-	   that state, so this is the focus ring for the toolbar's disabled actions, the
-	   find steppers and the form buttons — the whole population the proxy exists
-	   for. It ties the rest of the group at (0,3,0). */
+	/* The `TipWrap` proxy, which stands in for a disabled control. */
 	.tiptap-wrap .ed-tbc[tabindex='0']:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: var(--ed-ring-outset);
@@ -282,13 +131,8 @@
   .code-lang-opt.is-on {
     outline: 1px solid Highlight;
   }
-  /* Floating chrome flattens too: the primary-pill tooltip loses its fill
-	   and the popover panels lose their shadow/border contrast. `.sc-pop` is
-	   NOT in this group, and the reason is the SCOPE, not an oversight: the
-	   slash popup's rules live in a Svelte-scoped sheet, so every rule here is
-	   outranked by that sheet's own scoped twin — and the popup carries its
-	   forced-colors arm beside the rules it amends, in
-	   `SlashCommandList.svelte`. See the arm's own comment. */
+  /* The slash popup has its own rules in `SlashCommandList.svelte`, whose scoped sheet would
+     outrank these. */
   .ed-tip {
     forced-color-adjust: none;
     background: Canvas;
@@ -296,10 +140,7 @@
     border: 1px solid CanvasText;
     box-shadow: none;
   }
-  /* `.ed-tip-kbd` is a child of `.ed-tip`, and `forced-color-adjust`
-	   INHERITS — so the chip kept its own translucent fill over the pill's
-	   Canvas and became indistinguishable from it in both themes. Opt the
-	   chip back in and give it a real edge. */
+  /* `forced-color-adjust` is inherited from the tooltip, so the key chip opts back in. */
   .ed-tip-kbd {
     forced-color-adjust: auto;
     background: Canvas;
@@ -319,25 +160,7 @@
   .tiptap-wrap .find-and-replace-result-current {
     outline: 2px solid Highlight;
   }
-  /* The DESTRUCTIVE actions, and their only distinguishing signal is COLOUR.
-	   `button.ed-danger` paints `color: var(--ed-destructive)` and nothing else
-	   (`editor-chrome.css`), and `color` is a FORCED property under HCM — so
-	   every destructive control in the module rendered in `CanvasText`,
-	   indistinguishable from every other button.
-
-	   The block covers purely STATEFUL differences (`.ed-clear.is-on`) and even
-	   purely decorative ones, so the omission of a SEMANTIC one is the one that
-	   hurts: "Remove link" and the preview card's destructive action are the controls a user must recognise
-	   before pressing them.
-
-	   `Mark` rather than `Highlight`: this is not a selection. It is a BACKGROUND
-	   colour, so it goes behind, with `MarkText` on it. `forced-color-adjust: none`
-	   lets both through.
-
-	   The ICON and the accessible NAME both survive the forced colours, which is
-	   what keeps this at medium rather than high: the "Remove link" control
-	   still shows its Unlink glyph and still announces its name. What was lost
-	   was the one signal that said "this one is destructive". */
+  /* Destructive actions differ only by colour. `Mark`, because this is not a selection. */
   .tiptap-wrap button.ed-danger,
   .tiptap-wrap button.ed-cmb.ed-danger,
   .tiptap-wrap button.ed-btn--icon.ed-danger,
@@ -346,22 +169,8 @@
     background: Mark;
     color: MarkText;
   }
-  /* The TEXT-level companions to the destructive controls above. Each of these
-	   pairs differs from the ordinary text beside it ONLY by `color`, and `color`
-	   is forced to `CanvasText` under HCM — so an upload failure read as the
-	   success confirmation, a rejected link protocol read as a hint, and the find
-	   bar's "no results" count read as an ordinary count.
-
-	   `Mark` on the failure/attention side ONLY. Painting both halves would
-	   collapse the pair again, which is the mistake this rule exists to avoid:
-	   the success row, the hint and the ordinary count stay on forced
-	   `CanvasText` — which is what they mean — while the error, the miss and
-	   the failed upload are marked as the system marks text. The success row
-	   also keeps its check glyph and its `status` role, so the pair survives
-	   even in an environment that ignores `Mark`.
-
-	   The prefix is the mechanism, not decoration: the base rules are bare
-	   classes at (0,1,0), so `.tiptap-wrap X` is what raises these above them. */
+  /* Failures differ from the text beside them only by colour. Only the failure is marked, or the
+     pair would look alike again. */
   .tiptap-wrap .ed-form-err,
   .tiptap-wrap .ed-miss,
   .tiptap-wrap .ed-imgstatus:not(.is-ok) > .ed-grow {
@@ -369,65 +178,20 @@
     background: Mark;
     color: MarkText;
   }
-  /* `.tbl-preview` is the ONE selector in this block that the dark rules out-
-	   specify, and the reason is worth keeping rather than papering over. Its dark
-	   block carries subject (0,3,0) — `[data-theme='dark']
-	   .tiptap-wrap .tbl-preview` — against this block's (0,2,0), and both write the
-	   SAME property. So under forced colors AND a dark theme (`.dark` on `<html>`,
-	   which WebLARS owns independently of the OS HCM setting, or `data-theme`
-	   from a ported host) the dark rule wins outright and the band preview's outline
-	   becomes a 1px `color-mix()` that forced-colors rewrites to `CanvasText` — the
-	   `2px solid Highlight` this rule exists to supply never applies.
-
-	   Every OTHER pair in this block either beats its base on specificity
-	   (`button.ed-item.is-on`) or targets a property the dark block does not
-	   touch (`.ed-tip`, `.ed-panel`/`.ed-bubble`,
-	   `find-and-replace-result*`), which is what made this one easy to miss.
-
-	   **All THREE subjects, and the light one is the point.** Matching the dark
-	   block's subject alone fixed dark mode and BROKE light mode: the rule only
-	   matched when a dark theme was in play, so a light-mode table's band
-	   preview fell back to the base rule's `1px solid color-mix(…)` outline —
-	   which forced-colors rewrites to `CanvasText`, the very outcome the
-	   `2px solid Highlight` exists to avoid. The light subject is (0,2,0), the
-	   same as the base rule it overrides, and this block is LATER in the file —
-	   so it wins on order, which is the ladder this file states at the top. */
+  /* With the dark theme's own selector, which would outrank the light one. */
   .tiptap-wrap .tbl-preview,
   [data-theme="dark"] .tiptap-wrap .tbl-preview,
   .tiptap-wrap[data-theme="dark"] .tbl-preview {
     outline: 2px solid Highlight;
   }
-  /* `.ed-clear` is the palette's "None" row, and it is the one `is-on`
-	   toggle in the module that has no rule in this block without one. Under HCM
-	   its `background` and `color` are both forced to system values, which made it
-	   identical to every UNSELECTED state — the swatches beside it un-highlighted
-	   correctly (they have a rule) while "None" gave no visual confirmation that
-	   the colour was cleared, and the screen reader still said "checked". Exactly
-	   the failure the `is-on` rule at the top of this file exists to prevent,
-	   and exactly what the a11y fence cannot catch: it checks that a base
-	   `.is-on` rule exists, not that a forced-colors fallback does. */
   .tiptap-wrap .ed-tbb.is-on,
-	.tiptap-wrap .ed-trig.is-on,
-	.tiptap-wrap .ed-cmb.is-on,
-	.tiptap-wrap .ed-ftgl.is-on,
-	.tiptap-wrap button.ed-clear.is-on,
-	.tiptap-wrap button.ed-linkcard-act.is-on,
-	/* `ed-btn--ghost` is the SIXTH member, and it is the one that needs the
-	   rule: the ghost variant's ON state is `background: var(--ed-accent-bg);
-	   color: var(--ed-accent-fg)` (`editor-chrome.css`), and BOTH are forced under
-	   HCM — so the ON state collapses into the OFF state while `aria-expanded`
-	   still said the control was open.
-
-	   It is live markup: the find bar's replace-fold chevron renders with
-	   `GHOST_BTN = 'ed-btn ed-btn--icon ed-btn--ghost'` and `expanded={…}`, and
-	   `IconToggle` turns `expanded` into `class:is-on`. The chevron's glyph
-	   swap (up when open, down when closed) still carries the state, which is
-	   why this is a medium rather than a high — but the block's own rule is
-	   that a forced-colors `is-on` state must be visible, and this one was
-	   not. */
-	.tiptap-wrap button.ed-btn--ghost.is-on {
-    /* A FILL, never an outline: the outline is the focus ring, and a pressed button that
-	     wore one looked the same focused or not. */
+  .tiptap-wrap .ed-trig.is-on,
+  .tiptap-wrap .ed-cmb.is-on,
+  .tiptap-wrap .ed-ftgl.is-on,
+  .tiptap-wrap button.ed-clear.is-on,
+  .tiptap-wrap button.ed-linkcard-act.is-on,
+  .tiptap-wrap button.ed-btn--ghost.is-on {
+    /* A fill, because an outline is the focus ring. */
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
@@ -438,62 +202,23 @@
   }
 }
 
-/* Editor chrome is interactive UI (toolbar, handles, bubbles, panels,
-   tooltips, find bar): none of it belongs on paper. The document itself
-   (.tiptap) prints normally. Body-portalled surfaces (.code-lang-menu,
-   .sc-pop) are covered too — they live outside .tiptap-wrap. The chunk-load
-   failure is transient UI as well (a reload prompt, not content).
-
-   Scope note (read the contract at the top of this file first): the selector
-   list is MIXED, not uniformly scoped, and deliberately so. `.sc-*` and
-   `.code-lang-menu` are the two portalled families and have to stay bare. The
-   rest — `.ed-tb`, `.tbl-handle`, `.ed-bubble`, `.ed-panel`, `.ed-tip` and
-   friends — are `.tiptap-wrap` DESCENDANTS whose BASE rules in this file are
-   also bare (`.ed-panel`, `.ed-bubble`, `.ed-tip`, `.ed-skel`, `.ed-loadfail`
-   have no `.tiptap-wrap` prefix at all; only `.tbl-handle` and `.tbl-preview`
-   gained one, retroactively). Hiding a node is the one declaration where
-   being unscoped cannot leak: `display: none !important` on a name the host
-   also uses is the only way this list can over-match, and the names are
-   module-owned. Scoping it would also raise the whole block above the bare
-   base rules it overrides, which the order-based ladder above depends on.
-
-   Do not read this as licence to leave NEW floating rules unscoped — that is
-   the contract at the top of the file, and it is why the forced-colors block
-   immediately above has to argue its mixed selectors case by case.
-
-   `media-queries.test.ts` asserts this list IS the contract: the fence is set
-   EQUALITY against the selectors the rule actually names, so an entry cannot
-   be "right" in the list and match nothing. */
+/* No controls on paper. A bare selector is safe for `display: none`: the names are the module's
+   own. `media-queries.test.ts` pins the list. */
 @media print {
   .ed-tb,
 	.tbl-handle,
 	.tbl-preview,
 	.ed-bubble,
-	/* `.tbl-bubble` is NOT listed here: every `.tbl-bubble` also carries
-	   `.ed-bubble`, and `.ed-bubble` is already in this list two lines above —
-	   so the entry could never have matched anything the other does not, and a
-	   redundant selector in a `display: none !important` list is the kind that
-	   survives refactors and quietly implies a coverage that is not there. */
 	.ed-panel,
 	.ed-tip,
 	.sc-pop,
 	.sc-pop-wrap,
 	.sc-portal,
-	/* `.code-lang-menu` is NOT listed here, for the same reason `.tbl-bubble`
-	   is not: every `.code-lang-menu` also carries `.ed-panel`
-	   (`CodeLanguageMenu.svelte` sets `ed-panel ed-panel--menu
-	   code-lang-menu`), and `.ed-panel` is already in this list
-	   three lines above — so the entry could never have matched anything the
-	   other does not. */
 	.code-lang-btn,
 	.ed-imgstatus,
 	.ed-loadfail,
 	.ed-skel,
-	/* `.ed-scrollmore` is a VIEW affordance, not chrome, but it is the one that
-	   prints worst: an `absolute; bottom: 0` gradient over the card with the
-	   literal words "More below" across the last line of the document. It
-	   renders whenever `moreBelow.visible` (`Editor.svelte`, from `state/more-below.svelte.ts`), which is true for
-	   any document taller than the clamp — i.e. every document worth printing. */
+	/* It would print a gradient over the last line. */
 	.ed-tabhint,
 	.ed-scrollmore {
     display: none !important;
@@ -501,13 +226,10 @@
   .tiptap-edit .tiptap-editor {
     max-height: none;
     overflow: visible;
-    /* Un-cap the floor too: the on-screen min-height (400px default) is a
-		   editing affordance, and leaving it prints ~400px of blank paper
-		   under every short page. */
+    /* Short pages must not print the empty rest of the editor's minimum height. */
     min-height: 0;
   }
-  /* Paper has no scroll container: uncap code/table/image overflow and
-	   keep blocks intact instead of clipping or splitting mid-row. */
+  /* Paper does not scroll: show the overflow and keep blocks whole. */
   .tiptap-wrap .tiptap pre,
   .tiptap-wrap .tiptap table {
     overflow: visible;
@@ -522,25 +244,8 @@
   .tiptap-wrap .tiptap table {
     width: 100%;
   }
-  /* Ink-safe surfaces: dark-mode `pre`/`th` fills would print as solid
-	   ink blocks, and the `--ed-code-*` palette is low-contrast on paper.
-	   Force the light fills and solid-black code text instead.
-
-	   The `!important` on `pre`/`th` and `selectedCell::after` is NOT needed —
-	   those only compete with same-or-lower-specificity, earlier-in-file rules,
-	   so they already win on order. It IS needed on the `pre code *` pair and
-	   the find-highlight pair: the `.hljs-*` rules in editor-prose.css carry one
-	   more class than this selector does (`… pre code .hljs-keyword`), so they
-	   win at ANY position, and the find decorations' `color-mix` arms lose only
-	   to specificity and an inline style. The `[data-ed-color]` and `a` /
-	   `blockquote` arms below need it for that same reason.
-
-	   `[data-ed-highlight]` needs it for a DIFFERENT and stronger reason: it
-	   has no dark branch at all (its ink is set INLINE by `extensions.ts`, and
-	   is constant across themes). What beats it is the INLINE `color`, which no
-	   stylesheet declaration can outrank without `!important` — so this arm is
-	   the only thing that puts a highlight back to paper ink when the reader
-	   prints a dark-mode document. */
+  /* Light fills and black ink. `!important` only where a syntax colour or an inline style would
+     win. */
   .tiptap-wrap .tiptap pre,
   .tiptap-wrap .tiptap th {
     background: var(--ed-print-surface);
@@ -553,30 +258,19 @@
   .tiptap-wrap .tiptap .selectedCell::after {
     display: none;
   }
-  /* Ink-safe highlights: the amber find wash prints as a dirty block —
-	   same neutralize as the selection overlay above. The `outline` is in the
-	   list because the forced-colors block paints the CURRENT match with a
-	   `2px solid Highlight` outline, and that outline prints as a bright box on
-	   paper — the same "a highlight that is ink-safe in one medium and not in
-	   the other" problem the background wash has. */
+  /* No find highlights on paper, nor the outline that forced colors gives the current one. */
   .tiptap-wrap .find-and-replace-result,
   .tiptap-wrap .find-and-replace-result-current {
     background: transparent !important;
     box-shadow: none !important;
     outline: none;
   }
-  /* Force-light pass: the document root IS overridden to the paper tokens,
-	   so a dark-mode `pre`/`th` fill cannot survive as a solid ink block. The
-	   `pre code` and authored-colour rules below handle the surfaces this one
-	   cannot reach, because they lose to the `:is(.dark, …)` branches. */
   .tiptap-wrap .tiptap {
     color: var(--ed-print-ink);
     background: var(--ed-print-surface);
     -webkit-print-color-adjust: economy;
     print-color-adjust: economy;
   }
-  /* Paper copies have no hover: append destinations for http(s) links
-	   (relative anchors print as-is). */
   .tiptap-wrap .tiptap [data-ed-color],
   .tiptap-wrap .tiptap a,
   .tiptap-wrap .tiptap blockquote,
