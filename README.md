@@ -23,7 +23,7 @@ A tiptap rich-text editor for Svelte 5, built on the `@ja/ui` kit.
 />
 ```
 
-Peer dependencies: `svelte` ^5.56.5, `@lucide/svelte` ^1, `@ja/ui` 0.6 to 0.9. The
+Peer dependencies: `svelte` ^5.56.5, `@lucide/svelte` ^1, `@ja/ui` 0.6 to 0.10. The
 editor renders in the browser.
 
 ## Saving and loading
@@ -455,7 +455,7 @@ change both.
 container.** The slash menu is mounted on `body`, so a click on one of its commands counts as a
 press outside and closes the popover, and the popover is small for the editor's floating panels.
 
-**A minimized `TaskModal` keeps the editor mounted** in `@ja/ui` releases after 0.9.0, so the
+**A minimized `TaskModal` keeps the editor mounted** in `@ja/ui` 0.10.0 and later, so the
 text, undo history and a running upload survive. In 0.9.0 and earlier it unmounts its body, and
 restoring it mounts a new editor from `initialValue`. There, keep the draft yourself, or the text
 typed so far is lost:
