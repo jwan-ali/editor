@@ -3,7 +3,8 @@
 import { claimEscape } from "@ja/ui";
 import type { Editor } from "@tiptap/core";
 import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR } from "./constants";
-import { closestEditorWrap, composedElementFromEvent } from "./menu-dom";
+import { composedElementFromEvent } from "./dom";
+import { closestEditorWrap } from "./editor-dom";
 import type { EditorInstanceDeps, EditorMode } from "./mount-deps.js";
 import {
   claimReadonlyOwner,

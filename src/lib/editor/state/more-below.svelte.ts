@@ -10,7 +10,7 @@
 // template reads a plain boolean.
 
 import { SCROLL_EDGE_EPSILON_PX } from "../placement";
-import { observeSize } from "../menu-dom";
+import { observeSize } from "../dom";
 import { createRafCoalescer } from "./raf-coalesce";
 import { track } from "./track";
 

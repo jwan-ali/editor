@@ -4,7 +4,7 @@
 import type { Editor } from "@tiptap/core";
 import { readCellGrid, type CellGrid, type CellPlace } from "./cell-grid.js";
 import { bubbleFlipFor, rectMidX, rectMidY, TABLE_BUBBLE_HEIGHT_PX } from "./placement.js";
-import { canHitTestFromPoint, elementFromPointFor } from "./menu-dom.js";
+import { canHitTestFromPoint, elementFromPointFor } from "./dom.js";
 
 // Does the table bubble go below its handle? By its measured height, or before the first render by
 // a constant.

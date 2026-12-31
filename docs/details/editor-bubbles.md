@@ -13,7 +13,7 @@ Two questions the module answers, in six spellings across three
 files. Both have one home.
 
 **"Is this `a` or this `img`?" is `resolveBubbleTarget(target, container?)`**
-(`menu-dom.ts`), and the answer is **the link wins**: `closest('a')` first, then
+(`editor-dom.ts`), and the answer is **the link wins**: `closest('a')` first, then
 `closest('img')`. For a link mark spanning an image — `<a href><img></a>`, which
 `extendMarkRange` can produce — the press activates the LINK, so the link bubble is the
 one that belongs to it. Three sites already gave that answer and two used a combined

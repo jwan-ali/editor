@@ -24,7 +24,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { resolve } from "node:path";
 import { Editor } from "@tiptap/core";
 import { createClientExtensions } from "./extensions";
-import { SHORTCUTS } from "./state/toolbar.svelte";
+import { SHORTCUTS } from "./shortcuts";
 import { readSource } from "./testing/read-source";
 
 type KeyList = readonly string[];

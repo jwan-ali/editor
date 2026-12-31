@@ -3,12 +3,8 @@
 // See docs/details/editor-tables.md §The shared bubble.
 
 import type { Editor } from "@tiptap/core";
-import {
-  composedElementFromEvent,
-  isDetached,
-  pressIsForEditor,
-  setAriaControls,
-} from "../menu-dom";
+import { composedElementFromEvent, isDetached, setAriaControls } from "../dom";
+import { pressIsForEditor } from "../editor-dom";
 import { deferDocumentRefocus } from "../panel-focus";
 import { rectMidX, TABLE_BUBBLE_OFFSET_PX } from "../placement";
 import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatchPair, focusEdge, handleEscape } from "../roving";

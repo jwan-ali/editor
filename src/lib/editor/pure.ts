@@ -5,5 +5,6 @@
 export { safeFilenameBase, docxContentDisposition, MAX_FILENAME_BYTES } from "./filename.js";
 export { downloadMarkdownFile, markdownFilename, REVOKE_OBJECT_URL_MS } from "./export-markdown.js";
 export { copyText, COPY_FLASH_MS } from "./clipboard.js";
-export { normalizeUrl, isSafeHref, isRenderableHref, openInNewTab } from "./link-url.js";
+export { normalizeUrl, isSafeHref, isRenderableHref } from "./link-url.js";
+export { openInNewTab } from "./link-commands.js";
 export { SAFE_PROTOCOLS, FILE_PROTOCOL } from "./constants.js";

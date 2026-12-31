@@ -6,14 +6,8 @@ import type {
   MarkdownToken,
 } from "@tiptap/core";
 import { FILE_PROTOCOL } from "./constants.js";
-import {
-  isRenderableHref,
-  markdownDestination,
-  markdownLinkText,
-  markdownTitle,
-  readMarkdownTitle,
-  safeHrefOrNull,
-} from "./link-url.js";
+import { isRenderableHref, safeHrefOrNull } from "./link-url.js";
+import { markdownLink, markdownLinkText, readMarkdownTitle } from "./markdown-escapes.js";
 import {
   effectiveLinkTarget,
   safeLinkClass,
@@ -94,11 +88,6 @@ export const SafeLink = Link.configure({
     const text = markdownLinkText(helpers.renderChildren(node));
     // As when reading: the text stays, the link goes.
     if (!href) return text;
-    // A stored title can be a number, and the escape would throw on it.
-    const title = String(attrs.title ?? "");
-    const destination = markdownDestination(href);
-    return title
-      ? `[${text}](${destination} "${markdownTitle(title)}")`
-      : `[${text}](${destination})`;
+    return markdownLink(text, href, attrs.title);
   },
 });

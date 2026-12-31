@@ -11,7 +11,7 @@ import { editorMenus } from "../menu-config";
 import { readSource } from "../testing/read-source";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
-import { applyLink } from "../link-url";
+import { applyLink } from "../link-commands";
 import { SafeLink } from "../safe-link";
 
 /**

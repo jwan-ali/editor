@@ -75,7 +75,7 @@ trigger, and the text bubble is clamped.
 `close()` is not free when already closed (it cancels the focus frame and releases the
 trigger), so the per-keystroke and per-scroll callers keep their `isOpen` guard.
 
-`scrollMovesContainer` (`menu-dom.ts`) answers "does this scroll move the container?" for both
+`scrollMovesContainer` (`dom.ts`) answers "does this scroll move the container?" for both
 surfaces' window listeners.
 
 ## The gesture's transport
@@ -206,7 +206,7 @@ it.**
 ## Hit testing
 
 `table-handles.pointerToCell` prefers `elementFromPoint` (one rect) and falls back to the
-rect scan only when **no hit test exists at all** (`canHitTestFromPoint` in `menu-dom.ts`).
+rect scan only when **no hit test exists at all** (`canHitTestFromPoint` in `dom.ts`).
 A hit test that runs and misses — a `border-spacing` gap, a `<caption>`, tiptap's
 `.tableWrapper`, or a NESTED table where the hit is the inner `td` and
 `indexOf(tableEl.rows, rowEl)` is `-1` — reports "no cell" instead of scanning every cell,
@@ -456,7 +456,7 @@ handle holds focus.** Both are the same question asked of the two writers: may t
 unmount the button the user is standing on? `scroll` does not bubble but it DOES capture, so the
 window listener saw every scroller in the document — the panels, the `/` palette's list, the
 toolbar's own horizontal overflow — and `clearHandles()` tore the overlay down while the table had
-not moved; `scrollMovesContainer` (`menu-dom.ts`) therefore accepts the page (a non-element target) and the
+not moved; `scrollMovesContainer` (`dom.ts`) therefore accepts the page (a non-element target) and the
 editor's own container only. And `handleFocused` was consulted by `clearHandles` but NOT by the
 two writers that replace the set: the `{#each}` keys on the handle's side+index, so a pointermove
 into another row (or a find-step into one) destroyed the focused button, dropped focus to

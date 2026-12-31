@@ -17,7 +17,8 @@ import BubbleButton from "./BubbleButton.svelte";
 import Toolbar from "./Toolbar.svelte";
 import FindPanel from "./FindPanel.svelte";
 import { createPanelState } from "../state/panel.svelte";
-import { createToolbarState, markPlatformKnown, resetPlatformMemo } from "../state/toolbar.svelte";
+import { markPlatformKnown, resetPlatformMemo } from "../shortcuts";
+import { createToolbarState } from "../state/toolbar.svelte";
 import { createTestFindState } from "../testing/find-state";
 import { Bold, Undo2 } from "@lucide/svelte";
 

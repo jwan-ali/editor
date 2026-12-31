@@ -5,7 +5,7 @@
 import type { Editor } from "@tiptap/core";
 import { editorMenus, type ActiveMenus } from "../menu-config";
 import type { MenuAction } from "../menu-actions";
-import { eventInsideContainer, scrollMovesContainer } from "../menu-dom";
+import { eventInsideContainer, scrollMovesContainer } from "../dom";
 import type { EditorMessages } from "../messages";
 import { makeEditorSeam } from "../panel-focus";
 import { createLatch, reportDegradation } from "./defer";

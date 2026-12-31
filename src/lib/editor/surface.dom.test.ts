@@ -64,7 +64,7 @@ describe("the module's source", () => {
   });
 
   /**
-   * No bare `instanceof` against a DOM constructor outside `menu-dom.ts`.
+   * No bare `instanceof` against a DOM constructor outside `dom.ts`.
    *
    * `instanceof` compares against ONE realm's constructor, so for a node in an
    * `<iframe>` (or a second `window` in a test) it is false for a perfectly
@@ -78,11 +78,11 @@ describe("the module's source", () => {
    * See docs/details/editor-focus.md.
    */
   it("routes DOM identity checks through the realm-safe accessors", () => {
-    // `menu-dom.ts` is the DEFINITION of the accessors, so it necessarily
+    // `dom.ts` is the DEFINITION of the accessors, so it necessarily
     // contains the pattern it teaches against — and its docstring quotes it
     // as the anti-pattern.
     const offenders = walkModule([".ts", ".svelte"])
-      .filter((entry) => !entry.rel.endsWith("menu-dom.ts"))
+      .filter((entry) => entry.rel !== "dom.ts")
       .flatMap((entry) =>
         blankSourceComments(entry.source)
           .split("\n")
@@ -357,8 +357,8 @@ describe("eager tiptap graph", () => {
     const reachable = staticallyReachableFrom("index.ts");
     expect(reachable.size).toBeGreaterThan(10);
     expect(reachable.has("mount-editor.ts")).toBe(true);
-    // Reached only through a `./menu-dom.js` specifier, so the walk maps those.
-    expect(reachable.has("menu-dom.ts")).toBe(true);
+    // Reached only through a `./dom.js` specifier, so the walk maps those.
+    expect(reachable.has("dom.ts")).toBe(true);
     // The second: the walk really does follow a STATIC edge and not a
     // dynamic one. `mount-editor.ts` reaches `extensions.ts` only through
     // `import('./extensions')`, so it must NOT be in the barrel's static graph.
@@ -933,7 +933,7 @@ describe("the shortcut label has one spelling", () => {
     // enumerates cannot see the fourth.
     const offenders: string[] = [];
     for (const { rel, source } of walkModule([".ts", ".svelte"], { includeServer: false })) {
-      if (rel === "state/toolbar.svelte.ts") continue;
+      if (rel === "shortcuts.ts") continue;
       const code = blankSourceComments(source).replace(/<!--[\s\S]*?-->/g, (b) =>
         b.replace(/[^\n]/g, " "),
       );
@@ -942,9 +942,9 @@ describe("the shortcut label has one spelling", () => {
     expect(offenders).toEqual([]);
     // …and the home still spells it.
     const home = walkModule([".ts"], { includeServer: false }).find(
-      (f) => f.rel === "state/toolbar.svelte.ts",
+      (f) => f.rel === "shortcuts.ts",
     );
-    expect(home, "state/toolbar.svelte.ts is walked").toBeTruthy();
+    expect(home, "shortcuts.ts is walked").toBeTruthy();
     expect(blankSourceComments(home!.source)).toContain("'Ctrl+'");
   });
 });

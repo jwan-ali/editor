@@ -2,7 +2,7 @@
 // fades. See docs/details/editor-upload.md §`state/upload.svelte.ts`.
 
 import { IMAGE_STATUS_MS, IMAGE_STATUS_ROW_CLASS } from "../constants";
-import { composedActiveElement } from "../menu-dom";
+import { composedActiveElement } from "../dom";
 import { createLatch, createTimeout } from "./defer";
 
 export type ImageStatusKind = "error" | "success" | "notice";

@@ -5,7 +5,7 @@
 
 import { tick } from "svelte";
 import type { Editor } from "@tiptap/core";
-import { composedElementFromEvent, isDetached } from "../menu-dom";
+import { composedElementFromEvent, isDetached } from "../dom";
 import { menuActionIds, type ActiveMenus, type BubbleTargetType } from "../menu-config";
 import { bubbleRowActions } from "../menu-resolve";
 import { isNodeActive } from "../node-active";

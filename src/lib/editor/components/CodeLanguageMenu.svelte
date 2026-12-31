@@ -6,12 +6,8 @@
 	import { languageName, type CodeBlockNames, type GroupedLanguageRow } from '../code-languages';
 	import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR } from '../constants';
 	import { fadeOnClose } from '../fade-on-close';
-	import {
-		composedActiveElement,
-		composedElementFromEvent,
-		setAriaControls,
-		syncPortalTheme
-	} from '../menu-dom';
+	import { composedActiveElement, composedElementFromEvent, setAriaControls } from '../dom';
+	import { syncPortalTheme } from '../editor-dom';
 	import {
 		attachBelowOrFlipAbove,
 		clampLeft,

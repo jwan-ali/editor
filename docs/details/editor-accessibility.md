@@ -500,7 +500,7 @@ the surface does not render, which is the rule `PanelTrigger`'s `haspopup` param
 A toolbar popup is the one case where the pair without `haspopup` is the honest announcement, and
 `TableHandles.dom.test.ts` pins the absence so it is not "fixed" back.
 
-**The pair is `setAriaControls(trigger, id)` (`menu-dom.ts`), which returns the release** — one
+**The pair is `setAriaControls(trigger, id)` (`dom.ts`), which returns the release** — one
 implementation for all four wiring sites, because the RELEASE half is where the rule lives and
 four hand-written copies of it is four chances to get the ownership check subtly wrong. The
 ownership check is the point: a displaced panel tearing down asynchronously must not strip the
@@ -640,7 +640,7 @@ own `.run()` in the middle of the chain: `cmd((c) => c.toggleBold())`. That also
 multi-command case (`unsetAllMarks().clearNodes()`) read as the chain it is instead of as two
 nested callbacks.
 
-**`ToolbarChain` is `ReturnType<Editor['chain']>`, derived the way `menu-dom.ts`'s `focusedChain`
+**`ToolbarChain` is `ReturnType<Editor['chain']>`, derived the way `selection-commands.ts`'s `focusedChain`
 derives its own return type.** tiptap does not export a `Chain` type by that name, and
 `Editor['chain']` is the one spelling that cannot go stale against a tiptap upgrade — the
 alternative, hand-writing the chain's shape, is exactly the duplication this helper removes one
@@ -706,7 +706,7 @@ disabled state and would have hidden the text the proxy points at.
 id to whatever `aria-describedby` already held, and the release used to write back the value it
 read at link time — which silently reverted any description added in between (a host attribute,
 an image status row, a second editor's tip on the same control). It now removes its own token and
-leaves the rest, the same ownership-checked discipline as `menu-dom.ts`'s `setAriaControls`: an
+leaves the rest, the same ownership-checked discipline as `dom.ts`'s `setAriaControls`: an
 `aria-*` attribute has more than one writer, so the writer that finishes must prove it still owns
 what it is removing. Idempotent, because the token is simply not there the second time.
 

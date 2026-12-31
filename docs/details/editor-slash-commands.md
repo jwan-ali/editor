@@ -134,7 +134,7 @@ resolvers that learned the same lesson.)
 ## The body-portalled list
 
 The popup does not render inside the editor. `slashMountRoot` resolves the
-mount point through `menu-dom.ts`'s `editorMount` (shadow-root-safe) with
+mount point through `editor-dom.ts`'s `editorMount` (shadow-root-safe) with
 `lastResortMount` as the SSR fallback, and the popup is mounted into a wrapper
 the extension creates:
 

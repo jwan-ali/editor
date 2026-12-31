@@ -3,7 +3,7 @@
 // so exporting is a pure download — nothing round-trips back through markdown.
 
 import { safeFilenameBase, stripOwnExtension } from "./filename.js";
-import { clickTransientAnchor } from "./menu-dom.js";
+import { clickTransientAnchor } from "./editor-dom.js";
 import { deferOnce } from "./state/defer.js";
 
 /** How long the blob URL lives before revocation (Firefox/mobile need a tick). */

@@ -4,7 +4,7 @@
 	import { untrack } from 'svelte';
 	import { BUTTON_PROPS } from '../constants';
 	import { fadeOnClose } from '../fade-on-close';
-	import { composedElementFromEvent } from '../menu-dom';
+	import { composedElementFromEvent } from '../dom';
 	import { clampLeft, getViewport } from '../placement';
 	import { followAnchor } from '../state/follow-anchor';
 	import type { MarkdownOfferState } from '../state/markdown-offer.svelte';

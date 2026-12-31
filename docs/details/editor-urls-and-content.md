@@ -1,6 +1,7 @@
 # Editor URLs: normalization and the href gates
 
-`link-url.ts` normalizes a typed URL and holds the three href gates. This is the
+`link-url.ts` normalizes a typed URL and holds the three href gates; `link-commands.ts` opens and applies
+a link, and `markdown-escapes.ts` writes one. This is the
 URL half of three documents: the stored-content half is
 [editor-safe-content.md](editor-safe-content.md), and the server half (the
 importer's schema normalization and the `.docx` pair) is

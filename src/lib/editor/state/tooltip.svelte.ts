@@ -1,7 +1,7 @@
 import { claimEscape } from "@ja/ui";
 // Tooltip singleton — delegated `data-tip` / `data-kbd` overlay.
 import { untrack } from "svelte";
-import { composedElementFromEvent, focusStaysWithin, isDetached } from "../menu-dom";
+import { composedElementFromEvent, focusStaysWithin, isDetached } from "../dom";
 import {
   clampCenter,
   getViewport,

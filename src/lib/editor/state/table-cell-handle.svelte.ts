@@ -5,7 +5,8 @@ import { untrack } from "svelte";
 import { runSettled } from "../actions";
 import { menusEnableTableHandles } from "../menu-config";
 import { resolveSelectionTableActions } from "../menu-resolve";
-import { asElement, composedElementFromEvent, isDetached, selectElement } from "../menu-dom";
+import { asElement, composedElementFromEvent, isDetached } from "../dom";
+import { selectElement } from "../selection-commands";
 import { cellActionTarget, spanningCellTarget, type CellActionTarget } from "../table-commands";
 import { createRafCoalescer } from "./raf-coalesce";
 import {

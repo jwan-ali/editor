@@ -20,7 +20,7 @@
 	import { menuPanelRole, type MenuId, type PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
 	import type { EditorNames } from '../names';
-	import { SHORTCUTS, ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
+	import { SHORTCUTS, ariaShortcut, kbShortcut } from '../shortcuts';
 	import {
 		ROVE_BUTTON_SELECTOR,
 		arrowAxis,
@@ -33,7 +33,8 @@
 	import IconToggle from './IconToggle.svelte';
 	import PanelTrigger from './PanelTrigger.svelte';
 
-	import { composedElementFromEvent, focusedChain } from '../menu-dom';
+	import { composedElementFromEvent } from '../dom';
+	import { focusedChain } from '../selection-commands';
 	import { FORMATS, type FormatId } from '../formats';
 	import { toolbarTabStop } from '../toolbar-tab-stop';
 	import { useLabels } from '../labels-context';

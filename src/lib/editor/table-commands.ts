@@ -18,7 +18,8 @@ import {
   TableCellsMerge,
   Trash2,
 } from "@lucide/svelte";
-import { focusedChain, isDetached, selectElement } from "./menu-dom.js";
+import { isDetached } from "./dom.js";
+import { focusedChain, selectElement } from "./selection-commands.js";
 import {
   asTableCell,
   bandCount,

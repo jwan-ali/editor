@@ -2,7 +2,7 @@
 
 import type { Editor } from "@tiptap/core";
 import { withEditor } from "../actions";
-import { focusedChain } from "../menu-dom";
+import { focusedChain } from "../selection-commands";
 import { liveEditor } from "../panel-focus";
 import { handleEscape, isRovingNavKey } from "../roving";
 import { createLatch, reportDegradation } from "./defer";

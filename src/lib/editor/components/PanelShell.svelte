@@ -2,7 +2,7 @@
 	import { untrack, type Snippet } from 'svelte';
 	import { panelIsDialog, type PanelState } from '../state/panel.svelte';
 	import { fadeOnClose } from '../fade-on-close';
-	import { asNode, focusStaysWithin, setAriaControls } from '../menu-dom';
+	import { asNode, focusStaysWithin, setAriaControls } from '../dom';
 	import { focusPanelOnOpen } from '../panel-focus';
 	import { track } from '../state/track';
 

@@ -2,8 +2,10 @@
 	import { Button } from '@ja/ui';
 	import { ExternalLink, Unlink } from '@lucide/svelte';
 	import type { WithEditor } from '../actions';
-	import { applyLink, openInNewTab, safeRenderableHrefOrNull } from '../link-url';
-	import { focusedChain, lastResortMount, mountFromElement } from '../menu-dom';
+	import { applyLink, openInNewTab } from '../link-commands';
+	import { safeRenderableHrefOrNull } from '../link-url';
+	import { lastResortMount, mountFromElement } from '../editor-dom';
+	import { focusedChain } from '../selection-commands';
 	import type { BubbleState } from '../state/bubble.svelte';
 	import { BUTTON_PROPS, PLAIN_TEXT_INPUT_ATTRS } from '../constants';
 	import TextField from './TextField.svelte';

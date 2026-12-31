@@ -202,7 +202,7 @@ surface that never reads the key, so each surface that opens something needs its
 A table handle keeps focus when clicked, outside the bubble it opens, so `BubbleShell` never hears
 that press. `TableHandles` and `TableCellHandle` listen on `document` in the capture phase, skip a
 press inside the bubble, and answer only a press the editor owns (`pressIsForEditor`,
-`menu-dom.ts`). A live row or column drag takes Escape from anywhere.
+`editor-dom.ts`). A live row or column drag takes Escape from anywhere.
 
 - `stopPropagation` does not do this job. The dialog is portaled to `body`, so Svelte's delegated
   handlers run on `document`, the same node as the dialog's listener.
@@ -576,7 +576,7 @@ reader is a different function in a different file.**
 
 ## The advertised shortcuts are a claim about somebody else's code
 
-`state/toolbar.svelte.ts`'s `SHORTCUTS` record feeds both halves of a button's shortcut presentation
+`shortcuts.ts`'s `SHORTCUTS` record feeds both halves of a button's shortcut presentation
 — the `kbd` chip in its tooltip and the `aria-keyshortcuts` value a screen reader announces
 — from one row. That pairing is why the record exists: it replaced a `KEYS` record plus a
 parallel `K` of getters passed as two positional arguments at fourteen call sites, so a
@@ -586,7 +586,7 @@ same rows the buttons render from rather than a copy the test typed out.
 **The rule beneath it: a row may carry `keys` only once the keymap actually binds it.**
 `extensions.ts` gives the reason in concrete terms ("tiptap ships no binding for
 `toggleTaskList`, so without this the toolbar's shortcut label would promise a key that does
-nothing"), and `taskListKeymap` there is the fix — a right fix that left the rule unfenced.
+nothing"), and `editorKeymap` there is the fix — a right fix that left the rule unfenced.
 The rule sentence itself lives in `Toolbar.svelte`. It matters more than an ordinary unfenced
 rule because **ten of the fifteen rows are `@tiptap/starter-kit` defaults this module does not
 own**: a StarterKit major bump, or a host that `disable()`s one of those marks, turns an

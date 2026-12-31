@@ -22,7 +22,7 @@ import {
   bubbleFocusLatch,
   bubbleFocusIn,
 } from "./roving";
-import { composedActiveElement } from "./menu-dom";
+import { composedActiveElement } from "./dom";
 import { readSource } from "./testing/read-source";
 
 // The shared walker (`fence-blank.ts`) — see its header for why the `server/`

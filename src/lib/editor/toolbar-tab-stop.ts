@@ -1,5 +1,5 @@
 // The toolbar is one Tab stop (the ARIA toolbar pattern): arrows move inside it, Tab leaves it.
-import { composedElementFromEvent } from "./menu-dom";
+import { composedElementFromEvent } from "./dom";
 import { ROVE_BUTTON_SELECTOR } from "./roving";
 
 /** A button and the proxy that stands in for it when disabled are one place in the bar. */

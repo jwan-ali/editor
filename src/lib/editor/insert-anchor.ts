@@ -4,7 +4,7 @@
 import { DEV } from "esm-env";
 import type { Editor } from "@tiptap/core";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { focusedChainIfFocused } from "./menu-dom.js";
+import { focusedChainIfFocused } from "./selection-commands.js";
 
 export type InsertAnchor = {
   /** Await before `insert`: loads what keeps the image its own undo step. */

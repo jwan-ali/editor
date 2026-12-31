@@ -12,7 +12,8 @@ import { codeLanguageClass } from "./code-block-language.js";
 import { languageCatalog } from "./code-grammars.js";
 import { languageName, type CodeBlockNames } from "./code-languages.js";
 import CodeLanguageMenu from "./components/CodeLanguageMenu.svelte";
-import { asNode, mountFromElement } from "./menu-dom.js";
+import { asNode } from "./dom.js";
+import { mountFromElement } from "./editor-dom.js";
 import { liveEditor } from "./panel-focus.js";
 import { fireAndForget } from "./state/defer.js";
 

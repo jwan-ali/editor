@@ -9,14 +9,13 @@ import type { BubbleState } from "./state/bubble.svelte";
 import { fireAndForget } from "./state/defer";
 import { CONTENTEDITABLE_SELECTOR, isComposing, TEXT_FIELD_SELECTOR } from "./roving";
 import { liveEditor } from "./panel-focus";
+import { asElement, composedElementFromEvent } from "./dom";
 import {
-  asElement,
   closestEditorWrap,
-  composedElementFromEvent,
   enclosingModal,
   resolveBubbleTarget,
   type BubbleTarget,
-} from "./menu-dom";
+} from "./editor-dom";
 import { isNodeActive } from "./node-active";
 import { mergeOrSplit } from "./table-commands";
 import type { EditorInstanceDeps } from "./mount-deps.js";

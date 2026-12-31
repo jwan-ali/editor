@@ -2,7 +2,7 @@
 	import { tick } from 'svelte';
 	import { Button, Progress } from '@ja/ui';
 	import { CircleAlert, CircleCheck, Info } from '@lucide/svelte';
-	import { composedActiveElement, focusStaysWithin } from '../menu-dom';
+	import { composedActiveElement, focusStaysWithin } from '../dom';
 	import { fireAndForget } from '../state/defer';
 	import type { UploadState } from '../state/upload.svelte';
 	import StatusAnnouncer from './StatusAnnouncer.svelte';

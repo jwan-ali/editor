@@ -290,7 +290,7 @@ silent class: a shipped build threw the failure away and the user got only the l
 Three constraints on that channel, all stated where it is defined:
 
 - **the subscriptions are PAGE-wide, and a report reaches every handler once.** The failures are
-  raised from modules with no host reference (`menu-dom.ts`, `bubble-actions.ts`,
+  raised from modules with no host reference (`dom.ts`, `bubble-actions.ts`,
   `table-handles.ts`), and threading a host parameter through every one of them would put an
   argument on functions whose design is that they take none. So the API is a module export, not a
   prop that would claim to be about one editor.
@@ -301,16 +301,10 @@ Three constraints on that channel, all stated where it is defined:
 
 The console half is unchanged and is what a host with no `onEditorError` handler still gets in DEV.
 
-**A bare `if (DEV) console.warn(…)` is NOT one of the three, and the sites
-that still spell it are the STARTUP FENCES rather than reports.** `constants.ts` (the two
-swatch ramps drifting) and `code-languages.ts` (a labelled id with no group, a grouped id with
-no label) run once at module evaluation, have no runtime event, and take no error — they are
-"fail fast in DEV" checks, and routing them through a seam that exists to carry an `Error`
-would lose what they say without gaining consistency. Everything that reports a fault AT
-RUNTIME uses a seam: `menu-dom.ts`, `panel-focus.ts` and `link-url.ts` were the last three
-files spelling the DEV walk by hand, and their `console.warn`s are `reportDegradation` calls
-now. The production tier above is the only unguarded `console.*` left outside those fences,
-and the list of its members is the paragraph that closes the previous section.
+**A bare `if (DEV) console.*` is NOT one of the three.** It is a line for the developer about something
+the user hears of in another way (a failed upload has its status row) or that needs no action from the
+host, such as an undo step that joins the typing. Whatever a host should count goes through
+`reportDegradation`.
 
 ## Teardown
 
@@ -554,7 +548,7 @@ called out in [Write protection](#write-protection).
 
 ### Module scope is a scope, and this library hosts N editors
 
-`state/toolbar.svelte.ts` keeps TWO halves of the platform-readiness flag, and the
+`shortcuts.ts` and `state/toolbar.svelte.ts` keep TWO halves of the platform-readiness flag, and the
 split is the whole rule:
 
 - the **browser-wide** half is at module scope and is a PLAIN boolean

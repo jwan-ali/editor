@@ -8,8 +8,8 @@ import {
   elementFromPointFor,
   eventInsideContainer,
   isDetached,
-  resolveBubbleTarget,
-} from "../menu-dom";
+} from "../dom";
+import { resolveBubbleTarget } from "../editor-dom";
 import { HOVER_CLOSE_GRACE_MS } from "../placement";
 import { createLatch, createTimeout } from "./defer";
 import { createRafCoalescer } from "./raf-coalesce";

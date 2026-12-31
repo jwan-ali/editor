@@ -1,6 +1,6 @@
 // What the editor listens to on the window and the document, for as long as it is mounted.
 
-import { composedElementFromEvent } from "./menu-dom";
+import { composedElementFromEvent } from "./dom";
 import type { BubbleState } from "./state/bubble.svelte";
 import { followAnchor } from "./state/follow-anchor";
 import type { PanelState } from "./state/panel.svelte";

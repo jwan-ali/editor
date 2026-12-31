@@ -3,12 +3,7 @@
 // docs/details/editor-tables.md.
 
 import { tick, untrack } from "svelte";
-import {
-  asElement,
-  composedElementFromEvent,
-  isContainingShadowHost,
-  observeSize,
-} from "../menu-dom";
+import { asElement, composedElementFromEvent, isContainingShadowHost, observeSize } from "../dom";
 import { createBandDrag } from "./band-drag.svelte";
 import { createTableSurface, type TableSurfaceOptions } from "./table-surface.svelte";
 import { sameFields } from "../same-fields";

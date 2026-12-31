@@ -1,6 +1,6 @@
 // Focus on the editor as a whole: the text area's own `blur` also fires for the toolbar and menus.
 
-import { asElement, composedActiveElement, isDetached } from "../menu-dom";
+import { asElement, composedActiveElement, isDetached } from "../dom";
 import { createTimeout } from "./defer";
 
 /** How long a dropped focus has to come back: a closing menu hands it back a frame or two later. */

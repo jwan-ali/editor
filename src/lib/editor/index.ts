@@ -21,8 +21,9 @@ export { editorMenus } from "./menu-config";
 export type { EditorMenusConfig, MenuTargetType } from "./menu-config";
 export type { ContextMenuAction, ContextMenuActionCtx } from "./menu-actions";
 
-// Links. `link-url` stays light: every `@tiptap` import in it is `import type`.
-export { normalizeUrl, openInNewTab, isSafeHref, isRenderableHref, applyLink } from "./link-url";
+// Links
+export { normalizeUrl, isSafeHref, isRenderableHref } from "./link-url";
+export { openInNewTab, applyLink } from "./link-commands";
 export { SAFE_PROTOCOLS, FILE_PROTOCOL } from "./constants";
 
 // Copy and download.

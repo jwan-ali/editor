@@ -16,7 +16,7 @@ import { reseatCaret } from "./reseat-caret";
 import { createStoredDocument } from "./stored-document";
 import { EDITOR_OWNER_ATTR, UPDATE_DEBOUNCE_MAX_MS } from "./constants";
 import { liveEditor } from "./panel-focus";
-import { asElement } from "./menu-dom";
+import { asElement } from "./dom";
 import { warnUnreachableMenus } from "./menu-config";
 import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
 import { createPressHandlers } from "./mount-pointer.js";

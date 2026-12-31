@@ -2,14 +2,11 @@
 // docs/details/editor-urls-and-content.md.
 
 import { FILE_PROTOCOL, SAFE_PROTOCOLS } from "./constants.js";
-import { clickTransientAnchor } from "./menu-dom.js";
-import type { Editor, JSONContent } from "@tiptap/core";
 
-import { focusedChain } from "./menu-dom.js";
-import { reportDegradation } from "./state/defer.js";
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
 /** Single source of truth for "already has a usable protocol" — shares the
  * `constants.ts` allowlist so a URL accepted here is never stripped by SafeLink. */
 const ALLOWED_URL_RE = new RegExp(
@@ -34,11 +31,7 @@ const LOOPBACK_RE = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/
 const MAILTO_SHAPE_RE = /^[^\s/@]+@[^\s@/]+$/;
 
 /** A leading `scheme:` as written: what tells an absolute URL from a relative one. */
-const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
-
-/** The `&` opening a character reference. A numeric one counts without its `;`: an HTML
- * parser still reads it, and `marked` copies it into the `href` unescaped. */
-const REFERENCE_AMP_RE = /&(?=#\d|#x[\da-f]|[a-z][a-z\d]*;)/gi;
+export const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 
 /**
  * `name.tld` at the start, with an optional path, query or fragment: a dot after at least one
@@ -244,170 +237,6 @@ export function safeRenderableHrefOrNull(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   if (!isRenderableHref(raw)) return null;
   return normalizeUrl(raw) || null;
-}
-
-/** U+2028 and U+2029 end a line for several Markdown readers. */
-const LINE_END_RE = /[\r\n\u2028\u2029]+/g;
-
-/**
- * A Markdown destination: in `<…>`, with everything encoded that would end or restructure it.
- * Without a written scheme `&` becomes `%26`, because a reader decodes `javascript&colon;x`.
- */
-export function markdownDestination(value: string): string {
-  const encoded = value
-    .replace(/\\/g, "%5C")
-    .replace(/</g, "%3C")
-    .replace(/>/g, "%3E")
-    .replace(/\(/g, "%28")
-    .replace(/\)/g, "%29")
-    .replace(/\s/g, "%20");
-  // After a written scheme a reference cannot change it, and the URL stays as it is.
-  return `<${SCHEME_RE.test(encoded) ? encoded : encoded.replace(REFERENCE_AMP_RE, "%26")}>`;
-}
-
-/** Escape a link/image title. Never `\\`, which `marked` misreads: see editor-markdown.md. */
-export function markdownTitle(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/\\/g, "&#92;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, '\\"')
-    .replace(LINE_END_RE, " ");
-}
-
-const TITLE_REFERENCE_RE = /&(amp|lt|gt|#92);/g;
-const TITLE_REFERENCES: Record<string, string> = { amp: "&", lt: "<", gt: ">", "#92": "\\" };
-
-/** A title as `marked` hands it over: backslash escapes read, the references not. */
-export function readMarkdownTitle(value: string): string {
-  return value.replace(TITLE_REFERENCE_RE, (_match, name: string) => TITLE_REFERENCES[name]!);
-}
-
-/** Markdown LINK TEXT: escapes the backslash, both brackets and line ends. */
-export function markdownLinkText(value: string): string {
-  return value
-    .replace(/\\/g, "\\\\")
-    .replace(/([[\]])/g, "\\$1")
-    .replace(LINE_END_RE, " ");
-}
-
-/**
- * Markdown ALT text: the link text's set, and backticks, `&`, `<` and `>`. `marked` reads no image
- * where a backtick has no partner, which would leave HTML in the alt live. {@link readMarkdownAlt}
- * reads it back.
- */
-export function markdownAlt(value: string): string {
-  const encoded = value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  // After the link text's escapes, which would double this backslash.
-  return markdownLinkText(encoded).replace(/`/g, "\\`");
-}
-
-/** A backslash before ASCII punctuation, or one of the references {@link markdownAlt} writes. */
-const ALT_ESCAPE_RE = /\\([!-/:-@[-`{-~])|&(amp|lt|gt);/g;
-const ALT_REFERENCES: Record<string, string> = { amp: "&", lt: "<", gt: ">" };
-
-/** An image's alt text as markdown writes it, read back: `marked` hands it over unread. */
-export function readMarkdownAlt(value: string): string {
-  return value.replace(
-    ALT_ESCAPE_RE,
-    (_match, escaped: string | undefined, name: string) => escaped ?? ALT_REFERENCES[name]!,
-  );
-}
-
-/**
- * Open `url` in a new tab, unless it is unsafe. Inside a shadow root, pass the container for the
- * anchor.
- */
-export function openInNewTab(
-  url: string | null | undefined,
-  container?: HTMLElement | DocumentFragment | null,
-): void {
-  if (!url || !isRenderableHref(url)) return;
-  if (typeof document === "undefined") return;
-  const a = document.createElement("a");
-  a.href = url;
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
-  clickTransientAnchor(a, container);
-}
-
-/** For comparing display texts, never for storing one. */
-function collapseWS(s: string): string {
-  return s.replace(/\s+/g, " ").trim();
-}
-
-/**
- * Apply the link dialog's text and URL:
- *
- * - no URL: remove the link;
- * - a caret outside a link: INSERT linked text. `setLink` there would link everything typed next;
- * - a changed text: replace the selection, or the whole link the caret is in;
- * - otherwise: set the link on what is there.
- */
-export function applyLink(
-  editor: Editor,
-  rawUrl: string | null | undefined,
-  rawText: string | null | undefined,
-): "applied" | "removed" | "failed" {
-  // An empty field and a refused URL alike.
-  const removeLink = (): "removed" | "failed" =>
-    focusedChain(editor).extendMarkRange("link").unsetLink().run() === false ? "failed" : "removed";
-  // `insertContent` bypasses tiptap's own filter, so this is the gate.
-  const url = safeHrefOrNull(rawUrl);
-  if (!url) return removeLink();
-  const text = rawText?.trim() ?? "";
-  const sel = editor.state.selection;
-  const inLink = editor.isActive("link");
-  if (sel.empty && !inLink) {
-    const display = text || url;
-    return focusedChain(editor)
-      .insertContent({
-        type: "text",
-        text: display,
-        marks: [{ type: "link", attrs: { href: url } }],
-      })
-      .run() === false
-      ? "failed"
-      : "applied";
-  }
-  // Compared without regard to whitespace: `textBetween` joins blocks with spaces, and the dialog
-  // holds line breaks.
-  if (text) {
-    // A caret in a link targets ALL of it. Compared as "", the label lost its formatting.
-    if (sel.empty && focusedChain(editor).extendMarkRange("link").run() === false) return "failed";
-    const target = editor.state.selection;
-    let current = "";
-    if (!target.empty) {
-      try {
-        current = editor.state.doc.textBetween(target.from, target.to, " ");
-      } catch (error) {
-        // Reported, because it changes what is written: "text unchanged" sets the link instead of
-        // replacing the text.
-        reportDegradation("could not read the selection text while applying a link.", error);
-        current = "";
-      }
-    }
-    if (collapseWS(text) !== collapseWS(current)) {
-      if (focusedChain(editor).extendMarkRange("link").run() === false) return "failed";
-      const { from, to } = editor.state.selection;
-      const content: JSONContent = {
-        type: "text",
-        text,
-        marks: [{ type: "link", attrs: { href: url } }],
-      };
-      const inserted =
-        from === to
-          ? focusedChain(editor).insertContent(content).run()
-          : focusedChain(editor).insertContentAt({ from, to }, content).run();
-      return inserted === false ? "failed" : "applied";
-    }
-  }
-  const chain = focusedChain(editor).extendMarkRange("link").setLink({ href: url });
-  // Extending selected the link; a caret goes back where it was.
-  return (sel.empty ? chain.setTextSelection(sel.from) : chain).run() === false
-    ? "failed"
-    : "applied";
 }
 
 /**

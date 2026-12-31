@@ -600,7 +600,7 @@ success. The flash that follows is in
 caret the user was editing with would be gone until they click back in. The capture is COMPOSED
 (`composedActiveElement`), not `document.activeElement`: inside a shadow root the ambient read is
 the shadow HOST, so the raw read would capture the host as "previous" and the `finally` would
-restore focus to it. `menu-dom`'s only import is `import type`, so taking the seam keeps
+restore focus to it. `dom.ts` imports nothing, so taking the seam keeps
 `clipboard.ts` tiptap-free and DOM-free at import time.
 
 ## The copy flash

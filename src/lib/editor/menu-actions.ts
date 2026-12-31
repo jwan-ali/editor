@@ -15,8 +15,10 @@ import {
 import { copyText } from "./clipboard.js";
 import { PALETTE_LABELS, type PaletteId } from "./constants.js";
 import { FORMATS } from "./formats.js";
-import { isRenderableHref, openInNewTab } from "./link-url.js";
-import { deleteImageAtElement, editorMount, focusedChain, selectElement } from "./menu-dom.js";
+import { openInNewTab } from "./link-commands.js";
+import { isRenderableHref } from "./link-url.js";
+import { editorMount } from "./editor-dom.js";
+import { deleteImageAtElement, focusedChain, selectElement } from "./selection-commands.js";
 import type { BubbleTargetType, MenuTargetType } from "./menu-config.js";
 import { TABLE_BAND, type TableAction } from "./table-commands.js";
 import { warnOnce } from "./warn-once.js";

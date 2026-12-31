@@ -1,5 +1,5 @@
 import { on } from "svelte/events";
-import { isDetached } from "./menu-dom";
+import { isDetached } from "./dom";
 import { fireAndForget } from "./state/defer";
 
 const LEAVING = "ed-leaving";

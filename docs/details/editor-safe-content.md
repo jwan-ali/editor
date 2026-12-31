@@ -60,10 +60,10 @@ them.
 
 | Attribute                                         | Sink it reaches                                | Walk predicate                   | Render-side re-gate                                 |
 | ------------------------------------------------- | ---------------------------------------------- | -------------------------------- | --------------------------------------------------- |
-| `image.attrs.src`                                 | `<img src>`                                    | `isStorableImageSource`          | `isSafeImageSource` (`extensions.ts`)               |
-| `textStyle` / `highlight` colour                  | `style` attribute                              | `isSafeCssColor`                 | `safeColor` (`extensions.ts`)                       |
+| `image.attrs.src`                                 | `<img src>`                                    | `isStorableImageSource`          | `isSafeImageSource` (`safe-nodes.ts`)               |
+| `textStyle` / `highlight` colour                  | `style` attribute                              | `isSafeCssColor`                 | `safeColor` (`text-styling.ts`)                     |
 | `tableCell` / `tableHeader` `align`               | `style` attribute (`text-align`)               | `TABLE_ALIGNMENTS`               | `safeTableCell` re-derives from `TABLE_ALIGNMENTS`  |
-| `heading` / `paragraph` `textAlign`               | `style` attribute                              | `TEXT_ALIGNMENTS`                | `safeTextAlign` (`extensions.ts`)                   |
+| `heading` / `paragraph` `textAlign`               | `style` attribute                              | `TEXT_ALIGNMENTS`                | `safeTextAlign` (`text-styling.ts`)                 |
 | `codeBlock.language`                              | `class` attribute + markdown fence delimiter   | `SAFE_CODE_LANGUAGE_RE`          | `withGatedCodeLanguage` (`code-block-language.ts`)  |
 | `link` `href`                                     | `<a href>`                                     | `isSafeHref`                     | `SafeLink#isAllowedUri`                             |
 | `link` `class`                                    | `<a class>`                                    | `SAFE_LINK_CLASS_RE`             | `safeLinkClass()` → `null`                          |
@@ -82,7 +82,7 @@ is covered in its own section below.
 unlike its own `parseHTML` — consults no allowlist. The client mount never runs
 `hasSafeContentAttributes`, so without a render gate a stored
 `center; background: url("https://evil.example/beacon")` reaches the DOM verbatim.
-`extensions.ts` re-derives from the same set via `safeTextAlign`, the fourth
+`text-styling.ts` re-derives from the same set via `safeTextAlign`, the fourth
 audited attribute to get a render-time gate after the image `src`, the colour and
 the cell `align`.
 
@@ -293,7 +293,7 @@ alone:
 | ---------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `MAX_TABLE_SPAN` in the walk | the store — 3 KB routes, importer                               | nothing new can be STORED                                                   |
 | `clampTableSpans`            | `stored-document.ts`'s ingest, `server/word/export.ts`'s export | the first paint, `setValue`, pre-audit documents, and the DOCX export       |
-| `safeTable`, `safeTableCell` | `extensions.ts`                                                 | `renderHTML`: `getHTML()`, a host's `generateHTML`, a paste past the others |
+| `safeTable`, `safeTableCell` | `safe-nodes.ts`                                                 | `renderHTML`: `getHTML()`, a host's `generateHTML`, a paste past the others |
 
 `clampTableSpans` is deliberately NOT depth-capped, unlike the audit: the client
 mount never runs the audit, so a cell it skipped would reach the loop. It keeps an

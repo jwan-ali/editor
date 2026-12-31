@@ -13,7 +13,7 @@ import {
 import { warnOnce } from "./warn-once.js";
 import type { MenuTargetType } from "./menu-config.js";
 import type { ContextMenuActionCtx } from "./menu-actions.js";
-import { focusedChain } from "./menu-dom.js";
+import { focusedChain } from "./selection-commands.js";
 import { reportDegradation } from "./state/defer.js";
 import { runSignal } from "./run-signal.js";
 

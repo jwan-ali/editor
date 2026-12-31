@@ -6,7 +6,8 @@ import { Editor, type JSONContent } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
 import { isSafeCssColor } from "./constants";
 import { blankSourceComments } from "./testing/fence-blank";
-import { createClientExtensions, safeTextAlign, createContentExtensions } from "./extensions";
+import { createClientExtensions, createContentExtensions } from "./extensions";
+import { safeTextAlign } from "./text-styling";
 import { readSource } from "./testing/read-source";
 
 // Keep the real slash-command module (the factory's dynamic import is what we
@@ -64,12 +65,12 @@ describe("extensions factories", () => {
 
   it("client includes the task-list toggle keymap (toolbar shortcut is real)", async () => {
     const exts = await createClientExtensions({ withSlash: true });
-    expect(names(exts as { name: string }[])).toContain("edTaskListKeymap");
+    expect(names(exts as { name: string }[])).toContain("edEditorKeymap");
   });
 
   it("the content set stays keymap-free (no edit affordances)", async () => {
     expect(names((await createContentExtensions()) as { name: string }[])).not.toContain(
-      "edTaskListKeymap",
+      "edEditorKeymap",
     );
   });
 
@@ -598,7 +599,7 @@ describe("a renderHTML override must keep the extension HTMLAttributes merge", (
   // Fenced on SHAPE, because the defect is the ABSENCE of a call and no
   // rendered output can distinguish it at the default configuration.
   function source(): string {
-    return readSource(resolve(process.cwd(), "src/lib/editor/extensions.ts"));
+    return readSource(resolve(process.cwd(), "src/lib/editor/safe-nodes.ts"));
   }
 
   /**
@@ -618,12 +619,12 @@ describe("a renderHTML override must keep the extension HTMLAttributes merge", (
    * { … }`) and the first `{` after the keyword is inside the signature rather
    * than in the body.
    *
-   * Comments are blanked FIRST: `extensions.ts` explains the image override's
+   * Comments are blanked FIRST: `safe-nodes.ts` explains the image override's
    * merge in prose that NAMES `renderHTML`, and a reader that cannot tell a
    * mention from a method reads the prose as a third override.
    *
    * The evidence that the old reader could not fail: on a COPY of
-   * `extensions.ts` with the image override's merge removed, it reported
+   * `safe-nodes.ts` with the image override's merge removed, it reported
    * NOTHING, while this one reports the bare `return`.
    */
   function renderHtmlBodies(src: string): string[] {

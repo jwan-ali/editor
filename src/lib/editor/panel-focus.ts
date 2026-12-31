@@ -5,7 +5,8 @@
 
 import { claimEscape } from "@ja/ui";
 import type { Editor } from "@tiptap/core";
-import { composedActiveElement, focusedChain, isDetached } from "./menu-dom.js";
+import { composedActiveElement, isDetached } from "./dom.js";
+import { focusedChain } from "./selection-commands.js";
 import { isComposing } from "./roving.js";
 import { fireAndForget, reportDegradation } from "./state/defer.js";
 

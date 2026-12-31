@@ -6,11 +6,11 @@ its header with `@vitest-environment jsdom`. happy-dom answers some questions di
 browser, so an assertion that something is ABSENT is worth seeing fail once.
 
 Seven suites run under jsdom. Six failed under happy-dom when tried in December 2026:
-`TableHandles`, `table-handles`, `menu-dom`, `hover`, `mount-editor` and `doc-listeners`. The
+`TableHandles`, `table-handles`, `dom`, `hover`, `mount-editor` and `doc-listeners`. The
 seventh is `stored-document`.
 
 Every pure helper has a sibling test, including the dispatch surface
-(`actions.dom.test.ts`), the DOM→caret helpers (`menu-dom.dom.test.ts`) and the shell wiring
+(`actions.dom.test.ts`), the DOM→caret helpers (`dom.dom.test.ts`) and the shell wiring
 (`state/shell.dom.test.ts`). Every state module does too. State factories take injected getters (`() => editor`) so tests build mocks without tiptap.
 
 The panel/find/ctx tests wire real state factories together through their hook APIs, mirroring
@@ -315,7 +315,7 @@ reaches the memoised INSTANCE, not a fresh module: mocking the CLASS the singlet
 a subclass whose `parse` consults a switch — reaches it without any cache being thrown away. This is
 `resetGrammarMemo`'s argument applied to a module that has no such seam yet.
 
-**An exemption must carry a reason that is CHECKED.** `menu-dom.dom.test.ts`'s "one spelling of
+**An exemption must carry a reason that is CHECKED.** `dom.dom.test.ts`'s "one spelling of
 `isDetached`" fence exempted two files BY NAME, so a third could join silently — and the two
 exemptions are not the same kind of thing: one is where the check is DEFINED, the other asks the
 OPPOSITE polarity of the same question. Derive the home (the file that defines the check) and give
@@ -442,7 +442,7 @@ thing that can catch those, and each had a live instance when it was written.
   no-autocorrect block; a trigger's `aria-haspopup` being derived from the panel's own data; the
   `is-on` ↔ `aria-pressed` mirror; that only `TipWrap`/`IconToggle`/`BubbleButton` write
   `aria-pressed`; and the live-region always-mounted + focus-on-open fences.
-- **`menu-dom.dom.test.ts` holds three**: the single `visualViewport` capture, the one-home
+- **`dom.dom.test.ts` holds three**: the single `visualViewport` capture, the one-home
   `isDetached` check, and the `focusedChain` scroll policy.
 - **`LinkForm.dom.test.ts` and `server/word/uploads.test.ts` hold one each**: the one-place `LinkForm`
   bind list and the one-home uploads mount.

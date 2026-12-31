@@ -143,7 +143,7 @@ export const MODULE_WALKER_USERS = {
   "Editor.labels.dom.test.ts": { includeServer: false },
   "doc-listeners.dom.test.ts": { includeServer: true },
   "escape-claim.test.ts": { includeServer: false },
-  "menu-dom.dom.test.ts": { includeServer: true },
+  "dom.dom.test.ts": { includeServer: true },
   "panel-focus.dom.test.ts": { includeServer: true },
   "media-queries.test.ts": { includeServer: false },
   "placement.dom.test.ts": { includeServer: false },

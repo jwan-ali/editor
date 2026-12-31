@@ -1,13 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  ALIGN_OPTIONS,
-  ariaShortcut,
-  BLOCK_TYPES,
-  createToolbarState,
-  kbShortcut,
-  markPlatformKnown,
-  resetPlatformMemo,
-} from "./toolbar.svelte";
+import { ALIGN_OPTIONS, BLOCK_TYPES, createToolbarState } from "./toolbar.svelte";
+import { ariaShortcut, kbShortcut, markPlatformKnown, resetPlatformMemo } from "../shortcuts";
 
 function mockEditor(overrides: Record<string, unknown> = {}) {
   // `state.selection` + `state.doc.nodesBetween` back the align probe

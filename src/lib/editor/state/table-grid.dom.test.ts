@@ -463,7 +463,7 @@ describe("table-grid refuses every entry point after destroy()", () => {
    * A state whose `getEditor` returns a live editor whose `insertTable` is
    * observable, so the mutation this fence exists for is countable.
    *
-   * The double has to satisfy `focusedChain` (`menu-dom.ts`), which is
+   * The double has to satisfy `focusedChain` (`selection-commands.ts`), which is
    * `editor.chain().focus(undefined, {...})` — so `chain` is a FUNCTION whose
    * result is chainable. Modelling it as a plain `chain: { insertTable }` object
    * throws inside `insertTableFromGrid`, the call site catches it, and the test

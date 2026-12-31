@@ -5,7 +5,7 @@
 import { claimEscape } from "@ja/ui";
 import { untrack } from "svelte";
 import type { Attachment } from "svelte/attachments";
-import { composedElementFromEvent, isDetached, observeSize } from "../menu-dom";
+import { composedElementFromEvent, isDetached, observeSize } from "../dom";
 import {
   handleDismissKeys,
   handleMenuKeys,

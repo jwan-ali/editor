@@ -1,7 +1,8 @@
 // Copying text, also inside a shadow root and without the Clipboard API. No tiptap, and no DOM at
 // import. See docs/details/editor-upload.md §Clipboard.
 
-import { composedActiveElement, isDetached, lastResortMount } from "./menu-dom.js";
+import { composedActiveElement, isDetached } from "./dom.js";
+import { lastResortMount } from "./editor-dom.js";
 
 /** How long a "Copied" confirmation stays up. One home: this module — a
  * copy-UI duration, not a placement one. */

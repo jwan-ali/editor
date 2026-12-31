@@ -3,7 +3,7 @@
 import { tick } from "svelte";
 import type { Editor } from "@tiptap/core";
 import type { BubbleTargetType } from "../menu-config";
-import { selectImageElement } from "../menu-dom";
+import { selectImageElement } from "../selection-commands";
 import { createLatch, fireAndForget } from "./defer";
 
 export function createImageAltFormState(opts: { getReadonly: () => boolean }) {

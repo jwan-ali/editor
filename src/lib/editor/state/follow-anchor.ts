@@ -1,4 +1,4 @@
-import { asNode } from "../menu-dom";
+import { asNode } from "../dom";
 import { createRafCoalescer } from "./raf-coalesce";
 
 /**

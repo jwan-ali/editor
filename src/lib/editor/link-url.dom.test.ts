@@ -3,20 +3,21 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { applyLink, openInNewTab } from "./link-commands";
 import {
-  applyLink,
   isFetchableImageUrl,
   isRenderableHref,
   isSafeHref,
-  markdownAlt,
-  markdownDestination,
-  markdownLinkText,
   normalizeUrl,
-  openInNewTab,
-  readMarkdownAlt,
   safeHrefOrNull,
   safeRenderableHrefOrNull,
 } from "./link-url";
+import {
+  markdownAlt,
+  markdownDestination,
+  markdownLinkText,
+  readMarkdownAlt,
+} from "./markdown-escapes";
 import { isAllowedUri } from "@tiptap/extension-link";
 import { readSource } from "./testing/read-source";
 

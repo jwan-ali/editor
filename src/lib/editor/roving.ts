@@ -2,7 +2,7 @@
 // keys.
 
 import { claimEscape } from "@ja/ui";
-import { asElement, composedActiveElement, focusStaysWithin } from "./menu-dom.js";
+import { asElement, composedActiveElement, focusStaysWithin } from "./dom.js";
 
 /** `(index + delta)` wrapped into `length`; -1 when there is nothing to rove to. */
 export function wrapIndex(index: number, length: number, delta: number): number {

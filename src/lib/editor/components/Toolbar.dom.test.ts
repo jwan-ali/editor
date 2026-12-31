@@ -15,7 +15,8 @@ import { createLabels, labelsContextMap } from "../labels-context";
 import type { EditorLabels } from "../types";
 import { DEFAULT_NAMES } from "../names";
 import { createPanelState } from "../state/panel.svelte";
-import { createToolbarState, markPlatformKnown, resetPlatformMemo } from "../state/toolbar.svelte";
+import { markPlatformKnown, resetPlatformMemo } from "../shortcuts";
+import { createToolbarState } from "../state/toolbar.svelte";
 import { readSource } from "../testing/read-source";
 
 type Deps = Record<string, unknown>;

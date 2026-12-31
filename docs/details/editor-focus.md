@@ -23,8 +23,8 @@ Returning the caret is not the same request as showing the user where it is.
 **That policy is a seam rather than a fact about one line**: the module spelled
 `chain().focus()` out dozens of times and exactly one of those passed `false`, so no
 reader could tell which were the intentional scroll. `focusedChain(editor, opts)` in
-`menu-dom.ts` is the one spelling — the reclaim is `focusedChain(target, false)` and
-every command is `focusedChain(editor)` — and `menu-dom.dom.test.ts` fences the shorthand
+`selection-commands.ts` is the one spelling — the reclaim is `focusedChain(target, false)` and
+every command is `focusedChain(editor)` — and `dom.dom.test.ts` fences the shorthand
 back out.
 
 **The DEFER is what stops a close from yanking focus off a host field the user just
@@ -92,7 +92,7 @@ bubble holds focus. The dialog then returns focus to the text when it closes. A 
 and a `hook` are left alone. A failed action keeps the bubble and hands focus back to its button,
 so the editor's `blur` handler in `mount-editor.ts` ignores focus moving into the bubble.
 
-`focusedChain` itself is the ONE spelling of the first two, and `menu-dom.dom.test.ts`
+`focusedChain` itself is the ONE spelling of the first two, and `dom.dom.test.ts`
 fences the shorthand back out. The reclaim half — the one caller that passes
 `false` — is `focusEditor`, below.
 
@@ -313,7 +313,7 @@ The editor can live inside a shadow root, and there the ambient `document` lies 
 both focus and pointer targets. Three seams exist for that, and each has a mirror-image
 failure mode that is why it is worth stating.
 
-### `composedActiveElement` (`menu-dom.ts`)
+### `composedActiveElement` (`dom.ts`)
 
 Focus is tracked with focus/blur events rather than an `activeElement` read, because
 the editor can live inside a shadow root where `document.activeElement` is the shadow
@@ -335,10 +335,10 @@ anything legitimate. What the bound buys is protection against a synthetic
 **Roving is NOT a third casualty of the shadow-root topology.** `handleMenuKeys`
 reads `e.target` first and only falls back to the composed read, and `roveFocus`
 takes its origin as a PARAMETER — so neither needs a document read of its own.
-That is why `roving.ts` must not grow one on the theory that `menu-dom.ts`
+That is why `roving.ts` must not grow one on the theory that `dom.ts`
 already has one.
 
-### `eventInsideContainer` (`menu-dom.ts`)
+### `eventInsideContainer` (`dom.ts`)
 
 **Every pointer read on a WINDOW listener goes through this, for the mirror-image
 reason**: `e.target` is retargeted where `activeElement` is opaque, and the two
@@ -383,7 +383,7 @@ is the shipped one.
 Mobile engines **replace** `window.visualViewport` when the on-screen keyboard opens or the URL bar
 collapses, so a teardown that reads it again removes from a different object and leaks its handlers.
 `followAnchor` (`state/follow-anchor.ts`) is the one place that listens to it, and adds with an
-`AbortSignal`, which stays with the object it was given to. `menu-dom.dom.test.ts` fences the one place.
+`AbortSignal`, which stays with the object it was given to. `dom.dom.test.ts` fences the one place.
 
 `placement.ts` reads the property too, on purpose: `getViewport()` takes a FRESH reading on every
 call and attaches nothing.
@@ -412,7 +412,7 @@ root, then the body.
 
 ### The transient-mount ladder
 
-`lastResortMount` (`menu-dom.ts`) owns "…and if even that fails", which several
+`lastResortMount` (`editor-dom.ts`) owns "…and if even that fails", which several
 sites wrote as a `?? document.body` plus a re-check. **The rule is: the document
 body is the last resort, and its ABSENCE is a give-up, not a fallback.**
 

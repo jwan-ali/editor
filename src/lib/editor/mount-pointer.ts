@@ -3,7 +3,8 @@
 import type { EditorView } from "@tiptap/pm/view";
 import type { ActiveMenus } from "./menu-config";
 import { createTabExit } from "./tab-exit";
-import { composedElementFromEvent, resolveBubbleTarget, type BubbleTarget } from "./menu-dom";
+import { composedElementFromEvent } from "./dom";
+import { resolveBubbleTarget, type BubbleTarget } from "./editor-dom";
 import { sectionOpensOnPress } from "./menu-config";
 import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
 

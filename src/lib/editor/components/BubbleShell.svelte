@@ -12,7 +12,7 @@
 		type BubbleKeysOptions
 	} from '../roving';
 	import { fadeOnClose } from '../fade-on-close';
-	import { asNode, composedElementFromEvent, focusStaysWithin } from '../menu-dom';
+	import { asNode, composedElementFromEvent, focusStaysWithin } from '../dom';
 
 	let {
 		/** The element, for the callers that read geometry off it. */

@@ -1,4 +1,4 @@
-import { observeSize } from "../menu-dom";
+import { observeSize } from "../dom";
 import { createRafCoalescer } from "./raf-coalesce";
 
 export type LayoutSize = { width: number; height: number };

@@ -9,26 +9,30 @@ import { existsSync } from "node:fs";
 import { blankSourceComments, moduleSources as walkModule } from "./testing/fence-blank";
 import { join } from "node:path";
 import {
-  deleteImageAtElement,
-  editorMount,
   composedActiveElement,
   elementFromPointFor,
-  focusedChainIfFocused,
   eventInsideContainer,
   composedElementFromEvent,
   asElement,
   asNode,
   canHitTestFromPoint,
-  clickTransientAnchor,
   isDetached,
-  mountFromElement,
   observeSize,
-  resolveBubbleTarget,
   scrollMovesContainer,
-  selectElement,
   setAriaControls,
+} from "./dom";
+import {
+  editorMount,
+  clickTransientAnchor,
+  mountFromElement,
+  resolveBubbleTarget,
+} from "./editor-dom";
+import {
+  deleteImageAtElement,
+  focusedChainIfFocused,
+  selectElement,
   selectImageElement,
-} from "./menu-dom";
+} from "./selection-commands";
 import { readSource } from "./testing/read-source";
 
 function chainStub() {
@@ -761,7 +765,7 @@ describe("window.visualViewport", () => {
     const homes = files
       .filter((f) => /export function isDetached\(/.test(f.source))
       .map((f) => f.rel);
-    expect(homes, "exactly one file defines isDetached").toEqual(["menu-dom.ts"]);
+    expect(homes, "exactly one file defines isDetached").toEqual(["dom.ts"]);
 
     const POLARITY_EXEMPT: Record<string, (source: string) => boolean> = {
       "panel-focus.ts": (source) => {
@@ -817,10 +821,10 @@ describe("window.visualViewport", () => {
     // the whole hazard. See docs/details/editor-focus.md § "The three focus
     // policies".
     //
-    // Exempt: `menu-dom.ts` (the seam and the third policy it owns) and
+    // Exempt: `selection-commands.ts` (the seam and the third policy it owns) and
     // `panel-focus.ts` (its one `false` caller, and the file that argues the
     // policy).
-    const EXEMPT = new Set(["menu-dom.ts", "panel-focus.ts"]);
+    const EXEMPT = new Set(["selection-commands.ts", "panel-focus.ts"]);
     const offenders: string[] = [];
     for (const { rel, source } of walkModule([".ts", ".svelte"], { includeServer: true })) {
       {
@@ -868,7 +872,7 @@ describe("focusedChain", () => {
   it("reads the wrapped chain, which the line-based form could not", () => {
     // The instrument, on the exact formatting `pnpm format` produces. Two sites
     // in the module were written this way and neither was reported:
-    // `link-url.ts`'s fresh-insert branch and `slash-command.svelte.ts`'s
+    // `link-commands.ts`'s fresh-insert branch and `slash-command.svelte.ts`'s
     // `/table` command.
     //
     // **The pattern was never the defect — the LINE SPLIT was.** `\s` matches a

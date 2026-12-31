@@ -6,7 +6,7 @@
 		clampCell,
 		gridCellSelector
 	} from '../state/table-grid.svelte';
-	import { focusStaysWithin } from '../menu-dom';
+	import { focusStaysWithin } from '../dom';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { BUTTON_PROPS } from '../constants';
 	import type { TableGridState } from '../state/table-grid.svelte';

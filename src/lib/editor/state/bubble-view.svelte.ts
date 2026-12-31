@@ -12,7 +12,7 @@ import { editorMenus, type ActiveMenus } from "../menu-config";
 import type { MenuAction } from "../menu-actions";
 import { bubbleRowActions } from "../menu-resolve";
 import type { LabelsContext } from "../labels-context";
-import { composedActiveElement, isDetached } from "../menu-dom";
+import { composedActiveElement, isDetached } from "../dom";
 import { isNodeActive } from "../node-active";
 import { makeEditorSeam } from "../panel-focus";
 import { BUBBLE_GAP_PX, clampBubbleY } from "../placement";

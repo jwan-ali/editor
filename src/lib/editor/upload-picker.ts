@@ -1,7 +1,7 @@
 // The native file picker as a promise. See docs/details/editor-upload.md §The picker.
 
 import { DEV } from "esm-env";
-import { lastResortMount } from "./menu-dom.js";
+import { lastResortMount } from "./editor-dom.js";
 import { createTimeout } from "./state/defer.js";
 
 /** How long to wait for a late `change` after a refocus, for browsers that report no `cancel`
