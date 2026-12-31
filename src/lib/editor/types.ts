@@ -11,6 +11,7 @@
 
 // The editor's public types. Apps get them from `index.ts`, never from `Editor.svelte`.
 
+import type { Hue } from "./constants.js";
 import type { Editor } from "@tiptap/core";
 import type { Component } from "svelte";
 import type { HTMLAttributes } from "svelte/elements";
@@ -97,21 +98,6 @@ export type CommandLabelId =
   | "image"
   | "divider";
 
-type Hue =
-  | "Red"
-  | "Orange"
-  | "Amber"
-  | "Yellow"
-  | "Green"
-  | "Emerald"
-  | "Teal"
-  | "Blue"
-  | "Indigo"
-  | "Violet"
-  | "Purple"
-  | "Pink"
-  | "Rose"
-  | "Gray";
 /** A swatch, and `none` for the button that clears the colour. */
 export type ColorLabelId = Lowercase<Hue> | `light${Hue}` | "none";
 

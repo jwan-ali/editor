@@ -1,9 +1,8 @@
-// Shared constants for the editor — single source of truth for the values
-// that Editor.svelte, slash-command.svelte.ts and the upload endpoint all need.
+// Values that more than one module needs, the upload endpoint among them.
 
-import { DEV } from "esm-env";
+import type { ColorLabelId } from "./types.js";
 
-/** Maximum image upload size — also enforced by /api/kb/images, which imports this. */
+/** The largest image: checked before the upload, and by the endpoint. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 /**
@@ -99,88 +98,38 @@ export function isSafeCssColor(value: unknown): value is string {
   );
 }
 
-/** Text colors — mid tones readable on both light and dark backgrounds. */
-export const TEXT_COLORS = [
-  "#ef4444",
-  "#f97316",
-  "#f59e0b",
-  "#eab308",
-  "#22c55e",
-  "#10b981",
-  "#14b8a6",
-  "#3b82f6",
-  "#6366f1",
-  "#8b5cf6",
-  "#a855f7",
-  "#ec4899",
-  "#f43f5e",
-  "#6b7280",
+/** The palettes: a mid tone for text, readable on light and dark, and a light tint to highlight. */
+const HUES = [
+  { name: "Red", text: "#ef4444", tint: "#fecaca" },
+  // Its tint is a shade darker than the others, for the amber text on it.
+  { name: "Orange", text: "#f97316", tint: "#fdba74" },
+  { name: "Amber", text: "#f59e0b", tint: "#fde68a" },
+  { name: "Yellow", text: "#eab308", tint: "#fef08a" },
+  { name: "Green", text: "#22c55e", tint: "#bbf7d0" },
+  { name: "Emerald", text: "#10b981", tint: "#a7f3d0" },
+  { name: "Teal", text: "#14b8a6", tint: "#99f6e4" },
+  { name: "Blue", text: "#3b82f6", tint: "#bfdbfe" },
+  { name: "Indigo", text: "#6366f1", tint: "#c7d2fe" },
+  { name: "Violet", text: "#8b5cf6", tint: "#ddd6fe" },
+  { name: "Purple", text: "#a855f7", tint: "#e9d5ff" },
+  { name: "Pink", text: "#ec4899", tint: "#fbcfe8" },
+  { name: "Rose", text: "#f43f5e", tint: "#fecdd3" },
+  { name: "Gray", text: "#6b7280", tint: "#e5e7eb" },
 ] as const;
 
-/** Highlight tints — same hue ramp as TEXT_COLORS at lighter lightness. */
-export const HIGHLIGHT_COLORS = [
-  "#fecaca",
-  // A shade darker than the others, for the amber text on it.
-  "#fdba74",
-  "#fde68a",
-  "#fef08a",
-  "#bbf7d0",
-  "#a7f3d0",
-  "#99f6e4",
-  "#bfdbfe",
-  "#c7d2fe",
-  "#ddd6fe",
-  "#e9d5ff",
-  "#fbcfe8",
-  "#fecdd3",
-  "#e5e7eb",
-] as const;
+export type Hue = (typeof HUES)[number]["name"];
 
-Object.freeze(TEXT_COLORS);
-Object.freeze(HIGHLIGHT_COLORS);
+export const TEXT_COLORS: readonly string[] = Object.freeze(HUES.map((hue) => hue.text));
+export const HIGHLIGHT_COLORS: readonly string[] = Object.freeze(HUES.map((hue) => hue.tint));
 
-/** Every hex that can appear on a swatch — the union of both palettes. */
-type SwatchHex = (typeof TEXT_COLORS)[number] | (typeof HIGHLIGHT_COLORS)[number];
-
-// Same-ramp invariant: both palettes walk the same hues in the same order.
-// A swatch addition must touch both arrays; fail fast in DEV if they drift.
-if (DEV && TEXT_COLORS.length !== HIGHLIGHT_COLORS.length) {
-  console.warn(
-    `Editor: TEXT_COLORS (${TEXT_COLORS.length}) and HIGHLIGHT_COLORS (${HIGHLIGHT_COLORS.length}) drifted — keep the ramps in sync.`,
-  );
-}
-
-/** What a swatch is called. A colour in a document that is not in the palette shows its code. */
-export const COLOR_NAMES: Record<SwatchHex, string> = Object.freeze({
-  "#ef4444": "Red",
-  "#f97316": "Orange",
-  "#f59e0b": "Amber",
-  "#eab308": "Yellow",
-  "#22c55e": "Green",
-  "#10b981": "Emerald",
-  "#14b8a6": "Teal",
-  "#3b82f6": "Blue",
-  "#6366f1": "Indigo",
-  "#8b5cf6": "Violet",
-  "#a855f7": "Purple",
-  "#ec4899": "Pink",
-  "#f43f5e": "Rose",
-  "#6b7280": "Gray",
-  "#fecaca": "Light red",
-  "#fdba74": "Light orange",
-  "#fde68a": "Light amber",
-  "#fef08a": "Light yellow",
-  "#bbf7d0": "Light green",
-  "#a7f3d0": "Light emerald",
-  "#99f6e4": "Light teal",
-  "#bfdbfe": "Light blue",
-  "#c7d2fe": "Light indigo",
-  "#ddd6fe": "Light violet",
-  "#e9d5ff": "Light purple",
-  "#fbcfe8": "Light pink",
-  "#fecdd3": "Light rose",
-  "#e5e7eb": "Light gray",
-});
+type SwatchName = { id: ColorLabelId; name: string };
+/** What a swatch is called, and its key in `labels.colors`. A colour that is not here shows its code. */
+export const SWATCH_NAMES: ReadonlyMap<string, SwatchName> = new Map(
+  HUES.flatMap(({ name, text, tint }): [string, SwatchName][] => [
+    [text, { id: name.toLowerCase() as Lowercase<Hue>, name }],
+    [tint, { id: `light${name}`, name: `Light ${name.toLowerCase()}` }],
+  ]),
+);
 
 /** For a field with a URL, a pattern or a search term: a phone would write `Https://`. */
 export const PLAIN_TEXT_INPUT_ATTRS = Object.freeze({

@@ -244,16 +244,16 @@ const KEPT = [
 
 describe("labels", () => {
   it("reach every string the editor shows", { timeout: 90_000 }, async () => {
-    const { buildLanguageOptions } = await import("./code-languages");
+    const { buildLanguageCatalog } = await import("./code-languages");
     const { createLowlight, common } = await import("lowlight");
     const languages = new Set(
       // The last three load in the background.
-      buildLanguageOptions([
+      buildLanguageCatalog([
         ...createLowlight(common).listLanguages(),
         "dockerfile",
         "nginx",
         "powershell",
-      ]).map((option) => option.label),
+      ]).labels.values(),
     );
     const seen = await walk(markedLabels());
 

@@ -265,12 +265,10 @@ id in the catalog is one `lowlight` can actually highlight, and every grammar
 equality against the REAL registry rather than against a hand-typed fixture — a
 fixture is a THIRD list, and it disagrees with both.
 
-**`GROUP_ORDER` is the render order, and the DEV fences make it canonical.** A
-group used by `GROUP_OF` but missing from `GROUP_ORDER` is not an error and not a
-missing row: its ids fall through to the "Other" bucket, which is a silent
-relocation of every one of its languages. The two-way `LABELS ↔ GROUP_OF` fence
-cannot see that, because it checks membership in the two maps rather than in the
-render order. The order fence is what closes it.
+**`LANGUAGES` holds the group, the id and the name of a language in one entry**, and its key order is
+the order of the menu. Three tables kept that before, with DEV warnings for a language that was in one
+and not in another. `buildLanguageCatalog` makes the rows and the labels of what is loaded, in one
+pass; `languageCatalog` in `code-grammars.ts` keeps the result until the set of grammars changes.
 
 **The menu contract.** The language menu renders one listbox (`.code-lang-list`,
 `role="listbox"`) inside the editor's `.ed-panel` chrome, one `role="option"` row

@@ -8,12 +8,7 @@ import type { Node as ProseNode, Slice } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { createLowlight, common } from "lowlight";
 import { repaintCodeBlocks } from "./code-block-decorations.js";
-import {
-  buildLanguageOptions,
-  compareLanguageLabels,
-  GROUP_ORDER,
-  type GroupedLanguageRow,
-} from "./code-languages.js";
+import { buildLanguageCatalog, type LanguageCatalog } from "./code-languages.js";
 import { liveEditor } from "./panel-focus.js";
 import { MAX_CONTENT_WALK_DEPTH } from "./safe-content.js";
 import { fireAndForget } from "./state/defer.js";
@@ -157,34 +152,13 @@ export function refreshCodeBlockDecorations(editor: Editor): void {
   }
 }
 
-/** What the language menu lists, and the label each stored id shows on a block's button. */
-type LanguageCatalog = {
-  rows: readonly GroupedLanguageRow[];
-  /** Built in the same pass as the rows, so the two cannot disagree. A `Map`, because a
-   * code block reads it on every keystroke. */
-  labels: ReadonlyMap<string, string>;
-};
+let catalogMemo: { version: number; catalog: LanguageCatalog } | null = null;
 
-let catalogMemo: (LanguageCatalog & { version: number }) | null = null;
-
-/** The grouped catalog of the registered grammars: the same object until that set changes. */
+/** The catalog of the registered grammars: the same object until that set changes. */
 export function languageCatalog(): LanguageCatalog {
-  if (catalogMemo?.version === languageSetVersion) return catalogMemo;
-  const options = buildLanguageOptions(lowlight.listLanguages());
-  const rows: GroupedLanguageRow[] = [];
-  const labels = new Map<string, string>();
-  for (const group of GROUP_ORDER) {
-    const bucket = options
-      .filter((option) => option.group === group)
-      .sort((a, b) => compareLanguageLabels(a.label, b.label));
-    if (bucket.length === 0) continue;
-    rows.push({ kind: "header", group });
-    for (const { value, label } of bucket) {
-      rows.push({ kind: "item", value, label, group });
-      // First writer wins, so row order cannot change which label a repeated value gets.
-      if (!labels.has(value)) labels.set(value, label);
-    }
+  if (catalogMemo?.version !== languageSetVersion) {
+    const catalog = buildLanguageCatalog(lowlight.listLanguages());
+    catalogMemo = { version: languageSetVersion, catalog };
   }
-  catalogMemo = { version: languageSetVersion, rows, labels };
-  return catalogMemo;
+  return catalogMemo.catalog;
 }

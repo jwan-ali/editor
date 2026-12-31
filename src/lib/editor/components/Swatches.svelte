@@ -1,23 +1,13 @@
-<script module lang="ts">
-	import { COLOR_NAMES } from '../constants';
-
-	// The names of the palette's colours. A Map, so that `constructor` finds nothing.
-	const NAMED: ReadonlyMap<string, string> = new Map(Object.entries(COLOR_NAMES));
-</script>
-
 <script lang="ts">
 	import { Ban } from '@lucide/svelte';
 	import {
 		isSafeCssColor,
-		SWATCH_CLEAR_LABEL as CLEAR_LABEL
+		SWATCH_CLEAR_LABEL as CLEAR_LABEL,
+		SWATCH_NAMES
 	} from '../constants';
 	import { useLabels } from '../labels-context';
-	import type { ColorLabelId } from '../types';
 	const { labels, messages } = useLabels();
 	const clearLabel = $derived(labels()?.colors?.none || CLEAR_LABEL);
-	/** "Light red" is `labels.colors.lightRed`. */
-	const colorId = (name: string) =>
-		name.toLowerCase().replace(/ (\w)/, (_, letter: string) => letter.toUpperCase()) as ColorLabelId;
 
 	let {
 		colors,
@@ -35,9 +25,8 @@
 	/** Human-readable name for aria-label/tooltips — hex codes read terribly. */
 	function colorName(hex: string): string {
 		// A sentence containing the hex, not the bare hex: this is announced.
-		const name = NAMED.get(hex.toLowerCase());
-		if (!name) return messages.customColor(hex);
-		return labels()?.colors?.[colorId(name)] || name;
+		const known = SWATCH_NAMES.get(hex);
+		return known ? labels()?.colors?.[known.id] || known.name : messages.customColor(hex);
 	}
 
 	/**
@@ -78,8 +67,6 @@
 			? { value: cur, hex: cur, name: colorName(cur) }
 			: null
 	);
-
-	// The clear button's name and its tip.
 </script>
 
 <!-- No keys here: `panelKeys` of the panel around it moves among the swatches, and a second handler

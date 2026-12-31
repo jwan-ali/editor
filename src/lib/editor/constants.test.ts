@@ -1,36 +1,34 @@
 import { describe, it, expect } from "vitest";
 import {
-  COLOR_NAMES,
   HIGHLIGHT_COLORS,
   MAX_IMAGE_BYTES,
   PALETTE_IDS,
   PLAIN_TEXT_INPUT_ATTRS,
   PROSE_INPUT_ATTRS,
   SAFE_PROTOCOLS,
+  SWATCH_NAMES,
   TEXT_COLORS,
   imageTooLargeMessage,
 } from "./constants";
 import { DEFAULT_MESSAGES } from "./messages";
 
-describe("palette ramp invariant", () => {
-  it("text and highlight palettes walk the same hues in the same order", () => {
-    // A swatch addition must touch both arrays; the DEV console.warn in
-    // constants.ts is not CI-pinned, so pin the lengths here.
-    expect(TEXT_COLORS.length).toBe(HIGHLIGHT_COLORS.length);
-    expect(TEXT_COLORS.length).toBeGreaterThan(0);
+describe("the palettes", () => {
+  it("name every swatch, and hold no colour twice", () => {
+    const swatches = [...TEXT_COLORS, ...HIGHLIGHT_COLORS];
+    expect(swatches).toHaveLength(28);
+    expect(new Set(SWATCH_NAMES.keys())).toEqual(new Set(swatches));
+    expect(SWATCH_NAMES.size).toBe(swatches.length);
   });
 
-  it("uses singular and plural image summaries", () => {
-    expect(DEFAULT_MESSAGES.imagesInserted(1)).toBe("1 image inserted.");
-    expect(DEFAULT_MESSAGES.imagesInserted(2)).toBe("2 images inserted.");
+  it("derive the name and the label key of a tint from its hue", () => {
+    expect(SWATCH_NAMES.get("#ef4444")).toEqual({ id: "red", name: "Red" });
+    expect(SWATCH_NAMES.get("#fecaca")).toEqual({ id: "lightRed", name: "Light red" });
   });
+});
 
-  it("every swatch hex has an accessible name", () => {
-    // COLOR_NAMES is keyed by SwatchHex, so a missing name is a compile
-    // error — this pins the runtime shape instead (no extras, no gaps).
-    const hexes = new Set([...TEXT_COLORS, ...HIGHLIGHT_COLORS]);
-    expect(new Set(Object.keys(COLOR_NAMES))).toEqual(hexes);
-  });
+it("uses singular and plural image summaries", () => {
+  expect(DEFAULT_MESSAGES.imagesInserted(1)).toBe("1 image inserted.");
+  expect(DEFAULT_MESSAGES.imagesInserted(2)).toBe("2 images inserted.");
 });
 
 /**
@@ -49,7 +47,6 @@ describe("vocabulary lists are frozen at runtime", () => {
     SAFE_PROTOCOLS,
     TEXT_COLORS,
     HIGHLIGHT_COLORS,
-    COLOR_NAMES,
     PALETTE_IDS,
     PLAIN_TEXT_INPUT_ATTRS,
     PROSE_INPUT_ATTRS,

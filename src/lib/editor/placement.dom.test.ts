@@ -722,8 +722,7 @@ describe("no raw colour literal copies a token it could read", () => {
    * asserted to resolve — a typo in a path would otherwise silently widen the
    * fence's reach rather than narrow it.
    *
-   * `constants.ts` holds the authored swatch palettes (`TEXT_COLORS`,
-   * `HIGHLIGHT_COLORS`, `COLOR_NAMES`) and the code-language palette. Those are
+   * `constants.ts` holds the authored swatch palettes (`HUES`). Those are
    * values a USER applies to their content: `#f59e0b` is in the text palette
    * because it reads as amber on white, which is the same reason
    * `--ed-find-match` is that hue — but retheming the find decoration must not
