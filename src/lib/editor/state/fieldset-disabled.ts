@@ -1,4 +1,4 @@
-// `<fieldset disabled>` leaves a `contenteditable` alone. See docs/details/editor-public-surface.md.
+// `<fieldset disabled>` leaves a `contenteditable` alone. See docs/details/editor-host-contracts.md.
 
 /**
  * Reports whether a surrounding fieldset disables `probe`, a form control, so `:disabled` follows

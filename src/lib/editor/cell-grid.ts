@@ -1,7 +1,6 @@
 // A table as the grid the browser lays out: which cell covers each row and column. Rows and columns
 // are counted from 1, as the handles count them. See docs/details/editor-tables.md §The cell grid.
 
-/** Where a cell starts. */
 export type CellPlace = { row: number; col: number };
 
 export type CellGrid = {

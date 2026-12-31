@@ -1,6 +1,6 @@
 // Moving a row or a column: by a drag of its handle, or with Alt and an arrow key. It owns the
 // gesture only; what touches the handles or the focus goes through the callbacks. See
-// docs/details/editor-tables.md §The gesture's transport.
+// docs/details/editor-tables-moving.md §The gesture's transport.
 
 import type { Editor } from "@tiptap/core";
 import { DRAG_THRESHOLD_PX } from "../placement";

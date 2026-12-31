@@ -56,10 +56,7 @@ export function createModeListeners({ deps, editor, ownerId, flush }: ModeListen
     const keydownTarget: Document | HTMLDivElement = readonly
       ? document
       : ((wrapEl ?? containerEl) as HTMLDivElement);
-    // The keydown handler, built from the named set. The factory is
-    // module-level, so the five bindings it owns are readable on their own
-    // rather than as the interior of this function — and it is built HERE,
-    // after the instance exists, because it reads the editor.
+    // Built here, after the instance exists, because it reads the editor.
     const editorKeydown = createEditorKeydown({
       deps,
       editor,
@@ -78,8 +75,6 @@ export function createModeListeners({ deps, editor, ownerId, flush }: ModeListen
       document.addEventListener("visibilitychange", flushWhenHidden, { signal });
       window.addEventListener("pagehide", flush, { signal });
     }
-    // `const` inside the `if`, not a `let` outside it: the signal owns the
-    // removal.
     if (readonly) {
       const rememberReadonlyOwner = (event: Event) => {
         if (closestEditorWrap(composedElementFromEvent(event)) === wrapEl) {

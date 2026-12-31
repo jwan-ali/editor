@@ -1,5 +1,5 @@
 // The text of a live region. It announces a CHANGE, so the same sentence is said again by emptying
-// the region first. See docs/details/editor-accessibility.md.
+// the region first. See docs/details/editor-announcements.md.
 
 import { createLatch, createTimeout } from "./defer";
 

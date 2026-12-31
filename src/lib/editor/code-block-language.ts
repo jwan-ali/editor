@@ -6,9 +6,6 @@ import { safeCodeLanguage } from "./safe-content.js";
  * Tiptap's own merge of attributes, passed in because tiptap loads late. `extensions.ts` has the
  * same type, and importing it would be a cycle.
  */
-// NOT exported: it names a parameter of this module's own `createLanguageMenu`
-// options and nothing outside this file writes one. Export it the day a host has
-// to name the shape — `MenuKeysOptions` in `roving.ts` is the same refusal.
 type MergeAttributes = (...objects: Record<string, unknown>[]) => Record<string, unknown>;
 
 type LanguageAttributes = {

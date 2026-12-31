@@ -46,16 +46,15 @@ function stripCssComments(css: string): string {
 /** Blank every `@media` block, keeping the text in place. See `fence-blank.ts`. */
 const stripMediaBlocks = sharedStripMediaBlocks;
 
-/** Every stylesheet the module can style its own markup with — the same set,
- * joined with every `@media` block removed, because the question this string
- * answers is "does an UNCONDITIONAL rule style this?", not "does any rule
- * mention this class somewhere". See {@link definesClass}. */
+/**
+ * The same stylesheets without their `@media` blocks: the question is whether an UNCONDITIONAL rule
+ * styles a class. See {@link definesClass}.
+ */
 const ALL_STYLESHEETS = CSS_FILES.map(stripMediaBlocks).join("\n");
 
 /**
- * Does a rule in these stylesheets SELECT this class? With a boundary, so that `.ed-swatch` does
- * not answer for `.ed-sw`, and without the `@media` blocks, which style it only sometimes. See
- * docs/details/editor-styling.md.
+ * Does a rule SELECT this class? With a boundary, so that `.ed-swatch` does not answer for
+ * `.ed-sw`, and ignoring `@media` rules. See docs/details/editor-fences.md.
  */
 function definesClass(token: string): boolean {
   // A `ui-` class is the kit's, and its `tokens.css` has to define it.
@@ -103,7 +102,6 @@ function emittedClasses(source: string): Set<string> {
       if (tokens.length && tokens.every((t) => CLASS_SHAPED.test(t))) add(tokens.join(" "));
     }
   };
-  /** A constant that holds a class list, so that `class={GHOST_BTN}` resolves. */
   const consts = new Map(
     [
       ...source.matchAll(
@@ -112,17 +110,15 @@ function emittedClasses(source: string): Set<string> {
     ].map((m) => [m[1], m[2] ?? m[3] ?? m[4] ?? ""] as const),
   );
 
-  // Through the two readers below, which follow a tag to its REAL end and know every spelling of an
-  // attribute. See docs/details/editor-audit-lessons.md.
+  // Read through the two readers below, which follow a tag to its real end and know every spelling
+  // of an attribute. See docs/details/editor-audit-lessons.md.
   const code = stripComments(source);
   for (const { tag } of startTags(code, "*")) {
     const cls = attributeValue(tag, "class");
     if (cls) {
       if (cls.form === "literal") {
         let outside = cls.value;
-        // Innermost-first, repeatedly: a class attribute can nest braces
-        // (`class="a {fn({ x: 'b' })}"`), and a single pass leaves the
-        // outer pair behind, which then reads as two more class names.
+        // Innermost first, repeatedly: a class attribute can nest braces.
         for (let inner = /\{([^{}]*)\}/; inner.test(outside);) {
           outside = outside.replace(inner, (_all, expr: string) => {
             addExprLiterals(expr);
@@ -138,14 +134,9 @@ function emittedClasses(source: string): Set<string> {
     }
     for (const m of tag.matchAll(/\bclass:([A-Za-z][\w-]*)\s*=/g)) out.add(m[1]!);
   }
-  // Two more ways a class gets there, neither of them a `class` attribute:
-  //
-  // 1. `extraClass="…"`, also with an expression, as `PanelShell` and `ContextBubble` have it;
-  // 2. a string argument of `toolDropdown(…)`.
+  // Two more ways a class gets there: `extraClass`, and a string argument of `toolDropdown(…)`.
   for (const m of source.matchAll(/\bextraClass=\{([^{}]*)\}/g)) addExprLiterals(m[1]!);
-  // Two capture groups — the quote and the value — so the VALUE is the THIRD.
-  // Reading the second yields the quote character itself, which is how a fence
-  // reports a class named `"` and is confident it is right.
+  // The value is the THIRD group; the second is the quote.
   for (const [, , value] of source.matchAll(/\bextraClass=(['"])([^'"]*)\1/g)) add(value!);
   // By its look and not by its position, which would move with a new parameter.
   for (const call of callArguments(source, "toolDropdown")) {
@@ -233,10 +224,6 @@ function startTags(src: string, name: string): StartTag[] {
   return out;
 }
 
-/**
- * What is between a tag and its closing tag, with nested ones of the same name counted. `null` for
- * one that closes itself.
- */
 function elementBody(src: string, tag: StartTag): string | null {
   if (tag.tag.trimEnd().endsWith("/>")) return null;
   const name = /^<([a-zA-Z][\w.-]*)/.exec(tag.tag)?.[1];
@@ -281,9 +268,7 @@ function attributeValue(
   tag: string,
   name: string,
 ): { form: "expr" | "literal"; value: string } | undefined {
-  // `name` not followed by `=` is either the shorthand `{name}` or not this
-  // attribute at all. The leading `[\s{]` is what lets the shorthand through
-  // (there the `{` precedes the name) while keeping `class` from matching
+  // The leading `[\s{]` lets the shorthand `{name}` through while keeping `class` from matching
   // `class:is-on`.
   for (const m of tag.matchAll(new RegExp(`(?:^|[\\s{])${name}(?![\\w-])`, "g"))) {
     const at = m.index + m[0].length;
@@ -296,10 +281,8 @@ function attributeValue(
         if (expr !== null) return { form: "expr", value: expr };
       }
     } else if (
-      // Shorthand: Svelte writes it ` {label}`, so the `{` is the character
-      // the leading class matched and the closing `}` is the one `at` sits
-      // on. It counts only if the braces carry THIS name — `{...spread}`,
-      // and a same-named word inside another prop's expression, do not.
+      // Shorthand counts only if the braces carry THIS name, not a spread or a word inside another
+      // expression.
       m[0].length === name.length + 1 &&
       m[0][0] === "{" &&
       /\s$/.test(tag.slice(0, m.index))
@@ -357,8 +340,7 @@ describe("the readers these fences are built on", () => {
   });
 
   it("startTags reads a tag to its real end, past a handler arrow", () => {
-    // The shape that truncated fifteen of the module's buttons: a `>` that
-    // belongs to an arrow function, not to the tag.
+    // A `>` of an arrow function does not end the tag.
     const src = `<button
 	type="button"
 	class="ed-item"
@@ -401,9 +383,7 @@ describe("the readers these fences are built on", () => {
   });
 
   it("attributeValue reads all three spellings, across newlines", () => {
-    // (a) braced, (b) shorthand — ` {label}`, which is `label={label}` and is
-    // three of the module's TipWrap sites, (c) a literal, (d) a braced value
-    // prettier has already wrapped onto three lines.
+    // Braced, shorthand, literal, and a braced value wrapped over several lines.
     expect(attributeValue(`<TipWrap {label}>`, "label")).toEqual({ form: "expr", value: "label" });
     expect(attributeValue(`<TipWrap label={a}>`, "label")).toEqual({ form: "expr", value: "a" });
     expect(attributeValue(`<button aria-pressed="true">`, "aria-pressed")).toEqual({
@@ -416,8 +396,7 @@ describe("the readers these fences are built on", () => {
         "aria-haspopup",
       ),
     ).toEqual({ form: "expr", value: "a === 'b' || c === 'd'\n\t? 'dialog'\n\t: 'menu'" });
-    // A `}` inside a quoted string inside the expression is not the end of
-    // it, and neither is a `}` inside a sibling attribute's value.
+    // A `}` inside a quoted string or a sibling's value does not end the expression.
     expect(attributeValue(`<button aria-label={m['a}b']}>`, "aria-label")).toEqual({
       form: "expr",
       value: "m['a}b']",
@@ -429,9 +408,7 @@ describe("the readers these fences are built on", () => {
   });
 
   it("attributeValue does not match a longer name, a substring, or a sibling prop", () => {
-    // `aria-label` is not a `label`; `class:is-on` is not a `class`; a `label`
-    // inside another prop's expression is not this prop; and neither is a
-    // spread. Each of these was a way to read the wrong value.
+    // None of these is the attribute asked for.
     expect(attributeValue(`<button aria-label="x">`, "label")).toBeUndefined();
     expect(attributeValue(`<button class:is-on={a}>`, "class")).toBeUndefined();
     expect(attributeValue(`<TipWrap tip={label}>`, "label")).toBeUndefined();
@@ -470,9 +447,7 @@ describe("the readers these fences are built on", () => {
       ...emittedClasses("<BubbleShell extraClass={a ? 'ed-bubble--card' : ''} />"),
     ]).not.toContain("");
 
-    // 2. A module-scope `const` read at the use site. The `.ts` half of this
-    //    reader already resolved identifier values; the `.svelte` half returned
-    //    early and never did, so `GHOST_BTN` was invisible.
+    // 2. A module-scope `const` read at the use site.
     const ghost = [
       "const GHOST_BTN = 'ed-btn ed-btn--icon ed-btn--ghost';",
       "<button class={GHOST_BTN}>x</button>",
@@ -487,8 +462,7 @@ describe("the readers these fences are built on", () => {
       ),
     ]).toContain("ed-trig--label");
 
-    // And the SHAPE test that makes #3 safe: a menu id and a label reach the DOM
-    // as neither, and the first attempt reported both.
+    // And what makes 3 safe: a menu id and a label are not classes.
     const call = "{@render toolDropdown('blockType', 'Block type', a, kids, 'ed-trig--label')}";
     expect([...emittedClasses(call)]).not.toContain("blockType");
     expect([...emittedClasses(call)]).not.toContain("Block");
@@ -505,9 +479,7 @@ describe("the readers these fences are built on", () => {
       "is-on",
     ]);
 
-    // The filter's negative case, and the reason it exists: a class attribute's
-    // expression carries string literals that are NOT class names. Reporting
-    // every one of them is a fence nobody keeps.
+    // A class expression also carries strings that are not class names.
     expect([...emittedClasses("<b class={kind === 'bubble' ? 'ed-item' : ''}></b>")]).toEqual([
       "ed-item",
     ]);
@@ -522,9 +494,7 @@ describe("the readers these fences are built on", () => {
       "isActive",
     ]);
 
-    // A template literal with a hole is composed at runtime, so it is skipped
-    // rather than reported as an unstyled `.language-${lang}` — the same policy
-    // the `.ts` half documents for `className`.
+    // A template literal with a hole is composed at runtime, so it is skipped.
     expect([...emittedClasses("<b class={`sc-pop--${size}`}></b>")]).not.toContain(
       "sc-pop--${size}",
     );
@@ -534,8 +504,7 @@ describe("the readers these fences are built on", () => {
       const src = [`const B = ${q}ed-btn ed-btn--ghost${q};`, "<b class={B}>x</b>"].join("\n");
       expect([...emittedClasses(src)].sort()).toEqual(["ed-btn", "ed-btn--ghost"]);
     }
-    // …including a type annotation on the binding, which a bare
-    // `\s*=\s*` does not tolerate at all.
+    // A type annotation on the binding.
     const typed = ['const B: string = "ed-btn";', "<b class={B}>x</b>"].join("\n");
     expect([...emittedClasses(typed)]).toContain("ed-btn");
   });
@@ -577,10 +546,7 @@ describe("the readers these fences are built on", () => {
   });
 
   it("the toggle rule reads a state attribute that follows a handler arrow", () => {
-    // The A1 rule, end to end, on the input that defeats it. It
-    // cannot be shown by mutating the module — the `.is-on` equality list
-    // catches the consequence for every `ed-` control — so it is shown here
-    // on the shape itself.
+    // The `.is-on` rule end to end, on a shape the module cannot be mutated into showing.
     const src = `<button
 	class="ed-ctl"
 	onclick={() => {}}
@@ -693,8 +659,6 @@ describe("visible toggle state", () => {
     // the markup, because a list covers only what somebody remembered.
     const offenders: string[] = [];
     const found: string[] = [];
-    // The rule needs a body, and it must not be the one for forced colours, so the `@media` blocks
-    // are removed first.
     const BASE_CSS = CSS_FILES.map(stripMediaBlocks);
     const hasRule = (token: string) =>
       BASE_CSS.some((css) =>
@@ -715,9 +679,8 @@ describe("visible toggle state", () => {
         }
       }
     }
-    // …and the classes that reach a toggle button THROUGH a shared component's
-    // `class` prop. See `propagatedToggleClasses` for why the literal scan above
-    // is not enough on its own.
+    // And the classes that reach a toggle button through a component's `class` prop
+    // (`propagatedToggleClasses`).
     for (const { token, from, line } of propagatedToggleClasses()) {
       found.push(token);
       if (!hasRule(token)) {
@@ -725,10 +688,7 @@ describe("visible toggle state", () => {
       }
     }
     expect(offenders).toEqual([]);
-    // Non-vacuity, and the guard against a derivation that quietly stops
-    // matching: asserting the EXACT set is what makes a reader that stops
-    // matching visible — a reader that stopped deriving a whole family
-    // reports a clean file while every assertion still passes.
+    // The EXACT set: a reader that stopped matching a family would otherwise report a clean file.
     expect([...new Set(found)].sort()).toEqual([
       "ed-clear",
       "ed-cmb",
@@ -752,10 +712,6 @@ describe("visible toggle state", () => {
   });
 });
 
-/**
- * The document paints NO focus ring, because the caret shows the focus, and the controls keep
- * theirs. Under forced colours the document has one. See docs/details/editor-styling.md.
- */
 describe("the document surface paints no focus ring; controls keep theirs", () => {
   it("the prose rule suppresses the surface outline unconditionally", () => {
     const prose = readSource(resolve(process.cwd(), "src/lib/editor/editor-prose.css"));
@@ -773,9 +729,7 @@ describe("the document surface paints no focus ring; controls keep theirs", () =
   });
 
   it("the forced-colors block still rings [contenteditable]", () => {
-    // The floating module is FIVE files now (the cascade, in five parts), and
-    // the forced-colors block is in the last one — so the fence names the
-    // PART rather than the barrel, which is only the list of them.
+    // The forced-colors block is in one part of the floating stylesheet, so that part is named.
     const floating = readSource(
       resolve(process.cwd(), "src/lib/editor/editor-floating-overrides.css"),
     );
@@ -803,9 +757,8 @@ describe("a component renders its own TEXT and nothing else", () => {
     // node is not one, so the child is a `<span>` whose text is the
     // assertion's subject.
     const boldChild = createRawSnippet(() => ({ render: () => "<span>B</span>" }));
-    // The behavioural half for the component that broke: a `TipWrap` wraps
-    // nearly every control in the module, so anything it renders as text
-    // appears all over the chrome.
+    // The behavioural half: `TipWrap` wraps nearly every control, so text it renders shows
+    // everywhere.
     const instance = mount(TipWrap, {
       target: document.body,
       props: { tip: "Bold", children: boldChild },
@@ -851,10 +804,8 @@ describe("a live region announces TEXT, not the controls beside it", () => {
     ).replace(/<!--[\s\S]*?-->/g, "");
     const row = /<div class="ed-loadfail"[\s\S]*?<\/div>/.exec(source)?.[0] ?? "";
     expect(row, "the failure row is found").not.toBe("");
-    // The ROW is content, not the announcement channel. The alert region is
-    // mounted unconditionally below, OUTSIDE the failure gate, so the sentence
-    // reaches a screen reader even though the row and its text enter the tree
-    // together.
+    // The alert region is mounted outside the failure gate, so the sentence is announced although
+    // the row and its text appear together.
     const openTag = /<div class="ed-loadfail"[^>]*>/.exec(row)?.[0] ?? "";
     expect(openTag, "the row opening tag is found").not.toBe("");
     expect(openTag, "the ROW is not the live region").not.toMatch(/role=/);
@@ -959,8 +910,6 @@ describe("an accessible name and the tip that describes it are one value", () =>
         const label = attributeValue(tag.tag, "label");
         if (label === undefined) continue;
         const body = elementBody(source, tag);
-        // Self-closing, or a child this fence cannot name: nothing to
-        // compare, and the non-vacuity count below is what notices.
         if (body === null) continue;
         const child = [...buttonTags(body), ...startTags(body, "BubbleButton")]
           .map((t) => attributeValue(t.tag, "aria-label") ?? attributeValue(t.tag, "label"))
@@ -993,9 +942,7 @@ describe("an accessible name and the tip that describes it are one value", () =>
       for (const tag of startTags(source, "TipWrap")) {
         const tip = attributeValue(tag.tag, "tip");
         const label = attributeValue(tag.tag, "label");
-        // Either prop alone is legitimate: a `TipWrap` with no `label` falls
-        // back to its tip, and that is one value read twice INSIDE the
-        // component rather than written twice here.
+        // Either prop alone is fine: without a `label`, `TipWrap` falls back to its tip.
         if (tip === undefined || label === undefined) continue;
         compared++;
         // Keyed the SAME shape as the entries above — the filename, then the
@@ -1059,10 +1006,7 @@ describe("the ARIA-NESTING reader", () => {
   // The reader is in `a11y-nesting.ts`, shared by three tests. This proves that it fires, and that
   // it stays quiet on correct markup.
   it("FIRES on a generic box between a composite and its widgets", () => {
-    // The mutation that must break the fence. Dropping the `role="none"` below
-    // is exactly the defect this reader exists to name — it is what
-    // `ContextBubble`'s action row had while `TableHandles`, using the same
-    // `BubbleShell` and the same `BubbleButton`s, had it right.
+    // The mutation that must break the fence: the `role="none"` dropped.
     const bad = document.createElement("div");
     bad.innerHTML =
       '<div role="toolbar" aria-label="Editor actions">' +
@@ -1077,10 +1021,8 @@ describe("the ARIA-NESTING reader", () => {
   });
 
   it('tells an ABSENT role apart from an explicit role="generic"', () => {
-    // The two shapes are the same DEFECT and different REPAIRS, and a reader
-    // that printed `generic` for both left a reader of the failure output
-    // unable to tell which one they had: an element that says nothing, or an
-    // element that says `generic` on purpose.
+    // The same defect with two repairs, so the output has to tell them apart: an element that says
+    // nothing, or `generic` on purpose.
     const absent = document.createElement("div");
     absent.innerHTML =
       '<div role="toolbar" aria-label="Editor actions">' +
@@ -1095,9 +1037,7 @@ describe("the ARIA-NESTING reader", () => {
   });
 
   it("stays quiet on the repaired shape", () => {
-    // A reader that reports everything is a fence nobody keeps, and one
-    // trusted once stops being checked. If the fix did not satisfy this, the
-    // repair and the fence would disagree — and the fence would win.
+    // The fixed shape must pass, or the fence and the repair would disagree.
     const good = document.createElement("div");
     good.innerHTML =
       '<div role="toolbar" aria-label="Editor actions">' +
@@ -1109,10 +1049,7 @@ describe("the ARIA-NESTING reader", () => {
   });
 
   it("reads a REAL rendered component, not only hand-built markup", () => {
-    // `Swatches` is the case `editor-accessibility.md` records as fixed, and
-    // it needs no store. Mounting it proves the reader works on a tree Svelte
-    // built — a reader exercised only on `innerHTML` could be blind to
-    // whatever a real render does.
+    // `Swatches` needs no store; mounting it shows the reader works on a tree Svelte built.
     const target = document.createElement("div");
     document.body.appendChild(target);
     mount(Swatches, {
@@ -1153,9 +1090,7 @@ describe("no form field re-spells the no-autocorrect block", () => {
   it("finds an <input> that hand-writes any of the four attributes", () => {
     const offenders: string[] = [];
     let spread = 0;
-    // `moduleFiles` + `process.cwd()`, the same walker the other three
-    // fences in this file use — NOT `__dirname`, which is not defined the
-    // way this file's other fences assume under vitest's transform.
+    // `process.cwd()`, not `__dirname`, which is not defined under vitest's transform.
     for (const path of moduleFiles(".svelte")) {
       const name = path.slice(path.lastIndexOf("/") + 1);
       const src = readSource(path)
@@ -1164,10 +1099,8 @@ describe("no form field re-spells the no-autocorrect block", () => {
         .replace(/^[^\S\n]*\/\/.*$/gm, "");
       for (const m of src.matchAll(/<[Ii]nput\b[\s\S]*?\/>/g)) {
         const tag = m[0];
-        // Count the spread form for the non-vacuity assert BELOW, but do
-        // NOT skip the attribute check: a tag that spreads the block AND
-        // hand-writes one attribute is the exact drift this fence is
-        // for, and an early `continue` here made it pass silently.
+        // The spread form is counted, but the attributes are still checked: a tag may spread the
+        // set and write one by hand.
         if (/\{\.\.\.(?:PLAIN_TEXT|PROSE)_INPUT_ATTRS\}/.test(tag) || name === FIELD_OWNER)
           spread++;
         for (const attr of ["autocomplete", "autocapitalize", "autocorrect", "spellcheck"]) {
@@ -1203,9 +1136,7 @@ describe("no form field re-spells the no-autocorrect block", () => {
     // Non-vacuity: the fence has to be seeing the spread form, or a
     // narrowing of the `<input` match would pass silently.
     expect(spread).toBeGreaterThanOrEqual(1);
-    // …and shape 3 must be represented, since it is what `FindPanel` now
-    // does and the form that finally has real `<label>` elements for its
-    // fields. One is `FindPanel`'s replace half; the other is the find half.
+    // And the `TextField` shape must be there: both of `FindPanel`'s fields.
     expect(
       attributeOwners.filter((k) => k === "textfield").length,
       "TextField callers hand it the shared attribute set",
@@ -1213,10 +1144,8 @@ describe("no form field re-spells the no-autocorrect block", () => {
   });
 
   it("the two blocks differ only in spellcheck, and the prose one keeps autocorrect", () => {
-    // `ImageForm`'s alt text is the only prose field: a red squiggle under a
-    // sentence is noise, but an alt-text AUTOCORRECTION is still wrong — so
-    // the variant re-declares `spellcheck` over the plain block rather than
-    // being a second full spelling that can drift on any of the other three.
+    // `ImageForm`'s alt text is prose: no squiggles but still no autocorrect, so its set
+    // re-declares `spellcheck` over the plain one.
     expect(PROSE_INPUT_ATTRS.spellcheck).toBe("true");
     expect(PLAIN_TEXT_INPUT_ATTRS.spellcheck).toBe("false");
     for (const key of ["autocomplete", "autocapitalize", "autocorrect"] as const) {
@@ -1226,10 +1155,7 @@ describe("no form field re-spells the no-autocorrect block", () => {
 });
 
 describe("a trigger's aria-haspopup is the role its panel renders", () => {
-  // Where an `aria-haspopup` may legally be written. Two mechanisms, because
-  // the module builds some surfaces in markup and some in `.ts`, and a fence
-  // that walked only one of them was the "read one spelling" shape this file
-  // already has three of.
+  // Where `aria-haspopup` may be written: in markup, and by `setAttribute` in `.ts`.
   type HasPopupSite = { file: string; line: number; expr: string | null; value: string | null };
 
   function hasPopupSites(): HasPopupSite[] {
@@ -1327,9 +1253,7 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
       if (!/^menuPanelRole\(/.test(role.value))
         offenders.push(`MenuPanel.svelte:${line}  role={${role.value}}`);
     }
-    // Comments stripped, or the prose that explains this rule quotes
-    // `menuPanelRole(<its own item count>)` and the fence reads its own
-    // documentation as a third call site.
+    // Comments stripped, so that prose quoting the call is not counted.
     const toolbar = stripComments(
       readSource(resolve(process.cwd(), "src/lib/editor/components/Toolbar.svelte")),
     );
@@ -1406,10 +1330,7 @@ describe("live regions stay always-mounted", () => {
       const file = walkModule([".svelte"], { includeServer: false }).find((f) => f.rel === rel);
       expect(file, `${rel} is walked`).toBeTruthy();
       const code = stripComments(file!.source);
-      // `{focusSelector}` (the shorthand) is the other valid spelling: a panel
-      // whose selector depends on its CONTENT — `MenuPanel` falls back to the
-      // first row when the active key is not in the list — names a derived
-      // rather than a constant, and the fence is about the prop being set.
+      // `{focusSelector}` is the other valid spelling: `MenuPanel` derives it from its content.
       expect(code, `${note} names its selector on PanelShell`).toMatch(
         /<PanelShell[\s\S]*?(focusSelector=|\{focusSelector\})/,
       );
@@ -1422,8 +1343,7 @@ describe("live regions stay always-mounted", () => {
       );
     }
 
-    // The shell owns it, and owns it for the `focusKey` reason the palette
-    // needs: a slot swap that keeps the element mounted must re-drive focus.
+    // The shell owns it, and keys it on `focusKey` for the palette.
     const shell = walkModule([".svelte"], { includeServer: false }).find(
       (f) => f.rel === "components/PanelShell.svelte",
     );
@@ -1459,10 +1379,8 @@ describe("live regions stay always-mounted", () => {
       /aria-atomic="true"/,
     );
 
-    // `TableGrid` owns its announcement itself, so it must use the shared
-    // region. `MenuPanel` no longer renders one at all: its announcement goes
-    // through `panel.announce`, whose single always-mounted reader is the
-    // shell — the only shape that can reach a panel that OPENED empty.
+    // `TableGrid` announces itself, so it uses the shared region. `MenuPanel` renders none:
+    // `panel.announce` can reach a panel that opened empty.
     const tableGrid = walkModule([".svelte"], { includeServer: false }).find(
       (f) => f.rel === "components/TableGrid.svelte",
     );
@@ -1488,8 +1406,7 @@ describe("live regions stay always-mounted", () => {
       "MenuPanel keeps no region of its own",
     ).toEqual([]);
 
-    // …and the store's channel has exactly one reader, which is why it can be
-    // always-mounted: a region rendered by the panel dies with the panel.
+    // The store's channel has one reader, outside the panels.
     const editor = walkModule([".svelte"], { includeServer: false }).find(
       (f) => f.rel === "Editor.svelte",
     );

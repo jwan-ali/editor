@@ -10,14 +10,9 @@ import type { ComponentProps } from "svelte";
 import { readSource } from "../testing/read-source";
 
 /**
- * `TableGrid` carries real component-local logic: the two-cursor `tabindex`
- * expression (focus-only `roving` vs hover-only `tableGrid.hover`) and the memoized
- * label table.
- *
- * The behavior under test is the contract in `docs/details/editor-tables.md`
- * §"The size grid": a pointer resting on a cell must not move the tab stop out
- * from under the focused one, and `Home`/`End` must follow the KEYBOARD cursor,
- * not the hover preview.
+ * `TableGrid` has logic of its own: the two-cursor `tabindex` and the memoized label table. A
+ * pointer resting on a cell must not move the tab stop, and `Home`/`End` follow the keyboard
+ * cursor. See docs/details/editor-tables-size-grid.md §"The size grid".
  */
 
 const mounted: unknown[] = [];
@@ -77,11 +72,8 @@ const cell = (row: number, col: number): HTMLElement =>
   document.body.querySelector<HTMLElement>(`[data-row="${row}"][data-col="${col}"]`)!;
 
 /**
- * Dispatch on the FOCUSED element, not the panel. The keydown originates on the
- * focused `<button>` and bubbles to `PanelShell`'s handler, which is what lets
- * `tableGrid.keys` read the focused cell off `e.target` — a synthetic dispatch
- * on the panel root has no cell to read, so `Home`/`End` would fall back to the
- * hover row and the test would pass for the wrong reason.
+ * Dispatched on the focused cell, not the panel: `tableGrid.keys` reads the cell from `e.target`,
+ * and without one `Home`/`End` would fall back to the hover row and pass for the wrong reason.
  */
 function press(key: string, init: KeyboardEventInit = {}) {
   const target =
@@ -119,9 +111,7 @@ describe("the typed size form", () => {
   });
 
   it("names the size it inserts, so it cannot contradict the hover preview", async () => {
-    // The panel used to show TWO sizes without saying which one this button
-    // used: the strip named the hovered rectangle ("Insert 7 × 2 table")
-    // while the button, labelled just "Insert", inserted the fields' 3×3.
+    // The strip names the hovered size, and the button inserts the typed one.
     await mountGrid();
     const form = document.body.querySelector<HTMLFormElement>(".ed-tsize")!;
     const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
@@ -131,8 +121,7 @@ describe("the typed size form", () => {
     await setValue(cols!, "3");
     expect(submit.textContent?.trim()).toBe("Insert 4 × 3");
 
-    // The strip keeps describing the GRID — a different affordance — and the
-    // button's own name now says which size THIS action uses.
+    // The strip describes the grid; the button's name says which size it inserts.
     cell(7, 2).dispatchEvent(new MouseEvent("mouseenter"));
     await tick();
     expect(document.body.querySelector(".ed-tgrid-label")?.textContent?.trim()).toBe(
@@ -197,11 +186,9 @@ describe("the typed size form on a narrow screen", () => {
 });
 
 describe("TableGrid cell handlers are hoisted, not per-cell closures", () => {
-  // THE MUTATION THIS GUARDS: putting the three handlers back inline as arrows
-  // over `{rows, cols}`. `mouseenter` is NOT in Svelte 5's `DELEGATED_EVENTS`,
-  // so each of the 100 cells would get a real listener attached through an
-  // effect keyed on the inline closure — and one hover re-renders all 100 cells.
-  // A shape fence, because the cost is not observable from a test.
+  // THE MUTATION: the three handlers inline as arrows over `{rows, cols}`. `mouseenter` is not
+  // delegated, so each of the 100 cells would get a listener of its own, re-attached on every
+  // hover. A shape fence, because the cost cannot be observed.
   const src = readSource(resolve(import.meta.dirname, "TableGrid.svelte"));
   it("binds the three hoisted handlers by name", () => {
     expect(src).toMatch(/onmouseenter=\{onCellEnter\}/);
@@ -214,9 +201,7 @@ describe("TableGrid cell handlers are hoisted, not per-cell closures", () => {
     expect(src).not.toMatch(/onclick=\{\(\)/);
   });
   it("reads the coordinates off the element the markup already carries", () => {
-    // `data-row`/`data-col` are on the cell for the CSS grid's own hit
-    // testing, so this is not a new channel — and the mutation that breaks
-    // the hoisting is going back to closing over `{rows, cols}`.
+    // The mutation that breaks the hoisting is closing over `{rows, cols}` again.
     expect(src).toMatch(/data-row=\{rows\}/);
     expect(src).toMatch(/data-col=\{cols\}/);
     expect(src).toMatch(/dataset\.row/);
@@ -258,9 +243,8 @@ describe("TableGrid", () => {
   });
 
   it("focusing a cell takes the tab stop from the hover, not the other way round", async () => {
-    // The whole point of the two cursors. Hover (4,4) first, then keyboard to
-    // (7,7): the tab stop must follow FOCUS, or Shift+Tab re-enters the grid
-    // on a cell nothing points at.
+    // The two cursors: the tab stop follows FOCUS, or Shift+Tab would re-enter on a cell nothing
+    // points at.
     const { grid } = await mountGrid();
     cell(4, 4).dispatchEvent(new MouseEvent("mouseenter"));
     await tick();
@@ -269,15 +253,13 @@ describe("TableGrid", () => {
     await tick();
     expect(tabStops()).toHaveLength(1);
     expect(tabStops()[0]).toBe(cell(7, 7));
-    // `onfocus` deliberately moves BOTH cursors: the preview must not keep
-    // pointing at a row the keyboard user has left, or the highlighted
-    // "Insert N × M" label would disagree with the focused cell's own name.
+    // `onfocus` moves both cursors, so that the preview cannot disagree with the focused cell's
+    // name.
     expect(grid.hover).toEqual({ rows: 7, cols: 7 });
   });
 
   it("a resting pointer does not steal the tab stop back from the focused cell", async () => {
-    // The regression this component's contract exists for: hover driving
-    // `tabindex` moved the tab stop out from under the focused cell.
+    // Hover must not move the tab stop from under the focused cell.
     const { grid } = await mountGrid();
     cell(2, 2).focus();
     await tick();
@@ -292,9 +274,7 @@ describe("TableGrid", () => {
   });
 
   it("clears the roving cursor on blur so the tab stop falls back to the highlight", async () => {
-    // Without the `onfocusoutcapture` counterpart, `roving` outlives focus: the
-    // visible highlight and the tab stop then disagree, and there is no live
-    // region to correct it.
+    // Without `onfocusoutcapture`, `roving` would outlive the focus.
     await mountGrid();
     cell(3, 3).focus();
     await tick();
@@ -315,12 +295,8 @@ describe("TableGrid", () => {
   });
 
   it("clears the roving cursor for a blur whose relatedTarget is no node", async () => {
-    // `FocusEvent.relatedTarget` is not guaranteed to BE a node: a focus lost
-    // to another browsing context arrives as a `Window`. `contains` on that
-    // THROWS out of the handler, which left `roving` set with the grid
-    // blurred — the state the `onfocusoutcapture` guard exists to prevent, and
-    // silently, because the throw is inside an event dispatch. `asNode`
-    // answers `null` for it.
+    // `relatedTarget` may be a `Window`, on which `contains` throws; `asNode` answers `null` for
+    // it.
     await mountGrid();
     cell(4, 4).focus();
     await tick();
@@ -412,15 +388,8 @@ describe("TableGrid", () => {
   });
 
   it("inserts the cell the click came from, not the one the pointer is resting on", async () => {
-    // The two-cursor rule the module states — and the one `tableGrid.keys`'s
-    // Home/End already honours by reading the FOCUSED row: the insert reads
-    // the CLICKED cell, not the shared `tableGrid.hover`, which is the pointer's
-    // value.
-    //
-    // `tableGrid.keys` delegates Enter/Space to NATIVE button activation, and
-    // jsdom does not synthesise a click from a keypress on a `<button>`, so the
-    // click is dispatched on the focused cell here — the state delegation
-    // produces, and the state under test.
+    // The insert reads the CLICKED cell, not the pointer's `tableGrid.hover`. A keypress gives no
+    // click here, so the focused cell is clicked.
     const { insertTable, grid } = await mountGrid();
     cell(1, 1).focus();
     await tick();
@@ -456,16 +425,9 @@ describe("TableGrid", () => {
 });
 
 /**
- * The pointer arm must use `setHover`, like the focus arm two lines below it.
- *
- * `setHover`'s compare exists because `tableGrid.hover` is `$state.raw`: replacing
- * the object with an EQUAL one still invalidates, and the template reads it
- * four times per cell across 100 cells. `onfocus` has to re-enter the guard;
- * `mouseenter` has no such reason, so a pointer that leaves and re-enters the
- * cell it was just on re-evaluates all 100 cells for an unchanged value.
- *
- * Asserted as a SHAPE, because the consequence is a wasted render rather than a
- * wrong one: what is observable is the WRITE, and that is what is pinned.
+ * The pointer arm uses `setHover`, as the focus arm does: an equal object written to `$state.raw`
+ * still invalidates all 100 cells. A SHAPE assertion, because the cost is a wasted render and not a
+ * wrong one.
  */
 describe("the hover announcement follows the pointer capability", () => {
   const region = (): HTMLElement | null =>
@@ -482,12 +444,8 @@ describe("the hover announcement follows the pointer capability", () => {
   });
 
   it("clears the sentence when the pointer leaves, so coming back speaks again", async () => {
-    // THE MUTATION THIS GUARDS: dropping the grid's `onmouseleave`. The region
-    // then keeps describing the last cell crossed while the pointer is
-    // elsewhere — and because `announceHover` compares against the string it
-    // already holds, leaving and re-entering the SAME cell wrote an equal
-    // message and announced nothing, so the second entry was silent about a
-    // cell the user had just come back to.
+    // THE MUTATION: dropping the grid's `onmouseleave`. The region would keep describing the last
+    // cell, and re-entering that cell would announce nothing.
     await mountGrid(true);
     cell(4, 6).dispatchEvent(new MouseEvent("mouseenter"));
     await tick();

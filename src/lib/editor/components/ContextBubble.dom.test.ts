@@ -18,13 +18,9 @@ import { HIGHLIGHT_COLORS, TEXT_COLORS, type PaletteId } from "../constants";
 import type { PaletteConfig } from "../state/shell";
 import { readSource } from "../testing/read-source";
 
-// The table group: a text selection inside a table adds ONE table action,
-// `mergeOrSplit`, because it is the only one that acts on the SELECTION. The
-// band actions (insert/delete a row or column, toggle a header) are the
-// handles' menu, anchored to a handle — the selection bubble used to list them
-// all, which made it a second copy of that menu beside a table that already has
-// one. These tests pin the filter with a stub editor. See
-// docs/details/editor-bubbles.md §The action row is one list.
+// In a table a text selection adds ONE table action, `mergeOrSplit`, the only one that acts on the
+// selection. The band actions belong to the handles' menu. See docs/details/editor-bubbles.md §The
+// action row is one list.
 
 function makeEditor(
   inTable: boolean,
@@ -37,19 +33,16 @@ function makeEditor(
     chain: () => chain,
     // `openTableMenu` places the bubble from the selection's coordinates.
     view: { coordsAtPos: () => ({ top: 200, bottom: 220, left: 100, right: 150 }) },
-    // A multi-cell `CellSelection`: `mergeOrSplitArm` reads these two offsets
-    // to decide between merge and split, and `mergeOrSplitEnabled` gates the
-    // button on the same answer. Without them the action is disabled (the
-    // predicate's torn-down-editor arm), and a click would prove nothing.
+    // A multi-cell selection: `mergeOrSplitArm` reads these two offsets, and without them the
+    // button is disabled and a click would prove nothing.
     state: { selection: { from: 1, to: 4, $anchorCell: 1, $headCell: 2 } },
   };
   return editor as unknown as Editor;
 }
 
 /**
- * The palette table the shell normally hands this surface. Built here rather than
- * imported from `state/shell.ts`, whose factory builds the whole store
- * graph; this surface only reads `ctxId` and `icon`.
+ * Built here, because `state/shell.ts` would build the whole store graph. This surface reads only
+ * `ctxId` and `icon`.
  */
 const TEST_PALETTES: Record<PaletteId, PaletteConfig> = {
   color: {
@@ -103,19 +96,14 @@ async function mountBubble(opts: {
   inCodeBlock?: boolean;
   readonly: boolean;
   /**
-   * A `menus` override, so a case can list a registered action the default
-   * config does not name. Typed as the ONE section a case actually writes:
-   * `EditorMenusConfig` requires `enabled` and every menu section, and a test
-   * that has to spell all of them to change one is a test that will break on
-   * the next unrelated section.
+   * A `menus` override for one section, so that a case can list an action the default config does
+   * not name.
    */
   menus?:
     | EditorMenusConfig
     | {
         text?: { edit: string[]; readonly?: string[] };
-        /** Only `edit` is read by this surface (`resolveMenuActions` reads one
-         * section's one mode list), so a case that needs a table row should not
-         * have to spell `event` and `readonly` as well. */
+        /** This surface reads only `edit`. */
         table?: { edit: string[]; readonly?: string[] };
       };
 }) {
@@ -183,10 +171,9 @@ describe("the focus latch across a keyed surface swap", () => {
   });
 
   it("is released when the bubble is rebuilt for a dialog surface", async () => {
-    // The `{#key view.isDialog}` remount replaces the subtree that may hold
-    // focus, and a removed focused node does not reliably fire `focusout`. A
-    // latch left set makes the next close pull the caret out of whatever the
-    // user clicked. See `releaseFocusLatch`.
+    // The `{#key view.isDialog}` remount replaces the subtree that may hold focus, and a removed
+    // node does not reliably fire `focusout`. A latch left set would make the next close pull the
+    // caret from whatever the user clicked.
     const { instance, bubble, chain } = await mountBubble({ inTable: false, readonly: false });
     bubble.focused = true;
     bubble.link.open = true;
@@ -205,11 +192,8 @@ describe("ContextBubble table section", () => {
   });
 
   /**
-   * `bubble.announce` clears the live region and re-sets it on a 0 ms
-   * `createTimeout`, so the message is not readable until a TIMER has run —
-   * `tick()` flushes Svelte, not the macrotask queue. Every other case here
-   * asserts DOM the store writes synchronously, which is why they need none
-   * of this.
+   * `bubble.announce` re-sets the live region on a 0 ms timer, so the message is readable only
+   * after a timer has run.
    */
   async function settleTimers() {
     await new Promise((r) => setTimeout(r, 5));
@@ -234,13 +218,9 @@ describe("ContextBubble table section", () => {
   }
 
   it("a FAILED async action does not announce against a target the user has left", async () => {
-    // The failure half must gate on the target the way the success half does:
-    // the live region is always-mounted, so an ungated write is spoken even
-    // after the bubble has moved — and the only async result producer is a
-    // clipboard action, whose rejection (permission prompt, non-secure
-    // context) is genuinely later than the click that started it. Move the
-    // caret in that window and a screen reader hears "Could not copy" against
-    // a selection the user never tried to copy.
+    // The failure half gates on the target as the success half does: the live region is always
+    // mounted, and a clipboard rejection is later than the click, so an ungated write would be
+    // spoken against a selection the user never tried to copy.
     const config = asyncFailingAction("copy");
     const { instance, bubble } = await mountBubble({
       inTable: false,
@@ -262,9 +242,7 @@ describe("ContextBubble table section", () => {
   });
 
   it("a FAILED async action still announces while the user is on the target", async () => {
-    // The converse, and without it the guard above would pass by never
-    // reporting anything — the non-vacuity obligation the module's other
-    // fences carry.
+    // The converse, without which the guard above would pass by never reporting anything.
     const config = asyncFailingAction("copy");
     const { instance, bubble } = await mountBubble({
       inTable: false,
@@ -284,9 +262,9 @@ describe("ContextBubble table section", () => {
   });
 
   it("adds NO table group to the automatic bubble inside a table", async () => {
-    // Merge/split is ON DEMAND (`TableCellHandle`), and the band actions are the
-    // handles' menu. The automatic selection bubble carries neither, so a
-    // selection inside a table gets the same row as one outside it.
+    // The automatic selection bubble carries neither merge/split (`TableCellHandle`) nor the band
+    // actions (the handles' menu), so a selection inside a table gets the same row as one outside
+    // it.
     const { instance } = await mountBubble({ inTable: true, readonly: false });
     try {
       for (const label of [
@@ -344,7 +322,6 @@ describe("ContextBubble table section", () => {
     const { instance } = await mountBubble({ inTable: false, readonly: false });
     try {
       expect(document.body.querySelector('button[aria-label="Merge or split cells"]')).toBe(null);
-      // The text actions themselves still render.
       expect(document.body.querySelector(".ed-bubble")).not.toBe(null);
     } finally {
       await unmount(instance);
@@ -352,9 +329,8 @@ describe("ContextBubble table section", () => {
   });
 
   it("narrows to Copy for a text selection inside a code block", async () => {
-    // A code block holds no marks and no link, so every formatting row there
-    // is a dead control. The row rule is asserted as an exact list: a fix
-    // that merely disables them would still leave the row on screen.
+    // A code block holds no marks and no link. Asserted as an exact list: disabling the rows would
+    // still leave them on screen.
     const { instance } = await mountBubble({
       inTable: false,
       inCodeBlock: true,
@@ -371,24 +347,13 @@ describe("ContextBubble table section", () => {
   });
 
   /**
-   * An action id listed in BOTH `menus.text.edit` and `menus.table.edit`.
-   *
-   * This is a supported configuration — `menus` is a host prop, and making one
-   * control reachable from either surface is the obvious thing to want — and
-   * the merged `{#each}` is keyed on `action.id`. Svelte THROWS on a duplicate
-   * key (`each_key_duplicate`, in production as well as in dev).
-   *
-   * Every assertion is POSITIVE, and each one a wrong fix would also fail: the
-   * overlapping id appears ONCE (not zero, which a delete-everything fix
-   * satisfies), the row beside it survives, the table-only row survives, and
-   * the group separator is still drawn — which only holds because dedup keeps
-   * the text rows first.
+   * An action id listed in BOTH `menus.text.edit` and `menus.table.edit`, which is supported. The
+   * merged `{#each}` is keyed on `action.id`, and Svelte throws on a duplicate key. Every assertion
+   * is positive, so that deleting everything does not pass.
    */
   it("renders an action listed in both sections once, instead of throwing", async () => {
-    // `mergeOrSplit` is the one id a host can put in BOTH lists now (the table
-    // section's other entries are filtered out of this surface), so it is the
-    // overlap this case can exercise: the text row wins and the table duplicate
-    // is dropped, rather than Svelte throwing on a duplicate `{#each}` key.
+    // `mergeOrSplit` is the one id that can be in both lists on this surface: the text row wins and
+    // the table duplicate is dropped.
     const { instance } = await mountBubble({
       inTable: true,
       readonly: false,
@@ -433,13 +398,9 @@ describe("ContextBubble table section", () => {
     }
   });
 
-  // EVERY button inside the form's action row, not just the submit one.
-  //
-  // Escape that got past the form would reach the bubble's own keydown and close it too, moving the
-  // caret. `FormShell` listens once for the whole form.
-  //
-  // Enumerating the row rather than naming buttons is the point — a new control
-  // added to the row inherits the property without being added here.
+  // EVERY button of the form's action row: an Escape that got past the form would reach the
+  // bubble's keydown, close it and move the caret. The row is enumerated, so a new control is
+  // covered without being added here.
   const escapeClosesOnlyTheForm = async (label: string) => {
     const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
     try {
@@ -471,12 +432,8 @@ describe("ContextBubble table section", () => {
     escapeClosesOnlyTheForm("last action-row control"));
 
   it("Escape on the DISABLED open-link proxy closes only the form", async () => {
-    // The DISABLED state of the same control, and the case the enabled-state
-    // fence above cannot reach: it filters `.filter((b) => !b.disabled)`, so it
-    // only ever drives a real button.
-    //
-    // With an empty URL the "Open link" button is `disabled` and dispatches no keydown: the
-    // focusable element is `TipWrap`'s proxy span.
+    // The DISABLED state, which the case above filters out: the focusable element is then
+    // `TipWrap`'s proxy span.
     const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
     try {
       // An EMPTY url, so the open-link control is unavailable.
@@ -548,17 +505,9 @@ describe("ContextBubble table section", () => {
 });
 
 /**
- * The link PREVIEW CARD's disabled state.
- *
- * The card renders one button per action from `menus.link.edit` — `open`,
- * `copy`, `editLink`, `removeLink` — and the flag must be computed from the LOOP
- * VARIABLE, not from one fixed action: an unsafe href disables Copy, Edit link
- * and Remove link too, and those two are the only in-place routes to FIXING the
- * link (edit the URL) or getting rid of it (remove) — so the unsafe state would
- * remove the user's ability to recover from the bubble. The click guard was
- * per-action (`runBubbleAction`), so a rendered attribute that disagrees with
- * the guard is the exact drift `isActionDisabled` exists to eliminate. See
- * docs/details/editor-bubbles.md §The bubble's action predicates.
+ * The link preview card renders one button per action of `menus.link.edit`, and each takes its
+ * disabled state from the loop variable: an unsafe href must not disable Edit link and Remove link,
+ * the only ways to recover. See docs/details/editor-bubbles-actions.md §The bubble's action predicates.
  */
 describe("ContextBubble link card: per-action disabled state", () => {
   beforeEach(() => {
@@ -611,11 +560,8 @@ describe("ContextBubble link card: per-action disabled state", () => {
   }
 
   /**
-   * Mount the bubble over an IMAGE, which is the surface that renders the
-   * ACTION ROW with the href-gated actions (`menus.image.edit` carries `open`
-   * and `copy`). A link target renders the preview CARD instead, so the card
-   * and the row are two different surfaces — which is exactly why the row
-   * needed its own reason channel.
+   * Mounts the bubble over an IMAGE, which renders the ACTION ROW with the href-gated actions. A
+   * link renders the preview card instead.
    */
   async function mountImageRow(src: string) {
     const chain = makeChain();
@@ -656,11 +602,8 @@ describe("ContextBubble link card: per-action disabled state", () => {
   }
 
   it("disables ONLY the href-gated actions when the href is unsafe", async () => {
-    // `open` and `copy` are BOTH href-gated — `copy` puts the URL on the
-    // clipboard, and the registry refuses an unsafe one for exactly that
-    // reason — so both are legitimately disabled. `editLink` and
-    // `removeLink` are the recovery routes and must stay live: they are the
-    // only in-place way to fix the URL or delete the link.
+    // `open` and `copy` are both href-gated; `editLink` and `removeLink` stay live as the ways to
+    // fix or delete the link.
     const { instance } = await mountLinkCard("javascript:alert(1)");
     try {
       const byLabel = new Map(cardButtons().map((b) => [b.getAttribute("aria-label"), b]));
@@ -703,14 +646,8 @@ describe("ContextBubble link card: per-action disabled state", () => {
   });
 
   it("gives the ACTION ROW the same reason the card does", async () => {
-    // The CARD has a reason channel and the ACTION ROW must have one too: a
-    // disabled `Open` on an unsafe target announced "Open, unavailable" with
-    // no explanation — while the card a few pixels away said exactly why.
-    //
-    // The IMAGE bubble is the reachable case: `menus.image.edit` carries
-    // `open` and `copy`, both href-gated, and an image whose `src` fails
-    // `isSafeHref` (a `data:` URI, say) renders the action ROW — the link
-    // target renders the card instead.
+    // A disabled action in the ACTION ROW explains itself, as the card does. The image bubble is
+    // the reachable case: an image whose `src` fails `isSafeHref` renders the row.
     const { instance } = await mountImageRow("data:image/png;base64,AAAA");
     try {
       const byLabel = new Map(
@@ -734,10 +671,8 @@ describe("ContextBubble link card: per-action disabled state", () => {
   });
 
   it("does not disable an href-gated id on a target that has no url at all", async () => {
-    // "No url" and "an unsafe url" are DIFFERENT answers, and only the second
-    // should disable a control. `isSafeHref('')` is false, so a gate reading
-    // `unsafeOpen` alone reported `true` for every target with no url — which
-    // disabled a plain text-selection `copy` that nothing gates.
+    // "No url" and "an unsafe url" are different answers, and only the second disables a control:
+    // `isSafeHref('')` is false.
     const config = hostMenus(["copy"], {
       id: "copy",
       label: "Copy",
@@ -791,22 +726,10 @@ describe("ContextBubble link card: per-action disabled state", () => {
 });
 
 /**
- * The bubble's form wrapper carries no pointer handler, and the toolbar's link
- * panel carries none either.
- *
- * The behaviour such a handler was meant to protect is already covered:
- * `BubbleShell`'s own `onpointerdown` returns early for any target matching
- * `TEXT_FIELD_SELECTOR` (`input, textarea`), which is what both forms' fields
- * are.
- *
- * What the handler cost is the real finding. `pointerdown` is in Svelte 5's
- * `DELEGATED_EVENTS` and the delegated walk breaks on `event.cancelBubble`,
- * which also halts NATIVE propagation at the mount root — so
- * `doc-listeners.ts`'s bubble-phase `document` `pointerdown` pair never fired
- * for any press inside these forms, and `tooltip.onDocPointerDown` was skipped.
- *
- * The asymmetry is the sharper half: the IDENTICAL shared form in the toolbar's
- * link panel is the same component, so the rule has to hold on BOTH surfaces.
+ * The bubble's form wrapper carries no pointer handler. `pointerdown` is delegated, so a
+ * `stopPropagation` there would also halt native propagation at the mount root, and
+ * `doc-listeners.ts`'s `document` listeners would never hear a press in the form. The same holds
+ * for the toolbar's link panel.
  */
 describe("the bubble form wrapper does not swallow pointerdown", () => {
   it("no stopPropagation on the bubble form wrapper", () => {
@@ -842,33 +765,13 @@ describe("the bubble form wrapper does not swallow pointerdown", () => {
 });
 
 /**
- * The action row is ONE loop over both action sources.
- *
- * Two `{#each}` blocks over `actions` and `tableActions` meant the render ladder
- * was written twice, and the second copy could be quietly NARROWER — omitting
- * the palette branch and the copy-confirmation hoist the first had. Merging them
- * fixed that and introduced the duplicate-key question the two loops never had:
- * see "renders an action listed in both sections once" above for the behavioural
- * half, and `rowActions`' own docstring for why the dedup keeps the text rows
- * first.
+ * The action row is ONE loop over both action sources, so that the two cannot render different
+ * ladders.
  */
 describe("the bubble action row is directly owned by its toolbar role", () => {
-  // The NESTING half of the ARIA contract, on the rendered tree.
-  //
-  // `BubbleShell` renders `role="toolbar"`, and `.ed-row` is `display: flex` —
-  // a real box in the accessibility tree, not `display: contents` the way
-  // `.ed-tgrid-row` is. Without `role="none"` on it, the shape is
-  // `toolbar` → `generic` → `button`, and composite-widget navigation
-  // (TalkBack/VoiceOver toolbar mode, the JAWS virtual cursor) enumerates a
-  // container's OWNED widgets — a generic box in the path stops that.
-  //
-  // `TableHandles.svelte` renders the SAME `BubbleButton`s as direct children of
-  // the same `BubbleShell`, so the two bubbles can diverge on exactly the
-  // property `BubbleShell` exists to unify. That divergence is invisible to
-  // every role/name/tip fence in `a11y.dom.test.ts`, because the roles are all
-  // correct — only their NESTING is not. See
-  // docs/details/editor-accessibility.md §`role="none"` exists for the wrapper
-  // between a group and its members.
+  // The NESTING half of the ARIA contract: `.ed-row` is a real box, so without `role="none"` the
+  // tree would be `toolbar` → `generic` → `button`, and toolbar navigation would not enumerate the
+  // buttons. The role and name fences cannot see nesting. See docs/details/editor-accessibility.md.
   afterEach(() => {
     document.body.replaceChildren();
   });
@@ -923,9 +826,7 @@ describe("the bubble action row is one loop over one list", () => {
   it("the ladder appears once, with both branches fed from one row state", () => {
     const row = actionRowSource();
     expect(row.match(/\{#if palette\}/g) ?? [], "one palette branch").toHaveLength(1);
-    // ONE wrapper around both branches, and both controls read the row's own
-    // state: a branch asking a predicate of its own is how the two came to
-    // disagree about the same action.
+    // One wrapper around both branches, and both controls read the row's own state.
     expect(row.match(/<TipWrap\b/g) ?? [], "one wrapper for both").toHaveLength(1);
     expect(
       row.match(/disabled=\{row\.disabled\}/g) ?? [],
@@ -943,41 +844,23 @@ describe("the bubble action row is one loop over one list", () => {
   });
 
   it("the danger separator is guarded against being the first child", () => {
-    // The GROUP divider is `-1` when either group is empty for exactly this
-    // reason — so it is never a row's first flex child, which its own docstring
-    // calls "a rendering fault". The danger divider carries no such sentinel, and
-    // `removeLink`/`removeImage` both carry `danger: true` — so a host config
-    // that ordered one first (`menus.link.edit: ['removeLink', 'open']`) would
-    // paint a leading divider. ONE arm now carries both halves, and the index
-    // guard is still the rule inside it.
+    // A divider is never a row's first flex child. The group divider is `-1` for that, and the
+    // danger divider needs the same index guard: a config may list a `danger` action first.
     const row = actionRowSource();
     expect(row, "the danger arm tests the index").toMatch(
       /\{#if\s+row\.action\.danger\s*&&\s*i\s*>\s*0\s*\}/,
     );
-    // …and no separator arm is emitted WITHOUT a guard, so a future third
-    // divider cannot land without the check. (The group's own arm is
-    // guarded by the `-1` sentinel rather than an inline test, so the shape		// this looks for is a bare `{#if row.action.danger}` / `{#if danger}`
-    // with nothing else in it.)
+    // No separator is emitted without a guard. The group's own arm is guarded by its `-1`, so this
+    // looks for a bare `{#if row.action.danger}` or `{#if danger}`.
     const bareArm = /\{#if\s+(?:row\.)?(?:action\.)?danger\s*\}\s*<span[^>]*ed-sep/;
     expect(row, "no separator arm is unguarded").not.toMatch(bareArm);
   });
 });
 
 /**
- * The bubble's action dispatch is floated WITH its rejection handler.
- *
- * `runSettled` never rejects, which is why `runBubbleAction` can `await`
- * it bare — but `runBubbleAction` is `async`, so a synchronous throw anywhere
- * inside it becomes a rejected promise, and a caller that passes it as
- * `() => runBubbleAction(...)` floats it: a floating surface has no status row,
- * so the whole cost was an unhandled rejection in the console on a button press.
- * The handler is `fireAndForget`'s for the same reason the module uses it
- * everywhere else — the `void` and the `.catch(` are independent halves, so
- * dropping either one compiles.
- *
- * Both assertions are SHAPE, because the throw is not reachable through the
- * module's own code (every editor read in the function is guarded) and the only
- * remaining sources are injected getters.
+ * `runBubbleAction` is `async`, so a synchronous throw inside it becomes a rejected promise, and
+ * the caller has to float it with its handler. A SHAPE assertion, because no module code can reach
+ * that throw: every editor read in the function is guarded.
  */
 describe("the bubble action dispatch carries its rejection handler", () => {
   function bubbleScript(): string {
@@ -990,16 +873,14 @@ describe("the bubble action dispatch carries its rejection handler", () => {
 
   it("calls runBubbleAction exactly once, and inside fireAndForget", () => {
     const script = bubbleScript();
-    // The declaration and the one call. Comments are already stripped, so the
-    // docstring's mentions do not inflate the count.
+    // The declaration and the one call.
     expect(script.match(/\brunBubbleAction\s*\(/g) ?? []).toHaveLength(2);
     expect(script).toMatch(/fireAndForget\(\s*runBubbleAction\(/);
   });
 
   it("floats it through neither an inline arrow nor a bare handler prop", () => {
     const script = bubbleScript();
-    // The two spellings to avoid. Each is a way of calling an async function
-    // and throwing its promise away.
+    // The two ways of calling an async function and throwing its promise away.
     expect(script, "nothing arrows straight at it").not.toMatch(/=>\s*runBubbleAction\s*\(/);
     expect(script, "and it is not handed out as a handler either").not.toMatch(
       /on(?:click|action)=\{runBubbleAction\}/,
@@ -1008,25 +889,14 @@ describe("the bubble action dispatch carries its rejection handler", () => {
 });
 
 /**
- * One row, one implementation of "is this action unavailable".
- *
- * The `{#each}` over the merged action list has TWO branches. The ordinary one
- * renders a `TipWrap` + `BubbleButton` disabled by `isActionDisabled(action.id)`;
- * the PALETTE one — taken whenever a registry action declares a `palette` — must
- * go through the same predicate. Two shapes of row, one computed state.
- *
- * The palette branch is safe only because `bubble-actions.ts`'s `disabled()`
- * answers `false` for every palette id, which is a fact about TODAY'S ids and
- * not a rule: `menus` is a host prop, so nothing stops an action from declaring
- * both a palette and `needsSafeHref`. The panel
- * id here is `'open'`, which is href-gated for exactly the reason `copy` is: an
- * unsafe href on the clipboard executes somewhere else.
+ * The palette branch of the row goes through the same disabled predicate as the ordinary one. Today
+ * no palette id is gated, but `menus` is a host prop, so an action may declare both a palette and
+ * `needsSafeHref`.
  */
 describe("the bubble palette row goes through the disabled predicate too", () => {
   /**
-   * A palette-only action (the registry demands exactly one of run/hook/
-   * palette), listed alongside one ordinary row so the two shapes can be read in
-   * the SAME mount: the refused palette row and a neighbour that is not refused.
+   * A palette-only action beside one ordinary row, so that the refused row and its neighbour are
+   * read in one mount.
    */
   /** No built-in is both, so the registry entry is swapped for the test. */
   function paletteActionOnAnHrefGatedId() {
@@ -1061,18 +931,12 @@ describe("the bubble palette row goes through the disabled predicate too", () =>
     const { menus, release } = paletteActionOnAnHrefGatedId();
     try {
       const { instance, bubble } = await mountBubble({ inTable: false, readonly: false, menus });
-      // The target's URL is what the predicate reads, and it is unsafe —
-      // `isSafeHref('javascript:…')` is false, which is the state an editor's
-      // own href gate also refuses. `setMirrorHref`, the store's own writer
-      // for the mirror field, rather than an assignment the public shape does
-      // not offer.
+      // The predicate reads the target's URL; `setMirrorHref` is the store's own writer for it.
       bubble.link.setMirrorHref("javascript:alert(1)");
       await tick();
 
       expect(rowFor("Open link").disabled, "the refused palette row is disabled").toBe(true);
-      // Non-vacuity, and the point of the fix: the SAME predicate, called with
-      // the same shape of id, leaves its ordinary neighbour alone — so the row
-      // is not "everything on the row is disabled".
+      // The same predicate leaves the ordinary neighbour alone.
       expect(rowFor("Bold").disabled, "its neighbour still is not").toBe(false);
       await unmount(instance);
     } finally {
@@ -1096,10 +960,7 @@ describe("the bubble palette row goes through the disabled predicate too", () =>
   });
 
   it("still renders the built-in palette rows enabled on the default config", async () => {
-    // The config that ships: `color` and `highlight` declare palettes and
-    // nothing refuses them, so the predicate has to leave them alone. This is
-    // what would catch a fix that reads `isActionDisabled` for every action
-    // rather than the palette branch's own ids.
+    // The shipped `color` and `highlight` palettes are refused by nothing.
     const { instance } = await mountBubble({ inTable: false, readonly: false });
     try {
       const palettes = [...document.body.querySelectorAll<HTMLButtonElement>(".ed-cmb")];
@@ -1112,32 +973,13 @@ describe("the bubble palette row goes through the disabled predicate too", () =>
 });
 
 /**
- * The SURFACE ladder: which of the four surfaces the bubble shows, and in what
- * order that is decided.
- *
- * `bubble-view.svelte.ts` derives ONE `surface.kind` — `image` / `link` /
- * `card` / `actions` — from three inputs (the image form's flag, the link
- * form's flag, the card's flag), and the template renders one surface per kind.
- *
- * The behavioural tests can only assert MUTUAL EXCLUSIVITY, and that says
- * nothing about the ORDER: the three inputs are exclusive for a single
- * `contextMenu`, so a ladder with its branches in any order produces the same
- * surface for every reachable state. The order is still load-bearing — the
- * three deriveds read `bubble.current` INDEPENDENTLY, and it is a
- * `$state.raw` the caret rewrites, so two of them can be evaluated against
- * different targets — and it is what the component's own docstring claims
- * ("the precedence between the surfaces is here, once, in the order the
- * template renders").
- *
- * So the precedence is pinned on the CONSTRUCT: the order the derivation tests
- * its branches in, and the order the template renders them in. A source-level
- * read is what this module does elsewhere for a module-private derivation
- * (`state/panel.dom.test.ts` reads `PANEL_ROVE_SELECTOR`'s own declaration), and
- * the ladder is module-private — there is no seam to import it by.
+ * The SURFACE ladder: `bubble-view.svelte.ts` derives one `surface.kind` and the template renders
+ * one surface per kind. Behaviour only shows that they are exclusive, not their ORDER, which
+ * matters because the three inputs read `bubble.current` independently. The derivation is
+ * module-private, so the order is pinned on the source.
  */
 describe("the bubble surface ladder has ONE precedence", () => {
-  /** The store's derivation and the component's template, with BOTH comment
-   * grammars blanked: the two spellings of the one precedence. */
+  /** The derivation and the template, with both comment grammars blanked. */
   function componentSource(): string {
     const src = ["state/bubble-view.svelte.ts", "components/ContextBubble.svelte"]
       .map((rel) => readSource(resolve(process.cwd(), "src/lib/editor", rel)))
@@ -1156,11 +998,8 @@ describe("the bubble surface ladder has ONE precedence", () => {
   }
 
   /**
-   * The body of the `surface` derivation — the ladder itself.
-   *
-   * Brace-matched rather than cut at a line: the derivation's return TYPE
-   * annotation carries braces of its own, so the body's opening brace is the
-   * first one after the arrow.
+   * The body of the `surface` derivation, brace-matched: its return type annotation has braces of
+   * its own.
    */
   function surfaceBody(source: string): string {
     const start = source.indexOf("const surface = $derived.by(");
@@ -1171,15 +1010,9 @@ describe("the bubble surface ladder has ONE precedence", () => {
     return source.slice(brace + 1, matchPair(source, brace, "{", "}"));
   }
 
-  /** The kind each GUARDED branch of the derivation returns, in the order the
-   * derivation tests them.
-   *
-   * The `\{?` between the guard and the `return` is what makes this a READER
-   * rather than a FORMAT CHECK: a branch written as a braced block is the
-   * same branch, and the reader used to miss it — so a formatting change
-   * silently dropped branches from the list the fence compared, and the
-   * comparison answered a question about a subset. The order is what the
-   * fence is about; the shape of the branch is not.
+  /**
+   * The kind each guarded branch returns, in the order tested. The `\{?` reads a braced branch too,
+   * so that reformatting cannot drop one from the list.
    */
   function derivationKinds(source: string): string[] {
     return [
@@ -1214,10 +1047,7 @@ describe("the bubble surface ladder has ONE precedence", () => {
   });
 
   it("the form group is not named after the surface that already names it", async () => {
-    // The shell names the surface — the dialog's own `aria-label` — so a
-    // group carrying the SAME string gave a screen reader "Edit link,
-    // dialog" and then "Edit link, group": the second name adds nothing and
-    // reads as a stutter. The group names what is INSIDE it.
+    // The dialog already carries the shell's name, so the group names what is inside it.
     const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
     try {
       await bubble.link.openForm("https://example.com", "replace");
@@ -1237,10 +1067,8 @@ describe("the bubble surface ladder has ONE precedence", () => {
   });
 
   it("the template renders the order the derivation decides", () => {
-    // ONE precedence, two spellings: the derivation's `kind` and the
-    // template's `{#if}` chain have to agree, or the surface the derivation
-    // names is not the one the template renders — and the template's `{:else}`
-    // is the derivation's fallback.
+    // The derivation's order and the template's `{#if}` chain have to agree; the template's
+    // `{:else}` is the fallback.
     const src = componentSource();
     expect(templateKinds(src)).toEqual(derivationKinds(src));
     expect(src, "the template's fallback renders the action row").toMatch(
@@ -1249,8 +1077,7 @@ describe("the bubble surface ladder has ONE precedence", () => {
   });
 
   it("a reordered ladder fails both halves", () => {
-    // THE MUTATION, inline: the card tested before the link form. The
-    // derivation's order changes, so the first fence goes red…
+    // THE MUTATION, inline: the card tested before the link form.
     const reordered = [
       "const surface = $derived.by(() => {",
       "	if (imageFormActive) return { kind: 'image', label: 'a' };",
@@ -1265,8 +1092,7 @@ describe("the bubble surface ladder has ONE precedence", () => {
       "card",
       "link",
     ]);
-    // …and a template that still names the old order now DISAGREES with it,
-    // which is the second fence's half.
+    // A template that still names the old order now disagrees.
     const staleTemplate = [
       reordered,
       "",

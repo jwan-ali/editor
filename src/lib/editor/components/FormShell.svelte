@@ -10,7 +10,7 @@
 	 * row, which starts with Cancel. Escape on any control closes the form.
 	 *
 	 * An error paragraph mounts WITH its message: the always-mounted rule is about text on someone
-	 * ELSE's schedule. See docs/details/editor-accessibility.md.
+	 * ELSE's schedule. See docs/details/editor-announcements.md.
 	 */
 	let {
 		errId,
@@ -35,8 +35,10 @@
 		onsubmit: () => void;
 		/** About the field, which points at it with `aria-describedby`. */
 		error?: string | null;
-		/** About the ACTION, and attached to no field: a failed write announced as an invalid value
-		 * told the user the URL was what needed fixing. */
+		/**
+		 * About the ACTION, and attached to no field: a failed write announced as an invalid value
+		 * would tell the user that the URL needs fixing.
+		 */
 		actionError?: string | null;
 		children: Snippet;
 		/** What follows Cancel: extra controls, then submit. */
@@ -57,7 +59,7 @@
 	onsubmit={(e) => {
 		e.preventDefault();
 		// The editor sits inside the host's own `<form>`, whose submit handler must not run for
-		// this one. See docs/details/editor-shell.md §"The form boundary".
+		// this one. See docs/details/editor-shell-lifecycle.md §"The form boundary".
 		e.stopPropagation();
 		onsubmit();
 	}}

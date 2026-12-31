@@ -123,8 +123,8 @@
 			e.stopPropagation();
 			return;
 		}
-		// COMPOSED: a delegated handler sees the retargeted shadow HOST, so every
-		// press in the bubble was `preventDefault`ed — including the form fields'.
+		// Composed: a delegated handler sees the retargeted shadow HOST, which would `preventDefault`
+		// every press in the bubble, including the form fields'.
 		const t = composedElementFromEvent(e);
 		if (t?.closest?.(`a, ${TEXT_FIELD_SELECTOR}, ${CONTENTEDITABLE_SELECTOR}`)) return;
 		e.preventDefault();

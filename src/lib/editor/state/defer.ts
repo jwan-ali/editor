@@ -67,7 +67,7 @@ export function fireAndForget(promise: Promise<unknown>): void {
 /**
  * Report a failure that nobody would notice otherwise. On the console in DEV only, because one on a
  * hot path is one per keystroke. A host hears them in production through {@link onEditorError}. See
- * docs/details/editor-shell.md §The one logging policy.
+ * docs/details/editor-shell-lifecycle.md §The one logging policy.
  */
 export function reportDegradation(label: string, error?: unknown): void {
   // The HOST channel first, and therefore before the DEV gate: the ordering

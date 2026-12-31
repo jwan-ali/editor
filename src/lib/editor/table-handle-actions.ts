@@ -1,5 +1,5 @@
 // Which buttons a table handle's bubble shows. No DOM and no editor.
-// See docs/details/editor-tables.md.
+// See docs/details/editor-tables-handles.md.
 
 import { lookupOrWarn, type MenuAction } from "./menu-actions";
 import { menusEnableTableHandles, menuActionIds, type ActiveMenus } from "./menu-config";

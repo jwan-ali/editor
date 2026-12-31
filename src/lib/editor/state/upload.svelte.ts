@@ -1,6 +1,6 @@
 // The editor's image uploads: one attempt at a time, its progress, and what is left to retry.
 // What the status row says and when it fades is `upload-status.svelte.ts`.
-// See docs/details/editor-upload.md §`state/upload.svelte.ts`.
+// See docs/details/editor-upload-status.md.
 
 import type { Editor } from "@tiptap/core";
 import { untrack } from "svelte";

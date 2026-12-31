@@ -11,7 +11,7 @@ overrides:
   vitest: "catalog:"
   # The ONLY place the kit's location is set (sibling checkout). Delete once @ja/ui is published.
   "@ja/ui": link:../ja-ui
-  # tiptap is held at one version: the editor moved over on it, and find-and-replace pins it.
+  # tiptap is held at one version, which find-and-replace pins.
   "@tiptap/core": 3.35.3
   "@tiptap/extension-blockquote": 3.35.3
   "@tiptap/extension-bold": 3.35.3

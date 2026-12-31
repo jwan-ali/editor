@@ -1,6 +1,6 @@
 // Pasted and dropped slices reach the schema without passing the JSON ingest, and
 // ProseMirror's `data-pm-slice` wrappers carry attributes no `parseHTML` saw.
-// See docs/details/editor-safe-content.md §Pasted slices.
+// See docs/details/editor-stored-documents.md §Pasted slices.
 
 import type { Node } from "@tiptap/pm/model";
 import { TEXT_ALIGNMENTS, cellAttrRepairs, safeCodeLanguage } from "./safe-content";

@@ -1,6 +1,6 @@
 /* The editor's design tokens, and the few rules that the slash popup shares, which loads this file
    alone. A `var(--ed-x, fallback)` elsewhere must repeat the value declared here:
-   `placement.dom.test.ts` checks it. See docs/details/editor-styling.md. */
+   `placement.dom.test.ts` checks it. See docs/details/editor-styling-values.md. */
 
 /* `.sc-portal` is the slash popup's wrapper on `document.body`. It reads `--ed-z-slash` itself, so
    it is a token root too. */
@@ -123,7 +123,7 @@
   --ed-viewport-margin-lg: 16px;
   /* The width clamp. `@supports` below redefines it with `dvw`; a `vw`/`dvw` pair at a use site
      would not fall back, because a `var()` makes the later line win and then fail. See
-     docs/details/editor-styling.md. */
+     docs/details/editor-styling-values.md. */
   --ed-clamp: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
   --ed-clamp-lg: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
   /* The same for heights: write `calc(var(--ed-vh) - …)`, never a `vh`/`dvh` pair. */

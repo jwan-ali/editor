@@ -153,8 +153,8 @@ export function createToolbarState(
   }
 
   function readToolbar() {
-    // A trailing transaction/rAF between editor destroy and shell destroy
-    // must not probe a dead view (same guard as refreshContextMenu).
+    // A trailing transaction or frame between editor destroy and shell destroy must not probe a
+    // dead view.
     const editor = liveEditor(getEditor());
     if (!editor) return;
     // Without the focus chain, and ONE `can()` for both: building it is the costliest part of a

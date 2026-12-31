@@ -30,9 +30,8 @@ import {
 import { readSource } from "./testing/read-source";
 
 describe("chromeHeightPx", () => {
-  // One normalization for the panel's sticky offset, the readonly find clamp
-  // and the shell's `--ed-header-h`: three surfaces that each spelled it, and
-  // one of them (`?? 0`) let a NaN/negative host height through.
+  // One normalization for the panel's sticky offset, the readonly find clamp and `--ed-header-h`,
+  // refusing NaN and negative heights.
   it("passes a real height through and drops everything unusable", () => {
     expect(chromeHeightPx(112)).toBe(112);
     expect(chromeHeightPx(0)).toBe(0);
@@ -72,8 +71,7 @@ describe("clampLeft", () => {
 });
 
 describe("clampCenter", () => {
-  // The centred counterpart of `clampLeft`, extracted from four call sites
-  // that each wrote the same `- width / 2 … + width / 2` round-trip.
+  // The centred counterpart of `clampLeft`.
   it("leaves a centre that fits untouched", () => {
     expect(clampCenter(512, 200, 1024)).toBe(512);
   });
@@ -85,8 +83,7 @@ describe("clampCenter", () => {
   });
 
   it("round-trips to the same answer as the hand-written expression", () => {
-    // The regression this exists to prevent: a fix to the centring math
-    // landing in one of the four copies only.
+    // The four callers share the centring math.
     const naive = (c: number, w: number, vw: number) => clampLeft(c - w / 2, w, vw) + w / 2;
     for (const [c, w, vw] of [
       [512, 200, 1024],
@@ -100,21 +97,14 @@ describe("clampCenter", () => {
   });
 
   it("pins the wider-than-viewport case once, instead of at each call site", () => {
-    // `clampLeft` pins the LEFT edge to the margin when the surface cannot
-    // fit, so the round-trip puts the centre at `margin + width / 2` and the
-    // rendered left edge is back on the margin. PINNING, not centring, is the
-    // contract — so a docstring claiming the opposite, describing the
-    // naive round-trip as the bug, is describing the answer to itself. The
-    // alternative overflows both edges equally; this pins one. The branch is
-    // unreachable in practice (the CSS `max-width` guards), so what matters
-    // here is that it stays a decision rather than drifting back by accident.
+    // A surface too wide to fit is PINNED by its left edge to the margin, not centred. CSS
+    // `max-width` makes this unreachable; the test fixes the decision.
     expect(clampCenter(500, 5000, 1000)).toBe(VIEWPORT_MARGIN_PX + 5000 / 2);
   });
 
   it("answers the non-finite case with the SAME pin, not a bare margin", () => {
-    // A bare margin read as a CENTRE puts the left edge at
-    // `margin - width / 2` — off-screen — so the two "I cannot measure this"
-    // answers disagreed about where the box lands. One question, one answer.
+    // An unmeasurable centre pins the left edge to the margin too: a bare margin read as a centre
+    // would put it off screen.
     expect(clampCenter(NaN, 200, 1024)).toBe(VIEWPORT_MARGIN_PX + 100);
     expect(clampCenter(512, 200, NaN)).toBe(VIEWPORT_MARGIN_PX + 100);
     // Width itself unmeasurable: there is no pin to express, so the bare
@@ -339,10 +329,8 @@ describe("magic numbers are pinned, not drifted", () => {
   it("tooltip delay", () => expect(TOOLTIP_DELAY_MS).toBe(450));
   it("slash popup stacking", () => expect(SLASH_POPUP_Z_INDEX).toBe("var(--ed-z-slash)"));
   it("viewport margin matches the CSS twin (--ed-viewport-margin in tokens.css)", () => {
-    // Two homes by necessity (TS math + CSS clamp) — this test is the
-    // sync pin: changing one without the other fails here. Resolved from
-    // the package root (Vite rewrites `import.meta.url` to an http-ish
-    // URL under the test transform, so a relative read is unreliable).
+    // The margin lives in TS and in CSS; this keeps them equal. Resolved from the package root,
+    // since Vite rewrites `import.meta.url`.
     const css = readSource(resolve(process.cwd(), "src/lib/editor/tokens.css"));
     const match = /--ed-viewport-margin:\s*(\d+)px/.exec(css);
     expect(match?.[1]).toBe(String(VIEWPORT_MARGIN_PX));
@@ -359,18 +347,8 @@ describe("magic numbers are pinned, not drifted", () => {
   });
 
   it("every OTHER restatement of the margin in the module matches it too", () => {
-    // The slash popup is a Svelte-scoped stylesheet, so it was outside the
-    // pin above: it carried its own `var(--ed-viewport-margin, 8px)` four
-    // times, in a file neither this test nor `media-queries.test.ts` reads.
-    // The fallback literal is the thing that can rot — the token name
-    // cannot — so this asserts every `var(--ed-viewport-margin, Npx)`
-    // fallback anywhere in the module quotes this number.
-    // The shared walker, and this fence is the one that reads `server/`:
-    // the DOCX writers emit their own inline styling, and a
-    // `var(--ed-viewport-margin, Npx)` in one of them is the same drift. It
-    // also has to NOT exclude the test files:
-    // a fixture quoting a wrong gutter would otherwise fail the module's own fence
-    // — the tests are not a stylesheet and must not be policed as one.
+    // Every `var(--ed-viewport-margin, Npx)` fallback in the module quotes this number, component
+    // styles and `server/` included. Test files are not stylesheets and are left out.
     const offenders: string[] = [];
     let uses = 0;
     for (const { rel, source } of walkModule([".css", ".svelte"], { includeServer: true })) {
@@ -388,26 +366,9 @@ describe("magic numbers are pinned, not drifted", () => {
   });
 
   it("every --ed-vh read carries a fallback, like every --ed-clamp read", () => {
-    // The height axis had NO fallback at any of its four read sites, while
-    // the width axis had one at all nine of its — and the asymmetry is a
-    // defect rather than a difference, because the two axes fail the SAME
-    // way.
-    //
-    // A use site outside the four token roots resolves an undeclared custom
-    // property to nothing, and a `max-` property whose value is invalid at
-    // computed-value time hands back its initial: `none`. So the guard
-    // DISAPPEARS rather than clamping — which is precisely what the width
-    // axis's fallback prevents and what the height axis's absence allowed.
-    //
-    // The slash popup is where it bites hardest: it mounts on `document.body`
-    // outside the wrapper, so it is the surface a host is most likely to
-    // render without `tokens.css`, and a host that did got a working width
-    // cap and NO height cap — a ~45-row list rendering at full height,
-    // off-screen.
-    //
-    // The existing fence above checks that a fallback QUOTES the token's
-    // value; it cannot see a fallback that is ABSENT, which is the half that
-    // was missing. This is the other half.
+    // Every read of the height token carries a fallback too: an undeclared custom property makes a
+    // `max-height` `none`, so the clamp disappears. The slash popup, mounted on `document.body`, is
+    // the surface most likely to lack `tokens.css`.
     const offenders: string[] = [];
     let reads = 0;
     for (const file of moduleStylesheets()) {
@@ -430,66 +391,23 @@ describe("magic numbers are pinned, not drifted", () => {
 });
 
 /**
- * Every file that can EMIT a `var(--ed-*, …)` with a fallback literal —
- * `.ts` included, not just stylesheets — and every file that can carry a bare
- * colour literal (the companion fence below). Module scope, because two
- * describes read it and a per-describe copy is the drift this file exists to
- * catch.
- *
- * It was `.css`/`.svelte` only, which is a fence that reads the majority of
- * the sources and calls itself covered. The module emits CSS from a `.ts`
- * file in two places, and the first is the highest-consequence literal in it:
- * the image node's inline `style:` in `extensions.ts`, whose `var()` is the
- * only thing keeping the authored colour from rendering as `inherit` in the
- * server DOCX export and in a host rendering a bare fragment with no
- * stylesheet at all. `placement.ts`'s `SLASH_POPUP_Z_INDEX` is the other.
- *
- * `server/` is EXCLUDED here, and the reason is the opposite of the
- * `--ed-viewport-margin` fence's in this same file: that one reads the server
- * tree because the DOCX writers are a place a `var()` fallback can appear, and
- * this one does not because the fallback rule is about what a BROWSER cascade
- * resolves and the server never runs one. Both policies live in
- * `fence-blank.ts`'s `MODULE_WALKER_USERS`, with a test that reads the list, so
- * "which fence scans `server/` and why" has one answer instead of five private
- * `walk` closures and a comment on each.
+ * Every file that can emit a `var(--ed-*, …)` fallback or a colour literal: `.css`, `.svelte` and
+ * `.ts` (the image's inline `style` in `extensions.ts`, `SLASH_POPUP_Z_INDEX`). `server/` is out,
+ * since no cascade runs there (`MODULE_WALKER_USERS` records each fence's policy).
  */
 function moduleStylesheets(): string[] {
   return walkModule([".css", ".svelte", ".ts"], { includeServer: false }).map((f) => f.path);
 }
 
 describe("every var() fallback quotes a value tokens.css declares", () => {
-  // A `var(--ed-*, <fallback>)` second argument is a DUPLICATE of the token
-  // value, not an alternative — and nothing checked it, so the copies rotted
-  // silently. The slash popup's scoped stylesheet had drifted three ways: a
-  // popover ink that was not the popover ink (`#171717` against a `#0a0a0a`
-  // token), a focus ring at 2.5:1 against white where the token is 7.8:1
-  // (below the 3:1 non-text floor, and the token belongs to the
-  // DARK branch's muted), and a muted hard-coded to Tailwind `neutral-500`.
-  //
-  // All three were unreachable in the shipped build — `.sc-pop` is one of the
-  // four scopes the tokens are declared on — which is exactly why they were
-  // invisible, and also why they had to be fixed rather than deleted: a ported
-  // host that loads the popup without `tokens.css` gets the fallbacks.
-  //
-  // The rule this enforces: the token NAME cannot rot, so it is not checked;
-  // the fallback LITERAL is the copy that can, so it is.
+  // A fallback in `var(--ed-*, …)` is a COPY of the token's value, used where `tokens.css` is not
+  // loaded, so each must quote a declared value. The name cannot rot; the literal can.
 
   /** Host-set chrome metrics: read from a host custom property, never ours. */
   const HOST_OWNED = new Set(["--ed-header-h", "--ed-toolbar-h", "--ed-below-h"]);
   /**
-   * A token whose fallback is its own GENERIC TAIL, and therefore not a copy
-   * that can rot.
-   *
-   * `--ed-font-mono` ends in `monospace` BY DEFINITION, so
-   * `var(--ed-font-mono, monospace)` renders exactly what the token renders
-   * when the token is missing — which is the whole job of a fallback.
-   *
-   * The four sites that used to spell the entire seven-family stack out as
-   * their fallback were the module's own four-times-repeated stack coming back
-   * in the shape the fence was built to protect: a ~5-line literal each, and a
-   * retune of `--ed-font-mono` meant editing the token plus four copies. The
-   * fence could not object, because a verbatim copy DOES quote the declared
-   * value. A one-word tail cannot drift, so the copy is not worth having.
+   * A token whose fallback is its generic tail (`monospace`) cannot drift, so the fallback need not
+   * copy the whole stack.
    */
   const GENERIC_TAIL = new Set(["--ed-font-mono"]);
   /** Set by an inline `style:` on a component; the module's fallback is 0. */
@@ -536,12 +454,7 @@ describe("every var() fallback quotes a value tokens.css declares", () => {
   }
 
   /**
-   * Resolve nested `var(--ed-x, …)` inside a value to `--ed-x`'s own declared
-   * value, so a fallback and the token it copies are compared on the same
-   * footing. Needed because `--ed-ring-outline` is itself declared as
-   * `2px solid var(--ed-ring)`: a use site's `2px solid var(--ed-ring, #525252)`
-   * is that value plus a defensive fallback for the inner token, and string
-   * equality alone would call the two different.
+   * Nested `var(--ed-x, …)` is resolved on both sides, so a fallback and its token compare alike.
    */
   function resolveNested(value: string, declared: Map<string, Set<string>>): string {
     let out = value;
@@ -562,24 +475,14 @@ describe("every var() fallback quotes a value tokens.css declares", () => {
     const declared = declaredValues();
     const offenders: string[] = [];
     let checked = 0;
-    // Which file TYPES the fence reads. It was stylesheets only, which is a
-    // fence that covers the majority of the sources and calls itself covered;
-    // `.ts` is where the module emits the two literals with the most
-    // consequence (`extensions.ts`'s inline node style, `placement.ts`'s
-    // stacking token). Asserted so the glob cannot quietly narrow back.
+    // The file types read, asserted so that the glob cannot quietly narrow.
     const extensions = new Set(moduleStylesheets().map((f) => f.slice(f.lastIndexOf(".") + 1)));
     for (const ext of ["css", "svelte", "ts"]) {
       expect([...extensions].includes(ext), `the fence does not read .${ext}`).toBe(true);
     }
     for (const file of moduleStylesheets()) {
       const rel = file.slice(resolve(process.cwd(), "src/lib/editor").length + 1);
-      // Comments blanked first, because this fence counts
-      // a docstring that writes out `var(--ed-x, #abc)` as a real fallback, so
-      // the error direction here is a FALSE POSITIVE rather than a miss — safe,
-      // and still wrong: it makes the fence's own report lie about how much it
-      // checked, and this file's docstrings quote fallbacks deliberately (see
-      // `resolveNested` two functions down). The same `fence-blank` reader the
-      // other fences use, so one blanking discipline answers for all of them.
+      // Comments blanked, or a docstring quoting a fallback would be counted.
       for (const { token, fallback } of varFallbacks(blankSourceComments(readSource(file)))) {
         if (HOST_OWNED.has(token) || INLINE_SET.has(token) || GENERIC_TAIL.has(token)) continue;
         const values = declared.get(token);
@@ -605,38 +508,13 @@ describe("every var() fallback quotes a value tokens.css declares", () => {
 });
 
 describe("no raw colour literal copies a token it could read", () => {
-  // The fence above reads `var(--ed-*, <fallback>)` and nothing else, so the
-  // one form of token-drift it structurally cannot see is a bare literal. The
-  // find decorations were eight of them: `rgb(245 158 11 / α)`, where
-  // `245 158 11` IS `--ed-find-match`'s light value, so retuning the token left
-  // those rules on the old hue.
-  //
-  // The rule is deliberately narrow, because a broad "no literals in CSS" ban
-  // would fail on work the module has already reasoned about: the `color-mix`
-  // partners mix toward pure `#000`/`#fff`, which no token declares, so they are
-  // not copies of anything. What is banned is the actual defect — a literal
-  // that is a COPY of a value tokens.css declares, which puts one colour in two
-  // homes with nothing tying them. A literal matching no token is a value this
-  // module chose here, which is a decision rather than a copy. (The `hljs-*`
-  // syntax hexes are not literals at a use site at all — they are
-  // `var(--ed-code-*, …)` reads, which `withoutVarFallbacks` blanks, so their
-  // drift is fenced where the token lives, in tokens-contrast.test.ts.)
+  // The other form of drift: a bare colour literal that COPIES a token's value. Only that is
+  // banned: a literal that matches no token is a choice (the `color-mix` partners). The `hljs-*`
+  // colours are `var()` reads, checked in tokens-contrast.test.ts.
 
   /**
-   * The source with every `var(--ed-x, …)` fallback removed, paren-counted.
-   *
-   * A literal that is a `var()` fallback belongs to the fence ABOVE, which reads
-   * those across nested parens and resolves nested tokens. Blanking the whole
-   * `var()` keeps one owner per form — and the blanking has to count parens like
-   * the fence does, because the popup's shadow fallback is a multi-line pair
-   * whose first `rgb(...)` closes before the `var(` does. A non-greedy closer
-   * stops there and exposes the second shadow's channels as a bare literal, so
-   * the count it reports is the count of the exemptions it failed to honour.
-   *
-   * Ranges are collected before anything is rewritten, because mutating the
-   * string from inside its own `replace` callback puts the scanner and the
-   * output in different coordinate spaces — which produced thirteen and then
-   * zero, from the same source.
+   * The source without its `var(--ed-x, …)` fallbacks, which the fence above owns. Paren-counted (a
+   * shadow fallback spans lines), and the ranges are collected before anything is rewritten.
    */
   function withoutVarFallbacks(source: string): string {
     const ranges: [number, number][] = [];
@@ -662,10 +540,8 @@ describe("no raw colour literal copies a token it could read", () => {
   }
 
   /**
-   * `#rgb`/`#rrggbb` and `rgb(r g b)`/`rgba(r,g,b)` → `r g b`, with the offset
-   * each was found at. The offset is load-bearing: the `color-mix` test has to
-   * ask about the literal's POSITION, so searching the raw
-   * source for a string found in a blanked one cannot answer it.
+   * `#rgb`, `#rrggbb`, `rgb()` and `rgba()` as `r g b`, each with its offset, which the `color-mix`
+   * test needs.
    */
   function* colourLiterals(
     code: string,
@@ -697,12 +573,8 @@ describe("no raw colour literal copies a token it could read", () => {
   }
 
   /**
-   * A COLOUR token, and only a colour token: one whose WHOLE declaration is
-   * exactly one colour literal. `--ed-shadow-sm` embeds `rgb(0 0 0 / 0.4)` but
-   * is a shadow, and nothing licenses `background: rgb(0 0 0 / 0.4)` — so the
-   * distinction is the declaration's shape, not its name. A name test was the
-   * first attempt and it was wrong twice over: a negative lookahead after an
-   * optional group lets the engine skip the group and match anyway.
+   * Only a token whose whole value is one colour: a shadow that embeds one does not license that
+   * literal.
    */
   function colourTokens(): Map<string, Set<string>> {
     const css = readSource(resolve(process.cwd(), "src/lib/editor/tokens.css"));
@@ -717,30 +589,14 @@ describe("no raw colour literal copies a token it could read", () => {
   }
 
   /**
-   * Files whose colours are CONTENT, not this module's theme, so a value
-   * coinciding with a token is not a copy of one. Asserted non-empty, and
-   * asserted to resolve — a typo in a path would otherwise silently widen the
-   * fence's reach rather than narrow it.
-   *
-   * `constants.ts` holds the authored swatch palettes (`HUES`). Those are
-   * values a USER applies to their content: `#f59e0b` is in the text palette
-   * because it reads as amber on white, which is the same reason
-   * `--ed-find-match` is that hue — but retheming the find decoration must not
-   * move a user's swatch, and editing the swatch palette must not restyle find.
-   * Coupling them would be the bug, not the fix.
+   * Files whose colours are CONTENT, not theme: `constants.ts` holds the swatches a user applies,
+   * so retheming must not move them. The paths are asserted to resolve.
    */
   const CONTENT_PALETTES = new Set(["constants.ts"]);
 
   /**
-   * A `color-mix()` partner is a DERIVATION INPUT, not a declaration. The two
-   * authored-colour rules mix toward pure `#000`/`#fff` to derive a readable
-   * variant, deliberately in BOTH themes (a dark-mode tint still mixes toward
-   * white to stay legible) — the opposite of a theme-branched token, which is
-   * what `--ed-border` is.
-   *
-   * Depth-counted, not `indexOf(')')`: those rules pass
-   * `var(--ed-authored-color)` BEFORE the partner, so the first closer after
-   * `color-mix(` closes that call and the literal looks like a sibling.
+   * A `color-mix()` partner is an input to a derivation, not a copy. Parens are depth-counted,
+   * since a `var()` comes before it.
    */
   function isColorMixPartner(at: number, code: string): boolean {
     const open = code.lastIndexOf("color-mix(", at);
@@ -782,14 +638,7 @@ describe("no raw colour literal copies a token it could read", () => {
       }
     }
     expect(offenders).toEqual([]);
-    // The fence must not pass by reading nothing. 2 is what is actually left
-    // after the structural exclusions, and naming the composition is the
-    // point: the two `color-mix` partners. The `hljs-*` syntax colours are
-    // `var(--ed-code-*, <fallback>)` reads, which `withoutVarFallbacks`
-    // blanks, so their drift is fenced where the token is declared —
-    // tokens-contrast.test.ts measures every `--ed-code-*` family against the
-    // `pre` background in both themes. A round number would be a guess, and a
-    // guess here is how the next narrowing goes unnoticed.
+    // What is left to check after the exclusions is the two `color-mix` partners.
     expect(checked).toBeGreaterThanOrEqual(2);
     // The exemptions must not become the hole the fence is written around.
     expect(CONTENT_PALETTES.size).toBeGreaterThan(0);
@@ -800,12 +649,8 @@ describe("no raw colour literal copies a token it could read", () => {
 });
 
 describe("getViewport", () => {
-  // This function is the single viewport read for FIVE production call sites
-  // (panel state, the context bubble, the table handles, the code-language
-  // menu, find) and it had no test at all. jsdom provides no
-  // `window.visualViewport`, so every suite that reached it transitively
-  // exercised only the `innerWidth` fallback — the branch the function exists
-  // for (a mobile on-screen keyboard, pinch-zoom) had never once run.
+  // `getViewport()` is the one viewport read of the floating surfaces. jsdom has no
+  // `visualViewport`, so it is stubbed here.
   afterEach(() => {
     Reflect.deleteProperty(window, "visualViewport");
   });
@@ -822,10 +667,7 @@ describe("getViewport", () => {
   });
 
   it("never reports a ZOOMED-OUT visual viewport larger than the layout one", () => {
-    // The clamps consume layout-viewport coordinates (rects and tiptap's
-    // `coordsAtPos`), so a pinch-zoom-out reading — wider and taller than the
-    // layout viewport — is not a coordinate bound at all. Taking it put panels
-    // past the right/bottom edges of the page they are positioned in.
+    // The clamps work in layout-viewport coordinates, so a zoomed-out visual viewport is no bound.
     Object.defineProperty(window, "visualViewport", {
       value: { width: window.innerWidth * 2, height: window.innerHeight * 2, offsetTop: 0 },
       configurable: true,
@@ -837,10 +679,7 @@ describe("getViewport", () => {
   });
 
   it("adds the visual viewport offset back, so the height is its BOTTOM edge", () => {
-    // `visualViewport.height` is a SIZE, positioned at `offsetTop`. A scrolled,
-    // zoomed page has the visual viewport starting partway down, so the visible
-    // area ends at `offsetTop + height` — the coordinate the clamps compare
-    // against.
+    // The visible area ends at `offsetTop + height`.
     Object.defineProperty(window, "visualViewport", {
       value: { width: 390, height: 500, offsetTop: 120 },
       configurable: true,
@@ -873,15 +712,8 @@ describe("getViewport", () => {
   });
 
   it("falls back when visualViewport is not POSITIVE — a 0 viewport fits nothing", () => {
-    // The `0` half of the hazard the finite check only half-closed. A webview
-    // that has not laid out reports `{0, 0}`, and `Number.isFinite(0)` is
-    // `true`, so the finite test TOOK it: `clampLeft` pins every panel to the
-    // 8px margin, `clampCenter` pins every bubble to `margin + width / 2`,
-    // `attachBelowOrFlipAbove` puts the panel at the top of the screen, and
-    // `bubbleFlipFor` stops flipping — five surfaces, one bad read. Every
-    // clamp reads a small viewport as "the surface does not fit", so for a
-    // 0-sized one that means "it fits nowhere". The layout viewport is the
-    // honest answer until the visual one exists.
+    // A webview that has not laid out reports 0, which is finite but would pin every surface into a
+    // corner: the layout viewport is used until a positive size arrives.
     for (const bad of [
       { width: 0, height: 0 },
       { width: 0, height: 101 },
@@ -903,9 +735,7 @@ describe("getViewport", () => {
   });
 
   it("still takes a fractional-but-positive visual viewport, rounded", () => {
-    // The positive guard must not swallow the branch the function exists
-    // for: a keyboard-open phone reports 0.6px of height, and that is the
-    // read that keeps a panel on screen.
+    // A small positive height is still taken: it is a phone with the keyboard open.
     Object.defineProperty(window, "visualViewport", {
       value: { width: 390.4, height: 100.6 },
       configurable: true,
@@ -916,37 +746,14 @@ describe("getViewport", () => {
 
 describe("reposition epsilon", () => {
   it("is the single shared sub-pixel tolerance", () => {
-    // Two floating targets re-derive their position on every scroll/resize
-    // frame (the tooltip's re-clamp, the bubble's reposition) and both hold
-    // the surface in one replace-whole signal. The tolerance is named and
-    // exported so the two cannot drift into different values — and so it is
-    // not an inline `0.5` in either file again.
+    // The tooltip and the bubble share one reposition tolerance.
     expect(REPOSITION_EPSILON_PX).toBe(0.5);
   });
 });
 
 /**
- * "What is this rect's midpoint" has ONE spelling in the module.
- *
- * Nine sites across six files once answered it in-line, in four different
- * shapes, and none of them was wrong — so a future in-line spelling compiles,
- * type-checks and passes every other test here. The rule therefore has to be
- * WALKED, not asserted per value.
- *
- * The four shapes, all of which this fence must catch:
- *
- *   1. `left + width / 2`
- *   2. `(left + right) / 2`
- *   3. `top + (bottom - top) / 2`
- *   4. `top + height / 2`
- *
- * Shape 4 is why the non-vacuity half matters here. A fence that bans three
- * shapes and whose own "fails on what it bans" test asserts
- * those same three leaves the FOURTH shape matching no arm: the fence walks
- * `table-handles.ts`, and reported zero offenders while
- * `y: cell.rect.top + cell.rect.height / 2` sat live in it. A fence whose
- * non-vacuity test enumerates the same list as the fence has one list's worth
- * of coverage no matter how many arms it has.
+ * A rect's midpoint has one spelling, `rectMidX`/`rectMidY`, so the in-line shapes are banned by a
+ * walk: `left + width / 2`, `(left + right) / 2`, `top + (bottom - top) / 2`, `top + height / 2`.
  */
 describe("rect midpoint arithmetic is reached through the shared helpers", () => {
   const SELF = "placement.dom.test.ts";
@@ -962,9 +769,7 @@ describe("rect midpoint arithmetic is reached through the shared helpers", () =>
       name: "top + (bottom - top) / 2",
       re: /\+\s*\(\s*[A-Za-z_$][\w$.]*\s*-\s*[A-Za-z_$][\w$.]*\s*\)\s*\/\s*2/,
     },
-    // The shape the previous fence could not see. `top + height / 2` matches
-    // neither arm 1 (which requires the literal token `left`) nor arm 3
-    // (which requires parenthesised subtraction).
+    // `top + height / 2` needs its own arm: no other arm matches it.
     { name: "top + height / 2", re: /\btop\s*\+\s*[A-Za-z_$][\w$.]*\.?height\s*\/\s*2/ },
   ];
 
@@ -1002,11 +807,8 @@ describe("rect midpoint arithmetic is reached through the shared helpers", () =>
   });
 
   it("the fence fails on every shape it is supposed to ban", () => {
-    // The non-vacuity half, and the lesson: this must assert a DIFFERENT set of
-    // inputs than the fence walks. Asserting the same three
-    // shapes the fence bans leaves the fourth uncovered on both sides.
+    // The non-vacuity half asserts one input per shape.
     const banned = (raw: string) => MIDPOINT_SHAPES.some(({ re }) => re.test(raw));
-    // One input per banned shape, including the one that slipped through.
     expect(banned("x: cell.rect.left + cell.rect.width / 2,")).toBe(true);
     expect(banned("x: (box.left + box.right) / 2,")).toBe(true);
     expect(banned("const mid = top + (bottom - top) / 2;")).toBe(true);
@@ -1021,79 +823,27 @@ describe("rect midpoint arithmetic is reached through the shared helpers", () =>
 });
 
 /**
- * Every ROOT box family declares `box-sizing: border-box`, for itself and for
- * its descendants.
+ * Every root box family declares `box-sizing: border-box` for itself and its descendants: every
+ * dimension in the module is a border box, and under `content-box` a clamp such as `.ed-panel`'s
+ * `max-width` would be overrun by padding.
  *
- * **`tokens.css` claimed a fence here for several passes, and no test in the
- * repo read `box-sizing` at all** — `grep -rn "box-sizing" --include='*.ts'
- * src/` returned zero. The claim was load-bearing: that pass added the rules
- * precisely because every dimension in the module is authored as a border box, and
- * the decisive case is `.ed-panel`'s own `max-width: calc(100dvw - 16px)` guard,
- * whose `padding: 0.5rem` plus 1px border fall OUTSIDE that clamp under
- * `content-box` — the guard inverts into the overflow it exists to prevent, on
- * exactly the narrow viewports that motivated it.
+ * Only roots are checked. The stylesheets are unscoped, so whether an element sits inside
+ * `.tiptap-wrap` cannot be read from a selector.
  *
- * ## What this fence checks, and what it deliberately does not
- *
- * The claim this replaces was *"fails if no `box-sizing: border-box` rule's
- * subject is a prefix of that rule's subject"* — a derived check over every
- * dimensioned rule. **That check cannot be built here, and the reason belongs in
- * the record because it is a property of this module, not of the fence.**
- *
- * The module's stylesheets are UNSCOPED. `.ed-in` and `.ed-tb` name no ancestor and
- * rely on the DOM nesting instead — which is
- * the portability contract `editor-chrome.css` states at the top ("keep it at a
- * single class and let source order decide"). So "is this element inside
- * `.tiptap-wrap`?" has no answer in the selector text at all, and a prefix test
- * reports every unscoped rule in the module as an offender.
- *
- * A prefix test broad enough to catch that reports 26 offenders, nearly all of
- * them correct code. Widening it until it stops crying wolf would mean walking
- * the DOM, which a textual CSS fence cannot do. So the check is narrowed to the
- * half that IS answerable from source — and it is the half with the real defect.
- *
- * ## The half that is answerable, and the defect it found
- *
- * A family that can render OUTSIDE `.tiptap-wrap` cannot inherit the wrap's
- * `box-sizing`, so it needs its own root rule. And a root rule alone is not
- * enough: it styles the element and nothing inside it.
- *
- * `.code-lang-menu` had a root rule and NO descendant arm, so the menu element
- * itself was a border box while every row inside it was `content-box` — and
- * `code-block-view.svelte.ts` mounts that menu on `document.body` for any host that
- * renders no wrap, which is the portable case the module exists for. The casualty
- * is `.code-lang-opt`: `width: 100%` plus `padding: 0.25rem 0.5rem` inside an
- * `overflow-y: auto` parent, which forces `overflow-x: auto` and grows a
- * horizontal scrollbar that clips the labels.
- *
- * That defect is invisible to a reader checking the rule that NAMES
- * `.code-lang-menu`, because that rule exists and does apply to it. Only the
- * absence of the descendant arm gives it away — which is why the descendant half
- * is asserted separately rather than as part of "is a root".
+ * A family that can render outside the wrap needs a root rule AND a `:where(*)` arm: with the root
+ * rule alone its rows are `content-box`, as `.code-lang-opt` would be.
  */
 describe("every root box family is a border box, itself and its descendants", () => {
   const ROOT = resolve(process.cwd(), "src/lib/editor");
   const TOKENS_SRC = readSource(`${ROOT}/tokens.css`);
-  // The same source with its comments removed. The rule's own docstring mentions
-  // the property by name, and a fence that reads the raw file can land inside
-  // that docstring — so the comments go BEFORE the index walk, not after the
-  // slice. Stripping afterwards is too late: the slice has already started
-  // inside the comment.
+  // Comments stripped before the search, since the rule's own comment names the property.
   const TOKENS_CSS = TOKENS_SRC.replace(/\/\*[\s\S]*?\*\//g, "");
 
-  // The three families that need their OWN rule. `.sc-pop` is deliberately absent:
-  // it is a DESCENDANT of `.sc-portal`, so that family's descendant arm already
-  // covers it, and listing it would demand a second, redundant arm. The fence
-  // below asserts that relationship instead of restating it as a peer.
+  // The families that need a rule of their own. `.sc-pop` sits inside `.sc-portal`, which covers
+  // it.
   const ROOT_FAMILIES = [".tiptap-wrap", ".sc-portal", ".code-lang-menu"];
 
-  // The rule that sets the property: its selector list AND its declaration.
-  //
-  // `lastIndexOf` rather than `indexOf` because the rule's own docstring mentions
-  // the property by name — reading the first occurrence would fence a COMMENT,
-  // which is the mistake this file's other fences exist to avoid. The comments
-  // are stripped before the walk for the same reason: a slice taken from the raw
-  // file starts inside the docstring, so the fence would read the prose.
+  // The selector list and declaration of the rule that sets the property.
   function borderBoxRule(): string {
     const at = TOKENS_CSS.lastIndexOf("box-sizing: border-box");
     expect(at, "tokens.css declares box-sizing: border-box").toBeGreaterThan(-1);
@@ -1113,9 +863,7 @@ describe("every root box family is a border box, itself and its descendants", ()
   });
 
   it("gives every root family a DESCENDANT arm, not just a root", () => {
-    // The half that was missing, and the half a root-only check cannot see: a
-    // family with a root rule and no descendant arm looks completely correct
-    // from the outside and fails only on the elements INSIDE it.
+    // The descendant arm: a family without one looks right and fails only on the elements inside.
     for (const family of ROOT_FAMILIES) {
       const escaped = family.replace(".", "\\.");
       expect(
@@ -1126,18 +874,13 @@ describe("every root box family is a border box, itself and its descendants", ()
   });
 
   it(".sc-pop is covered by an ancestor arm rather than needing its own", () => {
-    // The relationship stated rather than restated. `.sc-pop` mounts INSIDE
-    // `.sc-portal` (`slash-command.svelte.ts` creates the wrapper and mounts the
-    // component into it), so `.sc-portal :where(*)` already reaches it. Giving
-    // it its own descendant arm would be a second spelling of one rule.
+    // `.sc-pop` mounts inside `.sc-portal`, whose arm already reaches it.
     expect(TOKENS_SRC, ".sc-pop still has its own ROOT rule").toMatch(/^\.sc-pop,/m);
     expect(borderBoxRule(), "and that root rule is in the same block").toContain(".sc-pop");
   });
 
   it("the module spells no raw content-box that would defeat this", () => {
-    // A `content-box` anywhere re-opens that bug from the other direction, and
-    // nothing else here would see it: the root and descendant arms
-    // are all `border-box`, so the list reads as intact.
+    // A `content-box` anywhere would undo this.
     const offenders = readdirSync(ROOT)
       .filter((f) => f.endsWith(".css"))
       .flatMap((f) => {
@@ -1185,15 +928,8 @@ describe("the size cap the host passes is checked for shape", () => {
 });
 
 /**
- * "Could the browser read this?" and "can the editor's cap use this?" are two
- * questions, and the second one has a silent failure the first cannot see.
- *
- * `max-height` cannot be negative, and a negative cap is worse than a dropped
- * declaration: the same value feeds the template's
- * `min(var(--ed-doc-min-h), …)` floor, so `-12` removed the cap AND collapsed
- * the document's minimum height. Measured in Chrome, which is why the values
- * below are the ones they are: `max-height: -12px` computes to `none` and
- * `min-height: min(400px, -12px)` computes to `0px`.
+ * "Is it CSS?" and "can the cap use it?" differ: a negative `max-height` computes to `none`, and
+ * the same value in `min(var(--ed-doc-min-h), …)` collapses the document's minimum height.
  */
 describe("resolveContentCap", () => {
   it("keeps the two prop values that are not a fault", () => {
@@ -1255,45 +991,26 @@ describe("resolveContentCap", () => {
   });
 
   it("refuses a string the shape check cannot read, instead of emitting it", () => {
-    // THE MUTATION THIS GUARDS: returning `{ cap: value, invalid: true }` for
-    // this arm. The value feeds the template's `min(var(--ed-doc-min-h), …)`
-    // floor, so an emitted `'60 vh'` removes the cap (the browser drops the
-    // `max-height`) AND collapses the floor (the `min()` is invalid at
-    // computed-value time) — the same double loss a negative cap caused, and
-    // the arm right above this one was already fixed for it. `invalid` now
-    // means "refused", so it cannot disagree with the cap it describes.
+    // THE MUTATION: returning `{ cap: value, invalid: true }`. An emitted `'60 vh'` removes the cap
+    // and collapses the floor, so a refused value is not passed on.
     for (const value of ["60 vh", "red", "calc(100% - 2rem", "url(x)"]) {
       expect(resolveContentCap(value), value).toEqual({ cap: undefined, invalid: true });
     }
   });
 
   it("still leaves a shape-valid value the browser will drop to the browser", () => {
-    // The residue, stated rather than silently claimed away: `isValidCssLength`
-    // is a SHAPE check, so an unknown unit passes it. Nothing on this side can
-    // run the CSS grammar, and the cap/floor coupling means such a value can
-    // still collapse the floor — see docs/details/editor-placement.md.
-    // NOTE the missing space: `'60 quidnicks'` is NOT shape-valid (`60` is a
-    // number, `quidnicks` an ident), which is why it is refused above. The
-    // shape-valid unknown unit is the one the browser gets to judge.
+    // `isValidCssLength` checks shape only, so an unknown unit passes and the browser judges it.
+    // See docs/details/editor-content-height.md.
     expect(resolveContentCap("60quidnicks")).toEqual({ cap: "60quidnicks", invalid: false });
   });
 });
 
 /**
- * Every relative colour (`oklch(from …)`, `rgb(from …)`) is an ENHANCEMENT behind a feature query.
- *
- * It is newer than `color-mix()`, which the module uses unguarded as the kit does, so a browser can
- * have one without the other. **A plain declaration beside it in the same rule does not help
- * whenever either contains a `var()`:** neither is checked at PARSE time, the cascade discards the
- * plain one, and the winner turns invalid AT COMPUTED-VALUE TIME → `unset`. The authored text
- * colour or the scroll hint's fade would vanish, not fall back.
- *
- * It reads the module's stylesheets DERIVED from the directory, for the reason
- * `media-queries.test.ts` gives: a fence over an enumerated list has checked
- * the list, not the space.
+ * Every relative colour (`oklch(from …)`) sits behind a feature query: it is newer than
+ * `color-mix()`, and beside a `var()` a plain declaration is no fallback, so the colour would
+ * vanish. The stylesheets are read from the directory.
  */
 describe("every relative colour is behind a feature query", () => {
-  /** The stylesheets, DERIVED from the directory rather than enumerated. */
   function stylesheets(): { path: string; source: string }[] {
     const dir = resolve(process.cwd(), "src/lib/editor");
     return readdirSync(dir)
@@ -1306,13 +1023,8 @@ describe("every relative colour is behind a feature query", () => {
   }
 
   /**
-   * One relative colour, with the line it is on and whether it is
-   * inside an `@supports` block (or IS an `@supports` condition).
-   *
-   * A SCANNER and not a regex, because the question is a question about
-   * NESTING: `@supports` blocks contain rules, and a rule's declaration is
-   * inside the block while the block's own CONDITION is not. A regex cannot
-   * count braces.
+   * Each relative colour with its line and whether it is in, or is, an `@supports`. A scanner,
+   * since braces nest.
    */
   function relativeColours(source: string): { line: number; insideSupports: boolean }[] {
     const out: { line: number; insideSupports: boolean }[] = [];
@@ -1362,15 +1074,12 @@ describe("every relative colour is behind a feature query", () => {
       offenders,
       "without @supports, a browser that lacks relative colours gets no colour at all",
     ).toEqual([]);
-    // Non-vacuity: the scan has to have found the construct at all. A
-    // scanner that matched nothing would report an empty offender list and
-    // pass — the shape of a fence that cannot fail.
+    // Non-vacuity: the scan found the construct at all.
     expect(total, "the scanner found relative colours").toBeGreaterThan(4);
   });
 
   it("reads every stylesheet, so a new one is covered for free", () => {
-    // The derived set must include the floating parts — five files, and a
-    // hand-written list is the shape that goes stale.
+    // The set includes the floating parts.
     const names = stylesheets().map((s) => s.path);
     for (const name of [
       "tokens.css",

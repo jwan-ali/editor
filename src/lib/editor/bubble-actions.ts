@@ -1,6 +1,6 @@
 // What the state of a bubble's button is: pressed, disabled and why, and which copy a flash belongs
 // to. No runes and no browser here; what is reactive arrives as getters. See
-// docs/details/editor-bubbles.md.
+// docs/details/editor-bubbles-actions.md.
 
 import type { Editor } from "@tiptap/core";
 import type { MenuAction } from "./menu-actions";
@@ -32,8 +32,7 @@ export function createBubbleActionPredicates(opts: {
   /** Together, because the flash compares them as a pair. */
   getAnchor: () => { linkHref: string; menu: OpenBubble | null };
 }) {
-  // The one liveness-wrapped read every predicate below uses. See `getEditor`'s
-  // note for why the check lives here rather than being the caller's job.
+  // The one liveness-checked read every predicate below uses.
   const { activeEditor } = makeEditorSeam(opts.getEditor);
 
   /** Once per URL: it is asked per button on every caret move. */
@@ -80,7 +79,7 @@ export function createBubbleActionPredicates(opts: {
 
   /**
    * Why it is disabled. For the TIP and never the name: "Open — unsafe link" would break voice
-   * control. See docs/details/editor-accessibility.md.
+   * control. See docs/details/editor-names-and-tips.md.
    */
   function disabledReason(action: ActionFacts): string | null {
     // No url at all was never gated, so there is nothing to explain.

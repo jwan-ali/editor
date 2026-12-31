@@ -7,10 +7,8 @@ import type { OpenBubble } from "./bubble-geometry";
 import { editorMenus } from "../menu-config";
 import { HOVER_CLOSE_GRACE_MS } from "../placement";
 
-// Hover choreography extracted from context-menu.svelte.ts: arm-on-hover
-// (config showDelay), drag/link-form suppression, and the grace close for an
-// open link/image bubble. These tests pin the timing contract; the bubble
-// geometry itself stays covered by context-menu.dom.test.ts.
+// The hover timing: arming after `showDelay`, suppression during a drag or a link form, and the
+// grace close of an open link or image bubble.
 
 function anchorEl(kind: "link" | "img"): HTMLAnchorElement | HTMLImageElement {
   const el = document.createElement(kind === "link" ? "a" : "img");
@@ -53,18 +51,9 @@ function pointerMove(target: Element, x = 0, y = 0, buttons = 0): PointerEvent {
 }
 
 /**
- * Runs `handle` on a pointermove exactly the way production does: dispatched on
- * a node inside a shadow root, observed by a WINDOW listener, and handled DURING
- * dispatch.
- *
- * `pointerMove` above hand-defines `target` to whatever the test names, which is
- * how every case in this file has been written — and it is a value the browser
- * only ever delivers in a light DOM. Inside a shadow root the event is
- * RETARGETED: a `window` listener sees the shadow HOST, because `target` is
- * resolved against the tree the listener is attached to. And `composedPath()` is
- * only populated while the event is being dispatched, so handling it after the
- * fact would fail a second way and hide the first. Neither is reproducible with
- * a synthetic `target`.
+ * A pointermove dispatched inside a shadow root, handled by a window listener DURING the dispatch:
+ * there `target` is retargeted to the host and `composedPath()` exists only then. `pointerMove`
+ * above hand-sets `target`, which a browser does only in the light DOM.
  */
 function dispatchPointerMove(node: Node, handle: (e: PointerEvent) => void, x = 0, y = 0) {
   const capture = (e: Event) => handle(e as PointerEvent);
@@ -78,12 +67,8 @@ function dispatchPointerMove(node: Node, handle: (e: PointerEvent) => void, x = 
 }
 
 /**
- * Deterministic rAF harness, the same shape `find.dom.test.ts` uses and for the same
- * reason. The grace-close's hit test is coalesced through `createRafCoalescer`,
- * so those cases need a frame to run before they can assert anything — and jsdom's
- * REAL `requestAnimationFrame` never fires under `vi.useFakeTimers()`, so the
- * frame was silently pending and the assertions measured the wrong thing.
- * See docs/details/editor-testing.md.
+ * A hand-stepped rAF queue: the grace close's hit test is frame-coalesced, and rAF never fires
+ * under fake timers. See docs/details/editor-testing.md.
  */
 let frames: Array<{ cb: FrameRequestCallback; id: number }> = [];
 let cancelledFrames: number[] = [];
@@ -102,30 +87,14 @@ beforeEach(() => {
   });
 });
 
-/**
- * `vi.useFakeTimers()` with `requestAnimationFrame` left ALONE.
- *
- * The default `toFake` set includes rAF, and sinon's fake rAF never fires under
- * `advanceTimersByTime` — so it silently replaced the harness above with a queue
- * that stayed empty, and every grace-close assertion measured a probe that had
- * not run. Naming the faked globals is what keeps the harness and the timers
- * cooperating.
- */
+/** Fake timers that leave `requestAnimationFrame` alone, so the queue above keeps working. */
 function useFakeTimers() {
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
   });
 }
 
-/**
- * Run every queued frame, including frames a frame schedules — EXCEPT the ones
- * `cancelAnimationFrame` was called for.
- *
- * The cancellation half is load-bearing, not bookkeeping: recording the id
- * without dropping the callback would make `flushFrames()` run work the
- * coalescer believes it cancelled, which is precisely the leak the
- * `clearTimers`/`destroy` cases below exist to catch.
- */
+/** Runs every queued frame except cancelled ones, which is what the leak cases look for. */
 function flushFrames() {
   let guard = 0;
   while (frames.length > 0 && guard++ < 10) {
@@ -167,11 +136,8 @@ describe("hover tracker", () => {
   });
 
   it("a pointer RESTING on a link does not re-fire openMenu", () => {
-    // A timer callback that calls `clearHover()` also nulls
-    // `hoverTargetEl` — so the next pointermove over the same link arms a
-    // fresh timer and the bubble is re-opened (forced layout + a new setMenu
-    // identity = a full bubble re-render) every showDelay for as long as the
-    // pointer stayed put.
+    // After a fire the target is kept, or a resting pointer would re-open the bubble every
+    // `showDelay`.
     useFakeTimers();
     const { t, opened } = makeTracker();
     const link = anchorEl("link");
@@ -187,24 +153,13 @@ describe("hover tracker", () => {
   });
 
   it("an ABORTED fire re-arms, so the same link can still be hovered later", () => {
-    // The `hoverTargetEl` rule above is deliberately narrow: a SUCCESSFUL fire
-    // keeps the target so a resting pointer does not re-open the bubble every
-    // showDelay. Every ARMED-BUT-REFUSED fire has to give it back — a `return`
-    // that kept it would leave `hoverTargetEl` naming an element nothing would
-    // ever act on again, and the next move over the SAME link would fail the
-    // `hoverTargetEl !== el` test.
-    //
-    // The `isFormOpen` arm is the reachable one: press a link, close its
-    // form, hover the same link again.
+    // A fire that is refused gives the target back, or that link could never be hovered again.
+    // Reachable through `isFormOpen`.
     useFakeTimers();
     let formOpen = false;
     const { t, opened } = makeTracker({ isFormOpen: () => formOpen });
     const link = anchorEl("link");
-    // Armed with the form CLOSED — the gate at the top of the tracker runs
-    // `isFormOpen()` before arming, so a form already open at this point
-    // would `clearHover()` and never arm a timer at all. The form has to
-    // open DURING the delay, which is what leaves an armed-then-refused
-    // target behind.
+    // The form opens DURING the delay: one already open would never arm a timer.
     t.onWindowPointerMove(pointerMove(link));
     formOpen = true;
     vi.advanceTimersByTime(editorMenus.showDelay + 100);
@@ -218,10 +173,7 @@ describe("hover tracker", () => {
   });
 
   it("a detached anchor at fire time re-arms too", () => {
-    // The other two refusal arms — a detached anchor, and a pointer the
-    // fire-time hit test resolves elsewhere — release the target the same
-    // way, so a link that was transiently unserviceable is not permanently
-    // un-hoverable.
+    // A detached anchor and a failed hit test release the target too.
     useFakeTimers();
     const { t, opened } = makeTracker();
     const link = anchorEl("link");
@@ -257,11 +209,8 @@ describe("hover tracker", () => {
   });
 
   it("hit-tests through the container shadow root, not the ambient document", () => {
-    // A hard-coded `null` container in `hitTest` makes the
-    // shadow-root seam unreachable: the ambient document's
-    // `elementFromPoint` returns the shadow HOST, the host is not contained
-    // by the link, and `under !== el && !el.contains(under)` suppressed the
-    // hover-open entirely.
+    // Inside a shadow root the hit test must use that root, or it returns the host and suppresses
+    // the hover.
     useFakeTimers();
     const host = document.createElement("div");
     document.body.appendChild(host);
@@ -289,13 +238,8 @@ describe("hover tracker", () => {
   });
 
   it("accepts an in-editor move whose target arrives RETARGETED to the shadow host", () => {
-    // `e.target` is RETARGETED for a `window` listener: a composed pointermove
-    // from inside a shadow root reaches `window` with the shadow HOST as its
-    // target, and the container is inside that root — so a
-    // `containerEl.contains(e.target)` gate fails for every in-editor move.
-    // The stubbed `pointerMove` helper cannot see this: it defines `target` to
-    // the in-shadow link, which the browser only delivers to a listener bound
-    // INSIDE the tree.
+    // A gate on `e.target` would fail for every in-editor move inside a shadow root, where a window
+    // listener sees the host.
     useFakeTimers();
     const host = document.createElement("div");
     document.body.appendChild(host);
@@ -312,9 +256,7 @@ describe("hover tracker", () => {
       seen.target = e.target;
       t.onWindowPointerMove(e);
     });
-    // The premise, asserted rather than assumed: jsdom retargets like a
-    // browser does, so this test is really about the tracker and not about a
-    // jsdom quirk.
+    // The premise: jsdom retargets.
     expect(seen.target).toBe(host);
     expect(container.contains(seen.target as Node)).toBe(false);
     vi.advanceTimersByTime(editorMenus.showDelay);
@@ -323,15 +265,8 @@ describe("hover tracker", () => {
   });
 
   it("the cheap container gate still arms the grace close", () => {
-    // The gate short-circuits `composedElementFromEvent` + `trackHoverTarget`
-    // when the pointer is outside the editor container — and it must NOT
-    // short-circuit the CLOSE path: a hover-opened bubble is open precisely
-    // because the pointer is on the card, so a move off the card is the
-    // clearest possible "not on it" signal.
-    //
-    // Every other case here passes `getContainerEl: () => document.body`, so
-    // the gate never fires; this is the only case that gives the tracker a
-    // real container it can reject.
+    // The container gate must not skip the CLOSE path: a move off the card is the clearest "not on
+    // it".
     useFakeTimers();
     const container = document.createElement("div");
     const outside = document.createElement("div");
@@ -357,8 +292,7 @@ describe("hover tracker", () => {
   });
 
   it("the container gate still drops the armed open timer for an abandoned target", () => {
-    // The other half of the same gate: a pointer that left the container
-    // must not let a pending open timer fire for a target it abandoned.
+    // And a pointer that left must not let a pending open fire.
     useFakeTimers();
     const container = document.createElement("div");
     const outside = document.createElement("div");
@@ -419,15 +353,8 @@ describe("hover tracker", () => {
   });
 
   it("does not grace-close a bubble in a shadow root the pointer is still on", () => {
-    // The grace-close probe is frame-coalesced, so it reads the event ONE
-    // FRAME LATER than it was dispatched — and `composedPath()` is only
-    // populated while an event is IN FLIGHT. A captured event walked in the
-    // frame therefore has an empty path and falls through to `e.target`, which
-    // for a `window` listener inside a shadow root is the RETARGETED shadow
-    // HOST.
-    //
-    // Here the fallback has to be the ONLY arm, which is also the SSR/jsdom
-    // shape `composedElementFromEvent` exists to serve.
+    // The probe runs a frame later, when `composedPath()` is empty and `e.target` is the shadow
+    // host, so the path is read at dispatch. Here there is no layout, so the path is the only arm.
     useFakeTimers();
     const host = document.createElement("div");
     document.body.appendChild(host);
@@ -438,14 +365,10 @@ describe("hover tracker", () => {
     container.appendChild(link);
     root.appendChild(container);
 
-    // The premise, asserted rather than assumed: the fallback can only be
-    // exercised with no layout to hit-test against.
     delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
 
     const { t, closeMenu } = makeTracker({ getContainerEl: () => container });
-    // Real dispatch inside the root, so the event carries a populated
-    // composedPath and a retargeted target — both browser behaviours the
-    // hand-built `pointerMove` helper cannot produce.
+    // A real dispatch, for a populated path and a retargeted target.
     dispatchPointerMove(link, (e) => t.onWindowPointerMove(e));
     vi.advanceTimersByTime(editorMenus.showDelay);
     // The bubble is open, and the pointer is still on its anchor.
@@ -548,9 +471,7 @@ describe("hover tracker", () => {
     const link = anchorEl("link");
     document.body.appendChild(link);
     t.destroy();
-    // `onWindowPointerMove` stays reachable on the returned object, which is
-    // exactly the hazard: without the teardown latch this re-arms the open
-    // timer and then drives `openMenu` on an already-destroyed bubble store.
+    // `onWindowPointerMove` stays reachable after teardown, so it is latched.
     t.onWindowPointerMove(pointerMove(link), null);
     vi.advanceTimersByTime(editorMenus.showDelay + 100);
     expect(opened).toHaveLength(0);
@@ -580,13 +501,8 @@ describe("hover tracker", () => {
 });
 
 /**
- * The grace-close's hit test is coalesced to one probe per frame.
- *
- * The probe is a layout-flushing read, and the common state while the pointer
- * rests on a link is exactly the state a bubble is open. `doc-listeners.ts`
- * deliberately leaves the window pointermove uncoalesced on the stated grounds
- * that "their own guards already make them cheap"; this guard was the one that
- * was not.
+ * At most one hit test per frame: it forces layout, and the pointer resting on a link is when a
+ * bubble is open.
  */
 describe("the grace-close hit test is coalesced", () => {
   function openLinkBubble() {
@@ -608,16 +524,11 @@ describe("the grace-close hit test is coalesced", () => {
     useFakeTimers();
     try {
       const { t, far, link, probes } = openLinkBubble();
-      // ON the anchor: the COMPOSED element already answers "inside", which is
-      // the state a hover bubble spends its life in — so the frame finishes
-      // without touching layout at all. Running the hit test first here was a
-      // forced layout per frame to re-derive what the event had already said.
+      // On the anchor the composed element already answers, with no layout read.
       for (let i = 0; i < 40; i++) t.onWindowPointerMove(pointerMove(link, i, i));
       flushFrames();
       expect(probes(), "the composed element answered, so no layout read").toBe(0);
-      // OFF the anchor: the negative answer is the hit test's to give (z-order,
-      // shadow retargeting), and a burst still costs ONE read because the probe
-      // is coalesced per frame.
+      // Off the anchor the hit test answers, once per burst.
       for (let i = 0; i < 40; i++) t.onWindowPointerMove(pointerMove(far, i, i));
       // Nothing has run yet: the probe is queued, not inline.
       expect(probes()).toBe(0);
@@ -644,17 +555,8 @@ describe("the grace-close hit test is coalesced", () => {
   });
 
   it("probes the LATEST coordinates of the frame, not the first", () => {
-    // The coalescer has two verbs, and this is the difference between them:
-    // `schedule` is FIRST-wins (every later pointermove in the frame is
-    // dropped), `reschedule` is LATEST-wins. The probe is a pure function of
-    // the coordinates, so a first-wins probe judges a position the pointer
-    // has already LEFT.
-    //
-    // The failure is not academic: the pointer crosses onto the bubble
-    // later in the same frame, the stale probe says "not inside", the grace
-    // timer is armed, and the bubble closes 120 ms later WITH THE POINTER
-    // STILL RESTING ON IT — the exact defect the module's own audit
-    // lessons record for this file.
+    // `reschedule` is latest-wins: a probe of an earlier position could close the bubble with the
+    // pointer resting on it.
     useFakeTimers();
     try {
       const { t, closeMenu, far, link } = openLinkBubble();
@@ -685,10 +587,7 @@ describe("the grace-close hit test is coalesced", () => {
   });
 
   it("clearTimers() cancels a queued probe, so a closing menu cannot re-arm", () => {
-    // The ordering hazard the coalescer introduces, stated as a test: a probe
-    // queued by a move that arrived BEFORE the close would otherwise arm a
-    // fresh grace timer for a menu that is already gone, and
-    // `closeMenu()` would then fire on a target nobody is looking at.
+    // A probe queued before a close must not arm a new grace timer.
     useFakeTimers();
     try {
       const { t, closeMenu, far } = openLinkBubble();

@@ -5,15 +5,11 @@
 // INVALIDATED, not handed a value — a `$state` number read inside a `$derived`
 // is that, and it is bumped from the same rAF-coalesced per-transaction refresh
 // (`mount-editor.ts`'s `scheduleUiRefresh`) the toolbar re-reads the document in.
-// See docs/details/editor-bubbles.md §The caret tick.
+// See docs/details/editor-bubbles-actions.md §The caret tick.
 
 import { createLatch } from "./defer";
 
-/** How many times the editor's caret-affecting state has been re-read.
- *
- * NOT exported: `CaretTickStore` (the factory's return type, below) is what a
- * host names, and the counter's own width is an implementation detail of this
- * file. */
+/** How many times the editor's caret-affecting state has been re-read. */
 type CaretTick = number;
 
 export function createCaretTick() {

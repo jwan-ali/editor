@@ -1,33 +1,19 @@
 /**
- * The prose budget, as a fence instead of a preference.
+ * The prose budget (docs/editor.md, "Comments"): an argument longer than a paragraph goes in a doc
+ * and the code keeps the pointer. A ratchet: the ceiling never rises, and removing prose lowers it.
  *
- * `docs/editor.md` records the debt this test closes: the module carries ~51%
- * comment lines against its own two rules (an argument longer than a paragraph
- * belongs in a doc, and the code keeps the pointer), and NOTHING enforced
- * either, so the ratio grew with every well-argued block. A budget is the
- * change that makes the rule enforceable — a ratchet, not a target: the ceiling
- * never rises on its own, and each change that removes prose is expected to
- * lower it.
- *
- * The definition is the one the doc quotes, so the two cannot measure different
- * things: every non-blank line of every `.ts`/`.svelte` file in the module,
- * tests excluded (they are walked out by `moduleSources`), where a comment line
- * is one whose trimmed text starts `//`, `/*` or `*`. Not a parser, on purpose:
- * a real one would count a trailing `// note` that this does not, and the budget
- * only has to be the SAME measure every run to work as a ratchet.
+ * Counted: every non-blank line of every `.ts`/`.svelte` file in the module, tests excluded, where
+ * a comment line starts `//`, `/*` or `*` once trimmed. Not a parser: it only has to measure the
+ * same way every run.
  */
 import { describe, expect, it } from "vitest";
 import { moduleSources } from "./testing/fence-blank";
 
 /**
- * The count IS the measurement, with no headroom, and that is the mechanism
- * rather than an oversight: the rule is "prose belongs in a doc, and the code
- * keeps the pointer", so the next comment line is meant to be paid for by a
- * removal. The ratio's tenth of a percent is ROUNDING slack (a few lines at
- * this size), not room for an essay. Re-measure with the test's own message
- * rather than guessing, and lower both when a change removes prose.
+ * No headroom: the next comment line is paid for by a removal. The ratio's slack is rounding.
+ * Re-measure with the test's message and lower both.
  */
-const BUDGET = { comments: 4099, ratio: 0.201 };
+const BUDGET = { comments: 4067, ratio: 0.2 };
 
 describe("prose budget", () => {
   it("the module does not grow more comment prose than it already has", () => {

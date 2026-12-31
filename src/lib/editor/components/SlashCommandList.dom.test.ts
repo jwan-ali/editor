@@ -28,11 +28,8 @@ const ITEMS = [
 ];
 
 describe("SlashCommandList", () => {
-  // No `scrollIntoView` stub: the component deliberately does NOT use it (its
-  // `$effect` does container scroll math, because `scrollIntoView` can scroll the
-  // page, which the editor never does for floating surfaces). jsdom reports every
-  // offset as 0, which is why these cases assert selection + live-region
-  // behaviour rather than scroll geometry.
+  // No `scrollIntoView` stub: the component scrolls its own container. Every offset reads 0 here,
+  // so these cases assert selection and the live region, not geometry.
   it("exposes menu semantics with the active option highlighted, live region outside the menu", async () => {
     const { instance, state } = mountList(ITEMS);
     try {
@@ -91,11 +88,8 @@ describe("SlashCommandList", () => {
       const empty = document.body.querySelector(".sc-empty");
       expect(empty?.textContent).toContain("No matching commands");
       expect(empty?.textContent).toContain("Esc");
-      // The visible empty div is `aria-hidden`: it is NOT its own live
-      // region. A `role="status"` inside an `{#if}` mounted and unmounted
-      // once per keystroke of the slash query, and a region that
-      // re-mounts is announced unreliably — the exact failure the
-      // always-mounted `.sc-live` below exists to avoid.
+      // The visible empty text is `aria-hidden` and no live region of its own: one that is
+      // re-mounted per keystroke is announced unreliably.
       expect(empty?.getAttribute("aria-hidden")).toBe("true");
       expect(empty?.getAttribute("role")).toBeNull();
       const live = document.body.querySelector(".sc-live");
@@ -116,10 +110,8 @@ describe("SlashCommandList", () => {
   });
 
   it("hover skips the uploading Image row (Enter/Tab skip it too)", async () => {
-    // The REAL catalog item, not a hand-built stand-in. The predicate matches on
-    // the row's `id`, so a locally-constructed `{title: 'Image'}` is correctly
-    // NOT the shipped entry — which is the whole point (see the host-collision
-    // case below).
+    // The REAL catalog item: the predicate matches by `id`, so a hand-built `{title: 'Image'}` is
+    // not it.
     const realImage = slashCommands.find((item) => item.title === "Image");
     expect(realImage, "shipped catalog must still have an Image row").toBeDefined();
     const state: SlashCommandPopupState = {
@@ -147,12 +139,8 @@ describe("SlashCommandList", () => {
   });
 
   it("a HOST row that merely shares the Image title is NOT disabled by an upload", async () => {
-    // The catalog is a documented extension point (the `slashCommands` prop), so a host adding a second
-    // command titled `Image` is not an unusual thing to do. The sentinel is an
-    // `id` the host must opt into, which is what separates the two.
-    //
-    // `slash-command.proxy.svelte.dom.test.ts` is the fence for the predicate itself
-    // THROUGH a `$state` proxy; this one is the rendered consequence.
+    // A host may add a second command titled `Image`; only the `id` tells them apart.
+    // `slash-command.proxy.svelte.dom.test.ts` covers the predicate through a `$state` proxy.
     const realImage = slashCommands.find((item) => item.title === "Image");
     const hostLookalike = {
       title: "Image",
@@ -183,12 +171,8 @@ describe("SlashCommandList", () => {
   });
 
   it("renders two commands that share a title, instead of throwing", async () => {
-    // The row key is OBJECT IDENTITY, and this is why: only one catalog entry
-    // carries an `id`, so a `item.id ?? item.title` key put two host commands
-    // labelled the same on ONE key, and Svelte throws `each_key_duplicate` in
-    // production as well as in dev — unmounting the whole popup over two rows
-    // it could happily have drawn. `filterCommands` keeps such twins apart by
-    // design (`slash-command.dom.test.ts`), so the template has to as well.
+    // The row key is object identity: two host commands with one title would be a duplicate key,
+    // which Svelte throws on.
     const twinA = { title: "Table", description: "Insert a table", command: vi.fn() };
     const twinB = { title: "Table", description: "Insert a table from CSV", command: vi.fn() };
     const { instance, state } = mountList([twinA, twinB]);
@@ -206,13 +190,8 @@ describe("SlashCommandList", () => {
   });
 
   it("carries the uploading message on the row that owns it, via aria-describedby", async () => {
-    // The popup's live region is `aria-atomic` and popup-GLOBAL, so putting
-    // the upload message there meant every arrow press re-announced it
-    // alongside whichever row the selection was on — "Uploading image…
-    // Divider, 1 of 13", telling a screen-reader user the Divider row was
-    // uploading. The message lives on the row instead, and a visually
-    // present span is not part of a button's accessible description unless
-    // `aria-describedby` resolves it.
+    // The upload message lives on the Image row, not in the popup's atomic live region, which would
+    // read it with whatever row is selected.
     const realImage = slashCommands.find((item) => item.title === "Image");
     const state: SlashCommandPopupState = {
       items: [
@@ -245,18 +224,8 @@ describe("SlashCommandList", () => {
 });
 
 /**
- * The portalled slash popup must render in the HOST's typeface.
- *
- * `slash-command.svelte.ts` mounts the popup on `document.body` under
- * `.sc-portal` — deliberately, so the chrome does not have to cross the portal
- * boundary. That also puts it outside `.tiptap-wrap`, which is where the
- * module's button preflight reset lives
- * (`.tiptap-wrap :where(button) { font: inherit }`, `editor-chrome.css`), and
- * `tokens.css` sets no `font-family` on `.sc-pop` / `.sc-portal`.
- *
- * So without an explicit reset on the row itself, every command in the `/`
- * palette rendered in the UA default `<button>` typeface while the module's own
- * controls — and the host page — rendered in the host's.
+ * The popup sits on `document.body`, outside `.tiptap-wrap` and its button reset, so the rows need
+ * `font: inherit` of their own or they take the browser's button typeface.
  */
 describe("the portalled rows carry their own font reset", () => {
   // Comments are BLANKED first: a prose comment that contains a brace silently
@@ -268,9 +237,7 @@ describe("the portalled rows carry their own font reset", () => {
     const row = /\.sc-item,\s*\.code-lang-opt\s*\{([^}]*)\}/.exec(sheet("tokens.css"))?.[1];
     expect(row, "one rule for both portalled rows").toBeTruthy();
     expect(row).toMatch(/font:\s*inherit/);
-    // The `font` SHORTHAND resets font-size, so the sizes are per-menu and come
-    // from a later sheet. One declared here would be the first step back to a
-    // second home for each menu's scale.
+    // The `font` shorthand resets the size, so each menu sets its own later.
     expect(row).not.toMatch(/font-size:/);
   });
 
@@ -306,18 +273,9 @@ describe("the portalled rows carry their own font reset", () => {
 });
 
 describe("a command description is announced once, as the description", () => {
-  // `role="menuitem"` on a `<button>` takes its accessible NAME from its
-  // contents — so the in-button `.sc-desc` span used to be inside the name, and
-  // `aria-describedby` pointing at that same span announced it AGAIN.
-  //
-  // The one fix that keeps the description is the PAIRING: every row names
-  // itself with `aria-label` (the title), and every row references its span.
-  // Hiding the span instead took the description out of the accessible tree
-  // entirely — no name and no description — which is what these tests now
-  // fence: the span stays visible to AT, and the NAME never absorbs it.
-  //
-  // This reads the REAL rendered attributes rather than the source, so it also
-  // covers `class={…}` and any later change of spelling.
+  // A `menuitem` button takes its name from its contents, so every row names itself with
+  // `aria-label` and references its description span: the description is announced once and is
+  // never part of the name. Read from the rendered attributes.
   async function mountUploading(uploading: boolean) {
     const state = {
       items: [

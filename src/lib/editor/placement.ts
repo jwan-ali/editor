@@ -274,7 +274,7 @@ const CSS_MATH_FUNCTIONS = new Set(["calc", "min", "max", "clamp", "var"]);
  *
  * Refused rather than passed on, because the value also feeds the template's
  * `min(var(--ed-doc-min-h), …)`: one the browser cannot use would remove the cap AND the minimum
- * height. `calc(-12px)` is fine, the browser clamps it. See docs/details/editor-placement.md.
+ * height. `calc(-12px)` is fine, the browser clamps it. See docs/details/editor-content-height.md.
  */
 export function resolveContentCap(value: string | number | null | undefined): {
   cap: string | null | undefined;

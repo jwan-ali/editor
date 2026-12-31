@@ -3,7 +3,7 @@
 //
 // `bubble.current` is replaced on every caret move, so what is read here goes through a derived that
 // returns a primitive: that is what keeps a keystroke from resolving the rows again.
-// See docs/details/editor-bubbles.md §The bubble's view state.
+// See docs/details/editor-bubbles-actions.md §The bubble's view state.
 
 import type { Editor } from "@tiptap/core";
 import { untrack } from "svelte";

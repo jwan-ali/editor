@@ -49,8 +49,7 @@ export type EditorInstanceDeps = {
   /** Readonly anchors the find bar at the wrapper (it has no toolbar trigger). */
   wrapEl: HTMLDivElement | undefined;
   panel: PanelState;
-  /** The selection/link/image bubble store (named `bubble` to avoid colliding
-   * with the dispatch-target `ctx` vocabulary in actions.ts). */
+  /** The selection/link/image bubble store. */
   bubble: BubbleState;
   toolbar: ToolbarState;
   find: FindState;
@@ -63,10 +62,10 @@ export type EditorInstanceDeps = {
   focusTableHandle: () => boolean;
   /** False once the component has unmounted; aborts the async-load race. */
   isAlive: () => boolean;
-  /** Live read of the host's change handler (same getter idiom as the
-   * shell/hover states): presence is evaluated per transaction, so adding
-   * a handler from `undefined` post-mount takes effect without remounting,
-   * while an absent handler is never called. */
+  /**
+   * The host's change handler, read per transaction: one added after mount takes effect, and an
+   * absent one is never called.
+   */
   getOnChange: () => ((handle: EditorHandle) => void) | undefined;
   /** Live read of the host's quiet period (see `EditorProps.changeDebounceMs`).
    * 0 is per-frame coalescing. */

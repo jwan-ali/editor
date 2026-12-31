@@ -1,5 +1,5 @@
 // Opens the bubble for a link or an image the pointer rests on, and closes it a moment after the
-// pointer has left. No runes here. See docs/details/editor-bubbles.md §The hover tracker.
+// pointer has left. No runes here. See docs/details/editor-bubbles-hover.md §The hover tracker.
 
 import type { ActiveMenus } from "../menu-config";
 import { hoverShowDelayMs, sectionOpensOnHover } from "../menu-config";

@@ -1,8 +1,6 @@
 /**
- *
- * `TooltipOverlay` renders the pill, owns the `aria-describedby` wiring the
- * tooltip state delegates to it, and runs the post-render re-clamp — all three
- * are pinned here. See docs/details/editor-testing.md.
+ * `TooltipOverlay` renders the pill, owns the `aria-describedby` wiring and runs the re-clamp. See
+ * docs/details/editor-bubbles-hover.md.
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
@@ -101,10 +99,8 @@ describe("TooltipOverlay", () => {
   });
 
   it("re-showing the SAME tip does not re-measure it", () => {
-    // The observable half of the store's `untrack`: `showTipFor` replaces `tip`
-    // with a fresh object for the SAME (label, kbd) pair, so `tipKey` — the
-    // effect's declared dependency — is unchanged, and a re-run would buy a
-    // second forced layout read. See docs/details/editor-bubbles.md §Tooltips.
+    // `showTipFor` replaces `tip` with an equal object, so `tipKey` is unchanged and the effect
+    // must not re-run for a second layout read. See docs/details/editor-bubbles-hover.md §Tooltips.
     const counter = stubMeasuredWidth();
     try {
       const tooltip = createTooltipState();
@@ -137,9 +133,7 @@ describe("TooltipOverlay", () => {
       flushSync();
       expect(counter.reads()).toBe(1);
 
-      // `tipKey` IS the effect's dependency, so a different tip must
-      // re-measure. Without this, the test above would also be satisfied
-      // by an effect that simply never re-ran.
+      // A different tip must re-measure, or an effect that never re-ran would pass the case above.
       el.dataset.tip = "Italic";
       tooltip.hideTip();
       tooltip.showTipFor(el, 0);

@@ -8,7 +8,7 @@ import { repairPastedSlice } from "./paste-guard";
 import { hasSafeContentAttributes } from "./safe-content";
 import { normaliseForSchema, wrapLoose } from "./schema-repair";
 
-/** The parser slows down faster than the text grows: about 3s here, in Chromium. */
+/** The parser slows down faster than the text grows: about 3s at this length in Chromium. */
 const MAX_OFFER_LENGTH = 100_000;
 
 // Every pattern is linear: detection runs on every plain-text paste.

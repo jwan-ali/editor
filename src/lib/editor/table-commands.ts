@@ -203,7 +203,7 @@ function deleteTable(editor: Editor, _index?: number, tableEl?: HTMLTableElement
 /**
  * Every table action: its name, its icon, its band and its command.
  *
- * **KEY ORDER IS THE MENU ORDER.** `menu-config.test.ts` pins it.
+ * **KEY ORDER IS THE MENU ORDER.** `menu-resolve.test.ts` pins it.
  */
 export const TABLE_BAND = {
   addRowBefore: edit("row", "Insert row above", ChevronUp, (c) => c.addRowBefore()),

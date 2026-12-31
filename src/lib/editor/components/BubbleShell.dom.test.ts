@@ -5,12 +5,8 @@ import { flushSync, mount, unmount } from "svelte";
 import BubbleShell from "./BubbleShell.svelte";
 
 /**
- * The bubble CONTAINER, shared by `ContextBubble` and `TableHandles`.
- *
- * Tested at the seam the two surfaces actually share, rather than twice through
- * each of them: the behaviours below are the ones a future caller could
- * silently opt out of by passing a prop, and the `role`/`aria-orientation`
- * pairing is the one an assistive technology reads.
+ * The bubble CONTAINER that `ContextBubble` and `TableHandles` share: the behaviours a caller could
+ * opt out of by passing a prop, and the `role` and `aria-orientation` pairing.
  */
 
 let instances: unknown[] = [];
@@ -72,28 +68,16 @@ describe("BubbleShell", () => {
   });
 
   it("consumes only the axis it DECLARES", () => {
-    // The invariant, and the same one `Toolbar.dom.test.ts` fences for the bar: the
-    // axis a surface CONSUMES is the axis it DECLARES. `BubbleShell` DERIVES
-    // the axis from `orientation`, which is what makes the pair unfalsifiable
-    // by a caller. Asserted on the MOUNTED shell and its declared
-    // `aria-orientation`, because the failure is a disagreement between the
-    // markup and the handler and neither can see the other.
+    // The axis a surface CONSUMES is the axis it DECLARES. Asserted on the mounted shell, because
+    // neither the markup nor the handler can see the other.
     const press = (el: HTMLElement, key: string) => {
       const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
       el.dispatchEvent(e);
       return e.defaultPrevented;
     };
 
-    // A rovable set the shell can actually move focus INTO: `handleMenuKeys`
-    // collects against `opts.container` and returns false on an empty set, and
-    // a detached container's buttons cannot take focus at all — so a fixture
-    // that mounted them off-document would measure itself rather than the
-    // shell's consumption rule ("consuming a key means moving something").
-    //
-    // Mounted into a live wrapper that also HOLDS the buttons, because the
-    // shell's `keys` are fixed at mount: pointing them at the element the
-    // mount is about to create needs a second render, and that render replaces
-    // the element the buttons would have been appended to.
+    // A rovable set the shell can move focus into. The buttons are mounted in a live wrapper,
+    // because a detached button cannot take focus, and `keys` are fixed at mount.
     const withButtons = (props: Record<string, unknown>) => {
       for (const instance of instances) unmount(instance as never);
       instances = [];
@@ -138,17 +122,14 @@ describe("BubbleShell", () => {
     expect(press(horizontal, "Home")).toBe(true);
     expect(press(horizontal, "End")).toBe(true);
 
-    // A FORM surface stacks its controls, so all four arrows are its own — the
-    // one case where `both` is the honest answer, and it is reached by the
-    // absence of an orientation rather than by a second literal.
+    // A form stacks its controls, so a dialog takes all four arrows.
     const dialog = withButtons({ role: "dialog" });
     expect(dialog.hasAttribute("aria-orientation")).toBe(false);
     expect(press(dialog, "ArrowDown")).toBe(true);
     expect(press(dialog, "ArrowUp")).toBe(true);
 
-    // …and an explicit `arrows` still wins, which is the link preview card's
-    // exception: it stacks a URL above a row of actions, so it is genuinely
-    // two-dimensional while its shell still declares `horizontal`.
+    // An explicit `arrows` wins: the link card stacks a URL above a row of actions while its shell
+    // still declares `horizontal`.
     const card = withButtons({
       role: "toolbar",
       keys: { arrows: "both" },
@@ -158,20 +139,15 @@ describe("BubbleShell", () => {
   });
 
   it("hides an unmeasured surface from focus AND from assistive tech", () => {
-    // The half that had already diverged. `inert` is what removes the controls
-    // from the tab order; `aria-hidden` alone does not, and `visibility: hidden`
-    // alone does not either — so all three appear together or the table bubble
-    // is focusable before it has a width to clamp against.
+    // `inert`, `aria-hidden` and the hiding class come together, or the unmeasured table bubble is
+    // focusable before it has a width to clamp against.
     const el = render({ unmeasured: true }).el;
-    // Read as a PROPERTY, not `hasAttribute`. `inert` is a reflected boolean
-    // in every engine and in jsdom, and Svelte writes the property — so
-    // `hasAttribute` reads the wrong thing here, and would have let
-    // `inert=''` (a FALSY value that does nothing) pass as a working guard.
+    // Read as a PROPERTY: Svelte writes the property, and `hasAttribute` would let `inert=''`,
+    // which does nothing, pass.
     expect((el as unknown as { inert?: boolean }).inert).toBe(true);
     expect(el.getAttribute("aria-hidden")).toBe("true");
-    // As a CLASS, not an inline style: an inline style is beyond `a11y.dom.test.ts`'s
-    // "every emitted class is styled by the module" fence, and is unoverridable
-    // without `!important`.
+    // A CLASS and not an inline style, so that `a11y.dom.test.ts` can check that the module styles
+    // it.
     expect(el.classList.contains("ed-bubble--unmeasured")).toBe(true);
     expect(el.style.visibility).toBe("");
 
@@ -202,16 +178,10 @@ describe("BubbleShell", () => {
   });
 
   it("leaves the press un-prevented in `stop` mode, and keeps it off `window`", () => {
-    // The table bubble's mode: its contents are all buttons and it must not
-    // swallow a click on the surrounding table, so it stops propagation and
-    // leaves the default alone.
-    //
-    // The listener is on `window` rather than on `document.body`, because that is
-    // the ONLY level this can honestly assert: Svelte 5 DELEGATES `pointerdown`,
-    // so `stopPropagation()` cannot retract native propagation that has already
-    // reached that root. Measured: the event still reaches `document.body` and
-    // does NOT reach `document` or `window` — and this module's two window-level
-    // pointer gates (`state/hover.ts` and `TableHandles`) are both on `window`.
+    // The table bubble's mode: it stops propagation and leaves the default alone. Asserted on
+    // `window`, because Svelte delegates `pointerdown`: the event has already reached
+    // `document.body` and only `document` and `window` are spared. The module's window-level
+    // pointer gates are what matter.
     const el = render({ pointer: "stop" }).el;
     const button = document.createElement("button");
     button.type = "button";
@@ -230,14 +200,9 @@ describe("BubbleShell", () => {
   });
 
   it("hands focusout to the caller's latch and does not swallow focusin", () => {
-    // The latch is a PAIR split across the boundary: the shell writes the
-    // `focused` prop on `focusin`, and hands `focusout` to the caller's
-    // `bubbleFocusLatch`.
-    //
-    // Only the readable half is asserted here, and deliberately: Svelte's
-    // `mount()` returns no prop accessors, so a plain mount cannot observe the
-    // write-back. The write IS covered through a real `$bind:` binding in
-    // `TableHandles.dom.test.ts`, which exercises this exact path.
+    // The latch is a pair: the shell writes `focused` on `focusin` and hands `focusout` to the
+    // caller. Only the second half is asserted here, because `mount` returns no prop accessors;
+    // `TableHandles.dom.test.ts` covers the write.
     const onfocusout = vi.fn();
     const { el } = render({ focused: false, onfocusout });
 
@@ -252,14 +217,11 @@ describe("BubbleShell", () => {
   });
 
   it("routes Escape through the shared contract and hands focus back", () => {
-    // `handleBubbleKeys` is `roving.ts`'s; this asserts the shell is what calls
-    // it, since a wrapper either surface owns can stop calling it.
+    // The shell is what calls `handleBubbleKeys`.
     const close = vi.fn();
     const focusDocument = vi.fn();
-    // The container is the element the shell renders, so it does not exist
-    // until after the mount — which is exactly the shape both surfaces hit,
-    // since each passes its own `bind:`-bound element. A GETTER models it: the
-    // object identity the closure captured is the object that answers.
+    // The container is the element the shell renders, so it is read through a getter, as both
+    // surfaces do.
     let container: HTMLElement | null = null;
     const { el } = render({
       keys: {

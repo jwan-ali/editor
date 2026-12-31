@@ -184,8 +184,7 @@ export function isSafeImageSource(value: string | null | undefined): boolean {
  * is fetched without a click.
  */
 export function isStorableImageSource(value: string | null | undefined): boolean {
-  // Also drops the same-page anchor: `<img src="#x">` re-requests the current page
-  // as an image, which `extensions.ts` documents for the empty-`src` case.
+  // Also drops the same-page anchor: `<img src="#x">` re-requests the current page as an image.
   return isFetchableImageUrl(value);
 }
 

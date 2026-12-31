@@ -110,19 +110,14 @@
 {/snippet}
 
 {#snippet linkPanel()}
-	<!-- Toolbar-opened link form: anchored at its trigger like Find/Align, but
-	     rendering the SAME shared LinkForm (state lives in the bubble). Shared
-	     chrome via PanelShell (same as MenuPanel/PalettePanel). -->
+	<!-- The toolbar's link panel renders the same `LinkForm` as the bubble; its state lives in
+	     the bubble store. -->
 	<PanelShell
 		{panel}
 		role="dialog"
 		label={names.link}
 		extraClass="ed-panel--link"
 	>
-		<!-- `onclose` is explicit rather than defaulted from `panel.closeMenu()`
-		     inside `LinkForm`: the panel's close is a fact about THIS caller, not a
-		     fallback the form should know about, and stating it here is what lets
-		     `LinkForm` drop the `panel` prop entirely. -->
 		<!-- Read HERE: a default inside `LinkForm` would keep the link of the moment it opened. -->
 		<LinkForm
 			link={bubble.link}

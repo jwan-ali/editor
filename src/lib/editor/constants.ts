@@ -15,8 +15,7 @@ export const UPDATE_DEBOUNCE_MAX_MS = 5000;
 export const UPLOAD_NOT_CONFIGURED_HINT =
   "Editor: image upload is not configured — pass uploadUrl or uploadImage.";
 
-/** Image upload status line: how long a transient message stays visible.
- * Lives here (not placement.ts) with the other upload contract values. */
+/** Image upload status line: how long a transient message stays visible. */
 export const IMAGE_STATUS_MS = 5000;
 
 /** Oversized file. A function so the size and the cap cannot drift apart

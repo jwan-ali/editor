@@ -31,11 +31,9 @@ import { readSource } from "../../testing/read-source";
 // The module's own steps, spelled out for the tests that replace one of them.
 const WORD_HELPERS: DocxConversionHelpers = { sniffImage, htmlToMarkdown, decodeEntities };
 
-// The Word import converts through the same markdown pipeline as WordPress,
-// whose converter and headless tiptap parser have their own suites. These
-// tests pin the docx-specific decisions: mammoth reads the fixture, the title
-// falls back to the first heading, and embedded images are written to the
-// uploads dir with a /uploads/… src rewrite.
+// The docx-specific decisions of the Word import: mammoth reads the fixture, the title falls back
+// to the first heading, and images are written to the uploads dir with a `/uploads/…` src. The
+// markdown pipeline has its own suites.
 
 const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -336,14 +334,8 @@ describe("docxToPageContent", () => {
   });
 
   it("copies an image read only when it is NOT already a Buffer", () => {
-    // `Buffer.from(buffer)` on a `Buffer` is a full SECOND allocation over the
-    // whole media part, not a view — so the unconditional spelling doubled the
-    // peak for exactly the oversized part the ceiling bounds against.
-    //
-    // A source assertion because the doubling is not observable from outside —
-    // the bytes handed to `writeFile` are identical either way. What has to be
-    // pinned here is that the copy survives only on the non-Buffer arm, so a
-    // future "tidy this up into a plain `Buffer.from`" cannot land silently.
+    // `Buffer.from(buffer)` on a `Buffer` copies the whole media part. The bytes written are the
+    // same either way, so the non-Buffer arm is asserted on the source.
     const src = readSource(resolve(import.meta.dirname, "convert.ts"));
     const copy = src
       .split("\n")
@@ -354,11 +346,7 @@ describe("docxToPageContent", () => {
   });
 
   it("still writes the image bytes it read, so the guard is not a size filter", async () => {
-    // The non-vacuity half of the assertion above, on the real path: an image
-    // that passes both ceilings reaches disk unchanged, which is what
-    // `Buffer.isBuffer` first is protecting. `sniffImage` reads magic bytes off
-    // the very buffer the file is written from, so a mis-sized or partial copy
-    // would fail here rather than silently writing a broken file.
+    // On the real path: an image within both ceilings reaches disk unchanged.
     const dir = await mkdtemp(join(tmpdir(), "weblars-docx-ident-"));
     try {
       const buf = await buildDocx(documentXml(drawingXml("rIdImg1")), 1);
@@ -418,11 +406,8 @@ describe("docxToPageContent", () => {
   });
 
   it("removes extracted images when the TITLE extraction fails after they were written", async () => {
-    // The defect this fences: `extractTitle` sat OUTSIDE the guarded block and
-    // calls the HOST-INJECTED `helpers.decodeEntities`. A throw there rejected
-    // `docxToPageContent` after `writtenFiles` were written and before the
-    // caller received them — so `cleanupWritten`'s list was unreachable and
-    // every image from the run was stranded in `uploads/`.
+    // `extractTitle` calls the host's `decodeEntities`, so it is inside the guarded block: a throw
+    // outside would strand every written image in `uploads/`.
     const dir = await mkdtemp(join(tmpdir(), "weblars-docx-title-cleanup-"));
     try {
       const buf = await buildDocx(documentXml(heading1("Cleanup") + drawingXml("rIdImg1")), 1);
@@ -459,9 +444,7 @@ describe("docxToPageContent", () => {
   });
 
   describe("byte caps", () => {
-    // These are the documented contract, and a silent edit to one would let
-    // an import or an export quietly grow without anybody noticing. They are
-    // exported *so tests pin them* — this is that test.
+    // The caps are exported so that tests pin them.
     it("pins the import-side caps", () => {
       expect(MAX_DOCX_BYTES).toBe(50 * 1024 * 1024);
       expect(MAX_DOCX_IMAGE_BYTES).toBe(50 * 1024 * 1024);
@@ -477,10 +460,7 @@ describe("docxToPageContent", () => {
     });
 
     it("takes BOTH archive ceilings as parameters", async () => {
-      // `assertDocxArchiveSize` takes BOTH ceilings as parameters, so the
-      // entry cap has one home: a cap that lives in one function and is
-      // quoted in another is the "one value, two spellings" shape the
-      // exported-constant decision exists to prevent.
+      // `assertDocxArchiveSize` takes both ceilings as parameters.
       const streamEntry = (uncompressedSize: number) => {
         const listeners = new Map<string, (chunk?: Uint8Array) => void>();
         const stream = {
@@ -510,11 +490,8 @@ const bodyOf = async (buf: Buffer) =>
   (await JSZip.loadAsync(buf)).file("word/document.xml")!.async("string");
 
 describe("DOCX export past-cap degradation", () => {
-  // `isContentNode` is a SHAPE check and must NOT answer `false` past the cap,
-  // which `safeParseContent` turned into `emptyDoc()` — so the truncation arms
-  // could never run for the one case they exist for, and a document nested past
-  // the cap exported as a valid, 200-OK, completely EMPTY `.docx`. Measured at
-  // the cliff: 19899 bytes with the body token at depth 98, 19782 at depth 99.
+  // `isContentNode` checks shape only. Answering `false` past the depth cap would turn a deep
+  // document into an empty `.docx` with a 200.
   const nest = (depth: number, inner: unknown) => {
     let n = inner;
     for (let i = 0; i < depth; i++) n = { type: "blockquote", content: [n] };
@@ -560,8 +537,7 @@ describe("DOCX export past-cap degradation", () => {
   });
 
   it("still rejects a tree that is not a document at all", async () => {
-    // The shape check has to keep doing its job — the cap is the only place
-    // it was relaxed, and only for DEPTH, never for shape.
+    // Depth is the only thing the shape check lets through.
     for (const bad of [{}, { type: "doc", content: "nope" }, { type: "doc", attrs: 5 }]) {
       await expect(pageContentToDocx(JSON.stringify(bad), "T")).rejects.toThrow(
         /not a valid document/,
@@ -571,18 +547,9 @@ describe("DOCX export past-cap degradation", () => {
 });
 
 /**
- * The trailer pre-check, which is the only guard that runs BEFORE anything parses.
- *
- * `assertDocxArchiveSize` enforces the same cap and is the more thorough guard
- * (it re-counts through `internalStream`, so a lying header cannot slip past) —
- * but it runs on `Object.values(archive.files)`, which means `JSZip.loadAsync`
- * has already walked the central directory and allocated a `ZipEntry` per record.
- * A STORE-only archive needs 46 bytes plus a one-character name per entry, so
- * ~1.15 M of them fit inside the 50 MB compressed cap.
- *
- * These are built by hand rather than with jszip, because jszip is the thing
- * being kept off the path: an archive jszip would refuse to write is exactly the
- * one worth asserting against.
+ * The trailer pre-check runs BEFORE jszip parses: `assertDocxArchiveSize` is more thorough but runs
+ * after `loadAsync` has allocated an entry per record, and about 1.15 M entries fit in the
+ * compressed cap. The trailers are built by hand.
  */
 describe("assertDocxEntryCountFromTrailer", () => {
   const EOCD_SIGNATURE = 0x06054b50;
@@ -598,13 +565,8 @@ describe("assertDocxEntryCountFromTrailer", () => {
   }
 
   /**
-   * Trailer whose 16-bit field is saturated, backed by a real zip64 EOCD64.
-   *
-   * Laid out in FILE order, which is what the reader assumes: the zip64 EOCD64
-   * record, then its locator, then the EOCD. The EOCD here sits at the very end
-   * because this fixture declares no archive comment; with a comment the reader
-   * still finds it, one `findEocdOffset` scan earlier — see the comment fixture
-   * below.
+   * A trailer with a saturated 16-bit count, backed by a zip64 EOCD64, in file order: EOCD64,
+   * locator, EOCD.
    */
   function zip64Trailer(wideCount: bigint, locatorTarget = 0): Buffer {
     const ZIP64_EOCD_SIZE = 56;
@@ -634,10 +596,7 @@ describe("assertDocxEntryCountFromTrailer", () => {
   }
 
   it("finds the EOCD behind an archive COMMENT", () => {
-    // APPNOTE 4.3.16 permits up to 65535 bytes of comment AFTER the EOCD, so a
-    // valid .docx that carries one does not have its EOCD in the last 22 bytes.
-    // Reading `length - 22` there hit comment bytes, the signature check failed,
-    // and the guard blamed the user's document for the offset assumption.
+    // A `.docx` may carry an archive comment, so the EOCD is not always the last 22 bytes.
     expect(() =>
       assertDocxEntryCountFromTrailer(trailerWithComment(9_999, "made by Word"), 10_000),
     ).not.toThrow();
@@ -649,11 +608,8 @@ describe("assertDocxEntryCountFromTrailer", () => {
     expect(() =>
       assertDocxEntryCountFromTrailer(trailerWithComment(1, "é".repeat(32_767)), 10_000),
     ).not.toThrow();
-    // A record beyond the window the spec allows is not something the scan can
-    // reach, and its 16-bit length field cannot account for the bytes after it —
-    // so it stays rejected rather than being read as a trailer the guard cannot
-    // vouch for. Built directly: the helper cannot express it, because writing a
-    // 70000-byte comment length into a 16-bit field is itself the error.
+    // A record beyond the window the format allows stays rejected. Built directly, since a 16-bit
+    // field cannot hold the length.
     const unreachable = Buffer.concat([trailer(1), Buffer.alloc(70_000, 0x78)]);
     expect(() => assertDocxEntryCountFromTrailer(unreachable, 10_000)).toThrow(
       /not a readable ZIP/,
@@ -661,11 +617,8 @@ describe("assertDocxEntryCountFromTrailer", () => {
   });
 
   it("does not mistake an EOCD SIGNATURE inside comment bytes for the record", () => {
-    // `PK\x05\x06` occurs in compressed entry data and in arbitrary comments all
-    // the time. A signature-only scan, first match wins, would read a forged
-    // record; a last-match-wins scan would too. The comment-length equality is
-    // what disambiguates: only the real record's length field accounts for the
-    // rest of the buffer exactly.
+    // `PK\x05\x06` occurs inside entry data and comments, so a record counts only if its comment
+    // length accounts exactly for the rest of the file.
     const decoy = Buffer.from([0x50, 0x4b, 0x05, 0x06, 0x00, 0x00]);
     const comment = `${decoy.toString("latin1")}decoy`;
     expect(() =>
@@ -694,9 +647,7 @@ describe("assertDocxEntryCountFromTrailer", () => {
   });
 
   it("reads the zip64 record when the 16-bit field is saturated", () => {
-    // The trap: reading `0xffff` as a count would accept an archive of 65 535
-    // entries. Under the shipped cap that passes anyway, so the fence has to use
-    // a cap low enough for the two readings to disagree.
+    // `0xffff` is not a count. The cap is set low enough for the two readings to differ.
     expect(() => assertDocxEntryCountFromTrailer(zip64Trailer(9_999n), 10_000)).not.toThrow();
     expect(() => assertDocxEntryCountFromTrailer(zip64Trailer(50_000n), 10_000)).toThrow(
       /too many entries/,
@@ -722,10 +673,8 @@ describe("assertDocxEntryCountFromTrailer", () => {
   });
 
   it("rejects a zip64 locator pointing outside the buffer", () => {
-    // A hostile trailer can claim any offset it likes; the bounds check is what
-    // stops `readBigUInt64LE` from running off the end. The record it points at
-    // is also given a WRONG SIGNATURE, so this pins the bounds check rather than
-    // the signature check.
+    // A trailer may claim any offset. The record also has a wrong signature, so this pins the
+    // bounds check.
     expect(() => assertDocxEntryCountFromTrailer(zip64Trailer(1n, 999_999), 10_000)).toThrow(
       /not a readable ZIP/,
     );
@@ -739,8 +688,7 @@ describe("assertDocxEntryCountFromTrailer", () => {
   });
 
   it("runs BEFORE the parse, not after it", () => {
-    // The ordering IS the fix. A guard that runs after `loadAsync` has done the
-    // allocating cannot bound the allocating, however correct its arithmetic.
+    // The guard must run before `loadAsync` allocates.
     const src = readSource(resolve(import.meta.dirname, "convert.ts"));
     const trailer_ = src.indexOf("assertDocxEntryCountFromTrailer(buffer);");
     const load = src.indexOf("JSZip.loadAsync(buffer)");

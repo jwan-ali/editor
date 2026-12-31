@@ -7,15 +7,8 @@ import { createContentExtensions } from "../extensions";
 import { createToolbarState } from "./toolbar.svelte";
 
 /**
- * `readToolbar` does not ask tiptap "is this align active?" four times — it
- * walks the selection once and computes the same answer (see `activeAligns`).
- * That is a reimplementation of a library helper, so the contract worth pinning
- * is not "the toolbar reports the right align" but "this agrees with
- * `editor.isActive({ textAlign })` everywhere", plus the schema invariant that
- * makes the mark half of an `isMarkActive` probe dead weight.
- *
- * A real editor is required — the whole question is about `doc.nodesBetween` and
- * selection coverage arithmetic, neither of which a mock can exercise.
+ * `activeAligns` walks the selection once instead of four `isActive` calls, so it must agree with
+ * `editor.isActive({ textAlign })` everywhere. Needs a real editor.
  */
 async function buildEditor(content: string): Promise<Editor> {
   return new Editor({
@@ -45,12 +38,7 @@ const DOC = [
 
 describe("toolbar align probe equivalence", () => {
   it("no mark in the client schema declares a textAlign attribute", async () => {
-    // The premise of dropping `isMarkActive`: with
-    // `type === null` it keeps every mark range and then requires
-    // `objectIncludes(mark.attrs, { textAlign })`, so it could only ever
-    // match a MARK carrying the attribute. `TextAlign` is configured for two
-    // node types. If a future extension adds a `textAlign` mark, this fails
-    // and the probe has to come back.
+    // No mark carries `textAlign`, which is why the walk ignores marks. A future one fails here.
     const editor = await buildEditor(DOC);
     for (const [name, mark] of Object.entries(editor.schema.marks)) {
       // `spec.attrs` is where `addAttributes()` lands and is absent for a
@@ -62,14 +50,7 @@ describe("toolbar align probe equivalence", () => {
   });
 
   it("every NODE type declaring textAlign is a block", async () => {
-    // The other half of the same premise: the probe reproduces tiptap's node
-    // check — `if (!type && !node.isBlock) return` — so a non-block node
-    // carrying `textAlign` would count here and not in
-    // `editor.isActive({textAlign})`, and the two would disagree while the six
-    // equivalence cases below still passed.
-    //
-    // Today `TextAlign` is configured for `['heading', 'paragraph']` and both
-    // are blocks, so this passes trivially — which is the point.
+    // Every node that declares `textAlign` is a block, as the walk's `isBlock` check assumes.
     const editor = await buildEditor(DOC);
     const declaring = Object.entries(editor.schema.nodes)
       .filter(([, n]) => Object.keys(n.spec.attrs ?? {}).includes("textAlign"))
@@ -78,8 +59,6 @@ describe("toolbar align probe equivalence", () => {
         return name;
       })
       .sort();
-    // And the configuration is what the probe's docstring names, so a change
-    // to it is a visible diff rather than a new assumption.
     expect(declaring).toEqual(["heading", "paragraph"]);
     editor.destroy();
   });
@@ -159,11 +138,8 @@ describe("toolbar align probe equivalence", () => {
   });
 
   it("probes undo/redo through ONE can() chain per refresh", async () => {
-    // `CommandManager.createCan()` rebuilds the whole chainable command table
-    // per call, so two calls per keystroke cost more than the other fifteen
-    // probes combined (53.5 us vs 20.7 us measured, against a 59–77 us total
-    // collapsed-caret refresh). Counted here against a real editor because
-    // the cost is inside tiptap, not inside our call site.
+    // `can()` rebuilds the command table on every call, which is costly on each keystroke, so the
+    // calls are counted.
     const editor = await buildEditor("<p>hello</p>");
     let canCalls = 0;
     const realCan = editor.can.bind(editor);

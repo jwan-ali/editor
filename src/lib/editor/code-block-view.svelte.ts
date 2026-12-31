@@ -171,7 +171,6 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
     return {
       trigger,
       close,
-      /** The button's text and its name. */
       draw() {
         const names = props.names?.();
         const shown =

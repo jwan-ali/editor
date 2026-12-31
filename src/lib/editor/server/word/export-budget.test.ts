@@ -1,22 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// BOTH `stat` and `readFile` are mocked rather than pointed at a real directory,
-// so the assertions can be EXACT counts. The defect this pins is a count of
-// filesystem access against a wall-clock guess: `readFile` on a missing file is
-// ~2 µs, so 100 000 of them still fits in a time budget and a timing assertion
-// would pass on the broken implementation. Counting the calls is the only
-// observation that fails on it and not on a slow machine.
-//
-// They are counted SEPARATELY, and the split is the point. `stat` is the
-// per-ATTEMPT work — it bounds how many names the export will touch and, by
-// reporting the size, refuses an over-ceiling file WITHOUT reading it. `readFile`
-// is the per-CONTENT work, and an export whose images are all missing or all
-// rejected must do none of it.
-//
-// Everything else stays real, so the walk that reaches them is the shipped one.
-// The writer is stubbed for the same reason: these tests are about how many
-// images the walker tried to embed, and running the converter would turn each
-// into a second-by-second wait for an answer the walker already decided.
+// `stat` and `readFile` are mocked, so that the assertions are exact counts: a missing-file read is
+// too cheap for a timing test. `stat` is the per-attempt work (it bounds the names tried and
+// refuses a file over the ceiling), `readFile` the per-content work. The writer is stubbed.
 const readFile = vi.hoisted(() => vi.fn());
 const stat = vi.hoisted(() => vi.fn());
 vi.mock("node:fs/promises", async (importOriginal) => ({
@@ -56,10 +42,7 @@ describe("DOCX export image probe budget", () => {
   });
 
   it("caps DISK PROBES when every upload is missing, not just embeds", async () => {
-    // The defect: the guard read `budget.count`, which counts EMBEDDED images and
-    // so only advances on success. A document whose local uploads are all gone —
-    // exactly the "host rewires `uploadsDir`" case `uploads.ts` documents —
-    // advanced it zero times, and the guard stopped capping anything.
+    // The cap is on attempts, not embeds: a document whose uploads are all gone embeds nothing.
     await pageContentToDocx(imageDoc(MAX_DOCX_IMAGES * 20), "Missing", "/nonexistent");
 
     expect(stat).toHaveBeenCalledTimes(MAX_DOCX_IMAGES);
@@ -69,10 +52,7 @@ describe("DOCX export image probe budget", () => {
   });
 
   it("caps DISK PROBES when every file exists but is not a usable image", async () => {
-    // The same shape, reached the other way: a file that is present but whose
-    // magic bytes do not match its extension caches a negative without advancing
-    // the embed count either. So the cap has to be on attempts, not successes,
-    // for BOTH "not found" and "found but rejected".
+    // So is a file whose bytes do not match its extension.
     stat.mockResolvedValue({ size: 16 });
     readFile.mockResolvedValue(Buffer.from("not an image at all"));
     await pageContentToDocx(imageDoc(MAX_DOCX_IMAGES * 20), "NotImages", "/uploads");
@@ -104,10 +84,7 @@ describe("DOCX export image probe budget", () => {
   });
 
   it("refuses an over-ceiling file WITHOUT reading it", async () => {
-    // `readFile` buffers the WHOLE file, so a `size <= MAX_IMAGE_BYTES` check
-    // that sat after it meant a multi-GB file in `static/uploads` was fully
-    // resident before it could be rejected. A wall-clock assertion cannot see
-    // this, so the observation is that `readFile` never ran.
+    // The size is checked before `readFile`, which buffers the whole file.
     stat.mockResolvedValue({ size: 4 * 1024 * 1024 * 1024 });
     await pageContentToDocx(
       JSON.stringify({
@@ -122,21 +99,11 @@ describe("DOCX export image probe budget", () => {
   });
 
   it("bounds the image CACHE in bytes, not only in entries", async () => {
-    // `budget.bytes` advances only when an image is EMBEDDED, so it cannot
-    // bound what the cache HOLDS: the values are base64 strings, and a document
-    // that references many distinct names embeds a subset of them while all of
-    // them stayed resident for the whole export.
-    //
-    // Each name is a DISTINCT file at the per-image ceiling, so only the cache's
-    // own byte budget can stop the growth. Asserted as cache GROWTH, not as a
-    // timing or an embed count.
+    // `budget.bytes` counts embedded images only, so the cache has a byte budget of its own. Each
+    // name here is a distinct file at the per-image ceiling.
     const chunk = PNG.length + 1024 * 1024; // ~1 MB
-    // `stat().size` and `readFile().length` are the SAME file, so the fixture
-    // has to make them agree: it first had `stat` report 1 MB while `readFile`
-    // returned the 70-byte PNG, which made the cache's charge and its
-    // reservation describe different quantities — and §16 is exactly this: ask
-    // what the PRODUCTION dependency does with a value, not only what the stub
-    // was told to return.
+    // `stat().size` and `readFile().length` describe one file, so the fixture keeps them equal (§16
+    // of the audit lessons).
     const big = Buffer.concat([PNG, Buffer.alloc(chunk - PNG.length)]);
     stat.mockResolvedValue({ size: big.length });
     readFile.mockResolvedValue(big);
@@ -154,8 +121,7 @@ describe("DOCX export image probe budget", () => {
     );
     // Every name was probed (the probe budget is far from exhausted)…
     expect(stat).toHaveBeenCalledTimes(many);
-    // …but past the cache's byte ceiling the export stops READING, which is
-    // what stops holding the base64. Counting `readFile` is counting the work.
+    // Past the cache's ceiling the export stops reading.
     expect(readFile.mock.calls.length).toBeLessThan(many);
     expect(readFile.mock.calls.length).toBeGreaterThan(0);
   });

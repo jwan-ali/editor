@@ -5,7 +5,7 @@
 
 	/**
 	 * An icon button with a tip and a state: a toggle, a disclosure (`expanded`), or a disabled one
-	 * that a proxy speaks for. See docs/details/editor-accessibility.md.
+	 * that a proxy speaks for. See docs/details/editor-names-and-tips.md.
 	 */
 	let {
 		/** The button's own class, which owns its size and hover treatment. */

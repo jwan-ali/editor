@@ -2,7 +2,7 @@
    document's and the floating surfaces' styles. Not scoped by Svelte. */
 
 /* Keep selectors here at one class and let the order decide, so that a host's plain class still
-   wins. The floating surfaces follow the opposite rule. See docs/details/editor-styling.md. */
+   wins. The floating surfaces follow the opposite rule. See docs/details/editor-styling-chrome.md. */
 
 /* The wrap is a real class: inside `:where` it would match every button of the host. `.ui-btn` is
    the kit's button, which draws itself. */
@@ -173,7 +173,7 @@ button.ed-linkcard-act.ed-danger {
 
 /* "More below": shown only while there is more. It fades to the card's own surface. Relative colour
    sits behind a feature query, because a second declaration would not fall back. See
-   docs/details/editor-styling.md. */
+   docs/details/editor-styling-values.md. */
 .ed-scrollmore {
   position: absolute;
   inset-inline: 0;

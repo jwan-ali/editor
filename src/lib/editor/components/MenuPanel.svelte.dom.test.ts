@@ -7,27 +7,17 @@ import MenuPanel from "./MenuPanel.svelte";
 import { createPanelState, menuPanelRole, type PanelState } from "../state/panel.svelte";
 import type { WithEditor } from "../actions";
 
-// `.svelte.test.ts` (not `.test.ts`) so this file can use `$state` — the slot
-// swap is a PROP change, and Svelte 5 has no `$set` for a runes component.
-// See docs/details/editor-testing.md.
+// `.svelte.test.ts`, so that the file can use `$state`: the slot swap is a prop change.
 //
-// MenuPanel carries no logic beyond the panel's shared contract, so this pins
-// the three things it DOES own that nothing else can:
+// What `MenuPanel` owns:
 //
-//  1. The roving tabindex. A `role="menu"` is a single tab stop, so the rows
-//     cannot each be one — the panel's keydown (`panelKeys` → `handleMenuKeys`)
-//     dismisses on Tab without `preventDefault`, so a container full of tab
-//     stops is one the browser is computing a Tab-out of while Svelte tears it
-//     down in the same keydown. Both sibling list surfaces already rove.
-//  2. Refocus across the slot SWAP. The panel element persists while the slot
-//     swaps blockType ↔ align, so the focus has to be re-driven. An `onMount`
-//     cannot re-run at all, and PalettePanel's colour ↔
-//     highlight swap re-drives focus from an `$effect` — the same event, two
-//     mechanisms, one of which cannot fire twice.
-//  3. `aria-controls` on the trigger, wired centrally by `panel.panelAttachment`.
+// 1. Roving tabindex: a `role="menu"` is one tab stop.
+//
+// 2. Refocus across the slot swap: the element persists while the slot swaps block type and align.
+//
+// 3. `aria-controls` on the trigger, wired by `panel.panelAttachment`.
 
-// Rows carry NO shortcut data: this panel advertises no binding it does not
-// have (see the component's `MenuItem`), so there is no second shape to render.
+// No shortcut data: the panel advertises no binding.
 interface MenuItem {
   key: string;
   label: string;
@@ -116,11 +106,8 @@ describe("MenuPanel.svelte", () => {
   });
 
   it("focuses the first row when the activeKey is not in the list", async () => {
-    // An unknown key used to mean NO focus, which left a keyboard-opened menu
-    // with focus still on the trigger — outside the element whose keydown
-    // handles the arrows, Escape and Tab. The first row is where focus starts,
-    // not a claim about which row is current: no row is checked or is a tab
-    // stop.
+    // An unknown key must still move focus into the panel, whose keydown handles the arrows, Escape
+    // and Tab.
     const m = mountMenu("not-in-the-list");
     await tick();
     expect(rows().every((r) => r.getAttribute("tabindex") === "-1")).toBe(true);
@@ -146,10 +133,8 @@ describe("MenuPanel.svelte", () => {
   });
 
   it("does not clear the shell channel on a POPULATED mount", async () => {
-    // `panel.announce('')` is not a no-op: it clears `liveMessage` and cancels
-    // the pending repaint BEFORE it early-returns. The empty-state effect used
-    // to announce `''` for a populated list, so every populated mount wiped an
-    // announcement the panel family had just queued.
+    // `panel.announce('')` clears the region and cancels a pending repaint, so a populated menu
+    // must not call it.
     const panel = createPanelState({ getReadonly: () => false });
     const announce = vi.spyOn(panel, "announce");
     const m = mountMenu("h1", ITEMS, panel);
@@ -159,12 +144,8 @@ describe("MenuPanel.svelte", () => {
   });
 
   it("announces the empty state through the SHELL channel, and keeps the menu legal", async () => {
-    // The announcement is `panel.announce`'s now, not a region this panel
-    // renders: a region that mounts with the panel cannot announce a panel
-    // that OPENED empty, and `Editor.svelte` already owns an always-mounted
-    // one. What this file still owns is that the populated panel contains
-    // ONLY menuitems — a menu may not hold a live region — and that the
-    // visible empty state is readable content in its own right.
+    // The populated panel contains only menuitems (a menu may not hold a live region); the
+    // announcement is `panel.announce`'s, through a region that is always mounted.
     const m = mountMenu();
     await tick();
     expect(
@@ -188,12 +169,9 @@ describe("MenuPanel.svelte", () => {
   });
 
   it("retires its queued empty-state sentence when the catalog fills first", async () => {
-    // `announce` blanks and then writes on a `0`-tick repaint, and a re-run of
-    // the empty-state effect does NOT cancel it. So a catalog that fills inside
-    // that window used to speak "No options" over a menu that is no longer
-    // empty — the effect is gated on the slot and on `items.length`, and neither
-    // gate can reach backwards into an armed timer. The effect's own cleanup
-    // retires the sentence instead.
+    // `announce` writes on a timer that re-running the empty-state effect does not cancel, so the
+    // effect's cleanup takes the sentence back: rows that fill in time must not be announced as "No
+    // options".
     const m = mountMenu("h1", []);
     await tick();
     expect(m.root.querySelector(".ed-item--empty")).toBeTruthy();
@@ -206,11 +184,8 @@ describe("MenuPanel.svelte", () => {
   });
 
   it("opens an ALREADY-empty catalog with readable content, not an empty dialog", async () => {
-    // The live region covers the populated → empty SWAP; it cannot cover a
-    // panel that is empty from the start, because the region and its text
-    // enter the tree in the same frame and announce nothing. The empty
-    // state therefore has to be readable content in its own right — hiding
-    // it left a labelled `role="dialog"` with nothing in it.
+    // A panel empty from the start announces nothing through a region, so the empty state has to be
+    // readable content.
     const m = mountMenu("h1", []);
     await tick();
     const empty = m.root.querySelector(".ed-item--empty");
@@ -221,10 +196,8 @@ describe("MenuPanel.svelte", () => {
   });
 
   it("moves focus INTO an empty panel on a keyboard open", async () => {
-    // `focusSelector` used to be `.ed-item`, which the empty state cannot
-    // match — so `focusPanelOnOpen` returned having moved nothing, focus stayed
-    // on the trigger (outside the element whose keydown handles arrows, Escape
-    // and Tab), and the panel was unreachable from the keyboard.
+    // The empty state has to be focusable by the panel's selector, or a keyboard user cannot reach
+    // the panel.
     const m = mountMenu("h1", []);
     await tick();
     const empty = m.root.querySelector<HTMLElement>(".ed-item--empty");

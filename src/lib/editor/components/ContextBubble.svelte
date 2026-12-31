@@ -16,7 +16,7 @@
 	import TipWrap from './TipWrap.svelte';
 
 	// The selection/link/image bubble. Everything it decides is `state/bubble-view.svelte.ts`'s;
-	// see docs/details/editor-bubbles.md §The bubble's view state.
+	// see docs/details/editor-bubbles-actions.md §The bubble's view state.
 	type Props = BubbleViewProps & {
 		panel: PanelState;
 		withEditor: WithEditor;

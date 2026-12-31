@@ -1,14 +1,7 @@
 /**
- *
- * `href` and `safe` had to agree and nothing checked that they did: the card
- * renders `<a href>` only when `safe` is true, so a caller that computed `safe`
- * from a frame earlier than the `href` it rendered beside it renders
- * `<a href="javascript:…">` with no error and a green suite. `safe` is therefore
- * DERIVED from `href` inside the card, which makes the unsafe combination
- * unrepresentable rather than merely forbidden.
- *
- * The test pins the OUTPUT — an anchor or a span — because the claim is about
- * what the DOM contains. See docs/details/editor-urls-and-content.md.
+ * The card derives "safe" from `href` itself, so that it cannot render `<a href="javascript:…">`
+ * from a second input that disagrees. The DOM output is what is asserted: an anchor or a span. See
+ * docs/details/editor-urls-and-content.md.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
@@ -67,9 +60,8 @@ describe("LinkPreviewCard", () => {
   });
 
   it("renders NO anchor for an unsafe href — and still shows the URL", () => {
-    // The positive half matters: "no anchor" is also what a card that rendered
-    // nothing would satisfy. The href stays legible as text — the user must be
-    // able to read what they are about to follow even when they must not follow it.
+    // The positive half, which "rendered nothing" would not pass: the unsafe href stays legible as
+    // text.
     const { target } = render({ href: "javascript:alert(1)" });
     expect(target.querySelector("a"), "no anchor with an arbitrary scheme").toBe(null);
     expect(target.textContent).toContain("javascript:alert(1)");
@@ -77,10 +69,8 @@ describe("LinkPreviewCard", () => {
   });
 
   it("decides from `href` alone, over the shapes the module distinguishes", () => {
-    // The invariant in one sweep: the card's output IS `isSafeHref(href)`, with no
-    // second input that could answer differently. A relative path and a fragment
-    // are SAFE (they are what a KB link usually is); an unknown scheme and
-    // `javascript:` are not — and a `safe` prop would agree with all of them today.
+    // The card's output IS `isSafeHref(href)`: relative paths and fragments are safe, unknown
+    // schemes and `javascript:` are not.
     const cases: [string, boolean][] = [
       ["https://example.com/page", true],
       ["/docs/a-page", true],
@@ -97,9 +87,7 @@ describe("LinkPreviewCard", () => {
   });
 
   it("renders one action button per action, honouring the per-action state", () => {
-    // Non-vacuity for the rows: the card is not only a URL, and `disabled` is per
-    // action — one unsafe href must not disable every action. See
-    // docs/details/editor-audit-lessons.md §3.
+    // One unsafe href must not disable every action. See docs/details/editor-audit-lessons.md §3.
     const { target } = render({
       rows: [
         row("open", "Open", { disabled: true, reason: "Unsafe link" }),

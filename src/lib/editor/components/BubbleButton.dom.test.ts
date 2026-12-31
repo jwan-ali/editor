@@ -1,15 +1,7 @@
 /**
- *
- * `BubbleButton` is the chrome both floating surfaces share, and the pairing
- * plus the `aria-pressed` ↔ `is-on` mirroring are the whole point of the
- * extraction — so they are pinned here rather than left to the module-wide
- * walkers in `a11y.dom.test.ts`, which fence the markup of whatever a component
- * writes and cannot tell which component decided to write it.
- *
- * The ICON chain (`icon` → `action.icon`) is not tested here:
- * `TableHandles.dom.test.ts` mounts that surface with its real lucide icons and
- * queries `.ed-cmb`, so the chain runs through this component in a suite that
- * already exists. See docs/details/editor-testing.md.
+ * `BubbleButton` is the button both floating surfaces share, so its pairing of `aria-pressed` with
+ * `is-on` is pinned here. The icon chain runs through `TableHandles.dom.test.ts`. See
+ * docs/details/editor-testing.md.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mount, unmount } from "svelte";
@@ -25,10 +17,8 @@ type Props = {
   onclick: () => void;
 };
 
-// Each render gets its own target element so a test can mount several variants
-// and assert on one without the earlier ones shadowing it in a `document.body`
-// query — and Svelte 5's `mount` hands back the component's exports, not a
-// container, so the per-instance element has to be the target itself.
+// `mount` returns no container, so each render gets its own target and a test can mount several
+// variants.
 const mounted: { instance: ReturnType<typeof mount>; target: HTMLElement }[] = [];
 afterEach(async () => {
   while (mounted.length) {
@@ -63,10 +53,8 @@ describe("BubbleButton", () => {
   });
 
   it("mirrors `pressed` onto `is-on` — the half the stylesheet actually reads", () => {
-    // NO stylesheet keys off `aria-pressed`, so a missing `is-on` means the
-    // control announces "pressed" to a screen reader while rendering
-    // pixel-identical to its neighbours — the bug this component exists to
-    // make unrepeatable. See docs/details/editor-accessibility.md.
+    // No stylesheet keys off `aria-pressed`, so a missing `is-on` would announce "pressed" and look
+    // like every other button.
     expect(render({ pressed: true }).el.classList.contains("is-on")).toBe(true);
     expect(render({ pressed: false }).el.classList.contains("is-on")).toBe(false);
     // `undefined` is "not a toggle": no `is-on`, and no `aria-pressed` either.

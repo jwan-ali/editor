@@ -76,7 +76,6 @@
 				))
 	);
 
-	// With neither prop there is nowhere to send a file, so Image is not offered.
 	const canUploadImage = $derived(Boolean(props.uploadImage || props.uploadUrl));
 
 	// Per instance and stable over hydration, so two editors on one page share no id.
@@ -279,7 +278,6 @@
 	const warnOfInitialValue = createInitialValueGuard(mountInitialValue);
 	$effect(() => warnOfInitialValue(props.initialValue ?? ''));
 
-	// The mode and the surface's attributes, applied to the live instance.
 	$effect(() => {
 		track([readonly, isDisabled, surface, hints, messages.editorLabel, labels?.codeBlock]);
 		const current = instance;
@@ -383,7 +381,7 @@
 	<!-- Hidden while loading, or its minimum height would leave a gap over the skeleton. By a class,
 	     and still bound, so the mount finds it. -->
 	<!-- `undefined` keeps the stylesheet's cap, `null` removes it. A read-only editor does not scroll
-	     and ignores both. See docs/details/editor-placement.md. -->
+	     and ignores both. See docs/details/editor-content-height.md. -->
 	<div
 		bind:this={containerEl}
 		class={['tiptap-editor', !ready && !readonly && 'is-loading']}
@@ -437,7 +435,6 @@
 	{/if}
 
 	<TooltipOverlay {tooltip} />
-	<!-- `LiveRegion`, the module's one always-mounted polite region. -->
 	<LiveRegion message={bubble.liveMessage} />
 	<!-- One region per speaker, so that none cuts another off. Not inside the panels: a region that
 	     mounts with its text says nothing. -->

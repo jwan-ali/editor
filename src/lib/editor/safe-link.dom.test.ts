@@ -51,10 +51,9 @@ describe("SafeLink.renderMarkdown", () => {
   });
 
   it("coerces a non-string title instead of throwing", () => {
-    // The Link mark declares `title` with no attribute type, so
-    // ProseMirror never coerces it and the stored-content validator only
-    // checks `href`. A numeric title must not break every markdown render
-    // for the whole document.
+    // The `title` has no attribute type and is not validated, so a numeric one must not break every
+    // markdown render.
+    //
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const render = (SafeLink as any).config.renderMarkdown;
     const helpers = { renderChildren: () => "Docs" };
@@ -67,12 +66,8 @@ describe("SafeLink.renderMarkdown", () => {
   });
 
   it("drops a NON-STRING href to bare text instead of exporting its coercion", () => {
-    // The MARKDOWN half of the type gate. The render-path half has its own test
-    // below, and only because the two ends of the pipe are separate code.
-    //
-    // `renderMarkdown` must not coerce the href before `isSafeHref` sees it: it
-    // audits a different value than the one `parseMarkdown` accepts, so an
-    // exported `.md` could carry a destination the importer would strip.
+    // The markdown half of the type gate: `renderMarkdown` must not coerce the href before
+    // `isSafeHref` sees it, or an export could carry a destination the importer strips.
     //
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const render = (SafeLink as any).config.renderMarkdown;
@@ -91,9 +86,8 @@ describe("SafeLink.renderMarkdown", () => {
   });
 
   it("exports the SAME destination the parse gate would store, not the raw value", () => {
-    // The drift the shared gate closes, in its non-suspicious form: a value the
-    // importer NORMALISES on the way in must not be written out verbatim on the
-    // way out, or a round-trip through `.md` rewrites the document.
+    // A value the importer normalises must not be written out verbatim.
+    //
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const render = (SafeLink as any).config.renderMarkdown;
     const helpers = { renderChildren: () => "Docs" };
@@ -165,12 +159,8 @@ describe("SafeLink.parseMarkdown", () => {
   });
 
   it("keeps file: STORABLE but renders it INERT", async () => {
-    // The two ends of the pipe differ by exactly one protocol, deliberately.
-    // The store gate keeps `file:` so a typed local path round-trips through
-    // markdown export → import; the RENDER gate (`isRenderableHref`) refuses it,
-    // because a local path — or `file://server/share`, which makes the reader
-    // authenticate to a remote host — must not be a live navigation. This test
-    // used to assert the href survived into the HTML, which was the defect.
+    // The store gate keeps `file:` for the markdown round trip, and the render gate
+    // (`isRenderableHref`) refuses it, so that it is never a live link.
     const html = generateHTML(
       {
         type: "doc",
@@ -212,19 +202,8 @@ describe("SafeLink.parseMarkdown", () => {
   });
 
   it("renders a NON-STRING href inertly instead of throwing", async () => {
-    // The render-path type gate. `@tiptap/extension-link`'s `isAllowedUri` ends in
-    // `uri.replace(...)`, which throws `TypeError: uri.replace is not a function`
-    // on a non-string truthy href — so its default is only safe because ProseMirror
-    // normally guarantees the type. Here it does not: the Link mark declares
-    // `href` with no attribute type, so `computeAttrs` runs no `validate`.
-    //
-    // The stored-content walk cannot be relied on to catch it either, because
-    // that walk is depth-capped and a subtree past `MAX_CONTENT_WALK_DEPTH` is
-    // accepted UNINSPECTED — and the consequence is a `TypeError` out of
-    // `Link.renderHTML` on every reader's mount.
-    //
-    // `SafeLink` therefore configures `isAllowedUri` with a `typeof` test in
-    // front of tiptap's own helper, so the rejected branch runs and the anchor
+    // The render-path type gate: `isAllowedUri` throws on a non-string href, and the stored-content
+    // walk is depth-capped, so `SafeLink` puts a `typeof` test in front of it and the anchor
     // renders inert.
     const html = generateHTML(
       {
@@ -259,9 +238,7 @@ describe("SafeLink.parseMarkdown", () => {
   });
 
   it("still renders a string href exactly as before the type gate", async () => {
-    // The negative control for the test above: the gate is a `typeof` test in
-    // FRONT of tiptap's own helper, so the protocol semantics are unchanged and
-    // no URL that used to render can have stopped.
+    // The `typeof` test leaves the protocol rules unchanged.
     const html = generateHTML(
       {
         type: "doc",
@@ -283,10 +260,8 @@ describe("SafeLink.parseMarkdown", () => {
     expect(html).toContain('href="https://example.com/a"');
   });
   it("drops a hostile stored `class` from the rendered anchor", async () => {
-    // The defect this gate exists for. `.ed-panel` is a bare, unscoped
-    // `position: fixed; z-index: 70` selector in `editor-floating.css`, so a
-    // stored `{"class":"ed-panel"}` is not a cosmetic attribute: it plants an
-    // overlay inside the document.
+    // A stored `class` such as `ed-panel`, a bare `position: fixed` selector, would plant an
+    // overlay in the document.
     for (const hostile of ["ed-panel", "a b", 'a"b', "x".repeat(65), ""]) {
       const html = generateHTML(
         {
@@ -314,10 +289,7 @@ describe("SafeLink.parseMarkdown", () => {
   });
 
   it("drops a WELL-FORMED stored `class` too, and keeps the host's", async () => {
-    // The negative control, and the reason the render gate is not a shape test:
-    // `kb-link` is as well-formed as `ed-panel` and would pass any shape test. A
-    // stored attribute cannot be trusted to distinguish the host's CSS from the
-    // module's own unscoped utility selectors, so a stored class is dropped
+    // No shape test can tell a host class from one of the module's, so a stored class is dropped
     // whatever it says.
     const html = generateHTML(
       {
@@ -342,10 +314,8 @@ describe("SafeLink.parseMarkdown", () => {
   });
 
   it("never lets a stored `rel` re-enable `window.opener`", async () => {
-    // `mergeAttributes` gives the stored attribute priority over
-    // `options.HTMLAttributes`, so `rel: "opener"` replaces tiptap's
-    // `noopener noreferrer nofollow` default. A `rel` naming no `noopener` on
-    // a `_blank` target is REPLACED by the safe list.
+    // A stored `rel` overrides the default, so on a `_blank` link one without `noopener` is
+    // replaced by the safe list.
     const render = async (attrs: Record<string, unknown>) =>
       generateHTML(
         {
@@ -359,15 +329,8 @@ describe("SafeLink.parseMarkdown", () => {
         } as never,
         await createContentExtensions(),
       );
-    // **The `rel` ATTRIBUTE, not the string.** `not.toContain('opener')` cannot
-    // tell "the attribute was dropped" from "the attribute was replaced by the
-    // safe list" — and the two are not the same outcome. `mergeAttributes`
-    // OVERWRITES `rel` (it MERGES `class`, which is why a `null` there is
-    // safe), so dropping it took tiptap's `noopener noreferrer nofollow` with
-    // it.
-    //
-    // The attribute is read out of the rendered HTML because that is the sink:
-    // this is a claim about what reaches the reader's DOM.
+    // The attribute is read from the HTML, to tell "replaced by the safe list" from "dropped":
+    // `rel` is overwritten on merge, so dropping it would lose the default too.
     const relOf = async (attrs: Record<string, unknown>) => {
       const html = await render(attrs);
       return /<a\b[^>]*\brel="([^"]*)"/.exec(html)?.[1] ?? null;
@@ -385,12 +348,8 @@ describe("SafeLink.parseMarkdown", () => {
   });
 
   it("keeps the safe `rel` on a link whose stored `rel` was refused", async () => {
-    // The anchor must CARRY a `rel` naming `noopener` in every case where the
-    // target is `_blank` — whether the document named a safe `rel`, named none,
-    // or named one the gate refused. Relying on the browser's implicit
-    // `noopener` instead is not enough: it is true for Chrome 88+/FF 79+/
-    // Safari 12.1+ and NOT for the older WebKitGTK the Tauri desktop build
-    // embeds.
+    // A `_blank` link always carries `noopener`: the implicit one of newer browsers is missing from
+    // the older WebKitGTK of a desktop build.
     const html = await generateHTML(
       {
         type: "doc",
@@ -436,9 +395,8 @@ describe("SafeLink.parseMarkdown", () => {
   });
 
   it("escapes link text that would close the markdown span", () => {
-    // `@tiptap/markdown`'s `encodeTextForMarkdown` returns text RAW inside a
-    // `code` context, so an unescaped `]` reaches the renderer and the exported
-    // `.md` re-parses into a link the editor never created.
+    // `encodeTextForMarkdown` leaves code text raw, so an unescaped `]` would re-parse into a link.
+    //
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const render = (SafeLink as any).config.renderMarkdown;
     const out = render(
@@ -487,18 +445,8 @@ describe("SafeLink.parseMarkdown", () => {
 });
 
 /**
- * The STORE gate and the RENDER gate, answering the same question about the
- * same attribute.
- *
- * These two live in different files and see different values: the store gate
- * walks the RAW stored attributes, and the render gate reads the COMPUTED ones
- * (tiptap has already applied its `default:` for `target` and `rel`). So "does
- * this document's `rel` re-enable `window.opener`?" is two questions unless
- * something pins them together.
- *
- * The fence is a TABLE, because the claim is about a PAIR of answers rather
- * than about one value: for each stored shape, the store's verdict and the
- * render's output must agree that the link is safe.
+ * The store gate (raw attributes) and the render gate (computed ones) answer one question, so they
+ * are pinned together: what the store accepts must render safe.
  */
 describe("store/render parity for the link `rel`", () => {
   const link = (attrs: Record<string, unknown>) => ({
@@ -517,13 +465,8 @@ describe("store/render parity for the link `rel`", () => {
   }
 
   it("agrees on every stored shape", async () => {
-    // `stored` is what the document carries; `storedVerdict` is what the
-    // STORE gate says about it; `renderedRel` is what the READER gets.
-    //
-    // The column that matters is the last one: for every shape the store
-    // ACCEPTS, the rendered `rel` must name `noopener` (or the link must not
-    // open a new context). A shape the store accepts but the render strips is
-    // the defect.
+    // For every shape the store accepts, the rendered `rel` names `noopener`, or the link opens no
+    // new context.
     const cases: {
       stored: Record<string, unknown>;
       storedVerdict: boolean;
@@ -539,16 +482,12 @@ describe("store/render parity for the link `rel`", () => {
       },
       // A safe `rel` survives verbatim.
       { stored: { href: "/ok", rel: "noopener" }, storedVerdict: true, renderedRel: "noopener" },
-      // The hostile shape: refused by the store, and the safe list at
-      // render — which is the REPAIR, and the assertion the old
-      // `not.toContain('opener')` could not make.
       {
         stored: { href: "/ok", target: "_blank", rel: "opener" },
         storedVerdict: false,
         renderedRel: "noopener noreferrer nofollow",
       },
-      // The same `rel` with NO stored target: the shape the store used to
-      // accept, because it read the absent target as "not `_blank`".
+      // The same `rel` with no stored target, which is `_blank`.
       {
         stored: { href: "/ok", rel: "opener" },
         storedVerdict: false,
@@ -570,14 +509,7 @@ describe("store/render parity for the link `rel`", () => {
   });
 
   it("never renders a `_blank` link without a `noopener` in its `rel`", () => {
-    // The property, stated over the whole space rather than over an
-    // enumeration of cases — an enumeration is a list, and a list is only the
-    // cases its author imagined.
-    //
-    // For every stored shape the store gate ACCEPTS, the rendered anchor must
-    // either carry a `rel` naming `noopener` or NOT open a new context. The
-    // second arm is the `_self` case, and it is why the assertion reads the
-    // TARGET.
+    // The same property over every combination of shapes, not a list of cases.
     const shapes: Record<string, unknown>[] = [];
     for (const target of [undefined, "_blank", "_self"]) {
       for (const rel of [undefined, "opener", "noopener", "noreferrer", "nofollow"]) {

@@ -1,13 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { MAX_FILENAME_BYTES, docxContentDisposition, safeFilenameBase } from "./filename";
 
-/**
- * UTF-8 byte length — the unit `MAX_FILENAME_BYTES` is denominated in.
- *
- * `filename.ts` keeps its encoder module-local (one encoder per app), so the
- * test carries its own: the assertion has to name the UNIT, and a CHARACTER
- * count is a different assertion that happens to agree on ASCII input.
- */
+/** UTF-8 byte length, the unit of `MAX_FILENAME_BYTES`. */
 const ENCODER = new TextEncoder();
 const byteLength = (value: string): number => ENCODER.encode(value).length;
 
@@ -38,13 +32,8 @@ describe("safeFilenameBase", () => {
 
   it("caps the stem length without leaving a trailing dash", () => {
     const out = safeFilenameBase("A very ".repeat(80)); // 560 chars, well past the cap
-    // The cap is a BYTE budget (`MAX_FILENAME_BYTES`), so the bound is
-    // asserted in BYTES — and the byte bound subsumes the character bound,
-    // since every code point costs at least one byte. On this all-ASCII
-    // input the two units COINCIDE, which is exactly why the unit has to be
-    // stated here rather than left to the reader: a cap of 100 CHARACTERS
-    // satisfies a character count, and only the multi-byte case below fails
-    // against it.
+    // Asserted in bytes. On ASCII a byte and a character cap agree; only the multi-byte cases below
+    // tell them apart.
     expect(byteLength(out), "the cap is a BYTE budget").toBeLessThanOrEqual(MAX_FILENAME_BYTES);
     expect(out.length, "the character count follows from the byte count").toBeLessThanOrEqual(
       MAX_FILENAME_BYTES,
@@ -55,16 +44,10 @@ describe("safeFilenameBase", () => {
 
   it("never splits a surrogate pair when capping", () => {
     const out = safeFilenameBase("📝".repeat(80));
-    // 4 bytes per emoji, so the BYTE budget takes 25 of them. The cap is
-    // measured in bytes, and this is the input where the two units differ
-    // most: 100 characters would be 400 bytes.
+    // 4 bytes per emoji, so the budget takes 25.
     expect(byteLength(out), "the cap is a BYTE budget").toBe(fits(4) * 4);
     expect([...out].length).toBe(fits(4));
-    // No lone surrogate: a well-formed pair is two UTF-16 units, so the
-    // string is exactly twice its code-point count. A SPLIT pair would show
-    // up as a half-unit and a shorter string — which is the property this
-    // case exists for, so it is asserted in units rather than left to the
-    // `encodeURIComponent` round-trip alone.
+    // A split surrogate pair would make the string shorter than twice its code points.
     expect(out.length).toBe(fits(4) * 2);
     // `encodeURIComponent` throws on a lone surrogate; a well-formed string
     // round-trips.
@@ -73,11 +56,8 @@ describe("safeFilenameBase", () => {
   });
 
   it("caps by UTF-8 bytes, not chars (CJK/emoji hit the budget sooner)", () => {
-    // THE MUTATION: a cap of 100 CHARACTERS instead of 100 BYTES. Both inputs
-    // below are well under 100 characters, so a character cap would let every
-    // character through — 240 bytes of CJK, 320 of emoji — and a CHARACTER
-    // count would still read "under the cap". The BYTE count is what fails,
-    // which is why the cap is asserted in bytes.
+    // THE MUTATION: a cap of 100 characters. Both inputs are under 100 characters and far over 100
+    // bytes.
     const cjk = safeFilenameBase("汉".repeat(80)); // 3 bytes each
     const emoji = safeFilenameBase("📝".repeat(80)); // 4 bytes each
 
@@ -138,9 +118,7 @@ describe("docxContentDisposition", () => {
   });
 
   it("does not double an extension this module itself produces", () => {
-    // Both download paths must produce the SAME basename for the same title,
-    // so `docxContentDisposition` strips the extensions this module itself
-    // produces (`.docx`) the way `markdownFilename` strips `.md`/`.markdown`.
+    // Both download paths give one title the same basename.
     expect(docxContentDisposition("Report.docx")).toContain('filename="Report.docx"');
     expect(docxContentDisposition("Report.docx")).not.toContain("docx.docx");
     // Repeated, and any case, and after trailing whitespace.
@@ -149,9 +127,7 @@ describe("docxContentDisposition", () => {
   });
 
   it("leaves extensions this module does NOT produce alone", () => {
-    // The list is deliberately NOT "strip any known extension": a `.txt` page
-    // title is a legitimate stem that happens to end in three letters, and
-    // stripping it would invent a title the user never wrote.
+    // Only this module's own extensions: `.txt` can be part of a title.
     expect(docxContentDisposition("notes.txt")).toContain('filename="notes.txt.docx"');
     expect(docxContentDisposition("report.pdf")).toContain('filename="report.pdf.docx"');
   });

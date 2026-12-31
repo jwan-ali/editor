@@ -134,11 +134,8 @@ describe("panel state", () => {
   });
 
   it("panelKeys: roves among the LINK panel’s own controls", () => {
-    // The `link` and `find` panels carry no `.ed-item` / `.ed-sw` / `.ed-clear`
-    // at all — their controls are `.ed-btn` / `.ed-in` / `.ed-ftgl`. A roving
-    // selector that listed only the first two families matched zero items while
-    // `handleMenuKeys` still preventDefault'ed and reported the key handled, so
-    // every arrow key in two of the six panels was a dead key.
+    // The link and find panels have only `.ed-btn`, `.ed-in` and `.ed-ftgl`, so the roving selector
+    // must list them, or their arrows would be consumed and do nothing.
     const p = makePanel();
     const trg = document.createElement("button");
     p.toggleMenu("link", trg);
@@ -185,10 +182,7 @@ describe("panel state", () => {
   });
 
   it("panelKeys: Tab from an INPUT inside the panel DISMISSES it", () => {
-    // Tab from an INPUT inside the panel DISMISSES it: `isTypingTarget` must
-    // not sit above the dismissal handling, or tabbing out of the panel-slot
-    // LINK form (URL / display text) leaves focus somewhere unknown with the
-    // panel still open.
+    // Tab from a panel input dismisses, so the typing guard must not come first.
     const p = makePanel();
     const trg = document.createElement("button");
     p.toggleMenu("color", trg);
@@ -208,9 +202,7 @@ describe("panel state", () => {
   });
 
   it("panelKeys: Tab inside a DIALOG panel stays open so its controls stay reachable", () => {
-    // `find` and `link` declare `tab: 'native'`. Dismissing on Tab made every
-    // control after the first field pointer-only — the find bar's option
-    // toggles, steppers and replace row, the link form's second field.
+    // `find` and `link` declare `tab: 'native'`: Tab must reach their other controls.
     for (const id of ["find", "link"] as const) {
       const p = makePanel();
       p.toggleMenu(id, document.createElement("button"));
@@ -227,8 +219,7 @@ describe("panel state", () => {
   });
 
   it("panelKeys: Tab during an IME composition does not dismiss a menu", () => {
-    // The shared policy exempts composition (Tab cycles IME candidates); the
-    // panel's own arm used to re-spell the policy without that guard.
+    // Tab is left alone during composition.
     const p = makePanel();
     p.toggleMenu("color", document.createElement("button"));
     const e = new KeyboardEvent("keydown", {
@@ -241,9 +232,8 @@ describe("panel state", () => {
   });
 
   it("panelKeys: Tab closes only the panel that HELD the slot", () => {
-    // A keydown can arrive a frame after the slot changed hands (Svelte unmounts
-    // the displaced panel asynchronously), so the close is scoped to the owner
-    // captured at press time rather than whatever owns the slot by then.
+    // A keydown may arrive after the slot has changed hands, so the close is scoped to the owner at
+    // press time.
     const p = makePanel();
     p.toggleMenu("color", document.createElement("button"));
     expect(p.openMenu).toBe("color");
@@ -333,9 +323,7 @@ describe("panel state", () => {
   });
 
   it("panelAttachment re-registers an element a slot change left mounted", () => {
-    // `blockType` → `align` keeps the same `MenuPanel` node, so the
-    // attachment re-runs on the slot. Without that the store holds no element —
-    // the panel is never re-positioned and its arrow keys rove nowhere.
+    // A `blockType` to `align` swap keeps the node, so the attachment re-runs.
     const p = makePanel();
     const trigger = document.createElement("button");
     p.toggleMenu("blockType", trigger);
@@ -383,9 +371,7 @@ describe("panel state", () => {
   });
 
   it("closeIfOpen refuses a continuation whose menu was reopened since", () => {
-    // The id alone cannot tell a stale continuation from a live one when the
-    // SAME menu is reopened while an async action settles; the open ticket
-    // can. `announceIfOpen` has always compared it — this is the close half.
+    // The open ticket, not the id, tells a stale continuation from the same menu reopened.
     const p = makePanel();
     const onClose = vi.fn();
     p.setPanelHooks({ onClose });
@@ -404,11 +390,7 @@ describe("panel state", () => {
   });
 
   it("a panel keydown reports the id it captured, not whatever owns the slot after", () => {
-    // Svelte unmounts a displaced panel asynchronously, so a keydown can
-    // land in the frame AFTER the slot changed hands. Both the Escape path
-    // and the roving path capture the owner and close only that one
-    // (`closeIfMenu`), instead of calling an unscoped `closeMenu()` that
-    // would shut whatever panel owns the slot.
+    // A late keydown closes only its own panel (`closeIfMenu`).
     const p = makePanel();
     const onClose = vi.fn();
     p.setPanelHooks({ onClose });
@@ -435,10 +417,7 @@ describe("panel state", () => {
   });
 
   it("isPaletteMenu agrees with PALETTE_IDS, and MenuId with both", () => {
-    // The invariant the derived union exists to hold: `isPaletteMenu` must
-    // agree with `PALETTE_IDS`, or a new palette compiles, never renders, and
-    // fails no test. Asserting the predicate against the tuple is the cheap
-    // half; the compiler enforces the other half via the derived `MenuId`.
+    // `isPaletteMenu` agrees with `PALETTE_IDS`; the compiler checks the rest through `MenuId`.
     for (const id of PALETTE_IDS) expect(isPaletteMenu(id), id).toBe(true);
     for (const id of NON_PALETTE_MENU_IDS) expect(isPaletteMenu(id), id).toBe(false);
     expect(isPaletteMenu(null)).toBe(false);
@@ -450,10 +429,7 @@ describe("panel state", () => {
 
   describe("destroy", () => {
     it("drops the trigger map and both hook registries", () => {
-      // Nothing leaks today (getTrigger prunes disconnected triggers
-      // lazily, and the shell collects all five disposers), but a
-      // registration that forgets its disposer must be observable rather
-      // than silent.
+      // A registration without its disposer must still be observable.
       const panel = createPanelState({ getReadonly: () => false });
       let opened = 0;
       let closed = 0;
@@ -481,13 +457,7 @@ describe("panel state", () => {
       expect(panel.openMenu).toBe(null);
       expect(panel.openTriggerEl).toBe(null);
       expect(panel.getTrigger("find")).toBe(null);
-      // …and a DESTROYED state refuses to be re-opened at all. Without a
-      // teardown flag `openMenu` is plain state that opens regardless, so a
-      // rewiring host calling `destroy()` and then driving a trigger can
-      // repopulate the slot fields — with the hook registries empty, so
-      // find's `afterClosed`, the bubble's link-form reset and the host's
-      // mirror all stop firing SILENTLY, and a real `HTMLDivElement` is
-      // retained by a torn-down store.
+      // A destroyed panel refuses to re-open: its hooks are gone, and it would retain a node.
       panel.toggleMenu("find", trigger);
       expect(panel.openMenu, "a destroyed slot stays shut").toBe(null);
       panel.openMenuForced("color", trigger);
@@ -496,11 +466,7 @@ describe("panel state", () => {
     });
 
     it("a destroyed panel refuses to re-adopt a panel element", async () => {
-      // The retained-DOM-node half, which is the part that outlives the
-      // component: `panelAttachment` sets `openPanelEl` to the element it is
-      // applied to and installs a ResizeObserver. Applied after `destroy()`,
-      // nothing will ever release that observer, because `destroy()` has
-      // already run.
+      // And `panelAttachment` after destroy installs nothing.
       const panel = createPanelState({ getReadonly: () => false });
       panel.destroy();
       const el = document.createElement("div");
@@ -513,12 +479,8 @@ describe("panel state", () => {
       el.remove();
     });
 
-    // The reason `destroy()` routes through `closeMenu()` rather than resetting
-    // the three fields itself: emptying `closeHooks` FIRST and then nulling the
-    // fields by hand skips the close choreography entirely, and the shipped path
-    // is safe only because `state/shell.ts` happens to call `closeMenu()`
-    // before `destroy()` — an ordering enforced by prose across two files.
-    // In the other order there was no `onClose` at all: nothing threw.
+    // `destroy()` goes through `closeMenu()`, so the close choreography runs whatever order the
+    // shell uses.
     it("fires the close choreography for a slot it is tearing down open", () => {
       const panel = createPanelState({ getReadonly: () => false });
       let closed: string | null = null;
@@ -563,12 +525,8 @@ describe("panel state", () => {
 });
 
 /**
- * The panel's roving selector is COMPOSED from `roving.ts`'s, not re-spelled.
- *
- * Hand-copying the tokens while citing the shared constant as their source is
- * the silent failure mode this module keeps hitting: the panel's arrow keys
- * keep a token set that no longer exists, `handleMenuKeys` preventDefaults and
- * reports the key handled, and focus does not move.
+ * The panel's roving selector is composed from `roving.ts`'s, not re-spelled, or the two would
+ * drift and arrows would be consumed with no effect.
  */
 describe("PANEL_ROVE_SELECTOR stays composed from ROVE_BUTTON_SELECTOR", () => {
   it("includes every token of the shared selector", () => {
@@ -592,13 +550,9 @@ describe("PANEL_ROVE_SELECTOR stays composed from ROVE_BUTTON_SELECTOR", () => {
 });
 
 describe("setPanelHooks owns its disposers", () => {
-  // The claim `state/shell.ts` cannot keep: "a registration that forgets
-  // its disposer fails loudly" is false when the disposer is an anonymous arrow —
-  // dropping it on the floor then fails SILENTLY.
+  // A dropped disposer must not leave the hook registered after teardown.
   it("teardown releases a registration whose disposer was never kept", () => {
-    // The hooks ARE still released, because `destroy()` empties both registries
-    // directly — so this test pins what is actually true rather than what a
-    // second mechanism would also have satisfied.
+    // `destroy()` empties both registries.
     const panel = makePanel();
     const onOpen = vi.fn();
     const onClose = vi.fn();
@@ -632,9 +586,7 @@ describe("setPanelHooks owns its disposers", () => {
   });
 
   it("a registration made after destroy() is refused, not silently dead", () => {
-    // The rewiring-host shape: a surface that registers a hook after the
-    // panel has torn down otherwise pushes into registries nothing dispatches,
-    // and its disposer splices from a dead array.
+    // A registration after teardown is refused.
     const panel = makePanel();
     panel.destroy();
     const onOpen = vi.fn();

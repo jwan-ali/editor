@@ -1,10 +1,6 @@
 /**
- *
- * `panel-focus.ts` has two exports feeding five production call sites —
- * MenuPanel, PalettePanel, TableGrid, `find.svelte.ts`'s close hook and
- * `context-menu.svelte.ts`'s link-form close — and it owns focus, which is the
- * easiest thing in the module to regress silently. Every branch below is one
- * that a plausible edit could break.
+ * `panel-focus.ts` owns where focus goes for the panels, the find bar and the link form. Each
+ * branch below is one that a plausible edit could break.
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 
@@ -90,14 +86,9 @@ describe("focusPanelOnOpen", () => {
   });
 
   it("reports an invalid selector instead of swallowing it forever", () => {
-    // A malformed selector throws in EVERY engine, so this catch has no benign
-    // cause: a typo or a class renamed in a component without the state module
-    // following it turns keyboard focus-on-open into a silent no-op for the rest
-    // of the process's life, so the DEV log names the selector.
+    // A malformed selector throws everywhere, so this has no benign cause and would disable
+    // focus-on-open silently: the log names the selector.
     const { root } = makePanel();
-    // `reportDegradation`, i.e. the module's one logging policy: DEV-only, on
-    // `console.error`, with the selector in the label because the label is what
-    // names the fault.
     const warn = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       expect(focusPanelOnOpen(root, null, "button[")).toBe(false);
@@ -236,13 +227,8 @@ describe("deferDocumentRefocus", () => {
     await flush();
     expect(run).not.toHaveBeenCalled();
 
-    // Swapped: a remount (the load-failure Retry) builds a new Editor, and
-    // focusing the old one would act on a detached document.
-    //
-    // BOTH editors must be untouched, and that is the half an assertion on the
-    // OLD instance alone misses: the guard is "skip the reclaim entirely", so
-    // the fresh instance is where the bug showed — a user who just rebuilt the
-    // editor had the caret yanked into the document they were still looking at.
+    // A remount builds a new editor, so the reclaim is skipped entirely: BOTH the old and the new
+    // one stay untouched.
     const old = mockEditor();
     const oldRun = stubChain(old);
     const fresh = mockEditor();
@@ -276,10 +262,8 @@ describe("deferDocumentRefocus", () => {
 
 describe("focusEditor", () => {
   it("passes scrollIntoView: false — reclaiming the caret is not showing it", () => {
-    // The policy, and the reason this seam exists: tiptap's `focus` command
-    // defaults to `scrollIntoView: true`, so a bare `chain().focus()` scrolls the
-    // viewport to the caret, while every panel and find-bar close refocuses
-    // without scrolling.
+    // tiptap's `focus` scrolls to the caret by default; the panel and find closes refocus without
+    // scrolling.
     const editor = mockEditor();
     expect(focusEditor(editor as never)).toBe(true);
     expect(editor.focusCalls).toEqual([
@@ -354,10 +338,8 @@ describe("escapeToClose", () => {
   });
 
   it("does not close mid-composition, and does not stop the key reaching the IME", () => {
-    // Every control this is bound to is a real `<input>` (the find bar's
-    // term field, the link form's text and URL fields). Escape is the IME's
-    // cancel-candidate key, so closing here discards a half-typed word —
-    // and `stopPropagation` would stop the composition being cancelled too.
+    // Escape cancels an IME composition, so while composing it must neither close nor stop
+    // propagation.
     const close = vi.fn();
     const handler = escapeToClose(close);
     const e = new KeyboardEvent("keydown", {
@@ -383,39 +365,20 @@ describe("escapeToClose", () => {
 });
 
 describe("the liveness seam is the only way to read the instance", () => {
-  // `liveEditor` exists because sites hand-wrote
-  // `if (!editor || editor.isDestroyed) return`, in two operand orders, and one
-  // of them read the wrong accessor entirely. Every one degrades quietly: a
-  // destroyed instance is NON-NULL, so `?.` reads fine and `try` never fires,
-  // and the cost is a snapshot of a torn-down document rather than a visible
-  // error.
+  // `liveEditor` is the one liveness check: a destroyed editor is non-null, so a missed check reads
+  // a torn-down document without an error.
   //
-  // The helpers below take a raw instance BY DESIGN and apply the check
-  // themselves, so handing them one is correct, not an offence:
-  // `focusEditor`, `isSameLiveEditor` (both in
-  // panel-focus.ts), and the `withEditor` / `runContextAction` /
-  // `applyTextColor` / `applyHighlight` dispatch surface (`actions.ts`).
+  // The helpers that take a raw instance and check it themselves are fine to hand one to:
+  // `focusEditor`, `isSameLiveEditor` and the `actions.ts` dispatch surface; `activeEditor` is
+  // already checked.
   //
-  // `activeEditor` is in that list too, for a DIFFERENT reason: it is what
-  // `makeEditorSeam` returns, already checked.
-  //
-  // **Why these are two rules, and not one exemption.** A list applied to the
-  // whole LINE is satisfied by the CONSUMER rather than by the accessor's own
-  // name — and `focusEditor(getEditor())` matched it on both counts. So:
-  // `activeEditor()` is legal anywhere (it IS the seam), and `getEditor()` is
-  // legal only where a liveness check consumes it. Every other raw
-  // read is an offence, whatever else the line contains.
+  // Two rules, not one list on the line: `activeEditor()` is legal anywhere, `getEditor()` only
+  // where a liveness check consumes it.
   const ACTIVE_READ = /(?<![.\w])activeEditor\(\)/;
   const RAW_GETTER = /(?<![.\w])(?:opts\.)?getEditor\(\)/;
   /**
-   * The places a raw getter is an INPUT rather than a shortcut.
-   *
-   * `makeEditorSeam` composes the liveness check with the focus reclaim.
-   *
-   * `createLinkFormState` is the same kind: the link
-   * form's store takes the getter and applies the liveness check ITSELF
-   * (`liveEditor(opts.getEditor())` on every read of the instance), so a
-   * pass-through here is an input and not a shortcut.
+   * Where a raw getter is an input: `makeEditorSeam` and `createLinkFormState`, which apply the
+   * check themselves.
    */
   const ACCESSOR_DEFINITION = /\b(?:makeEditorSeam|createLinkFormState)\s*\(/;
 
@@ -442,17 +405,8 @@ describe("the liveness seam is the only way to read the instance", () => {
         if (/\bliveEditor\s*\(/.test(line)) return;
         // The accessor alias — it is liveness-wrapped at its definition.
         if (ACTIVE_READ.test(line)) return;
-        // A raw getter, which is only an input where the accessor that
-        // folds it with the prop is defined.
-        //
-        // **The neighbourhood, not the line.** Testing the line ALONE is
-        // this module's most repeated fence defect: the value it exempts is
-        // invisible in the multi-line form prettier produces, and both
-        // floating surfaces pass their inputs on their own lines. The window
-        // is two lines either side — enough for a wrapped argument list and
-        // its callee, not enough to excuse a read several statements away.
-        // The fence's own regression case below is what this window must
-        // NOT be widened to swallow.
+        // A raw getter is exempt only near its consumer: two lines either side, since the formatter
+        // puts arguments on their own lines.
         const window = lines.slice(Math.max(0, i - 2), i + 3).join("\n");
         if (RAW_GETTER.test(line) && ACCESSOR_DEFINITION.test(window)) return;
         if (RAW_GETTER.test(line)) {
@@ -464,10 +418,7 @@ describe("the liveness seam is the only way to read the instance", () => {
   });
 
   it("the neighbourhood window does not excuse a read that is NOT a seam input", () => {
-    // The instrument guarding the instrument. A window of ±2 lines is enough
-    // for a wrapped argument list; this asserts it is not enough for a raw
-    // read two statements after a seam name, which is the over-exemption a
-    // line-based rule invites when it is widened to see multi-line calls.
+    // The window itself: two lines do not excuse a raw read two statements after a seam name.
     const lines = [
       "\tconst seam = makeEditorSeam(",
       "\t\t() => getEditor(),",
@@ -483,10 +434,7 @@ describe("the liveness seam is the only way to read the instance", () => {
   });
 
   it("fences the raw getter even when the line also names a seam", () => {
-    // The regression, as an instrument. Exempting the whole line on a seam name
-    // lets this line pass while doing the wrong thing; a fence whose exemption is
-    // satisfied by a word that happens to be present is not reading the
-    // construct.
+    // A seam name elsewhere on the line must not excuse the read.
     const line = "focusDocument: () => focusEditor(getEditor()),";
     expect(/\bfocusEditor\s*\(/.test(line)).toBe(true);
     expect(RAW_GETTER.test(line)).toBe(true);

@@ -102,25 +102,17 @@ describe("tooltip state", () => {
   });
 
   it("does NOT describe an element whose tip IS its accessible name", () => {
-    // THE MUTATION THIS GUARDS: deleting the `label === tip` early return in
-    // `setDescribedBy` makes `describedBy` become the tip id here.
-    //
-    // WCAG 2.5.3 requires a description to AT LEAST INCLUDE the visible label; a
-    // description identical to the accessible name adds nothing and costs a
-    // screen-reader user a second reading of the same words.
+    // THE MUTATION: deleting the `label === tip` return in `setDescribedBy`. A description
+    // identical to the name is read twice and adds nothing.
     const t = createTooltipState();
     const el = tipEl("Undo");
     el.setAttribute("aria-label", "Undo");
     t.showTipFor(el, 0);
     expect(el.getAttribute("aria-describedby")).toBe(null);
-    // The VISUAL tip still fires — the label is still the best thing to show
-    // on hover for an icon-only button, and suppressing it would trade an a11y
-    // win for a UX loss. Only the DESCRIPTION link is dropped.
+    // The visual tip still shows.
     expect(t.tip?.label).toBe("Undo");
 
-    // …and the additive case still links, or the guard would be "never
-    // describe anything". This is the `reason` shape: a NAME and a distinct
-    // DESCRIPTION, which is what the rule actually asks for.
+    // A distinct description is still linked.
     const described = tipEl("Open link — unavailable until the URL is valid");
     described.setAttribute("aria-label", "Open link");
     t.showTipFor(described, 0);
@@ -132,14 +124,8 @@ describe("tooltip state", () => {
   });
 
   it("does NOT describe a control whose name EQUALS the tip, when they are DIFFERENT elements", () => {
-    // The case the single-element test above cannot see, and it is the common
-    // one: `TipWrap` SPLITS the pair. The tip lives on the `.ed-tbc` wrapper
-    // (because `disabled` suppresses pointer events on the button) and the
-    // accessible NAME lives on the inner `<button>`.
-    //
-    // The guard compares each element's OWN `aria-label` with its OWN
-    // `data-tip`, and the inner button has no `data-tip` of its own — so the
-    // comparison never fires for it.
+    // `TipWrap` puts the tip on the wrapper and the name on the inner button, so the guard must
+    // compare across the pair.
     const t = createTooltipState();
     const wrapper = document.createElement("span");
     wrapper.dataset.tip = "Bold";
@@ -172,10 +158,7 @@ describe("tooltip state", () => {
   });
 
   it("describes a control that carries a `kbd` chip even when the label matches", () => {
-    // The tip renders the label AND the shortcut, so a tip whose LABEL
-    // matches the name still carries information the name does not — the
-    // binding. Describing it is the point, so the guard has to look at the
-    // whole tip and not at the label alone.
+    // The whole tip is compared, since the shortcut adds information.
     const t = createTooltipState();
     const wrapper = document.createElement("span");
     wrapper.dataset.tip = "Bold";
@@ -193,11 +176,8 @@ describe("tooltip state", () => {
   });
 
   it("does not describe an element that is not in the accessibility tree", () => {
-    // `role="none"` and `aria-hidden="true"` both exclude an element, and a
-    // global `aria-*` on either is at best inert. On a `role="none"` element
-    // it is actively harmful: the presentational-role conflict resolution
-    // makes the browser expose the element with its implicit role — the
-    // `generic` box `TipWrap` uses the role to remove.
+    // `role="none"` and `aria-hidden` exclude an element: an `aria-*` on a `role="none"` one would
+    // put it back in the tree as `generic`.
     const t = createTooltipState();
     const wrapper = document.createElement("span");
     wrapper.dataset.tip = "Bold (Ctrl+B)";
@@ -214,10 +194,7 @@ describe("tooltip state", () => {
     // announcement is wanted.
     expect(button.getAttribute("aria-describedby")).toBe(t.tipId);
 
-    // The `aria-hidden` arm is an ANCESTOR test, because `aria-hidden`
-    // removes the whole SUBTREE — which is what `TipWrap`'s disabled state
-    // does to the button it wraps. The tip is on the button itself so the
-    // tip path is reached at all.
+    // `aria-hidden` covers the subtree, so ancestors are checked.
     const hidden = document.createElement("span");
     hidden.setAttribute("aria-hidden", "true");
     const hiddenButton = document.createElement("button");
@@ -281,10 +258,8 @@ describe("tooltip state", () => {
   });
 
   it("focusout INSIDE the tip target keeps it up (the target cannot answer this)", async () => {
-    // The handler is on `document`, so a focusout that reaches it always
-    // bubbles from a descendant of the thing losing focus — a test on
-    // `e.target` hides the tip for every event that can arrive. Only
-    // `relatedTarget` distinguishes roving within the control from leaving it.
+    // A `focusout` reaching `document` comes from a descendant, so only `relatedTarget` tells
+    // moving within from leaving.
     const t = createTooltipState();
     vi.useFakeTimers();
     const wrapper = document.createElement("span");
@@ -393,22 +368,9 @@ describe("tooltip state", () => {
   });
 
   it("a tip target with no readable attributes does not throw out of the handler", () => {
-    // THE MUTATION THIS GUARDS: dropping the guarded `dataset` read in
-    // `placeTip` — or in `showTipFor`'s empty-label gate, which is the line
-    // ABOVE it on the same handler path — makes this fail with a `TypeError`.
-    //
-    // `tipTargetFrom` CASTS its `closest('[data-tip]')` result to `HTMLElement`,
-    // and a match need not be one: a `math` element carries `data-tip` and has
-    // no `dataset` at all, and neither does any `Element` reached from another
-    // realm. So an unguarded read is a throw out of a `pointerover`/`focusin`
-    // handler — no status row, no log.
-    //
-    // jsdom gives every `Element` a real `dataset`, so the shape is simulated
-    // with a throwing accessor: what the guard reads is "the attribute pair is
-    // unavailable", not which element produced it.
-    //
-    // `setAttribute` rather than `el.dataset.tip = …` to arm the selector match
-    // — the attribute does not go through `dataset`, which is the whole point.
+    // THE MUTATION: an unguarded `dataset` read in `placeTip` or `showTipFor`. A `[data-tip]` match
+    // may be a `math` element or from another realm, with no `dataset`, and a throw there is
+    // silent. Simulated with a throwing accessor.
     const t = createTooltipState();
     const el = document.createElement("div");
     el.setAttribute("data-tip", "Unreadable");

@@ -3,23 +3,16 @@ import { common, createLowlight } from "lowlight";
 import { buildLanguageCatalog, LANGUAGES } from "./code-languages";
 
 /**
- * The REAL registered-grammar set, not a hand-typed fixture.
- *
- * Derived from `lowlight` plus the three grammars `code-grammars.ts`
- * registers lazily, so adding a grammar without cataloguing it fails a fence
- * instead of shipping a raw id in the "Other" bucket. A fixture that is never
- * checked against reality cannot report a drift it is part of.
+ * The REAL set of registered grammars, not a hand-typed fixture: adding a grammar without
+ * cataloguing it fails here instead of showing a raw id under "Other".
  */
 const LAZY_EXTRAS = ["powershell", "dockerfile", "nginx"] as const;
 
 const REGISTERED = registeredLanguageIds();
 
 function registeredLanguageIds(): string[] {
-  // A throwaway instance over the REAL `common` bundle, rather than the editor's
-  // module singleton: this suite must not depend on `code-grammars.ts`'s
-  // import side effects to know what the bundle contains, and reading the bundle
-  // directly is what makes this a fence on the CATALOG rather than on the order in
-  // which two modules happened to be imported.
+  // A fresh instance over the real `common` bundle, not the module's singleton, so that the result
+  // does not depend on import order.
   return [...new Set([...createLowlight(common).listLanguages(), ...LAZY_EXTRAS])].sort();
 }
 

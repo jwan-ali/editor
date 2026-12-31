@@ -117,20 +117,9 @@ describe("attachDocListeners", () => {
   });
 
   it("detach releases all TEN, not the two the other test fires", () => {
-    // The bundle's teardown is ONE `AbortController` now, so the risk is not a
-    // missing `removeEventListener` line — it is a listener registered in a
-    // shape the signal does not cover, which is silent and per-event.
-    //
-    // The MECHANISM, for all ten: every registration carries the same
-    // `signal`, and detach aborts it. A behavioural proxy cannot see a listener
-    // whose handler happens to be a no-op on the fixture — `pointerup` and
-    // `pointercancel` clear `selectionPointerActive`, observable only through
-    // `refreshContextMenu`, which needs a live editor AND an un-suppressed latch.
-    //
-    // Spying on `EventTarget.prototype` alone sees only SEVEN of the ten: jsdom's
-    // `window` carries its own `addEventListener` rather than inheriting the
-    // prototype's, so a prototype spy misses all three window listeners — and
-    // "six" would then have looked like a complete count.
+    // One `AbortController` tears the bundle down, so the risk is a listener registered without its
+    // signal. Checked on the mechanism, because some handlers do nothing on a fixture. jsdom's
+    // `window` has its own `addEventListener`, so the prototype and `window` are both spied on.
     const addWindow = vi.spyOn(window, "addEventListener");
     const addDocument = vi.spyOn(document, "addEventListener");
     const deps = makeDeps();
@@ -144,17 +133,13 @@ describe("attachDocListeners", () => {
     const registered = [...optionsOf(addWindow.mock.calls), ...optionsOf(addDocument.mock.calls)];
     addWindow.mockRestore();
     addDocument.mockRestore();
-    // window×3 + document×7. The visual-viewport pair contributes nothing:
-    // jsdom ships no `window.visualViewport`, which is the helper's own
-    // documented "not a failure" answer.
+    // window×3 + document×7; jsdom has no `window.visualViewport`.
     expect(registered.length).toBe(10);
     // Two controllers, not ten: this bundle's, and `followAnchor`'s for the scroll and the resize.
     const signals = [...new Set(registered.map((o) => o.signal!))];
     expect(signals.length).toBe(2);
-    // The capture-phase listeners still ask for the capture PHASE, which is a
-    // different concern from the abort wiring and does not merge with it:
-    // window scroll, document pointerup, document pointercancel, and document
-    // keydown, where the tooltip claims Escape ahead of a kit dialog's listener.
+    // Four still capture: window scroll, document pointerup and pointercancel, and keydown, where
+    // the tooltip claims Escape ahead of a kit dialog.
     expect(registered.filter((o) => o.capture).length).toBe(4);
     expect(signals.map((signal) => signal.aborted)).toEqual([false, false]);
     detach();
@@ -186,10 +171,8 @@ describe("attachDocListeners", () => {
   });
 
   it("detach makes the seven OBSERVABLE handlers inert, with a baseline first", () => {
-    // The other half of the pair above: the handlers a fixture can actually
-    // drive. The baseline is not decoration — without it these assertions pass
-    // against a bundle that registered nothing, which is the direction a
-    // "passes for the wrong reason" test fails in.
+    // The handlers a fixture can drive, with a baseline so that a bundle registering nothing cannot
+    // pass.
     vi.useFakeTimers();
     const deps = makeDeps();
     const detach = attachDocListeners(deps);
@@ -223,32 +206,17 @@ describe("attachDocListeners", () => {
     document.dispatchEvent(new FocusEvent("focusin"));
     document.dispatchEvent(new FocusEvent("focusout"));
     vi.advanceTimersByTime(1000);
-    // The pointerdown latch is the observer: it is set by a handler that was
-    // live before detach, and nothing here may move it, so a surviving
-    // pointermove/scroll/focus listener would show as a changed menu here.
     expect(deps.bubble.selectionBlocked).toBe("outside");
     vi.useRealTimers();
   });
 });
 
 describe("no hand-mirrored listener pairs outside the abort-signal shape", () => {
-  // The module's `addEventListener` calls belong to the `AbortController`
-  // bundles. What is left to hand-mirror is nothing —
-  // and hand-mirroring is the thing that kept producing half-removals: the
-  // `capture` option has to be repeated in both halves, `passive` must NOT be,
-  // and a listener added near the top of a teardown-capable function with no
-  // removal is green.
-  //
-  // The rule is therefore stated as an ABSENCE, which is the only shape that
-  // makes the pair inexpressible.
+  // Listeners are removed only through `AbortController`, so the rule is an absence: a
+  // hand-mirrored `removeEventListener` is easy to get half right (`capture` must be repeated,
+  // `passive` must not).
   it("has no removeEventListener but the ones on a caller's signal", () => {
-    /**
-     * `caller?.removeEventListener('abort', …)` — a listener on the CALLER's
-     * signal, so it is exempt wherever it appears rather than by file. Spelled
-     * as the whole shape it is exempting, so a bare
-     * `window.removeEventListener` cannot inherit the exemption by sitting on
-     * the same line.
-     */
+    /** The one exemption, a listener on the CALLER's abort signal, spelled as the whole shape. */
     const CALLER_SIGNAL = /^\s*caller\?\.removeEventListener\(/;
     const root = resolve(process.cwd(), "src/lib/editor");
     const offenders: string[] = [];
@@ -278,20 +246,9 @@ describe("no hand-mirrored listener pairs outside the abort-signal shape", () =>
   });
 
   it("still has the twelve controllers, so the fence is not passing by absence", () => {
-    // A fence that reads "no removeEventListener" passes just as happily on a
-    // module that never registered anything, so the positive count is asserted
-    // here — and comments are blanked first, because a comment NAMES
-    // `new AbortController()` without the code having one.
-    //
-    // NINE are listener bundles (`doc-listeners.ts`, `state/follow-anchor.ts`, which every surface
-    // that follows the page goes through, `state/focus-within.ts`, `state/more-below.svelte.ts`,
-    // `mount-editor`'s mode bundle, `Editor.svelte`'s `formdata` listener, the upload's file
-    // picker, `TableHandles`' re-anchor pair, the toolbar's `focusin`), and THREE are not listeners
-    // at all (the upload attempt in `upload.ts`, the store's one attempt in `state/upload.svelte.ts` and the
-    // signal a host's `run` gets, in `run-signal.ts`).
-    //
-    // The count is a NON-VACUITY FLOOR: a `removeEventListener` fence whose walk
-    // returns nothing reports nothing.
+    // "No removeEventListener" also passes on a module that registers nothing, so the controllers
+    // are counted: nine listener bundles, and three controllers that are not listeners (the upload
+    // attempt, the store's attempt and the signal of a host's `run`).
     let controllers = 0;
     for (const { rel, source } of walkModule([".ts", ".svelte"], { includeServer: true })) {
       if (rel === "doc-listeners.dom.test.ts") continue;

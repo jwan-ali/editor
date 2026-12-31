@@ -6,14 +6,8 @@ import { createViewportWatch } from "./viewport-watch.svelte";
 import { join } from "node:path";
 import { readSource } from "../testing/read-source";
 
-// `createViewportWatch` owns a real resource: an `AbortController` joining a
-// `window.resize` listener to a `visualViewport` pair, plus a
-// `createRafCoalescer` whose frame has to be released. Its contract — one
-// snapshot per frame, the coalescer's release ordering, and the two-verb
-// discipline — is fenced here.
-//
-// It is reached only through `ContextBubble` and `TableHandles`, which exercise
-// it incidentally rather than as a contract.
+// `createViewportWatch`'s contract: one snapshot per frame, released in order. It holds an
+// `AbortController` over the resize listeners and a frame coalescer.
 
 function stubViewport(width: number, height: number) {
   Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
@@ -32,9 +26,7 @@ describe("createViewportWatch", () => {
   });
 
   it("seeds eagerly from one snapshot, so the first render clamps against a real size", () => {
-    // A `$derived` reading 0 would take the "wider than the viewport" branch
-    // of every clamp and pin the surface to the margin, then jump once the
-    // first resize arrived.
+    // A width of 0 would pin every surface to the margin until the first resize.
     const w = createViewportWatch();
     try {
       expect(w.width).toBe(1024);
@@ -45,9 +37,7 @@ describe("createViewportWatch", () => {
   });
 
   it("reads ONE snapshot per frame however many resize events arrive", async () => {
-    // The coalescing is the point: `resize` fires several times per frame and
-    // `visualViewport` fires again for every step of a mobile keyboard
-    // animation. Each read is a layout-forcing `getViewport()`.
+    // `resize` and `visualViewport` fire many times per frame, and each read forces layout.
     const w = createViewportWatch();
     try {
       stubViewport(800, 600);
@@ -79,14 +69,8 @@ describe("createViewportWatch", () => {
   });
 
   it("destroy releases the frame AND both listeners", async () => {
-    // The leak this seam exists for: a surface that forgets its teardown leaves
-    // a `resize` listener and a `visualViewport` pair live, and they keep
-    // writing state after the component is gone.
-    //
-    // Asserted by OBSERVATION rather than by spying on `removeEventListener`,
-    // because the listener is registered with `{ signal }` — `abort()` is what
-    // removes it. The question is "does a later resize still write?", and that
-    // is what a post-destroy dispatch answers.
+    // After `destroy()` a resize writes nothing. Observed rather than spied, since `abort()`
+    // removes the listener.
     const w = createViewportWatch();
     try {
       stubViewport(800, 600);
@@ -103,8 +87,7 @@ describe("createViewportWatch", () => {
   });
 
   it("destroy drops a frame that was already queued", async () => {
-    // The coalescer half of the same contract: a `resize` in the frame
-    // BEFORE teardown must not write after it.
+    // Nor does a resize queued in the frame before.
     const w = createViewportWatch();
     stubViewport(320, 240);
     window.dispatchEvent(new Event("resize"));
@@ -115,20 +98,8 @@ describe("createViewportWatch", () => {
   });
 
   it("the factory opens NO effect and calls NO flushSync", () => {
-    // The fence that remains after the revert, and it is a SHAPE fence because
-    // that is all the honest options are.
-    //
-    // Moving the subscription into an `$effect.root` and adding a `flushSync()`
-    // to keep "constructed ⇒ subscribed" true looks equivalent. The
-    // `flushSync()` **crashes the app on mount** — `RangeError: Maximum call
-    // stack size exceeded` — because both surfaces construct this store during
-    // RENDER, so the factory runs inside the effect mounting them and
-    // `flushSync` re-enters the traversal the scheduler is already inside.
-    //
-    // The behavioural fence could not see it: a test that constructs the factory
-    // at TOP LEVEL is never inside a flush. Asserting the SUBSTANCE is
-    // possible even though the consequence is not — and the note in
-    // `viewport-watch.svelte` is what carries the hazard against another route.
+    // A SHAPE fence: the store is constructed during render, so an `$effect.root` with
+    // `flushSync()` would overflow the stack on mount, which a top-level test cannot see.
     const source = readSource(join(process.cwd(), "src/lib/editor/state/viewport-watch.svelte.ts"))
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "");
@@ -146,9 +117,7 @@ describe("createViewportWatch", () => {
   });
 
   it("a destroy() before any resize still releases both listeners", async () => {
-    // The shape a rewiring host hits by tearing down without ever seeing a
-    // resize, and the one the coalescer's latch has to cover on its own — there
-    // is no effect cleanup to do it here.
+    // Teardown without any resize, which only the coalescer's latch covers.
     const w = createViewportWatch();
     w.destroy();
     stubViewport(320, 240);

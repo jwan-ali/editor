@@ -54,7 +54,7 @@ export function createTooltipState(
     try {
       // A description that repeats the name is none. Compared with the TIP's text, because
       // `TipWrap` has the tip on its wrapper and the name on the button inside. With a shortcut
-      // beside it, the tip does add something. See docs/details/editor-accessibility.md.
+      // beside it, the tip does add something. See docs/details/editor-names-and-tips.md.
       const name = accessibleNameOf(el);
       if (name !== null && !hasKbd && name === tipLabel) return;
 

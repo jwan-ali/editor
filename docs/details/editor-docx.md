@@ -139,7 +139,7 @@ trailer CLAIMS.
 ## Word import and export
 
 `server/word/*` has no barrel by intent (server code must never leak into the
-client barrel). **The WebLARS uploads mount is one value in one file,
+client barrel). **The uploads mount is one value in one file,
 `server/word/uploads.ts`, and the two Word paths have to agree on it**:
 `convert.ts` _writes_ images there and `export.ts` _reads_ them back for
 embedding. Two literals — `'/uploads'` and `resolve('static/uploads')` — would
@@ -147,11 +147,9 @@ be a second answer to one question. The failure is a valid, 200-OK `.docx` with
 every image missing, so no behavioural assertion could see it.
 
 Both paths take the pair as injectable parameters (`uploadsDir` / `uploadsBase`),
-and both must be given the SAME pair. The exporter used to derive its prefix from
-`DEFAULT_UPLOADS_BASE` alone, so a host that injected a custom `uploadsBase` got
-`exportImageName` returning `null` for every `src` and `sanitizeExportImages`
-blanking the rest, with nothing thrown. `pageContentToDocx` now takes
-`uploadsBase` and derives through `uploadsPrefix`.
+and both must be given the SAME pair. `pageContentToDocx`
+takes `uploadsBase` and derives through `uploadsPrefix`: with the default prefix
+alone, a custom base would leave every image out, with nothing thrown.
 
 `LOCAL_UPLOAD_PREFIX` is DERIVED from `DEFAULT_UPLOADS_BASE` rather than spelled,
 because the trailing separator is the half that drifts. `uploadsPrefix(base)`

@@ -3,11 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRafCoalescer } from "./raf-coalesce";
 
-// EIGHT surfaces share this helper (the toolbar and bubble state refreshes,
-// doc-listeners' scroll/resize bundle, the code-language menu's reposition,
-// ContextBubble's measure + viewport passes, find's match scroll, and
-// mount-editor's shared keystroke refresh). The module header in
-// `raf-coalesce.ts` enumerates the current set.
+// The shared frame coalescer (`raf-coalesce.ts`).
 
 /** Drive rAF deterministically: collect callbacks and flush on demand. */
 let queue: FrameRequestCallback[] = [];
@@ -108,11 +104,8 @@ describe("createRafCoalescer", () => {
 });
 
 describe("no frame scheduler", () => {
-  // The guard that makes `requestAnimationFrame` consistent with every other
-  // DOM API this module touches. The degradation is INLINE, not "drop": a
-  // coalescer that silently discarded its work would leave a toolbar or a
-  // bubble permanently stale, whereas one extra synchronous pass is merely
-  // un-coalesced — and on a host with no rAF there is no frame to coalesce to.
+  // Without `requestAnimationFrame` the work runs inline: dropping it would leave the toolbar or a
+  // bubble stale.
   let realRaf: typeof globalThis.requestAnimationFrame;
   let realCancel: typeof globalThis.cancelAnimationFrame;
 
@@ -151,9 +144,7 @@ describe("no frame scheduler", () => {
   });
 
   it("resolves the globals at CALL time, so a late stub is honoured", () => {
-    // A captured reference at construction would bind before the stubs below
-    // existed and silently freeze the coalescer. BOTH are stubbed, because "a
-    // late polyfill" means the pair: the next test is the half-present case.
+    // The globals are read at call time, so a late polyfill works.
     const frames: FrameRequestCallback[] = [];
     const realRaf = globalThis.requestAnimationFrame;
     const realCaf = globalThis.cancelAnimationFrame;
@@ -179,11 +170,8 @@ describe("no frame scheduler", () => {
   });
 
   it("degrades to an inline run when only requestAnimationFrame is present", () => {
-    // The half-present environment, and the reason `rafAvailable` probes BOTH:
-    // a `schedule` gated on `requestAnimationFrame` alone and a `cancel` gated
-    // on `cancelAnimationFrame` alone leave `cancel()` nulling the handle of a
-    // frame it could not remove — `pending` reports false with a frame live,
-    // and the stale callback still runs one frame after the find bar closed.
+    // `rafAvailable` probes both globals: with only one, `cancel` could not remove a scheduled
+    // frame.
     const frames: FrameRequestCallback[] = [];
     const realRaf = globalThis.requestAnimationFrame;
     const realCaf = globalThis.cancelAnimationFrame;
@@ -231,10 +219,7 @@ describe("reschedule — the latest-wins verb", () => {
     globalThis.cancelAnimationFrame = realCancel;
   });
 
-  // It exists because the one site that needs latest-wins had written
-  // `cancel(); schedule(fn);` by hand — two statements with an ordering
-  // dependency, and the wrong order silently drops the new work while still
-  // reading correct. Making it a verb puts the order in the implementation.
+  // The latest-wins verb, so that the order of cancel and schedule is not left to a call site.
   it("replaces a pending frame rather than dropping the second call", () => {
     const c = createRafCoalescer();
     const ran: string[] = [];
@@ -268,13 +253,7 @@ describe("reschedule — the latest-wins verb", () => {
     expect(ran).toHaveBeenCalledTimes(1);
   });
 
-  /**
-   * Both verbs are callable off the handle rather than off a receiver.
-   *
-   * The returned type carries no `this` requirement, so `const { reschedule } =
-   * createRafCoalescer()` has to work — a verb that reached its sibling as
-   * `this.schedule` type-checked and threw at the call.
-   */
+  /** Both verbs work destructured: neither needs `this`. */
   it("survives being destructured off the handle", () => {
     const { reschedule, schedule } = createRafCoalescer();
     const ran = vi.fn();

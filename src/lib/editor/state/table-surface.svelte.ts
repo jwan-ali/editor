@@ -27,7 +27,7 @@ export type TableSurfaceProps = {
 export type TableSurfaceOptions<Props extends TableSurfaceProps = TableSurfaceProps> = {
   /** The component's props, read at each use so that a changed prop is seen. */
   getProps: () => Props;
-  /** The bubble's DOM id, from the component's `$getProps().id()`. */
+  /** The bubble's DOM id, from the component's `$props.id()`. */
   bubbleId: string;
   messages: Readonly<EditorMessages>;
 };

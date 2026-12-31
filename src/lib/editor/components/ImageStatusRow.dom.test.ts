@@ -6,11 +6,9 @@ import ImageStatusRow from "./ImageStatusRow.svelte";
 import { createUploadState, type UploadState } from "../state/upload.svelte";
 import { DEFAULT_MESSAGES } from "../messages";
 
-// The row is a view over `UploadState`: it reads a handful of fields and calls
-// four of its methods. A stub is enough to pin the one behaviour the view owns —
-// when the expiry timer is paused, resumed and released.
+// The row is a view over `UploadState`, so a stub is enough to pin when the expiry timer is held
+// and released.
 
-/** The fields this component reads, with a failed upload that offers Retry. */
 function makeUpload() {
   return {
     imageStatus: "Image upload failed.",
@@ -48,9 +46,8 @@ afterEach(() => {
 
 describe("ImageStatusRow.svelte", () => {
   it("mounts its announcement regions before any message arrives", async () => {
-    // The row is gated on a status, but the two regions are not: a region that
-    // enters the tree in the same frame as its text announces nothing, and the
-    // success arm is the one that silently lost its message.
+    // The row is gated on a status, but the regions are not: a region that enters the tree with its
+    // text announces nothing.
     const upload = { ...makeUpload(), imageStatus: null, imageStatusKind: null };
     const instance = await mountRow(upload as unknown as ReturnType<typeof makeUpload>);
 
@@ -81,9 +78,7 @@ describe("ImageStatusRow.svelte", () => {
   });
 
   it("announces a cancel as a polite notice, not a failure", async () => {
-    // A cancel is something the user ASKED for. It must not reach the assertive
-    // arm, the destructive colour or the alert icon — those are the failure
-    // arm's, and borrowing them reports the user's own choice as an error.
+    // A cancel is something the user asked for, so it is not presented as an error.
     const cancelled = {
       ...makeUpload(),
       imageStatus: "Image upload cancelled.",
@@ -105,9 +100,8 @@ describe("ImageStatusRow.svelte", () => {
   });
 
   it("stays paused while focus moves between the row’s own buttons", async () => {
-    // `focusout` fires on the button being LEFT, so resuming on every one of
-    // them re-armed the expiry timer between each pair of tabs and let the row
-    // fade while a keyboard user was still tabbing through its controls.
+    // `focusout` fires on the button being left, so resuming on each would let the row fade while a
+    // keyboard user tabs through it.
     const upload = makeUpload();
     const instance = await mountRow(upload);
     const [retry, dismiss] = rowButtons();
@@ -131,10 +125,8 @@ describe("ImageStatusRow.svelte", () => {
   });
 
   it("releases the pointer hold even while focus stays inside the row", async () => {
-    // The reason set is the containment test: a `pointerleave` that skipped
-    // `resumeStatusExpiry` left `'pointer'` recorded after the focus reason
-    // resumed, so the row never faded again. Focus staying inside is the
-    // `'focus'` reason's job, not a reason to keep the pointer one.
+    // A `pointerleave` always releases the pointer hold, or the row would never fade after the
+    // focus hold ends.
     const upload = makeUpload();
     const instance = await mountRow(upload);
     const [retry] = rowButtons();
@@ -148,10 +140,8 @@ describe("ImageStatusRow.svelte", () => {
   });
 
   it("draws the bar only while a transfer runs, and names the unit it counts", async () => {
-    // The attempt's counters survive the attempt ENDING (`resetAttemptState`
-    // runs on cancel, on the stale clear and on the next acquire), so a
-    // finished BATCH left a determinate bar at 100% beside its success sentence,
-    // while a single upload cleared `progress` on lease release and showed none.
+    // A batch's counters survive its end, so without a gate a finished batch would keep a bar at
+    // 100%.
     const finished = {
       ...makeUpload(),
       imageStatus: "Image inserted.",
@@ -257,14 +247,8 @@ describe("ImageStatusRow during an upload", () => {
 
 describe("ImageStatusRow teardown", () => {
   it("releases the status holds on unmount", async () => {
-    // The row's listeners TAKE the holds; a removed row fires no
-    // `pointerleave`/`focusout`, so teardown has to give them back or the next
-    // status row never fades. The release is an `$effect` keyed on the row's
-    // presence — the `{#if}` the component renders around it — so removing the
-    // row and destroying the component both land here. (A re-render test would
-    // need a reactive stub; `Editor.svelte` mounts this component for the
-    // editor's life, so unmount is the case a test can drive with a plain
-    // object.)
+    // A removed row fires no `pointerleave` or `focusout`, so an `$effect` keyed on the row
+    // releases its holds. Unmount is the case a plain stub can drive.
     const upload = makeUpload();
     const instance = await mountRow(upload);
     unmount(instance);

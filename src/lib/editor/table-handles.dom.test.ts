@@ -109,12 +109,8 @@ describe("computeHandles", () => {
   });
 
   it("recomputes when the CELL MOVES without changing row/column", () => {
-    // The caller positions TWO surfaces from this array's inputs: the
-    // `.tbl-handle` buttons from these x/y, and the `.tbl-preview` band from
-    // `targetBandRect`, which re-reads the row's own rect. Same cell, moved
-    // 40px down (an image above the table finished loading): the band
-    // followed, the handles did not. See
-    // docs/details/editor-tables.md §Handle set vs preview band.
+    // The handles and the preview band are positioned from the same rects: a table that moved must
+    // move both. See docs/details/editor-tables-handles.md §Handle set vs preview band.
     const before = { row: 2, col: 3, rect: CELL_RECT(150, 120) };
     const after = { row: 2, col: 3, rect: CELL_RECT(150, 160) };
     const prev = computeHandles([], before, tableRect);
@@ -125,10 +121,8 @@ describe("computeHandles", () => {
   });
 
   it("recomputes when the CELL RESIZES without changing row/column", () => {
-    // The keyboard-only twin of the case above, with no pointer and no
-    // scroll/resize event anywhere in it: type inside the cell the caret is
-    // in, the row grows, every keystroke is a `selectionUpdate`, both rects
-    // are re-read (which is the only reason the caller pays for them).
+    // The same from the keyboard: typing grows the row, and each `selectionUpdate` re-reads both
+    // rects.
     const prev = computeHandles([], { row: 2, col: 3, rect: CELL_RECT(150, 120) }, tableRect);
     const grown = {
       row: 2,
@@ -141,9 +135,7 @@ describe("computeHandles", () => {
   });
 
   it("still reuses the array when NOTHING moved", () => {
-    // The non-vacuity half of the two cases above: a geometry test that always
-    // recomputes would satisfy both of them and reintroduce the re-render the
-    // identity optimisation exists to prevent.
+    // Unchanged geometry keeps the same array.
     const cell = { row: 2, col: 3, rect: CELL_RECT(150, 120) };
     const prev = computeHandles([], cell, tableRect);
     expect(computeHandles(prev, cell, tableRect)).toBe(prev);
@@ -151,10 +143,7 @@ describe("computeHandles", () => {
   });
 
   it("recomputes when only the TABLE rect changes", () => {
-    // The other half of the geometry. The four coordinates come from two
-    // different rects — `row.x` and `col.y` from `tableRect`, `row.y` and
-    // `col.x` from the cell — so holding the cell fixed and moving the table
-    // is the only way to reach those two.
+    // `row.x` and `col.y` come from the table's rect, so only moving the table reaches them.
     const cell = { row: 2, col: 3, rect: CELL_RECT(150, 120) };
     const prev = computeHandles([], cell, tableRect);
     const next = computeHandles(prev, cell, CELL_RECT(100, 180));
@@ -219,10 +208,7 @@ describe("pointerToCell", () => {
   });
 
   it("resolves a merged cell to the column under the pointer", () => {
-    // The reported dead end: a 2-column header merge answered "column 1"
-    // anywhere inside it, drew its handle on the span midpoint and left the
-    // other column unreachable from that row. The body row still owns each
-    // column alone, so it supplies the real bounds.
+    // A merged header cell must not hide a column: the body rows give each column its own bounds.
     const table = document.createElement("table");
     const header = table.insertRow();
     const merged = header.insertCell();
@@ -277,12 +263,8 @@ describe("pointerToCell", () => {
   });
 
   it("does not scan every cell when a working hit test misses", () => {
-    // The scan would fire in the NORMAL case: a `border-spacing` gap, a
-    // `<caption>`, tiptap's `.tableWrapper`, or a NESTED table (the hit is the
-    // inner `td`, so `indexOf(tableEl.rows, rowEl)` is -1). Each of those is a
-    // forced layout plus rows×cells `getBoundingClientRect` reads on a
-    // per-`pointermove` path — to return "no cell", which is what the hit test
-    // already said. See docs/details/editor-tables.md §Hit testing.
+    // A hit on the table's own chrome or a nested table is "no cell", with no rect scan on every
+    // `pointermove`. See docs/details/editor-tables.md §Hit testing.
     const table = makeTable(3, 3);
     // Give every cell a rect that WOULD match, so a scan would find one and
     // the assertion below can only pass if no scan happened.
@@ -371,8 +353,7 @@ describe("targetBandRect", () => {
   });
 
   it("narrows a merged column to the column asked for", () => {
-    // A column band is a COLUMN's, so a merged header cell must not make the
-    // band for column 2 cover column 1 as well.
+    // A column band under a merged header covers its own column only.
     const table = document.createElement("table");
     const merged = table.insertRow().insertCell();
     merged.colSpan = 2;
@@ -395,9 +376,7 @@ describe("targetBandRect", () => {
 });
 
 describe("caretTableEl", () => {
-  // The cheap liveness half, split out because `TableHandles`' pointer path
-  // needs it on EVERY `pointermove` and must not pay `caretCellInfo`'s
-  // walk over the whole table for an answer it throws away.
+  // The cheap half, for every `pointermove`: it must not pay the cell walk of `caretCellInfo`.
   function mockFrom(depth: number, names: Record<number, string>) {
     return {
       depth,
@@ -426,8 +405,7 @@ describe("caretTableEl", () => {
       view: { nodeDOM: () => cell },
     };
     expect(caretTableEl(inside as never)).toBe(table);
-    // Zero: it resolves the element and stops. `caretCellInfo` on the same
-    // editor reads every row's cells to decide its fast path.
+    // It resolves the element and reads no cells.
     expect(cellReads).toBe(0);
     expect(caretCellInfo(inside as never)?.tableEl).toBe(table);
     expect(cellReads).toBeGreaterThan(0);
@@ -670,23 +648,10 @@ describe("TABLE_BAND", () => {
   });
 
   /**
-   * THE TRUTH TABLE, and the fence that would have caught the hardcoded
-   * focus column.
-   *
-   * A fence that checks ONE row of ONE table checks that row of that table.
-   * The defect this replaces was a focus coordinate hardcoded to `1` — a
-   * coordinate that is not addressable in a row whose first logical column is
-   * covered by a rowspan from above — so every band command on such a row
-   * declined with "Action could not be completed" and tore the band bubble
-   * down. The shape is one action away, because the module's own
-   * `mergeOrSplit` produces exactly that rowspan.
-   *
-   * So the fence is a TRUTH TABLE over the table SHAPES: every row that owns
-   * a cell must accept every row command, and every column of the grid must
-   * accept every column command. The shapes are the ones `cell-grid.dom.test.ts`
-   * works out by hand — leading rowspan,
-   * trailing rowspan, colspan — plus the RAGGED table, whose first row is
-   * narrower than the grid.
+   * Every row that owns a cell accepts every row command, and every grid column every column
+   * command, over the table shapes: leading rowspan, trailing rowspan, colspan and ragged. A
+   * rowspan from above, which `mergeOrSplit` produces, leaves a row without an addressable column
+   * 1.
    */
   it("every band command succeeds on every row and column of every table shape", () => {
     /** The table's logical column count: the widest row, colspans summed. */
@@ -768,10 +733,7 @@ describe("TABLE_BAND", () => {
       document.body.append(table);
       const cols = logicalCols(table);
       for (let row = 1; row <= table.rows.length; row++) {
-        // A row whose cells are ALL covered by rowspans from above owns
-        // no cell, so there is nothing to park the caret in and the
-        // command has no target. No handle is ever placed on such a row
-        // (a handle comes from a CELL), so it is unreachable in the UI.
+        // A row covered entirely by rowspans owns no cell, and no handle is ever placed on it.
         if (table.rows[row - 1]!.cells.length === 0) continue;
         for (const command of rowCommands) {
           const editor = makeEditorForCommand(table, 10);
@@ -803,11 +765,8 @@ describe("TABLE_BAND", () => {
 
 describe("mergeOrSplit", () => {
   /**
-   * A real merged (colspan) cell in the DOM plus a `$from`/`view` that
-   * resolve to it, so `caretCellInfo` can actually answer for a collapsed
-   * caret. Without this the split path can never be reached, and an assertion
-   * that passes only because a tautological `from === to` returned `true`
-   * when the probe gave up pins nothing.
+   * A real merged cell plus a `$from` and view that resolve to it, or the probe would give up and
+   * the split path would never be reached.
    */
   function mergedCellContext(colSpan = 2) {
     const table = document.createElement("table");
@@ -865,12 +824,8 @@ describe("mergeOrSplit", () => {
   });
 
   it("splits over a text selection inside a merged cell", () => {
-    // The selection a user actually makes: they select the CONTENT of the
-    // merged cell, which is a TextSelection (`from !== to`). A collapsed
-    // caret is the only case the old `from === to` gate let through, so the
-    // button was greyed out over precisely the cell they had chosen to
-    // split. `splitCell` itself splits the cell wrapping `$from` for any
-    // non-multi-cell selection, so there was never anything to guard.
+    // A user selects the CONTENT of a merged cell, a TextSelection, and `splitCell` splits the cell
+    // around `$from`, so the button is enabled.
     const cell = mergedCellContext();
     const { editor, chain } = makeMergeEditor(true, 2, 6, undefined, false);
     const withContext = editor as unknown as Record<string, unknown>;
@@ -953,9 +908,7 @@ describe("cellActionTarget", () => {
   });
 
   it("does not care whether the merged cell has text — the handle is on demand", () => {
-    // The auto-opening pill had to refuse a cell with text (it would have followed
-    // the caret through every keystroke). A handle is one small button, so it can
-    // name the cell whatever it holds.
+    // A handle is one small button, so it may name a cell whatever it holds.
     const { editor, cleanup } = cellContext({ text: "x" });
     expect(cellActionTarget(editor)?.arm).toBe("split");
     cleanup();
@@ -1048,9 +1001,8 @@ describe("isCellSelection", () => {
 });
 
 describe("band focus prefers a cell that does not span its axis", () => {
-  // `prosemirror-tables` acts on the selected cell's whole RECTANGLE, so the caret
-  // goes where the band is one band wide. Verified against the real commands:
-  // from the rowspan cell `deleteRow` removed two rows, from its neighbour one.
+  // `prosemirror-tables` acts on the whole rectangle of the selected cell, so the caret goes where
+  // the band is one band wide.
   function chainEditor() {
     const run = vi.fn(() => true);
     const calls: Record<string, ReturnType<typeof vi.fn>> = {};
@@ -1220,10 +1172,7 @@ describe("mergeOrSplitEnabled", () => {
   });
 
   it("is true for a text range inside a merged cell", () => {
-    // Selecting the content of a merged cell is the obvious way to say
-    // "this cell" — and it is a TextSelection, not a CellSelection. The
-    // probe used to require a collapsed caret, which disabled the button on
-    // the one selection the user had already made.
+    // A TextSelection inside a merged cell enables the button.
     const table = document.createElement("table");
     const merged = table.insertRow().insertCell();
     merged.colSpan = 2;
@@ -1249,15 +1198,12 @@ describe("mergeOrSplitEnabled", () => {
   });
 
   it("is false for a text range whose cell cannot be resolved", () => {
-    // No `$from` on the double, so `caretCellInfo` gives up — and giving up
-    // is "nothing to do", not "available".
+    // Without `$from` the probe gives up, which means "nothing to do".
     expect(mergeOrSplitEnabled(makeEnabledEditor(true, 0, 5, false))).toBe(false);
   });
 
   it("is false for a single-cell CellSelection (not mergeable)", () => {
-    // `$anchorCell === $headCell` is present-but-single. `mergeOrSplit`
-    // compares the two the same way, so the button's disabled state and
-    // its dispatch always agree.
+    // `$anchorCell === $headCell` is a single cell. The probe and the dispatch compare alike.
     const single = {
       state: { selection: { from: 1, to: 1, $anchorCell: 0, $headCell: 0 } },
       isActive: (name: string) => name === "table",
@@ -1315,33 +1261,24 @@ describe("mergeOrSplitEnabled", () => {
   });
 
   it("is false for a collapsed caret that resolves to no cell", () => {
-    // A caret the probe cannot place must read as "nothing to do", not
-    // "available" — that inverted answer is what the tautological
-    // `from === to` returned when `caretCellInfo` gave up.
+    // A caret the probe cannot place is "nothing to do".
     expect(mergeOrSplitEnabled(makeEnabledEditor(true, 2, 2))).toBe(false);
   });
 });
 describe("tableBubbleFlipsBelow", () => {
   it("flips below only when the bubble would not fit above the handle", () => {
-    // The `openRect` / `bubbleHeight` pair is the load-bearing argument
-    // (docs/editor.md) — pin both directions, plus the constant fallback
-    // that a taller custom menu overrides.
+    // Both flip directions, the constant fallback and a measured height over it.
     const high = TABLE_BUBBLE_HEIGHT_PX;
     // A handle near the top: no room above, so it sits below.
     expect(tableBubbleFlipsBelow({ top: 20, bottom: 40 })).toBe(true);
     // A handle with the viewport's height of room above: sits above.
     expect(tableBubbleFlipsBelow({ top: 600, bottom: 620 })).toBe(false);
-    // A measured height wins over the constant: at a handle with 292px of
-    // room above and 440px below, the 210px constant fits above (no flip),
-    // but a 350px custom-menu bubble does not.
+    // With 292px above, the 210px constant fits and a 350px custom menu does not.
     const mid = { top: 300, bottom: 320 };
     expect(tableBubbleFlipsBelow(mid)).toBe(false);
     expect(tableBubbleFlipsBelow(mid, 350)).toBe(true);
     expect(tableBubbleFlipsBelow(mid, 10)).toBe(false);
-    // A nullish measurement means "not measured yet" and falls back to the
-    // constant. A literal 0 is NOT nullish, so it is taken at face value
-    // (a zero-height bubble trivially fits above) — harmless, because every
-    // caller passes `undefined` rather than 0 when the height is unusable.
+    // A nullish height means unmeasured and takes the constant; a literal 0 is taken at its value.
     const nearTop = { top: 20, bottom: 40 };
     expect(tableBubbleFlipsBelow(nearTop, null)).toBe(tableBubbleFlipsBelow(nearTop));
     expect(tableBubbleFlipsBelow(nearTop, undefined)).toBe(true);
@@ -1350,12 +1287,8 @@ describe("tableBubbleFlipsBelow", () => {
 });
 
 describe("headerPressedState", () => {
-  // The `aria-pressed` state of the two header toggles, and the walk behind
-  // it. This is the only place a header toggle's state is computed, so a
-  // wrong answer here is a toggle that announces the opposite of the truth.
-  //
-  // See docs/details/editor-tables.md §`headerPressedState` answers in three
-  // states.
+  // The `aria-pressed` of the header toggles is computed only here. See
+  // docs/details/editor-tables.md §`headerPressedState` answers in three states.
 
   it("reads row and column header state on an unmerged table", () => {
     const table = makeTable(3, 3);
@@ -1373,16 +1306,11 @@ describe("headerPressedState", () => {
 
   it("omits the attribute for an unaddressable row or column", () => {
     const table = makeTable(2, 2);
-    // Per-field, and "unaddressable" is NOT "false" — the docstring makes
-    // that distinction, and a component reading a missing key must not
-    // render `aria-pressed="false"`. An addressable axis still answers.
+    // An unaddressable axis is absent, not `false`, while the other still answers.
     expect(headerPressedState(table, 0, 1).row).toBeUndefined();
     expect(headerPressedState(table, 9, 1).row).toBeUndefined();
     expect(headerPressedState(table, 1, 0).column).toBeUndefined();
-    // A column PAST the grid: the missing cell falls through the
-    // `cell?.tagName !== 'TH'` test as "not a header", so a non-existent
-    // column would announce `aria-pressed="false"`. The row half has always
-    // answered `undefined` here; both halves agree now.
+    // A column past the grid is absent, as a row is.
     expect(headerPressedState(table, 1, 99).column).toBeUndefined();
     // Row 1 column 1 of an all-`td` table: addressable, and not a header.
     expect(headerPressedState(table, 1, 1)).toEqual({ row: false, column: false });
@@ -1391,12 +1319,8 @@ describe("headerPressedState", () => {
   });
 
   it("still resolves a logical column across a rowspan", () => {
-    // A rowspan on row 1 pushes every later row's cells to the RIGHT, so a
-    // DOM index and a logical column diverge from row 2 onward:
-    //   row 1:  A(rowspan 2)  B  C        → logical 1, 2, 3
-    //   row 2:       D          E          → logical 2, 3
-    // Reading `rows[r].cells[1]` on row 2 would get E instead of D, so
-    // logical column 2 — a header on both rows — would read as NOT a header.
+    // A rowspan shifts later rows' DOM indexes from their logical columns, so the column walk must
+    // count the grid.
     const table = document.createElement("table");
     const first = table.insertRow();
     const spanning = first.insertCell();
@@ -1418,14 +1342,8 @@ describe("headerPressedState", () => {
   });
 
   it("keeps the column answer when a row is fully covered by a rowspan", () => {
-    // A row covered from above has no cell of its own in that column, which is
-    // no evidence that the column does not exist. Stopping there dropped the whole `column` answer on any table with a vertical merge, so
-    // the column toggle rendered NO `aria-pressed` at all: the attribute is
-    // omitted, not set false.
-    //
-    // The shape is chosen so "skip" and "stop" DISAGREE: the covered row sits
-    // BETWEEN a header row and a `td` row, so stopping at it would answer
-    // `true` and skipping it reaches the `td` that makes the answer `false`.
+    // A row covered from above has no cell in that column and must not end the walk. It sits
+    // between a header row and a `td` row, so that skipping and stopping disagree.
     const table = document.createElement("table");
     //   row 1:  A(rowSpan 2)  B          → logical 1, 2
     //   row 2:       D                    → logical 2      (column 1 COVERED)
@@ -1441,17 +1359,14 @@ describe("headerPressedState", () => {
     const e = third.insertCell();
     third.insertCell();
 
-    // E is a `td`, so the column is NOT all-header even though row 1 is a
-    // header. Stopping at the covered row 2 would answer `true`.
+    // E is a `td`, so the column is not all headers.
     expect(headerPressedState(table, 1, 1).column).toBe(false);
 
-    // …and with E promoted, the same table answers `true`: the covered row
-    // contributes nothing in either direction, it just does not end the walk.
+    // With E promoted the answer is `true`.
     e.replaceWith(document.createElement("th"));
     expect(headerPressedState(table, 1, 1).column).toBe(true);
 
-    // The genuinely-absent column is still omitted, so the guard is not
-    // "always answer".
+    // An absent column is still omitted.
     expect(headerPressedState(table, 1, 99).column).toBeUndefined();
   });
 
@@ -1478,24 +1393,13 @@ describe("headerPressedState", () => {
 });
 
 /**
- * "Is this mergeable?" and "merge" must answer the same question.
- *
- * `mergeOrSplitEnabled` decides whether the bubble's Merge-or-split button is
- * enabled; `mergeOrSplit` is what a click on it dispatches. They carried
- * byte-identical copies of the `$anchorCell !== $headCell` test, and a comment
- * stating they "must match exactly" was the only thing keeping them aligned.
- * Nothing checked it: each was tested separately, and no test asserted the pair.
- *
- * The two failure modes are both silent and both user-visible: a button that
- * dispatches a no-op, or a working action rendered disabled. See
- * docs/details/editor-tables.md §Merge and split.
+ * `mergeOrSplitEnabled` and `mergeOrSplit` must answer the same question, or the button dispatches
+ * nothing or a working action reads as disabled. See docs/details/editor-tables.md §Merge and
+ * split.
  */
 describe("mergeOrSplit and mergeOrSplitEnabled agree", () => {
   /** An editor whose selection is a multi-cell or single-cell CellSelection. */
   function makeSelectionEditor(cells: { from: number; to: number; anchor: number; head: number }) {
-    // A chainable double in the module's own idiom (see `mergedCellContext`):
-    // every command returns the chain, and `run()` is the terminal. `focus`
-    // is present because `focusedChain` opens with it.
     const chain: Record<string, unknown> = {};
     for (const name of ["focus", "mergeCells", "splitCell"]) {
       chain[name] = vi.fn(() => chain);
@@ -1520,16 +1424,11 @@ describe("mergeOrSplit and mergeOrSplitEnabled agree", () => {
   }
 
   it("a single-cell CellSelection never merges", () => {
-    // The lockstep case: `$anchorCell === $headCell` with a non-collapsed
-    // selection. `mergeCells()` on it is a no-op, so the probe must not report
-    // a merge and the dispatch must not fire. A single cell CAN split when it
-    // spans — `splitCell` accepts it (`$anchorCell.pos === $headCell.pos`) —
-    // but this double answers no DOM and no `$from`, so there is no cell to
-    // split and the enabled answer stays false; the split arm has its own
-    // DOM-backed coverage above.
+    // A single cell with a non-collapsed selection: no merge, no dispatch. This double has no
+    // `$from`, so no split either.
     const { editor, chain } = makeSelectionEditor({ from: 1, to: 3, anchor: 2, head: 2 });
     expect(mergeOrSplitEnabled(editor)).toBe(false);
-    // And the dispatch agrees — this is the assertion neither side had.
+    // And the dispatch agrees.
     expect(mergeOrSplit(editor)).toBe(false);
     // `mergeCells()` returns the chain and `.run()` is the terminal, so the
     // spy that proves the dispatch happened is `mergeCells` itself.
@@ -1554,10 +1453,8 @@ describe("mergeOrSplit and mergeOrSplitEnabled agree", () => {
   });
 });
 
-// The MOVE commands are `prosemirror-tables`' own. What this module owns is the
-// CLAMP, the 1-based band index → 0-based `from`/`to` conversion, and which
-// cell's position resolves the table — so those are what is asserted, with the
-// package's command factories replaced.
+// The move commands are `prosemirror-tables`' own. Asserted here: the clamp, the 1-based to 0-based
+// conversion and which cell resolves the table.
 vi.mock("@tiptap/pm/tables", () => ({
   moveTableRow: vi.fn(() => vi.fn(() => true)),
   moveTableColumn: vi.fn(() => vi.fn(() => true)),
@@ -1602,8 +1499,7 @@ describe("dropTargetIndex", () => {
     const { table, done } = setup();
     try {
       expect(dropTargetIndex("row", table, 10, 30)).toBe(2);
-      // Above the first row and below the last both name a REAL row: a drag
-      // has to be able to aim at an edge, not fall off the grid.
+      // Past an edge names the edge row, so a drag can aim there.
       expect(dropTargetIndex("row", table, 10, -20)).toBe(1);
       expect(dropTargetIndex("row", table, 10, 200)).toBe(3);
     } finally {
@@ -1623,9 +1519,8 @@ describe("dropTargetIndex", () => {
   });
 
   it("scans ROW rects, so a rowspan-covered row is addressed as itself", () => {
-    // The shape `pointerToCell` gets wrong for a drop: the spanning cell
-    // STARTS in row 1, so the hit test reports row 1 for a pointer over row
-    // 2's band. A drop target has to be the band under the pointer.
+    // A drop target is the band under the pointer, where `pointerToCell` would answer the spanning
+    // cell's first row.
     const table = document.createElement("table");
     const first = table.insertRow();
     const spanning = first.insertCell();
@@ -1637,8 +1532,6 @@ describe("dropTargetIndex", () => {
     third.insertCell();
     third.insertCell();
     document.body.append(table);
-    // The TABLE's own rect is part of the answer: without it the clamp against
-    // a zero-height table answers "last row" for every point.
     const restore = withRects(
       [table, ...table.rows],
       [
@@ -1657,8 +1550,7 @@ describe("dropTargetIndex", () => {
   });
 
   it("answers null for a column gap inside the table", () => {
-    // Two cells with a 10px gap: the pointer is inside the table but over no
-    // cell, which is "keep the target you had", not an edge.
+    // Between cells the previous target stays.
     const table = makeTable(1, 2);
     document.body.append(table);
     const restore = withRects(
@@ -1737,8 +1629,7 @@ describe("moveBandTo", () => {
   });
 
   it("clamps a move past an edge to a no-op SUCCESS", async () => {
-    // The band exists and the action is live, so "cannot move further" must
-    // not read as a stale band (which the bubble announces and tears down on).
+    // "Cannot move further" must not read as a stale band.
     const table = makeTable(3, 3);
     document.body.append(table);
     const editor = makeMoveEditor();

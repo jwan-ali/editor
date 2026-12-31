@@ -7,11 +7,8 @@ import { onEditorError } from "./defer";
 import { DEFAULT_MESSAGES } from "../messages";
 import type { HandlePosition } from "../table-handles";
 
-// The reorder gesture, driven without a component. `TableHandles.dom.test.ts` covers
-// it through the DOM (the drag, a second pointer, a scroll mid-drag, the keyboard
-// move); this pins the rules a mounted surface cannot reach cheaply — the click
-// that follows a drop, a move superseded while it settles, and the move's two
-// failure arms — against the geometry stubbed out, since none of them is about it.
+// The reorder gesture without a component: what `TableHandles.dom.test.ts` cannot reach cheaply
+// (the click after a drop, a superseded move, the two failure arms), with the geometry stubbed.
 
 const tables = vi.hoisted(() => ({
   moveBandTo: vi.fn(),

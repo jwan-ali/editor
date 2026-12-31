@@ -39,7 +39,7 @@ is closed. `reconcile` reads unconditionally, and every command calls it, becaus
 stale.
 
 **The selection seeds the term on open**, bounded before it is read
-([editor-bubbles.md](editor-bubbles.md#the-link-forms-seed-is-bounded-the-way-the-find-bars-is)).
+([editor-bubbles-actions.md](editor-bubbles-actions.md#linkhref-has-two-sources)).
 
 **A close keeps the term, the flags, the replacement and the unfolded row; `destroy()` clears all but
 the last.** Every open sends the replacement to the extension again: it may be a new one (a retry

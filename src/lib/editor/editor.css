@@ -1,6 +1,6 @@
 /* The editor's stylesheets. Keep the order: rules in a later file win over a bare class in an
    earlier one. `tokens.css` is imported by `Editor.svelte` instead, because a CSS `@import` is
-   inlined and would ship the tokens twice. See docs/details/editor-styling.md. */
+   inlined and would ship the tokens twice. See docs/details/editor-styling-chrome.md. */
 @import "./editor-chrome.css";
 @import "./editor-prose.css";
 @import "./editor-floating.css";

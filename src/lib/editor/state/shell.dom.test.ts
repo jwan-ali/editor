@@ -53,10 +53,8 @@ describe("createEditorShellState", () => {
   });
 
   it("mirrors find as a TRANSITION, not once per open", () => {
-    // `openMenuForced` re-enters `openHooks` for a slot that is already open —
-    // that is its purpose — so without the latch the host saw `true` twice for
-    // one open, and a host that toggles a flag on the callback (blurring its
-    // surrounding chrome) blurred and then un-blurred.
+    // `openMenuForced` re-runs the open hooks on an open slot, so the host's callback is latched to
+    // fire once per open.
     const onFindOpen = vi.fn();
     const shell = makeShell({ getReadonly: () => true, onFindOpen });
     shell.panel.openMenuForced("find", null);

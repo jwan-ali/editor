@@ -1,5 +1,5 @@
 // Word and Google Docs markup that the schema's parser would flatten or misread.
-// See docs/details/editor-upload.md §Cleaning pasted HTML.
+// See docs/details/editor-clipboard.md §Cleaning pasted HTML.
 
 import { isStorableImageSource } from "./safe-content";
 

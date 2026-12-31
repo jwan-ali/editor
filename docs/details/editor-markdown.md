@@ -111,7 +111,7 @@ Word converter writes (also `<del>`). Foreign markdown using those is read the s
 way. A `<br>` in code stays text.
 
 An empty quote (`>`) or numbered item (`1. `) parses into a node with no content.
-`normaliseForSchema` fills it, where the import used to be refused.
+`normaliseForSchema` fills it, or the import would be refused.
 
 Upstream's ordered list takes one column too few off what is under an item, which gave code
 there a space. `readListIndents` takes it off first, only where a line is indented by the full
@@ -130,7 +130,7 @@ Two things are kept that the parser alone would lose, on import and on paste:
 
 ## Pasting Markdown
 
-A paste stays literal ([editor-upload.md](editor-upload.md#paste-and-drop) says why). When it
+A paste stays literal ([editor-clipboard.md](editor-clipboard.md#paste-and-drop) says why). When it
 looks like Markdown, `MarkdownOffer.svelte` shows "Looks like Markdown · Convert · ✕" over the
 top right corner of the text, under the toolbar.
 
@@ -151,7 +151,7 @@ it. It is one undo step, so Ctrl+Z brings back the literal paste. A soft line br
 `<br>`: the paste showed those as lines.
 
 The parser's JSON is not valid for the editor's schema as it comes, so Convert puts it through
-the import's repair ([editor-docx.md](editor-docx.md#servertojsonts-normalizes-the-parsers-json-to-the-schema),
+the import's repair ([editor-docx.md](editor-docx.md#serverto-jsonts-normalizes-the-parsers-json-to-the-schema),
 `schema-repair.ts`). Two things differ from what the Markdown says:
 
 - An image inside a line, a heading or a table cell becomes a block after it. The editor's
@@ -165,7 +165,7 @@ The import differs on a linked image: it writes the address as a link under the 
 If a conversion still fails, the box stays, says so, and offers only ✕. The text is untouched.
 
 The result is checked like any other paste
-([editor-safe-content.md](editor-safe-content.md#pasted-slices)). Raw HTML in the text is read
+([editor-stored-documents.md](editor-stored-documents.md#pasted-slices)). Raw HTML in the text is read
 as HTML, as Markdown does; a tag HTML does not have, such as `List<String>`, stays text.
 
 The offer is withdrawn by typing, moving the caret, a press or focus elsewhere, Escape, a mode

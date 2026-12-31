@@ -6,7 +6,7 @@
 	 *
 	 * `srOnly = false` means "this component does not hide it", NOT "visible" —
 	 * ask what hides it before passing `false`. See
-	 * docs/details/editor-accessibility.md.
+	 * docs/details/editor-announcements.md.
 	 */
 	let {
 		message = '',

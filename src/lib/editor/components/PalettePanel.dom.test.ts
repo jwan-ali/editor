@@ -6,10 +6,7 @@ import PalettePanel from "./PalettePanel.svelte";
 import { createPanelState } from "../state/panel.svelte";
 import { TEXT_COLORS } from "../constants";
 
-// Regression cover for the palette's roving-focus contract: `Swatches` sits
-// inside `PanelShell`, whose keydown is the panel's `panelKeys` → `handleMenuKeys`
-// with `PANEL_ROVE_SELECTOR` (which includes `.ed-sw` and `.ed-clear`), so the
-// panel owns the arrows and a single press must advance exactly ONE swatch.
+// The panel owns the arrows of the palette, so one press moves exactly one swatch.
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -67,7 +64,7 @@ describe("PalettePanel roving focus", () => {
     // The panel handler owns this and consumes it.
     expect(e.defaultPrevented).toBe(true);
     await tick();
-    // ONE step, not two — this is the regression.
+    // ONE step, not two.
     expect(document.activeElement).toBe(swatches[1]);
     await unmount(instance);
   });
@@ -126,17 +123,8 @@ describe("PalettePanel roving focus", () => {
   });
 
   it("a RETIRED current colour still leaves exactly one tab stop in the group", async () => {
-    // A document whose stored colour was retired from `TEXT_COLORS` must
-    // still get ONE focusable child — a menu with none is a keyboard
-    // trap with no way in.
-    //
-    // The tab stop is the RETIRED COLOUR'S OWN swatch, which the component
-    // renders as an extra row. The old fallback put the tab stop on the
-    // FIRST palette swatch instead, which fixed the keyboard path and left
-    // the group with NO checked radio at all: every swatch reported
-    // `aria-checked="false"` while a colour really was applied, so a
-    // screen-reader user was told "not selected" about a selection that
-    // existed.
+    // A stored colour that the palette no longer has is rendered as an extra swatch, checked and
+    // holding the tab stop. Without it the menu would have no checked row, or no way in.
     const retired = "#ff00ff";
     expect(TEXT_COLORS.map((c) => c.toLowerCase())).not.toContain(retired);
     const { instance, root } = await mountPalette(retired);
@@ -169,10 +157,8 @@ describe("PalettePanel roving focus", () => {
   });
 
   it("roves on BOTH axes, because the strip is horizontal", async () => {
-    // This surface is a `flex-wrap` ROW of `role="menu"` rows, so it must rove
-    // on BOTH axes — a menu a keyboard user cannot traverse in its own
-    // orientation is not traversable. Asserted as focus MOVES, not only as the
-    // key being consumed: a consumption-only fence cannot see an inverted mapping.
+    // A wrapping row of swatches roves on BOTH axes. Asserted as focus moves, so that an inverted
+    // mapping fails.
     const { instance, root } = await mountPalette(TEXT_COLORS[3]);
     const swatches = [...root.querySelectorAll<HTMLElement>(".ed-sw")];
     const focusName = () => {
@@ -196,9 +182,7 @@ describe("PalettePanel roving focus", () => {
   });
 
   it("the menu container itself is not a tab stop", async () => {
-    // Per ARIA a menu's tab stop belongs to a member row, which the
-    // swatches already provide; `focusPanelOnOpen` targets a child swatch and
-    // `panelKeys` roves `.ed-sw`/`.ed-clear`, so the container is not a tab stop.
+    // The tab stop is a member row, never the container.
     const { instance, root } = await mountPalette(TEXT_COLORS[0]);
     const group = root.querySelector(".ed-pal");
     expect(group?.hasAttribute("tabindex")).toBe(false);
@@ -206,8 +190,7 @@ describe("PalettePanel roving focus", () => {
   });
 
   it("the selected swatch is the single tab stop when the colour is in the palette", async () => {
-    // The baseline the retired-hex case is measured against, so a change that
-    // made the fallback fire unconditionally would be caught here too.
+    // The baseline for the retired colour case.
     const { instance, root } = await mountPalette(TEXT_COLORS[3]);
     const stops = [...root.querySelectorAll<HTMLElement>(".ed-sw")].filter(
       (b) => b.getAttribute("tabindex") === "0",

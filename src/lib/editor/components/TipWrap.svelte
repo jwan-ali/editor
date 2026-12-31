@@ -3,7 +3,7 @@
 
 	// A tip around a control, also a disabled one. That one gets no pointer events, so the wrapper
 	// stands in for it: name, role, state and tab stop. ONE tree for both, so that the focus
-	// survives the change. See docs/details/editor-accessibility.md §"TipWrap's proxy contract".
+	// survives the change. See docs/details/editor-names-and-tips.md §"TipWrap's proxy contract".
 	let {
 		tip,
 		kbd = null,

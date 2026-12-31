@@ -65,7 +65,7 @@ export function applyLink(
   // Compared without regard to whitespace: `textBetween` joins blocks with spaces, and the dialog
   // holds line breaks.
   if (text) {
-    // A caret in a link targets ALL of it. Compared as "", the label lost its formatting.
+    // A caret in a link targets ALL of it. Compared as "", the label would lose its formatting.
     if (sel.empty && focusedChain(editor).extendMarkRange("link").run() === false) return "failed";
     const target = editor.state.selection;
     let current = "";

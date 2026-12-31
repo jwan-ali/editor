@@ -1,9 +1,9 @@
 // Reading the DOM where `instanceof`, `document.activeElement` and `event.target` are not enough: across
-// shadow roots and documents. See docs/details/editor-focus.md §Ambient-DOM seams.
+// shadow roots and documents. See docs/details/editor-dom-seams.md §Ambient-DOM seams.
 
 /**
  * `value` as an `Element`, also one from another document, for which `instanceof` is false. See
- * docs/details/editor-focus.md §Ambient-DOM seams.
+ * docs/details/editor-dom-seams.md §Ambient-DOM seams.
  */
 export function asElement(value: unknown): Element | null {
   if (typeof Element !== "undefined" && value instanceof Element) return value;
@@ -73,7 +73,7 @@ export function isContainingShadowHost(
 /**
  * Is this event's target inside `container`? For a listener on `window`, which sees a shadow HOST
  * in place of the node inside it: `e.target` first, since it is free, and the composed path when
- * that says no. See docs/details/editor-focus.md §eventInsideContainer.
+ * that says no. See docs/details/editor-dom-seams.md §eventInsideContainer.
  */
 export function eventInsideContainer(container: Element, event: Event): boolean {
   const raw = asNode(event.target);
@@ -94,7 +94,7 @@ export function focusStaysWithin(event: FocusEvent, container: Node | null | und
 /**
  * The focused element, down through open shadow roots, where `document.activeElement` is only the
  * outermost HOST. Every read of the focus goes through here. The bound guards against a synthetic
- * root that reports itself. See docs/details/editor-focus.md §composedActiveElement.
+ * root that reports itself. See docs/details/editor-dom-seams.md §composedActiveElement.
  */
 const MAX_SHADOW_HOPS = 32;
 
@@ -166,7 +166,7 @@ export function isDetached(el: { isConnected?: boolean } | null | undefined): bo
 
 /**
  * Watch the size of `el`; returns the release. Without a `ResizeObserver` it does nothing. It sees
- * the box of `el` only, not what is in it. See docs/details/editor-focus.md §observeSize.
+ * the box of `el` only, not what is in it. See docs/details/editor-dom-seams.md §observeSize.
  */
 export function observeSize<T extends Element>(
   el: T | null | undefined,

@@ -150,9 +150,8 @@ describe("uploadImageFile", () => {
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     const res = await uploadImageFile(file, "/api/kb/images");
     expect(res).toEqual({ error: expect.stringContaining("413") });
-    // The body is drained but never concatenated into the message: it is
-    // unbounded server-controlled text and this string is announced in a
-    // polite live region.
+    // The body is drained but never put in the message: it is unbounded server text, and the
+    // message is announced.
     expect(res).toEqual({ error: expect.not.stringContaining("too big") });
   });
 
@@ -359,14 +358,8 @@ describe("uploadImageFile", () => {
   });
 
   it("the timeout ceiling CANCELS the request, not just the answer", async () => {
-    // The caller's `signal` is an `AbortSignal`, and there is no `abort()`
-    // on one — so the ceiling could not cancel anything through it. The
-    // host's upload kept running, the user was told "Image upload timed
-    // out.", and the file could still land in the host's storage with
-    // nothing inserted.
-    //
-    // The attempt therefore runs on its OWN controller, which the ceiling
-    // aborts. A host that ignores the signal is the case this exists for.
+    // The caller has only a signal, so the attempt runs on its own controller, which the ceiling
+    // aborts, whether or not the host listens.
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     const onError = vi.fn();
     const editor = {
@@ -450,12 +443,8 @@ describe("uploadImageFile", () => {
   });
 
   it("keeps a host error result even when the object also carries a url key", async () => {
-    // Short-circuiting on `'url' in result` means the natural shape a host
-    // reaches for — `{ url: undefined, error: '…' }` — takes the url branch,
-    // fails the string check, and is reported as
-    // `DEFAULT_MESSAGES.uploadBadResponse`: the size-specific message the
-    // uploader produced was discarded. The converse dropped the error on
-    // `{url: '/ok.png', error: '…'}` and inserted anyway.
+    // A result with a usable `error` is an error whatever else it holds, so a host may return `{
+    // url: undefined, error }`, and the host's message is kept.
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     const run = vi.fn(() => true);
     const onError = vi.fn();
@@ -488,9 +477,7 @@ describe("uploadImageFile", () => {
   });
 
   it("does not read an INHERITED url as the result", async () => {
-    // `'url' in` walks the prototype chain, so a result built on an object
-    // with an inherited `url` took the url branch and reported a
-    // bad-response for what was really an error result.
+    // An inherited `url` must not take the url branch.
     const file = new File([new Uint8Array(10)], "x.png", { type: "image/png" });
     const onError = vi.fn();
     const editor = {
@@ -561,14 +548,8 @@ describe("uploadImageFile", () => {
 });
 
 /**
- * The XHR transport, which is the one PRODUCTION takes.
- *
- * `onProgress` is not an opt-in in this app: `state/upload.svelte.ts` always
- * supplies `progressChannel(signal)`, and `uploadImageFile` selects the XHR arm
- * whenever `onProgress` is present. So this branch is the shipped path — and it
- * had NO test, because every test in the file stubs `globalThis.fetch` and
- * nothing in the repo stubbed `XMLHttpRequest`. That gap is what let the 30s
- * timeout ship inert here (see the timeout test below).
+ * The XHR transport, the one production takes: the upload state always passes `onProgress`, which
+ * selects it.
  */
 describe("uploadImageFile (XHR transport)", () => {
   interface FakeXhr {
@@ -598,9 +579,7 @@ describe("uploadImageFile (XHR transport)", () => {
           })
         : vi.fn();
       abort = vi.fn(() => {
-        // A real abort fires `onabort`; the module's `onAbort` handler
-        // calls `xhr.abort()`, so without this the fake would deadlock
-        // the very test that is trying to observe the abort.
+        // A real abort fires `onabort`; without this the fake would deadlock.
         queueMicrotask(() => captured?.onabort?.());
       });
       status = 0;
@@ -626,10 +605,7 @@ describe("uploadImageFile (XHR transport)", () => {
   const png = () => new File([new Uint8Array(10)], "x.png", { type: "image/png" });
 
   it("refuses a same-page fragment from the XHR transport too", async () => {
-    // The sibling of the fetch-transport case above, and the one that
-    // mattered more: XHR is the transport PRODUCTION takes. This arm spells
-    // its own copy of the gate, which is exactly why the gate is asserted at
-    // both.
+    // The XHR arm has its own copy of the gate.
     const xhr = installXhrDouble();
     try {
       const pending = uploadImageFile(png(), "/api/kb/images", { onProgress: () => {} });
@@ -646,11 +622,7 @@ describe("uploadImageFile (XHR transport)", () => {
   });
 
   it("aborts the in-flight request when the upload ceiling fires", async () => {
-    // The regression. `uploadImageFile` created a `requestController` and armed
-    // `UPLOAD_FETCH_TIMEOUT_MS` against it, but handed the XHR arm the CALLER's
-    // signal instead — so the timeout aborted a controller nothing was
-    // listening to, `timedOut()` flipped with no transfer cancelled, and
-    // `UPLOAD_FETCH_TIMEOUT_MS` was a lie for the transport production uses.
+    // The ceiling must abort the XHR itself, not a controller nothing listens to.
     vi.useFakeTimers();
     const xhr = installXhrDouble();
     try {
@@ -840,12 +812,8 @@ describe("pickImageFile", () => {
   });
 
   it("no events at all: the pick stays PENDING past the grace window", async () => {
-    // This is the no-blur topology — a webview that swallows `blur` while the
-    // native dialog is up, so the open never gets a close signal. The picker
-    // used to settle `null` here at 2 s (a `fallbackTimer` armed at OPEN),
-    // which removed the input and dropped the file the user then chose.
-    // Nothing about an open pick is a cancel, so the ceiling is the only
-    // silent settlement.
+    // A webview may send no `blur` while the native dialog is open, so an open pick is never
+    // settled by a short timer: only the ceiling does that without a signal.
     const p = pickImageFile("image/*");
     await vi.advanceTimersByTimeAsync(2000);
     let settled: File | null | undefined;
@@ -876,9 +844,7 @@ describe("pickImageFile", () => {
     void p.then((f) => (settled = f ?? null));
     await Promise.resolve();
     expect(settled).toBeUndefined(); // still pending — not cancelled mid-browse
-    // The dialog closes empty: refocus arms the fallback grace and the
-    // focus-grace check, so the pick settles null without waiting out the
-    // ceiling.
+    // The dialog closes empty: refocus arms the grace checks and the pick settles `null`.
     window.dispatchEvent(new Event("focus"));
     await vi.advanceTimersByTimeAsync(300);
     await expect(p).resolves.toBe(null);
@@ -955,16 +921,11 @@ describe("pickImageFile", () => {
 });
 
 describe("upload failure logging", () => {
-  // A network failure inside the built-in uploader and a host `uploadImage` that
-  // THREW were both logged as the same byte-identical literal, twice in one
-  // file. The console could not tell a server problem from a bug in the host's
-  // callback — two different fixes behind one message. The `source` is the whole
-  // point, so it is a function rather than a constant.
+  // The message names its source, so that a failing server and a throwing host `uploadImage` can be
+  // told apart.
   it("names the source, and the two sources differ", () => {
     expect(uploadFailedMessage("fetch")).toContain("fetch");
-    // The XHR arm reports the transport it actually used: it used to log
-    // 'fetch' from inside `uploadImageFileViaXhr`, which pointed a reader at
-    // the wrong transport's code.
+    // The XHR arm reports XHR.
     expect(uploadFailedMessage("xhr")).toContain("xhr");
     expect(uploadFailedMessage("host-callback")).toContain("host-callback");
     expect(uploadFailedMessage("fetch")).not.toBe(uploadFailedMessage("host-callback"));
@@ -996,9 +957,7 @@ describe("upload failure logging", () => {
   });
 
   it("stays quiet about the transaction listener when the editor cannot register", async () => {
-    // The benign case the guard exists for: a minimal editor double with no
-    // event API. A DEV breadcrumb is right for a REAL registration failure
-    // (which misplaces the image) but must not fire on every test double.
+    // A double without an event API is benign and must not log.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const onError = vi.fn();
     const editor = {
@@ -1032,15 +991,8 @@ describe("upload failure logging", () => {
 });
 
 describe("the upload ceiling covers the HOST transport, not only the built-in one", () => {
-  // `uploadAndInsertImageAt` takes an ARBITRARY host callback, and `Editor.svelte`
-  // PREFERS a host `uploadImage` over `uploadImageFile` whenever one is passed.
-  // The MIME and size checks live inside `uploadImageFile`, so a host using the
-  // documented extension point silently opts out of both — and the result URL is
-  // still validated, which is why the defect reads as harmless: what was
-  // unbounded was the REQUEST.
-  //
-  // Enough of an editor that `uploadAndInsertImageAt` runs to the transport: the
-  // caret read, the transaction listener pair and the chain.
+  // A host `uploadImage` bypasses `uploadImageFile`, so the type and size checks run before the
+  // callback.
   const editor = () =>
     ({
       isDestroyed: false,
@@ -1077,20 +1029,13 @@ describe("the upload ceiling covers the HOST transport, not only the built-in on
   });
 
   it("passes an acceptable file through to the host callback", async () => {
-    // The accept direction (§3): a real png under the ceiling still uploads, so
-    // the gate cannot be satisfied by refusing everything.
-    //
-    // Asserted on the CALLBACK running and nothing being refused, not on the
-    // return value: that depends on the insert succeeding, which is a different
-    // question with its own tests (§16 — assert what the property under test
-    // is).
+    // A valid png still reaches the callback (§3). The return value depends on the insert, tested
+    // elsewhere (§16).
     const upload = vi.fn(async () => ok());
     const onError = vi.fn();
     await uploadAndInsertImageAt(editor(), file("image/png", 1024), { upload, onError });
     expect(upload, "the host transport ran").toHaveBeenCalledTimes(1);
-    // The refusal messages are the GATE's output, so asserting none of them is
-    // the gate passing — without claiming the whole upload succeeded, which
-    // depends on an insert this bare double does not model (§16).
+    // No refusal is the gate passing.
     const refusals = onError.mock.calls.map(([m]) => String(m));
     expect(
       refusals.some((m) => /too large|5 MB|unsupported|not an image|SVG/i.test(m)),

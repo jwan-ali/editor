@@ -4,7 +4,7 @@ import { createLatch, createTimeout } from "./defer";
 /**
  * A CONFIRMATION FLASH: a payload under a key, shown for a moment. Ask {@link valueFor} whether it
  * belongs to what is on screen, because a "Copied" on the wrong link is worse than none. See
- * docs/details/editor-upload.md §The copy flash.
+ * docs/details/editor-bubbles-actions.md §The copy flash.
  */
 export function createCopyFlash<T>() {
   /** The live flash's envelope, or `null`. Replaced wholesale, never field-written. */

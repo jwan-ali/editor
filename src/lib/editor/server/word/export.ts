@@ -219,8 +219,6 @@ export async function pageContentToDocx(
   const { buildDocx } = await import("./build-docx.js");
   const buf = await buildDocx(doc, truncateWordTitle(title));
   if (buf.byteLength > MAX_DOCX_EXPORT_BYTES) {
-    // Through the shared `oversizeMessage` builder like every other cap in
-    // the module.
     throw new Error(
       oversizeMessage("Exported Word document", buf.byteLength, MAX_DOCX_EXPORT_BYTES),
     );

@@ -3,11 +3,7 @@ import { ALIGN_OPTIONS, BLOCK_TYPES, createToolbarState } from "./toolbar.svelte
 import { ariaShortcut, kbShortcut, markPlatformKnown, resetPlatformMemo } from "../shortcuts";
 
 function mockEditor(overrides: Record<string, unknown> = {}) {
-  // `state.selection` + `state.doc.nodesBetween` back the align probe
-  // (`activeAligns`), which reads the selection's `textAlign` attributes
-  // directly instead of calling `isActive` four times. The empty selection
-  // over an empty doc is the neutral answer — `left` — which is what the
-  // `isActive: () => false` mock already implied for every probe.
+  // `activeAligns` reads `state.selection` and `state.doc`; an empty doc answers `left`.
   const emptyDoc = {
     nodesBetween: () => {},
   };
@@ -64,10 +60,7 @@ describe("toolbar state", () => {
   });
 
   it("BLOCK_TYPES carries no shortcut keys", () => {
-    // No `keys` => `MenuPanel` renders neither a `<kbd>` chip nor an
-    // `aria-keyshortcuts`, which is correct: the keymap binds no Alt+0..4.
-    // Declaring them here makes every one announce a binding
-    // that does nothing.
+    // No `keys`: the keymap binds no Alt+0..4, so none is announced.
     for (const b of BLOCK_TYPES) {
       expect("keys" in b).toBe(false);
       expect("shortcut" in b).toBe(false);
@@ -121,11 +114,8 @@ describe("toolbar state", () => {
   });
 
   it("does not replace the snapshot when every answer is unchanged", () => {
-    // THE MUTATION THIS GUARDS: assigning the literal unconditionally. `tb` is
-    // `$state.raw`, so a new object invalidates all seventeen template readers
-    // even when the values are identical — and `readToolbar` runs on every
-    // coalesced transaction, including ones that cannot move the toolbar
-    // (metadata dispatches, selection moves, the find bar's scroll frame).
+    // THE MUTATION: assigning the snapshot unconditionally. `tb` is `$state.raw`, so an equal new
+    // object would re-run every reader on each transaction.
     const editor = mockEditor();
     const tb = createToolbarState(() => editor);
     tb.refreshToolbar();
@@ -175,19 +165,13 @@ describe("toolbar state", () => {
   });
 
   it("refreshToolbar resolves align", () => {
-    // The align comes from one walk of the selection's node attributes
-    // (see `activeAligns`), not from `isActive({ textAlign })` — so
-    // the double is driven through `nodesBetween`. The behaviour matrix
-    // and the tiptap equivalence live in `toolbar.align.dom.test.ts`, which
-    // needs a real editor to be meaningful.
+    // The align comes from the walk over node attributes; `toolbar.align.dom.test.ts` covers it on
+    // a real editor.
     const editor = mockEditor({
       state: {
         doc: {
           nodesBetween: (_from: number, _to: number, visit: (n: unknown, pos: number) => void) =>
-            // `isBlock: true` because the probe reproduces tiptap's own
-            // `if (!type && !node.isBlock) return` guard, and every real
-            // node has the flag. A double without it is thinner than the
-            // real thing, and reads as "this node is not a block".
+            // `isBlock`, as every real node has.
             visit({ isText: false, isBlock: true, nodeSize: 4, attrs: { textAlign: "center" } }, 0),
         },
         selection: { from: 0, to: 4, empty: false },
@@ -234,14 +218,8 @@ describe("toolbar state", () => {
   });
 
   it("destroy releases the reported snapshot, so nothing reads live after teardown", () => {
-    // THE MUTATION THIS GUARDS: dropping the two resets in `destroy()` makes
-    // this fail, and the assertions below are non-vacuous because every field is
-    // NON-default first.
-    //
-    // `tb` is this store's OUTPUT, and the latch closes FIRST — so no refresh
-    // can republish it. `state/shell.ts` reads
-    // `current: () => toolbar.tb.color` to mark the text palette's active
-    // swatch, so a destroyed shell still reported a colour as current.
+    // THE MUTATION: dropping the two resets in `destroy()`. The palette reads `tb.color`, so a
+    // destroyed shell would still report a colour. Every field is non-default first.
     const editor = mockEditor({
       isActive: vi.fn((name: unknown) => name === "bold"),
       getAttributes: vi.fn((name: string) => (name === "textStyle" ? { color: "#ef4444" } : {})),
@@ -267,14 +245,9 @@ describe("toolbar state", () => {
     // A fresh identity, so every reader of the snapshot re-evaluates rather
     // than keeping a reference to the frozen one.
     expect(tb.tb).not.toBe(live);
-    // `platformReady` is released for the same reason: it answers "has THIS
-    // store's toolbar mounted", and there is no toolbar left.
     expect(tb.platformReady).toBe(false);
-    // …and nothing can put it back. `markPlatformKnown` is the one reported
-    // field a caller can still write, and the latch now refuses the instance
-    // half of it. The module-wide half (`markPlatformKnown`) is browser-wide
-    // and is deliberately still written — one destroyed toolbar must not veto
-    // what every other editor on the page needs.
+    // And nothing can put it back. The module-wide flag is still written: one destroyed toolbar
+    // must not veto the other editors.
     resetPlatformMemo();
     onMac(() => {
       tb.markPlatformReady();
@@ -285,16 +258,8 @@ describe("toolbar state", () => {
 });
 
 /**
- * `platformReady` is per-INSTANCE.
- *
- * A module-scope `$state` in a library that hosts N editors made "the platform
- * is knowable" a property of the PAGE: mounting editor B invalidated editor A's
- * toolbar, and `markPlatformKnown` flipped
- * every editor's labels mid-hydration, which is the exact mismatch the flag
- * exists to prevent.
- *
- * The browser-wide half (a plain boolean, not `$state`) stays at module scope
- * because `navigator` availability IS browser-wide. Only the reactive edge moved.
+ * `platformReady` is per instance, so mounting a second editor does not invalidate the first
+ * mid-hydration. Only the plain browser-wide boolean is module-level.
  */
 describe("platform readiness is per-instance", () => {
   it("each store starts neutral and flips only when IT is marked", () => {
@@ -317,10 +282,7 @@ describe("platform readiness is per-instance", () => {
   });
 
   it("the module flag is not reactive state, so marking it cannot invalidate a render", () => {
-    // Non-vacuity: this is the property that makes the cross-instance write
-    // harmless. The module flag is a plain boolean, so calling
-    // `markPlatformKnown` — even from the rewire seam, even early — can no
-    // longer dirty another editor's toolbar.
+    // A plain boolean, so writing it dirties no other editor.
     onMac(() => {
       expect(kbShortcut(["B"])).toBe("Ctrl+B");
       markPlatformKnown();

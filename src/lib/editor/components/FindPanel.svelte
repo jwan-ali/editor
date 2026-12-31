@@ -55,7 +55,6 @@
 			.replace('{total}', String(position.total));
 	});
 
-	// What is enabled is the STORE's answer; this panel does not work it out again.
 	const GHOST_BTN = BUTTON_PROPS.iconGhost.class;
 
 	function findInputKeys(e: KeyboardEvent, field: 'find' | 'replace') {
@@ -88,8 +87,7 @@
 	Icon,
 	label,
 	active,
-	// Defaulted like `toolButton`'s pair: the two option toggles were the only
-	// place a `disabled: false` proved they are always live.
+	// Defaulted like `toolButton`'s pair: the two option toggles are always live.
 	disabled = false,
 	action,
 	reason

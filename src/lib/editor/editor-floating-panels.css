@@ -10,7 +10,7 @@
   position: fixed;
   z-index: var(--ed-z-panel);
   /* One declaration per axis, with the token's own value as the fallback: without it, an undeclared
-     token would remove the clamp. See docs/details/editor-styling.md. */
+     token would remove the clamp. See docs/details/editor-styling-values.md. */
   max-height: calc(var(--ed-vh, 100vh) - (var(--ed-viewport-margin, 8px) * 2));
   max-width: var(--ed-clamp, calc(100vw - (var(--ed-viewport-margin, 8px) * 2)));
   padding: var(--ed-pad-sm);

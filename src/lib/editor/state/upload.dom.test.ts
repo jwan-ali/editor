@@ -9,10 +9,8 @@ import { blankSourceComments } from "../testing/fence-blank";
 import { readSource } from "../testing/read-source";
 import { DEFAULT_MESSAGES } from "../messages";
 
-// The upload UI state extracted from Editor.svelte: status line + spinner +
-// picker flow. The editor/upload/picker-mount are injected, so this drives
-// the whole lifecycle with stubs — same idiom as the other state tests. See
-// docs/details/editor-upload.md `state/upload.svelte.ts`.
+// The upload UI state with stubs for editor, upload and picker. See docs/details/editor-upload-status.md
+// `state/upload.svelte.ts`.
 
 describe("upload state", () => {
   beforeEach(() => {
@@ -80,10 +78,7 @@ describe("upload state", () => {
   });
 
   it("a NEW status does not arm the fade while a reason still holds the row", async () => {
-    // `showImageStatus` used to arm unconditionally: the pause set gated only
-    // the RESUME path, so a second surface reporting while the pointer rested
-    // on the row started the fade from under it — and nothing was left to
-    // re-pause, because the pointer had not moved.
+    // A message shown under a resting pointer does not start the fade.
     const { state } = makeState();
     state.showImageStatus("first");
     state.pauseStatusExpiry("pointer");
@@ -96,9 +91,8 @@ describe("upload state", () => {
   });
 
   it("does not blank a held row to re-announce it", () => {
-    // The blank-then-write is how a repeated sentence is spoken twice, and it
-    // unmounts the row: under a parked pointer that loses the hold the pause
-    // records, because the remounted row gets no new `pointerenter`.
+    // A repeated sentence is blanked and rewritten, which remounts the row, so the pointer's hold
+    // has to survive it.
     const { state } = makeState();
     state.showImageStatus("same");
     state.pauseStatusExpiry("pointer");
@@ -107,9 +101,7 @@ describe("upload state", () => {
   });
 
   it("offers Retry only for an ERROR row", async () => {
-    // The row's kind and the retry set are two writes, so a host reporting a
-    // confirmation over a pending retry left a green row beside a Retry that
-    // re-uploads the older failed file. Retry is a property OF the error row.
+    // Retry belongs to the error row: another kind of row clears it.
     const editor = {
       isDestroyed: false,
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
@@ -130,19 +122,13 @@ describe("upload state", () => {
     state.showImageStatus("boom");
     state.destroy();
     await vi.advanceTimersByTimeAsync(10_000);
-    // The file header calls destroy "the one place that owns the status
-    // invariant", so it clears the row rather than leaving a destroyed
-    // store reporting a live message (and a populated retry set). The
-    // auto-clear timer is gone too — no post-teardown write either way.
+    // `destroy()` clears the row, the retry set and the timer.
     expect(state.imageStatus).toBe(null);
     expect(state.canRetryUpload).toBe(false);
   });
 
   it("destroy is IDEMPOTENT, like every sibling store's", () => {
-    // THE MUTATION THIS GUARDS: replacing `if (!latch.close()) return;` with a
-    // bare `latch.close()` re-runs the whole body on a second call — the abort
-    // loop, `clearImageStatus()`, `progress = null`. Every resource released
-    // below happens to be idempotent, which is exactly why nothing noticed.
+    // THE MUTATION: a bare `latch.close()` in place of the guard, which would run the body twice.
     const { state } = makeState();
     state.destroy();
     expect(() => state.destroy()).not.toThrow();
@@ -204,28 +190,14 @@ describe("upload state", () => {
   });
 
   it("every async entry point hands its promise to fireAndForget", () => {
-    // `pickImage` is exported and wired BARE (`Editor.svelte` passes it to
-    // `Toolbar` as `() => void`), so an unwrapped promise has no handler at all
-    // and a `throw` surfaces as an unhandled rejection with no status row.
-    //
-    // A SHAPE fence over the module's own source, because the failure is
-    // invisible from the outside: `uploadAndInsertImageAt` swallows its own
-    // failures, so no behavioural test can tell a wrapped call from an
-    // unwrapped one while both work. Derived from the call the sites actually
-    // make — the module's own async verbs — so a fourth entry point is
-    // covered for free.
-    //
-    // The module's OWN reader, `blankSourceComments`, not a hand-rolled strip:
-    // this file contains `pickImageFile('image/*', …)` — a string literal with
-    // a slash-star in it — and a naive `/\*…\*/` pairs that `/*` with the
-    // first real `*/` fifty lines later, blanking every call site between
-    // them. See docs/details/editor-testing.md A fence's READER is a fence.
+    // `pickImage` is wired bare, so its promises must be handled. A source fence, since behaviour
+    // cannot show a dropped promise while the call works. It uses `blankSourceComments`, because
+    // `'image/*'` would open a comment for a naive regex. See docs/details/editor-fences.md
+    // §"A fence's READER is a fence".
     const src = blankSourceComments(
       readSource(resolve(process.cwd(), "src/lib/editor/state/upload.svelte.ts")),
     );
-    // A call is HANDLED if something takes its promise: `await`, `return`,
-    // `yield`, or `fireAndForget`. Everything else is dropped on the floor.
-    // Declarations are not calls.
+    // A call is handled if something takes its promise.
     const HANDLED = /(?:await|return|yield|fireAndForget\s*\(\s*)$/;
     const bare = [...src.matchAll(/(uploadAndInsert|uploadAndInsertImageAt)\s*\(/g)]
       .map((m) => ({
@@ -237,8 +209,7 @@ describe("upload state", () => {
       .filter((m) => !HANDLED.test(m.before.replace(/\s+$/, "")))
       .map((m) => m.text);
     expect(bare, "every async upload call is awaited, returned, or fire-and-forgotten").toEqual([]);
-    // Non-vacuity: the reader found call sites and recognised the wrapper, or
-    // "no bare call" would also be true of a file that calls nothing.
+    // Non-vacuity.
     expect(src).toContain("fireAndForget(");
     expect(src, "the reader saw call sites").toMatch(/uploadAndInsert\w*\s*\(/);
   });
@@ -266,13 +237,8 @@ describe("upload state", () => {
     await Promise.resolve();
     expect(state.imageUploading).toBe(true);
     resolveUpload({ url: "/uploads/picked.png" });
-    // Flush the microtask queue rather than `await pending`: `pickImage` hands
-    // its upload to `fireAndForget`, so the promise it returns settles when
-    // the PICK settles, not when the upload does. `await pending` would reach
-    // through that wrapper to learn an upload had finished — a fact about the
-    // caller's sequencing rather than about the store — and it would still
-    // have passed had the wrapper silently dropped the upload entirely. The
-    // observable is `imageUploading`, so that is what the flush waits for.
+    // Waits on `imageUploading`, not on `await pending`, which settles with the pick and not with
+    // the upload.
     await vi.advanceTimersByTimeAsync(0);
     expect(state.imageUploading, "the upload settled").toBe(false);
   });
@@ -294,12 +260,7 @@ describe("upload state", () => {
   });
 
   it("destroy aborts a pending pick (unmount with the dialog open releases the input)", async () => {
-    // A LIVE editor, not the suite default `() => null`: the subject here is
-    // the abort releasing the transient input. Running it editorless passes
-    // for the wrong reason — `pickImage` opens the native dialog anyway and
-    // then drops the file, so "no upload" holds without the abort doing
-    // anything. The editorless case bails before the dialog, which is the
-    // next test.
+    // A live editor: the editorless case stops before the dialog.
     const editor = { isDestroyed: false };
     const { state, upload } = makeState({ getEditor: () => editor });
     const pending = state.pickImage();
@@ -311,15 +272,8 @@ describe("upload state", () => {
   });
 
   it("pickImage with no live editor never opens the native dialog", async () => {
-    // The half the case above could not reach. Opening the OS file browser
-    // against a missing editor means the user picks a file and gets no status
-    // row, no upload and no explanation — a dialog that cannot do anything is
-    // worse than a refusal, because it looks like it worked.
-    //
-    // `console.ERROR`, not `console.warn`: the report goes through
-    // `reportDegradation`, the module's one logging seam, which logs a defect
-    // at error level and gates on DEV. This is an impossible wiring state
-    // rather than a recoverable one — the shipped toolbar cannot reach it.
+    // Without an editor no dialog opens, since picking a file there would do nothing without a
+    // word. Logged as an error: an impossible wiring state.
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const { state, upload } = makeState();
     await state.pickImage();
@@ -376,11 +330,8 @@ describe("upload state", () => {
   });
 
   it("a retry that fails again keeps its fresh error row and stays retryable", async () => {
-    // `retryUpload`'s completion handler must not clear the row: `done` covers
-    // a success AND a fresh retryable row — both of which have already
-    // REPLACED the row a clear would remove. A retry into a second failure
-    // would lose the error message and the Retry button, and a retry into a
-    // success would lose "Image inserted." instantly.
+    // A retry's completion handler must not clear the row: by then a success or a new retryable row
+    // has replaced it.
     const editor = {
       isDestroyed: false,
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
@@ -399,9 +350,7 @@ describe("upload state", () => {
 
     state.retryUpload();
     await vi.waitFor(() => expect(state.imageStatus).toBe("failure 2"));
-    // Let the completion handler's microtasks land. `vi.waitFor` runs its
-    // callback synchronously first, so without this the row is present for
-    // every assertion above and gone by the time the frame is painted.
+    // Let the completion handler's microtasks run before asserting.
     await vi.advanceTimersByTimeAsync(0);
     expect(state.imageStatus, "the second failure survives the completion handler").toBe(
       "failure 2",
@@ -410,9 +359,7 @@ describe("upload state", () => {
   });
 
   it("a successful retry keeps its own success row", async () => {
-    // The other direction of the same rule: `beginAttempt` already cleared
-    // the stale row at the START of the attempt, so there is nothing left for
-    // a caller to clear on ANY outcome.
+    // `beginAttempt` already cleared the stale row, so no outcome needs a clear.
     const editor = {
       isDestroyed: false,
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
@@ -432,13 +379,8 @@ describe("upload state", () => {
   });
 
   it("a SILENT failure arms no retry, because there is no row to arm it on", async () => {
-    // `uploadAndInsertImageAt` has exactly one unreported failure — the
-    // `{ aborted: true }` result — and it returns the same `false` a
-    // reported failure does, so the two cannot be told apart: `canRetryUpload`
-    // would be true in a state `ImageStatusRow` cannot render (it gates its
-    // whole body on `{#if upload.imageStatus}`), silently retaining the file
-    // with no message and no Retry. Reachable through the public `uploadImage`
-    // host prop.
+    // `{ aborted: true }` returns `false` without reporting, so the file must not be kept as
+    // retryable: there would be no row to retry from.
     const editor = {
       isDestroyed: false,
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
@@ -453,11 +395,8 @@ describe("upload state", () => {
   });
 
   it("cancelUpload cannot cancel the PICK phase, even called directly", async () => {
-    // An attempt is under way while the native dialog is open, and the view's `disabled` is not
-    // the only thing stopping this. A caller reaching `cancelUpload` directly would
-    // abort the pick — settling the pick `null` and swallowing the
-    // selection the user is still browsing for — then write a cancellation
-    // message for an upload that never began.
+    // With the dialog open, `cancelUpload` must not abort the pick, which would drop the user's
+    // selection and announce a cancel for an upload that never began.
     const editor = {
       isDestroyed: false,
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
@@ -471,11 +410,8 @@ describe("upload state", () => {
 
     state.cancelUpload();
 
-    // The observable half of the mutation. Flush the pick's microtasks rather
-    // than AWAITING the pick promise: under the correct code the dialog is
-    // still open and the promise legitimately never settles. Aborting the
-    // lease settles the pick `null` AND releases the transient input, so the
-    // input's survival is the assertion that separates them.
+    // Flushed rather than awaited: the pick legitimately never settles here. An abort would release
+    // the transient input, so its survival is the assertion.
     await vi.advanceTimersByTimeAsync(0);
     expect(
       document.body.querySelector('input[type="file"]'),
@@ -525,15 +461,8 @@ describe("upload state", () => {
   });
 
   it("a cancel landing mid-batch does not report the files that DID insert", async () => {
-    // A cancel can arrive BETWEEN two files, so the batch loop `break`s on
-    // `signal.aborted` with `inserted > 0` and an empty `failed` — which must
-    // not fall into the success arm and overwrite the "Upload cancelled." row
-    // with "Inserted 1 image." The user asked to stop and was told their
-    // half-finished paste succeeded, which is both wrong and unactionable.
-    //
-    // The single-file arm has always got this right (`!ok && reported &&
-    // !signal.aborted`), so "a cancel is not a result" is a rule that has to
-    // hold in BOTH arms.
+    // A cancel between two files of a batch is not a result: it must not be overwritten with
+    // "Inserted 1 image."
     const editor = {
       isDestroyed: false,
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
@@ -541,10 +470,7 @@ describe("upload state", () => {
     const { state } = makeState({
       getEditor: () => editor,
       doUpload: (file: File) => {
-        // Cancel during the SECOND file, so the abort lands AFTER the
-        // first has been counted — which is the only timing that reaches
-        // the success arm. Cancelling during the first aborts it before
-        // it counts, leaving `inserted === 0`, and the arm is never taken.
+        // Cancelled during the second file, after the first was counted.
         if (file.name === "b.png") state.cancelUpload();
         return Promise.resolve({ url: `/${file.name}` });
       },
@@ -591,11 +517,8 @@ describe("upload state", () => {
   });
 
   it("a refused Retry keeps the row and the file, instead of dropping both", async () => {
-    // `retryUpload` must not clear the status (and with it the failed set)
-    // BEFORE the retry is known to be startable: `uploadAndInsert` has
-    // ways to give up in silence — destroyed, no live editor,
-    // another attempt, empty batch. Only that attempt reports anything, and it reports
-    // about the lock rather than the retry.
+    // `retryUpload` must not clear the status and the failed set before the retry can start:
+    // several refusals are silent.
     const editor = {
       isDestroyed: false,
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
@@ -621,12 +544,7 @@ describe("upload state", () => {
     // survived the refusal, so they can press Retry again.
     expect(state.canRetryUpload).toBe(true);
 
-    // …and it is STILL there once the promise chain has fully settled. The two
-    // assertions above could not see the defect: `vi.waitFor` runs its
-    // callback SYNCHRONOUSLY first, and `retryUpload`'s completion handler
-    // runs in the `.then` several microtask ticks later — so the row was
-    // present for every assertion above and gone by the time the frame was
-    // painted, which is the only moment a user could see it.
+    // Still there once the chain has settled: the completion handler runs microtasks later.
     await vi.advanceTimersByTimeAsync(0);
     expect(state.imageStatus, "the refusal survives the completion handler").toContain(
       "picker is already open",
@@ -637,13 +555,8 @@ describe("upload state", () => {
   });
 
   it("a status write from another surface cannot retire a pending retry", async () => {
-    // `showImageStatus` must not re-arm the fade unconditionally, so any report
-    // from a surface with no attempt here (the slash palette's error handler,
-    // which `Editor.svelte` routes to this same writer) cannot turn a
-    // retryable row back into a fading one. The fired timer ends in
-    // `clearImageStatus()`, so 5s later the Retry button AND the file behind
-    // it would be gone. Reachable with no race: a paste fails, then `/image`
-    // fails too.
+    // A report from another surface (`/image`) must not restart the fade of a retryable row, which
+    // would drop the Retry and the file.
     const editor = {
       isDestroyed: false,
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
@@ -677,10 +590,7 @@ describe("upload state", () => {
     await picking;
   });
 
-  // Progress and cancel. Both are about the one attempt this store has, so
-  // both are driven through a real upload rather than a unit call — the bar
-  // tracks an ATTEMPT and dies with it, which is only observable once a
-  // `doUpload` that reports progress and then settles is involved.
+  // Progress and cancel belong to an attempt, so both are driven through a real upload.
 
   function deferred<T>() {
     let resolve!: (v: T) => void;
@@ -727,9 +637,6 @@ describe("upload state", () => {
 
   it("reports a measurable percentage while an upload is in flight", async () => {
     const { state, gate } = makeProgressState();
-    // No pre-acquired lock: `uploadAndInsert` begins the attempt itself, and
-    // an open dialog makes `beginAttempt` refuse — which is a second
-    // thing being tested elsewhere.
     const file = new File(["x"], "a.png", { type: "image/png" });
     const done = state.uploadAndInsert([file]);
     // Two events have been delivered synchronously by the stub.
@@ -773,22 +680,13 @@ describe("upload state", () => {
   });
 
   it("a BATCH counts FILES, so its bar never runs backwards", async () => {
-    // The defect: one progress channel served the whole batch, and each
-    // file's transfer opens with `loaded: 0` — so the percentage the row
-    // drew went 100% → 0% at every file boundary, and the user watched a
-    // full bar snap back to empty as often as there were files.
-    //
-    // The bar's UNIT is the file count, and a file count cannot go
-    // backwards. Each file's own byte progress still moves the bar WITHIN
-    // its share.
+    // The bar's unit is the file count, so it cannot run backwards between files; each file's bytes
+    // move it within its share.
     const gates = [deferred<{ url: string }>(), deferred<{ url: string }>()];
     const editor = { isDestroyed: false } as never;
     let fileIndex = 0;
-    // The progress channel, captured so the test can drive it — the point
-    // is the SEQUENCE of values the row draws, not the upload itself.
-    // A HOLDER rather than a `let`: TypeScript narrows a variable that is
-    // only assigned inside a callback to `never` at the use site, and
-    // `channel?.(…)` is then "not callable".
+    // The progress channel is captured in a holder: TypeScript narrows a `let` assigned only in a
+    // callback to `never`.
     const channel: { send?: (p: { loaded: number; total: number }) => void } = {};
     const state = createUploadState({
       messages: DEFAULT_MESSAGES,
@@ -908,8 +806,8 @@ describe("one upload flow for one file and for many", () => {
   });
 
   it("guards every write after the await with one check", () => {
-    // A fence on the source: `destroy()` has already emptied what an unguarded write would touch,
-    // so no accessor can tell the two apart.
+    // A source fence: after `destroy()` no accessor could tell a guarded write from an unguarded
+    // one.
     const src = blankSourceComments(readSource(resolve(import.meta.dirname, "upload.svelte.ts")));
     const start = src.indexOf("async function uploadAndInsert(");
     const flow = src.slice(start, src.indexOf("async function insertImage(", start));

@@ -25,11 +25,8 @@ function probe(action: (typeof contextMenuRegistry)[string]) {
 }
 
 /**
- * The string a report actually reaches the console as.
- *
- * **The prefix is `reportDegradation`'s, not `contextActionFailedMessage`'s** —
- * the expectations name the COMPOSED string, so a regression that drops either
- * half (the seam stops prefixing, or the builder starts again) fails here.
+ * The string a report reaches the console as. The prefix is `reportDegradation`'s and not
+ * `contextActionFailedMessage`'s, so a regression in either half fails here.
  */
 const loggedFailure = (id: string) => `Editor: ${contextActionFailedMessage(id)}`;
 
@@ -83,13 +80,8 @@ describe("withEditor", () => {
   });
 
   it('contains a throwing command and answers "it did not happen"', () => {
-    // A tiptap command can throw when the editor was destroyed between the
-    // liveness check and the call. Uncaught, that escapes the DOM click
-    // handler: the menu closes, the command silently does nothing, and the
-    // only trace is a console error.
-    //
-    // `false` is the answer — the SAME one a dead editor gives, so every
-    // caller already handles it.
+    // A tiptap command can throw when the editor is destroyed between the liveness check and the
+    // call. `false` is the answer, the same one a dead editor gives.
     //
     // THE MUTATION: dropping the `try`/`catch` fails this.
     const { editor } = stubEditor();
@@ -101,15 +93,10 @@ describe("withEditor", () => {
   });
 
   it("refuses a MUTATING callback on a readonly editor, and still runs a read", () => {
-    // `mutating` is the module's one readonly gate. It is opt-in because the
-    // same seam serves reads (`getHTML`, `canUndo`, the selection), so an
-    // unconditional check would refuse those in view mode — which is why the
-    // assertion below is the PAIR, not the refusal alone.
+    // `mutating` is the module's one readonly gate. It is opt-in because the same seam serves
+    // reads, so the assertion is the PAIR, not the refusal alone.
     //
-    // THE MUTATION: dropping the `isEditable` test from `withEditor` runs the
-    // write anyway. Before the option existed the toolbar's twenty-two
-    // commands had no such test at all, inert only because the bar is not
-    // rendered in view mode.
+    // THE MUTATION: dropping the `isEditable` test from `withEditor` runs the write anyway.
     const { editor } = stubEditor();
     (editor as unknown as { isEditable: boolean }).isEditable = false;
     const fn = vi.fn();
@@ -120,17 +107,10 @@ describe("withEditor", () => {
   });
 
   it("propagates a value type, not just the value (compile-time contract)", () => {
-    // `withEditor` must NOT be TWO overloads — `(fn) => void` → `boolean`
-    // first, generic `(fn) => T` → `T | boolean` second. TypeScript picks the
-    // first applicable signature, and a value-returning callback is assignable
-    // to a `void` parameter, so the value overload would be DEAD.
-    //
-    // `IsExactlyBoolean` is the assertion: it resolves to `true` only when the
-    // type IS `boolean`, so the `= false` below is a compile error under an
-    // overload pair. `pnpm check` is the runner for this case.
-    //
-    // Only the value case is asserted: a `() => {}` callback infers `T` as
-    // `void`, so the void form honestly types as `void | boolean`.
+    // `withEditor` must NOT have two overloads: TypeScript picks the first applicable one, and a
+    // value-returning callback is assignable to a `void` parameter, so the value overload would be
+    // dead. `IsExactlyBoolean` resolves to `true` only when the type IS `boolean`, so the `= false`
+    // below is a compile error under an overload pair; `pnpm check` runs this case.
     type IsExactlyBoolean<T> = [T] extends [boolean]
       ? [boolean] extends [T]
         ? true
@@ -162,7 +142,6 @@ describe("runContextAction", () => {
     const { editor } = stubEditor();
     const el = document.createElement("a");
     expect(() => runContextAction(editor, "removeLink", { type: "link", el })).not.toThrow();
-    // Missing type with anchor: still dispatches (fallback) so clicks never no-op.
     expect(() => runContextAction(editor, "removeLink", { el } as never)).not.toThrow();
   });
 
@@ -191,14 +170,9 @@ describe("runContextAction", () => {
     expect(() => runContextAction(null, "deleteTable")).not.toThrow();
   });
 
-  // The readonly gate must have ONE spelling: a STRICT `=== true` beside a
-  // truthiness test gives a host passing `readonly: 1` from plain JS
-  // (which nothing validates) three answers to one
-  // question — dispatched by the bubble, refused by `runContextAction`, and
-  // dropped at render by `resolveMenuActions`.
-  //
-  // This walks the module so a FIFTH spelling cannot arrive, the same
-  // derive-don't-enumerate shape as the `clearTimeout` and `isDetached` fences.
+  // The readonly flag has ONE spelling: a strict `=== true` beside a truthiness test would give a
+  // host passing `readonly: 1` from plain JS different answers from the bubble, `runContextAction`
+  // and `resolveMenuActions`. This walks the module so that a new spelling cannot arrive.
   it("reads an action's readonly flag in exactly one place, the definition", () => {
     const readers: string[] = [];
     for (const { rel, source } of walkModule([".ts", ".svelte"], { includeServer: true })) {
@@ -230,9 +204,8 @@ describe("runContextAction", () => {
     try {
       const { editor } = stubEditor();
       (editor as Record<string, unknown>).isEditable = false;
-      // Built-in non-mutating action dispatches (empty selection → false
-      // result, but still dispatched — the propagated result mirrors the
-      // action outcome, not just registry lookup).
+      // A built-in action that changes nothing is still dispatched: the result is the action's
+      // outcome, not just the registry lookup.
       const emptyResult = runContextAction(editor, "copyText");
       expect(emptyResult).toBe(false);
       const ed = editor as unknown as {
@@ -283,17 +256,13 @@ describe("runContextAction", () => {
 
   it("warns in DEV on unknown ids", () => {
     const { editor } = stubEditor();
-    // `warnOnce` is module-level state, so a test that asserts a warning has to
-    // start from a clean ledger — otherwise the assertion passes or fails
-    // depending on which tests ran first.
+    // `warnOnce` is module state, so a test that asserts a warning starts from a clean ledger.
     resetWarnOnceLedger();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       runContextAction(editor, "does-not-exist");
-      // The shared `unknownContextActionWarning` string, asserted EQUAL to
-      // the builder rather than `stringContaining` a local phrase: comparing
-      // against the builder means the two surfaces can never drift, and it
-      // still fails if the id is dropped from the message.
+      // Asserted EQUAL to the builder's string, so that the two surfaces cannot drift; dropping the
+      // id from the message still fails.
       expect(warn).toHaveBeenCalledWith(unknownContextActionWarning("does-not-exist"));
       expect(warn.mock.calls[0]![0]).toContain("does-not-exist");
     } finally {
@@ -302,21 +271,16 @@ describe("runContextAction", () => {
   });
 
   it("says an unknown id ONCE, however many times it is dispatched", () => {
-    // The reason `warnOnce` exists. `resolveMenuActions` runs inside a `$derived`
-    // that re-evaluates on every `contextMenu` write, so an ungated warning
-    // fired once per caret move — one typo producing hundreds of identical
-    // lines, which buries the first occurrence. The dispatch surface latched
-    // under a DIFFERENT key, so the same fault reported at both was reported
-    // twice.
+    // `resolveMenuActions` runs inside a `$derived` that re-evaluates at every caret move, so
+    // without `warnOnce` one typo would log hundreds of identical lines, and the two surfaces that
+    // report it must share the key.
     const { editor } = stubEditor();
     resetWarnOnceLedger();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       for (let i = 0; i < 5; i++) runContextAction(editor, "does-not-exist");
       expect(warn).toHaveBeenCalledTimes(1);
-      // The KEY is per fault, not global: a different id is a different mistake
-      // and must still be reported, or the ledger would silence a second typo
-      // the author had not seen yet.
+      // The key is per fault: a different id is a different mistake and is still reported.
       runContextAction(editor, "also-does-not-exist");
       expect(warn).toHaveBeenCalledTimes(2);
       expect(warn.mock.calls[1]![0]).toBe(unknownContextActionWarning("also-does-not-exist"));
@@ -327,17 +291,13 @@ describe("runContextAction", () => {
   });
 
   it("gives the ledger a reset, and keeps it off the barrel", () => {
-    // The reset is test-only. A host holding a reference could clear the ledger
-    // and re-flood the console, which is harmless but means the "once" contract
-    // stops being the module's to keep. `surface.dom.test.ts` pins the barrel's names.
+    // The reset is for tests only. `surface.dom.test.ts` pins the barrel's names.
     expect(typeof resetWarnOnceLedger).toBe("function");
     expect(warnOnce).toBeTypeOf("function");
   });
 
   it("warns in DEV on a missing type, from the shared builder", () => {
-    // Same single-dialect discipline as the unknown-id case above: this one was
-    // an inline template literal, and the module's only `console.*` call
-    // without the `Editor: ` prefix.
+    // Every `console.*` message of the module starts with `Editor: `.
     const { editor } = stubEditor();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const el = document.createElement("a");
@@ -350,10 +310,8 @@ describe("runContextAction", () => {
   });
 
   it("logs a REJECTED async action instead of folding it to a silent false", async () => {
-    // The fault that motivated `contextActionFailedMessage`. A host-registered
-    // async action that rejects becomes `false` with no log, which is the same
-    // value a DECLINED action returns, so the failure looked deliberate. The
-    // synchronous throw on the same path was already logged.
+    // A host's async action that rejects becomes `false`, the same value a declined action returns,
+    // so without a log the failure looks deliberate.
     const boom = new Error("host upload failed");
     const release = probe({
       id: "__rejecting",
@@ -372,9 +330,7 @@ describe("runContextAction", () => {
   });
 
   it("does NOT log a declined async action", async () => {
-    // The other direction, so the test above is not passing for the wrong
-    // reason: `false` is a decline, not a fault, and logging it would make the
-    // real faults unfindable.
+    // `false` is a decline and not a fault, so it is not logged.
     const release = probe({
       id: "__declining",
       label: "Declining",
@@ -438,10 +394,8 @@ function makeChainStub() {
 }
 
 describe("applyMark normalises an empty colour to unset", () => {
-  // THE MUTATION THIS GUARDS: dropping the `hex === '' ? null : hex` line.
-  // Without it `isSafeCssColor('')` is `false` (length guard) and `applyMark`
-  // returns `false` — "the colour was rejected" — for the very value the next
-  // line, `hex ? set : unset`, reads as a request to REMOVE the colour.
+  // THE MUTATION: without the `hex === '' ? null : hex` line, `isSafeCssColor('')` is `false` and
+  // `applyMark` answers "colour rejected" for a request to REMOVE the colour.
   it("applyTextColor('') unsets rather than reporting a rejection", () => {
     const chain = makeChainStub();
     const editor = { isEditable: true, chain: () => chain } as never;
@@ -589,11 +543,9 @@ describe("createEditorActions", () => {
   });
 
   it("gates both URL-consuming readonly actions on isSafeHref", () => {
-    // `open` and `copy` are the only two actions that act on an anchor
-    // destination. Both are `readonly`, so they dispatch over legacy
-    // stored content that predates `hasSafeContentAttributes` — a
-    // `javascript:` href that renders as inert text in the bubble still
-    // reached the clipboard.
+    // `open` and `copy` act on an anchor's destination. Both are allowed in readonly, so they can
+    // be dispatched over stored content with a `javascript:` href, which must not reach the
+    // clipboard.
     const { editor } = stubEditor();
     for (const id of ["open", "copy"] as const) {
       for (const href of ["javascript:alert(1)", "data:text/html,<script>", ""]) {

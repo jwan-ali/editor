@@ -166,7 +166,7 @@ export function focusEdge(
   return roveFocus(container, selector, null, edge === "first" ? 1 : -1);
 }
 
-/** TipWrap's focusable span around a disabled button. `matches()` can throw in jsdom. */
+/** TipWrap's focusable span around a disabled button. */
 function isTipProxy(el: HTMLElement): boolean {
   try {
     return el.matches(".ed-tbc[tabindex]");
@@ -228,7 +228,7 @@ export const BUBBLE_CARD_ROVE_SELECTOR =
 
 /**
  * A navigation key WITHOUT a modifier. Cmd+Arrow scrolls, Alt+Arrow jumps a word and Shift+Arrow
- * extends a selection, so those pass through. See docs/details/editor-keyboard.md.
+ * extends a selection, so those pass through. See docs/details/editor-keyboard-shortcuts.md.
  */
 export function isRovingNavKey(e: KeyboardEvent): boolean {
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
@@ -385,7 +385,7 @@ export function bubbleFocusIn(setFocused: (focused: boolean) => void): () => voi
 
 /**
  * Both halves of the latch. A getter, so that neither caller's element is read once and frozen. See
- * docs/details/editor-bubbles.md.
+ * docs/details/editor-keyboard-shortcuts.md.
  */
 export function bubbleFocusLatchPair(
   getContainer: () => HTMLElement | null,

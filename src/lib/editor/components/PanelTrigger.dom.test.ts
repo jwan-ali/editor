@@ -1,10 +1,6 @@
 /**
- *
- * `PanelTrigger` consolidates a four-part contract — `panel.triggerAttachment`,
- * `aria-expanded`, `panel.toggleMenu`, and the `aria-haspopup` promise. The
- * interesting half is the last one: `aria-haspopup` has to be the role the
- * panel ACTUALLY renders, which is a claim about another element and therefore
- * the only one of the four that can rot on its own.
+ * `PanelTrigger` holds four things: `triggerAttachment`, `aria-expanded`, `toggleMenu` and
+ * `aria-haspopup`. The last must be the role the panel really renders.
  */
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import { createRawSnippet, flushSync, mount, unmount } from "svelte";
@@ -51,8 +47,6 @@ describe("PanelTrigger", () => {
     expect(el.getAttribute("data-tip")).toBe("Find");
     expect(el.getAttribute("type")).toBe("button");
 
-    // The click opens the slot — which is what proves `toggleMenu` is wired
-    // rather than merely present.
     el.click();
     flushSync();
     expect(panel.openMenu).toBe("find");
@@ -62,9 +56,7 @@ describe("PanelTrigger", () => {
   });
 
   it("defaults aria-haspopup to dialog, and takes the role as a parameter", () => {
-    // The drift this component exists for. `dialog` is right for every
-    // non-`MenuPanel` popup; the two `MenuPanel` triggers have to state
-    // `menu`, and the toolbar computes it from the panel's own item count.
+    // `dialog` is right for every popup but the `MenuPanel` ones, which state `menu`.
     const { instance, el } = render(makePanel());
     expect(el.getAttribute("aria-haspopup")).toBe("dialog");
     unmount(instance);
@@ -75,9 +67,7 @@ describe("PanelTrigger", () => {
   });
 
   it("the haspopup value is never inferred from the trigger", () => {
-    // The non-vacuity half of the parameter's value: a component that derived the
-    // role from its own name or class would pass the test above for the default
-    // case, so this pins that the role is not derived from the panel id either.
+    // The role is a parameter, not derived from the panel id.
     const { instance, el } = render(makePanel(), { menuId: "blockType" });
     expect(el.getAttribute("aria-haspopup"), "a MenuPanel id does not imply a role").toBe("dialog");
     unmount(instance);
@@ -98,9 +88,7 @@ describe("PanelTrigger", () => {
   });
 
   it("an accessibleLabel overrides the name while the tip keeps the visible label", () => {
-    // The WCAG 2.5.3 split: the longer accessible name CONTAINS the visible
-    // one ('Text color (active)' contains 'Text color'), which is what makes
-    // naming the state an improvement rather than a voice-control regression.
+    // The longer accessible name CONTAINS the visible one (WCAG 2.5.3).
     const { instance, el } = render(makePanel(), {
       label: "Text color",
       accessibleLabel: "Text color (active)",
@@ -112,10 +100,8 @@ describe("PanelTrigger", () => {
   });
 
   it("takes the class as a parameter rather than borrowing one", () => {
-    // `roving.ts`'s `BUBBLE_ROVE_SELECTOR` keys arrow navigation on `.ed-cmb` /
-    // `.ed-linkcard-act` / `.ed-tbc`, so the bubble's palette trigger has to
-    // carry `ed-cmb` for a functional reason. A hardcoded class would make
-    // every caller's class silently absent, and the roving selector would skip it.
+    // `BUBBLE_ROVE_SELECTOR` keys the arrows on `.ed-cmb`, so the caller's class has to reach the
+    // button.
     const { instance, el } = render(makePanel(), { class: "ed-cmb" });
     expect(el.classList.contains("ed-cmb")).toBe(true);
     expect(el.classList.contains("ed-trig"), "and does not add one of its own").toBe(false);

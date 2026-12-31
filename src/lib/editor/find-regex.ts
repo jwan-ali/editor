@@ -18,10 +18,7 @@ function compilesNatively(term: string): boolean {
     new RegExp(term);
     return true;
   } catch {
-    // Not a swallow at all — it is the ANSWER. `new RegExp` throwing is
-    // the syntax check, so this catch is the detection mechanism rather
-    // than a recovery from an unexpected failure, and there is nothing to
-    // log or recover.
+    // `new RegExp` throwing IS the syntax check: the catch is the answer, not a swallowed fault.
     return false;
   }
 }

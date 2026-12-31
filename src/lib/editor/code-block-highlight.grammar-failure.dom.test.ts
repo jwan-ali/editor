@@ -6,21 +6,11 @@ import { blankSourceComments } from "./testing/fence-blank";
 import { readSource } from "./testing/read-source";
 
 /**
- * The grammar-load FAILURE path, in its own file because it needs the three
- * `highlight.js` grammar imports to REJECT — a module-level `vi.mock`, and
- * therefore a module-level code-block graph, which would poison every other
- * test in `code-block-highlight.dom.test.ts`.
- *
- * The behaviour under test is the one the doc describes and nothing pinned:
- * "a failed chunk load (offline, stale deploy) … resolves so callers never see
- * a rejection and retries on the next call instead of pinning the failure."
- * Every link in that chain runs through an untested branch — the `.catch` that
- * drops `extrasPromise`, and `warmExtraGrammars`'s `.finally` that deliberately
- * does NOT release `warmingEditors` on failure.
- *
- * `resetGrammarMemo` is the seam that makes any of this assertable: the grammar
- * memo is a module singleton, so without it the first successful registration
- * would short-circuit every later case.
+ * The grammar-load FAILURE path. It has its own file because it makes the `highlight.js` grammar
+ * imports reject with a module-level `vi.mock`, which would poison the tests of
+ * `code-block-highlight.dom.test.ts`. A failed load resolves, so callers never see a rejection, and
+ * the next call tries again. `resetGrammarMemo` is what keeps one case's registration from
+ * short-circuiting the next.
  */
 let attempts = 0;
 let shouldFail = true;
@@ -81,10 +71,8 @@ function codeBlockStep() {
 
 describe("extra grammar load failure", () => {
   it("resolves rather than rejecting into the caller", async () => {
-    // The contract that keeps a failed best-effort chunk off the mount path:
-    // `warmExtraGrammars` calls this fire-and-forget, and the language menu
-    // awaits it, so a rejection would surface as an unhandled rejection or a
-    // thrown open.
+    // `warmExtraGrammars` calls this fire-and-forget and the language menu awaits it, so a
+    // rejection would surface as an unhandled rejection or a throwing open.
     await expect(ensureExtraGrammars()).resolves.toBeUndefined();
   });
 
@@ -96,9 +84,8 @@ describe("extra grammar load failure", () => {
   });
 
   it("retries on the next call instead of pinning the failure", async () => {
-    // The `.catch` drops `extrasPromise`, so a later call re-issues the
-    // imports. This is the retry the language menu's open path relies on, and
-    // it is the whole reason the failure resolves rather than rejects.
+    // The `.catch` drops `extrasPromise`, so a later call re-issues the imports: the retry the
+    // language menu relies on.
     await ensureExtraGrammars();
     expect(attempts).toBeGreaterThan(0);
     const first = attempts;
@@ -110,26 +97,16 @@ describe("extra grammar load failure", () => {
   });
 
   it("an editor waiting on the grammars is REPAINTED when they register", async () => {
-    // THE MUTATION THIS GUARDS: emptying `dischargeRepaints`' body — or hanging
-    // the repaint back off a single caller's `.then` — makes `dispatch` stay
-    // uncalled.
-    //
-    // What matters is that the repaint must not hang off `warmExtraGrammars`'
-    // own `.then`: that caller is unreachable once its own guards fire —
-    // `.finally` releases the editor only on success, and `extrasRegistered`
-    // then short-circuits the entry.
-    //
-    // It lives here because the grammar `vi.mock`s are module-cached: once any
-    // import has resolved, a later `shouldFail = true` does not re-run the
-    // factory.
+    // THE MUTATION: emptying `dischargeRepaints`, or hanging the repaint off one caller's `.then`,
+    // leaves `dispatch` uncalled. That caller cannot repaint after a failure, because its own
+    // guards have fired. The case lives here because the grammar mocks are module-cached: once an
+    // import has resolved, a later `shouldFail = true` does not re-run the factory.
     const dispatch = vi.fn();
     const tr: Record<string, unknown> = { setMeta: () => tr };
     const doc = pmNode("doc", [pmNode("codeBlock")]);
     const editor = { isDestroyed: false, state: { tr, doc }, view: { dispatch } } as never;
 
     shouldFail = false;
-    // `resetGrammarMemo` in `beforeEach` cleared `extrasRegistered`, so this
-    // warm re-issues the imports and registers.
     warmExtraGrammars(editor, codeBlockStep());
     await ensureExtraGrammars();
 
@@ -147,19 +124,10 @@ describe("extra grammar load failure", () => {
   });
 
   it("warmExtraGrammars holds its per-editor guard when the load fails", async () => {
-    // The `.finally` releases `warmingEditors` ONLY on success. Releasing it on
-    // failure is what put a failing editor back on the transaction path,
-    // re-walking the document and re-issuing three dynamic imports on every
-    // keystroke, forever. Pinned here because the symptom is a performance
-    // regression with no error to trace it to.
-    //
-    // Observable without touching the memo: the walk itself. The first call
-    // walks the document; a second call on the same editor while the guard is
-    // held must NOT walk it again, so the doc is replaced with one that throws.
-    //
-    // The step's slice carries a `codeBlock`, so it passes the step gate — an
-    // empty slice would (correctly) skip the walk entirely and the test would
-    // pass for the wrong reason.
+    // The `.finally` releases `warmingEditors` ONLY on success. Releasing it on failure would
+    // re-walk the document and re-issue three imports on every keystroke, with no error to trace it
+    // to. The second call gets a document that throws when walked, and the step carries a
+    // `codeBlock` so that it passes the step gate.
     /** A ProseMirror-shaped node: `visit` recurses through `node.forEach`. */
     function node(name: string, children: unknown[] = []) {
       return {
@@ -210,10 +178,8 @@ describe("extra grammar load failure", () => {
   });
 
   it("releases the guard when a retry succeeds", async () => {
-    // The other direction, so the previous test is not passing for the wrong
-    // reason. Same editor, a failure first and a success second: the `.finally`
-    // releases `warmingEditors` once `extrasRegistered` is true, so the retry
-    // is possible at all.
+    // The other direction: after a failure and then a success, the `.finally` releases the editor,
+    // so the retry is possible at all.
     function node(name: string, children: unknown[] = []) {
       return {
         type: { name },
@@ -245,57 +211,40 @@ describe("extra grammar load failure", () => {
     shouldFail = true;
     warmExtraGrammars(editor, step);
     await ensureExtraGrammars();
-    // No absence assertion on the language set here: the grammar `vi.mock`s are
-    // module-cached, so `shouldFail = false` above has already warmed the cache
-    // and this "failure" actually registers. `lowlight` is a one-way singleton
-    // besides — `resetGrammarMemo` resets the memo, not lowlight.
-    //
-    // Which means this test's `shouldFail = true` is decorative from here down,
-    // and the file says so rather than pretending otherwise.
+    // No absence assertion on the language set here: the grammar mocks are module-cached, so this
+    // "failure" registers, and `lowlight` is not reset by `resetGrammarMemo`. `shouldFail = true`
+    // has no effect from here on.
 
     shouldFail = false;
-    // The guard is still held (the load failed), so `warmExtraGrammars` would
-    // short-circuit — the retry the language menu's open path performs is a
-    // direct `ensureExtraGrammars`, which is deliberately not behind it.
+    // The guard is still held, so `warmExtraGrammars` would short-circuit: the language menu's
+    // retry calls `ensureExtraGrammars` directly.
     await ensureExtraGrammars();
     expect(lowlight.listLanguages()).toContain("nginx");
   });
 });
 
-// The reset's own contract is a SHAPE claim, and this is the shape fence for it.
-//
-// A behavioural fence is not available, and saying why is part of the claim:
-// `warmExtraGrammars`' document work is reached through `awaitGrammarRegistration`
-// AND through `ensureExtraGrammars`, so the post-reset call count moves for
-// reasons a reset does not control.
-//
-// So: assert the CONSTRUCT. `warmingEditors` is a `WeakMap` of epochs rather than
-// a `WeakSet` of presence because a `WeakSet` cannot be cleared — which is the
-// whole defect, stated as the thing a reader can check.
+// A SHAPE fence for the reset: the number of calls after a reset moves for reasons a reset does not
+// control, so the construct is asserted instead. `warmingEditors` is a `WeakMap` of epochs because
+// a `WeakSet` cannot be cleared.
 describe("resetGrammarMemo releases a pinned editor, which a WeakSet cannot express", () => {
   it("stamps each pin with the epoch rather than testing membership", async () => {
     const source = blankSourceComments(
       readSource(resolve(process.cwd(), "src/lib/editor/code-grammars.ts")),
     );
-    // A `WeakSet` of presence is unreleasable: `resetGrammarMemo` bumps
-    // nothing, so an editor left behind by a failed load stays pinned and,
-    // because `extrasRegistered` becomes false, the entry guard pins it for the
-    // editor's lifetime.
+    // A `WeakSet` of presence cannot be released, so an editor left behind by a failed load would
+    // stay pinned for its lifetime.
     expect(source).toMatch(/WeakMap<Editor, number>/);
     expect(source).toMatch(/warmingEditors\.get\(editor\) === grammarEpoch/);
     expect(source).toMatch(/warmingEditors\.set\(editor, grammarEpoch\)/);
     // …and the reset is the one thing that moves the epoch.
     expect(source).toMatch(/export function resetGrammarMemo[\s\S]*?grammarEpoch\+\+;/);
-    // The membership spelling must be gone: it is what a later edit would
-    // reach for without knowing a `WeakSet` cannot express "pinned before the
-    // last reset".
+    // The membership spelling a later edit would reach for must stay gone.
     expect(source).not.toMatch(/warmingEditors\.has\(/);
   });
 
   it("clears the repaint debt too, so registration drains it rather than stranding it", async () => {
-    // `repaintOwed` is a strong `Set` precisely because it must outlive the
-    // request that created it; a reset that left an editor in it left a
-    // reference alive across the reset with no path to drain it.
+    // `repaintOwed` is a strong `Set` because it must outlive the request that created it; a reset
+    // has to empty it.
     const source = blankSourceComments(
       readSource(resolve(process.cwd(), "src/lib/editor/code-grammars.ts")),
     );

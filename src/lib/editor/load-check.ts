@@ -1,6 +1,6 @@
 // Whether a stored string loads: one answer for the editor (`stored-document.ts`) and for a
 // server that asks without one (`checkStoredContent`). No Svelte, and tiptap is types only.
-// See docs/details/editor-safe-content.md §Refused documents.
+// See docs/details/editor-stored-documents.md §Refused documents.
 
 import type { JSONContent } from "@tiptap/core";
 import type { Schema } from "@tiptap/pm/model";

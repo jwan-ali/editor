@@ -1,5 +1,5 @@
 // What a stored string may become: a document, or a refusal that keeps the string and
-// locks the editor. See docs/details/editor-safe-content.md §Refused documents.
+// locks the editor. See docs/details/editor-stored-documents.md §Refused documents.
 
 import type { Editor, EditorOptions, Extension, JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";

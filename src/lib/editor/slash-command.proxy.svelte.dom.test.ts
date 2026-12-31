@@ -5,21 +5,9 @@ import { isImageUploadingRow, slashCommands } from "./slash-command.svelte";
 import type { SlashCommandPopupState } from "./slash-command.svelte";
 
 /**
- * The `$state` fence for the uploading-row predicate.
- *
- * **Why this file exists, and why it is `.svelte.test.ts`.** The popup state is
- * created with `$state` (inside the suggestion plugin's `render()`), so
- * `state.items` and every element read out of it come back through Svelte's
- * deep-proxy `get` trap, wrapped. An identity comparison against the raw module
- * object is therefore `false` for every row — always, in every environment.
- *
- * Every test that exercised this predicate built its state as a plain object
- * literal: the one shape under which identity comparison works. The tests were
- * not lying; they were testing a shape production never has.
- *
- * A `.test.ts` file gets no runes transform, so `$state` cannot be written in
- * one — which is why every existing state test in this module reached for a
- * literal. `.svelte.test.ts` does get it.
+ * The uploading-row predicate through `$state`. The popup state is deep-proxied, so identity
+ * comparison with the raw catalog object is false for every row, and a plain literal would hide
+ * that. `.svelte.test.ts`, so that `$state` compiles.
  */
 describe("isImageUploadingRow through a real $state proxy", () => {
   const image = slashCommands.find((item) => item.title === "Image");
@@ -56,9 +44,7 @@ describe("isImageUploadingRow through a real $state proxy", () => {
   });
 
   it("answers the same on a plain literal, so the two shapes cannot disagree", () => {
-    // The pairing the fix rests on: a string `name` is proxy-transparent, so the
-    // literal and the `$state` answers are identical. If this ever diverges,
-    // the predicate has picked up a shape-dependent read again.
+    // A string `name` is proxy-transparent, so both shapes answer alike.
     const state = stateFor(slashCommands);
     const plain: SlashCommandPopupState = {
       items: slashCommands,
@@ -79,10 +65,7 @@ describe("isImageUploadingRow through a real $state proxy", () => {
   });
 
   it("is false for a host row that merely shares the Image title", () => {
-    // The catalog is a documented extension point (the
-    // `slashCommands` prop), so a host command titled
-    // `Image` is not unusual. A title-based sentinel matches it too,
-    // and both rows go dead for the duration of an unrelated upload.
+    // A host command titled `Image` must not match.
     const hostLookalike = {
       title: "Image",
       description: "Insert an image from a URL",

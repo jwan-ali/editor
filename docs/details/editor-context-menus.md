@@ -1,22 +1,20 @@
-# Editor context menus
+# Editor context menus: config, host actions and dispatch
 
-The editor's floating menus — table cell, link, image and text-selection bubble —
-are one config-driven system: `menu-config.ts` holds the config (global default, overridable per
-instance via the `menus` prop), `menu-actions.ts` the actions and `menu-resolve.ts` which of them a
-bubble shows. They are rendered by a single generic
-popover in `Editor.svelte`.
+The editor's floating menus (table cell, link, image and text-selection bubble) are one
+config-driven system: `menu-config.ts` holds the config (a global default, overridable per instance
+with the `menus` prop), `menu-actions.ts` the actions, and `menu-resolve.ts` which of them a bubble
+shows. How a menu is summoned and rendered is in
+[editor-context-menus-triggers.md](editor-context-menus-triggers.md).
 
 ## Config
 
 `editorMenus` maps a target type (what the pointer/caret is over) to:
 
-- `event` — how the menu is summoned: `hover` (link/image, the default trigger),
-  `click` (readonly link/image fallback and touch edit-mode fallback),
-  `handle` (table: the Notion-style row/column handles own the table UX — the
-  old caret-triggered table bubble is gone; the bubble state's target type is
-  now only `text`/`link`/`image`. Handles follow the hovered table, with the
-  caret's table as fallback; hovering a handle button previews its band),
-  `selection` (text: bubble menu over a non-empty selection).
+- `event`: how the menu is summoned. `hover` (link and image, the default), `click` (the readonly
+  and touch fallback), `handle` (table: the row and column handles own the table UX) or `selection`
+  (text: a bubble over a non-empty selection). A table is not a bubble target type: those are only
+  `text`, `link` and `image`. Handles follow the hovered table, falling back to the caret's, and
+  hovering a handle previews its band.
 - `edit` / `readonly` — action id lists per mode. Edit gets the mutating actions;
   readonly only consuming ones (`open`, `copy`, plus `copyText` for selected
   text). The dispatch guard is per-action, not per-list: `runContextAction`
@@ -37,29 +35,14 @@ never break the renderer. `menuActionIds(menus, type, mode)` is the one reader o
 for the bubbles, the table handles and `openTableMenu`: `menus` is a plain-JS prop that nothing
 type-checks, and a second reader without the guard throws inside a `$derived`.
 
-**The config is deep-frozen, and the failure mode is a THROW rather than a silent no-op.**
-The module is ESM (strict mode), so assigning to a frozen property raises `TypeError: Cannot
-assign to read only property`. That is the desired outcome — a host that tries it learns
-immediately — but it means "my config did not take" debugs start here, not in the consumer.
+**The config is deep-frozen**, so a host that assigns to it gets a `TypeError` rather than a silent
+no-op.
 
-**And the two band lists are now ONE list.** `resolveBandActions` INTERSECTS `menus.table.edit`
-with `TABLE_BAND`, so a band key that never reached the config rendered nothing — and reported
-nothing, because `resolveMenuActions`' `warnOnce` never fires for an id that IS in the registry and
-merely absent from the configuration. Nothing fenced it against the config, and there was
-no test on `TABLE_BAND` at all. `menus.table.edit` is now `[...Object.keys(TABLE_BAND)]`, including the two band-less ids
-(`deleteTable`, `mergeOrSplit`), so there is no literal left to keep in step.
-
-**KEY ORDER IS THE MENU ORDER**, which is a new consequence of that derivation and the reason the
-assertion is a list rather than a set: the resolved ids are what the bubble renders top to bottom,
-so `TABLE_BAND` is where a row is inserted, and reordering it changes the UI.
-
-The one place that needed the band-less id by NAME is `resolveBubbleButtons`, whose delete slot used
-to read "the first `side: null` key in `TABLE_BAND`". That was correct while `deleteTable` was the
-only band-less entry and became wrong the moment `mergeOrSplit` joined it — key order puts
-`mergeOrSplit` first, because the menu wants it there — so the caret's merge/split was resolved into
-the Delete-table slot. It is `DELETE_TABLE_BAND_ID` now, typed `keyof typeof TABLE_BAND`, so a
-rename fails to COMPILE. The menu order and this filter were two answers to one question and only
-one of them was asked out loud.
+**The two table lists are ONE list.** `menus.table.edit` is `[...Object.keys(TABLE_BAND)]`, and
+`resolveBandActions` intersects it with `TABLE_BAND`, so a new band key reaches the config by
+itself. **KEY ORDER IS THE MENU ORDER**. The two ids with no side, `deleteTable` and
+`mergeOrSplit`, are told apart by name (`DELETE_TABLE_BAND_ID`, typed
+`keyof typeof TABLE_BAND`).
 
 **`menuActionIds` also drops a repeated id.** The bands are keyed by id (`{#each … as a (a.id)}`), and
 a repeated key unmounts the whole component, in production too.
@@ -93,7 +76,7 @@ mode and unmount abort it, and a run that starts afterwards gets a fresh one. A 
 would otherwise write into the next record. The editor cannot stop that write by itself: it is the
 same instance and the same commands, so the run has to check. In readonly and disabled it need not,
 as `edDocumentLock` drops every document change there
-([editor-safe-content.md](editor-safe-content.md#refused-documents)).
+([editor-stored-documents.md](editor-stored-documents.md#refused-documents)).
 
 `setValue` aborts last before the load, after the handlers it runs, so it reaches a run they
 started. An aborted run is silent: its `AbortError` is not logged, and the bubble announces nothing
@@ -107,11 +90,8 @@ element by element: a host may keep its config object and push an id into the li
 object's identity cannot show. A stale answer would not only render the wrong buttons;
 `runAction` tells a built-in from a host's action by identity, so an override would never run.
 
-**A host should hand this memo a STABLE `menus` object, and `types.ts` says so on the prop.**
-The outer key is the config's identity, so an inline literal rebuilt per render is a new key
-every time and misses on every keystroke: the memo is what keeps the registry walk off the
-caret path, and a per-render config turns it back into a per-keystroke walk. Swapping the
-object is for a meaningful change (a flag, a surface), not for re-serialising the same config.
+**A host should hand the memo a STABLE `menus` object** (`types.ts` says so on the prop): the outer
+key is the config's identity, so an inline literal rebuilt per render misses on every keystroke.
 
 ## The trigger gates
 
@@ -142,21 +122,10 @@ enabled.
 
 ## Action registry
 
-Each action is `{ id, label, icon, run | hook | palette, danger? }`. **Exactly one of `run`,
-`hook` and `palette` is required** — `run` and `hook` are optional in the TYPE, because
-`palette` is an alternative to them rather than an addition, and a host action list is plain
-JS that nothing type-checks. `state/bubble-dispatch.ts` enforces it by
-DECLINING. A host's own action has `run` only.
-
-It used to dispatch such an action as a **success**: `action.run?.()` yields `undefined`, and
-`runSettled` folds that as `raw !== false`, so the bubble closed as if the command had
-run and the bubble's `runBubbleAction` took its `ok` arm. There was no decline path and no
-log. The gate lives in the store because that is where the two validators meet — §21: move the
-answer rather than re-spell it. It `warnOnce`s, since the shape is a config fault and a per-press
-warning would be a flood on the render path this module already documents as the only one that
-runs on every keystroke.
-
-- `run(ctx)` — acts on `{ editor, type }` plus an optional menu anchor
+Each action is `{ id, label, icon, run | hook | palette, danger? }`. **Exactly one of `run`, `hook`
+and `palette` is required.** A host action list is plain JS that nothing type-checks, so
+`state/bubble-dispatch.ts` DECLINES an action with none (and warns once): treating a missing `run`
+as a success would close the bubble as if a command had run. A host's own action has `run` only.
 
 - `run(ctx)` — acts on `{ editor, type }` plus an optional menu anchor
   (`el`, `href`, `src`). Hover/selection targets always pass a real anchor.
@@ -190,20 +159,12 @@ runs on every keystroke.
   `Remove` for link/image; `Copy URL` (the anchor's href/src) vs `Copy` (the
   selection text); `…` suffix always marks in-flight (`Uploading image…`).
 
-**The readonly gate is ONE definition, and it has three call sites of two shapes.**
-`actionAllowedInReadonly` answers "may this action run on a non-editable editor", and it
-lives beside the `showInReadonly` flag it reads — a predicate that has to be imported from a
-second module to check a second module's type is one refactor away from being wrong in one of
-them. `runContextAction` and `runAction` test the live editor at DISPATCH time;
-`resolveMenuActions` filters a list at RENDER time and additionally warns per dropped id. All
-three are needed and none is redundant, but a fourth spelling would be a fourth place to
-forget the flag — and the failure is quiet in the dispatch halves, where an action dropped
-where nothing is rendered looks identical to an action that was never registered.
+**The readonly gate is ONE definition**, `actionAllowedInReadonly`, beside the `showInReadonly` flag
+it reads. `runContextAction` and `runAction` test the live editor at dispatch time, and
+`resolveMenuActions` filters at render time and warns per dropped id.
 
-**The flag is per-action, never computed once and applied to every action in a loop.** A
-loop-invariant expression over-gates everything, and here it would disable exactly the two
-actions that RECOVER an unsafe link — `editLink` and `removeLink`, which are deliberately not
-href-gated.
+**The flag is per action, never computed once for a whole list**, which would disable `editLink` and
+`removeLink`, the two actions that recover an unsafe link.
 
 **The palette vocabulary is FOUR ids, and the `ctx*` pair belongs to the bubble.**
 `PALETTE_IDS` carries `color` / `highlight` for the toolbar and `ctxColor` / `ctxHighlight`
@@ -215,15 +176,9 @@ from the tuple, so a fifth palette fails to compile until it is handled.
 (toggle), `copies` (confirmation, bubble stays open), `needsSafeHref` (disabled on an unsafe link)
 and `showInReadonly`.
 
-Every fault the resolution path can hit — an unknown id, a missing section, a
-non-array list, an action that ran without a `ctx.type` — reports through
-`warnOnce(key, message)`. "One resolution, one warning" is a REQUIREMENT here, not a
-nicety: `resolveMenuActions` runs inside a `$derived` on every `bubble.current` write, so
-an unwarned site emitted hundreds of identical lines per caret move, which buries the
-first occurrence and trains a reader to skip the one that matters. The key is the
-caller's own identity, so "once" means once per FAULT. The ledger is a plain `Set`,
-not a reactive one, because it is read from `TableHandles`' `bubbleButtons` `$derived`
-and a reactive collection there would make the derived self-invalidating.
+**Every fault on the resolution path reports through `warnOnce(key, message)`**, keyed by the
+caller, because `resolveMenuActions` runs inside a `$derived` on every `bubble.current` write. The
+ledger is a plain `Set`: a reactive one would make `bubbleButtons` self-invalidating.
 
 **The one fault the resolution path cannot see is a section that never opens.** Every
 warning above runs inside a RESOLVER, so a section whose `event` its own target type never
@@ -236,20 +191,10 @@ actions and can never open them, is quiet for an empty section and for
 `menus.enabled: false` (the documented global switch), and goes through the same
 `warnOnce` ledger, since a mount retry re-runs it.
 
-**The "resolve an id, and if it is unknown warn once" ladder is ONE function:
-`lookupOrWarn`.** The two halves that MUST agree are the ledger KEY
-(`unknown-action:${id}`, so one typo is reported once rather than once per site) and
-the miss VALUE — and a ladder written out at several sites agrees on the key by hand
-and drifts on the miss: `false` at the dispatch site, no push at all in the resolver's
-loop, `null` at the band resolver. `lookupOrWarn(id)` is the single definition — the
-lookup, the key and the `null` miss in one place — so "warn once" means once rather
-than once per site. `lookupContextAction` stays exported for the one caller that
-legitimately does not want the warning: `resolveMenuActions`' own loop, which also
-reports a readonly-unsafe action and so has its own branch. The dispatch half lives in
-`actions.ts`; see
-[editor-public-surface.md](editor-public-surface.md#actionsruncontextaction).
-
-How a run becomes an answer is [the dispatch ladder](#the-dispatch-ladder) below.
+**"Resolve an id, and warn once if it is unknown" is ONE function, `lookupOrWarn`**, so that the
+ledger key and the miss value cannot drift. `lookupContextAction` stays exported for
+`resolveMenuActions`' own loop, which has its own branch because it also reports a readonly-unsafe
+action.
 
 ## The dispatch ladder
 
@@ -267,18 +212,15 @@ answer, not an event. A rejection is a fault about the ACTION, so it is logged t
 float it from an `onclick` with no handler anywhere, and a host-registered action is
 third-party code by definition.
 
-**What it does NOT promise is that it SETTLES.** It waits on whatever it is handed, and a
-host-registered thenable whose `then` invokes neither callback leaves the returned promise
-pending forever. The consequence is inert: nothing escapes unhandled, and a bubble simply
-never reaches its announce. A timeout would be the repair, and a timeout misreports a
-merely SLOW host action as a fault — strictly worse than the gap it closes.
+A host thenable that never calls back leaves it pending; a timeout would report a slow action as a
+fault.
 
 **`onSettled` runs only when the action answered.** After a fault it does not: a rejection must not
 close a panel or clear a form. A throw from it is reported like the action's own.
 
 **Every report goes through `reportDegradation`** (`state/defer.ts`), which is DEV-only —
 the reporting policy is in
-[editor-shell.md](editor-shell.md#the-one-logging-policy).
+[editor-shell-lifecycle.md](editor-shell-lifecycle.md#the-one-logging-policy).
 
 `runContextAction` applies the ladder to the registry's answer: `false` for an unknown
 id, a missing editor or an unsafe-URL reject; `true` for a void dispatch; the Promise for
@@ -290,112 +232,6 @@ an async copy action. The registry half is in
 The slash palette's catalog is host-extensible too, and answers a repeated entry the same way:
 the resolver drops it, not the template. It caches nothing. See
 [editor-slash-commands.md](editor-slash-commands.md#the-filter).
-
-## Trigger mechanics (Editor)
-
-- **Hover** — window-level `pointermove`: a timer (config `showDelay`, 350 ms)
-  opens the menu for the element under the pointer; hovering while a drag is in
-  progress is ignored (`e.buttons`). `showDelay` goes through
-  `hoverShowDelayMs`, because it is the config's only NUMERIC field: a
-  `undefined` / `NaN` / negative / string value is coerced by `setTimeout` to
-  `0`, which opened the bubble on contact and re-opened it on every
-  pointermove. Anything unusable becomes `DEFAULT_SHOW_DELAY_MS` (350). While open, the menu stays open only while
-  the pointer is on the menu or its anchor, with a 120 ms grace for the gap
-  between them. A press inside the editor dismisses it (in readonly the click's
-  own `handleClick` re-opens it for a link/image). The timer guards against
-  detached anchors — an element deleted while the timer was pending opens
-  nothing.
-- **Click fallback** — in the readonly view, a click on a link/image opens the
-  menu instead of navigating away, and a KEYBOARD activation (Enter on a focused
-  link) opens it too: a keyboard press dispatches a `click` with no mouseup, so
-  the mouseup path never sees it. In edit mode, a touch `pointerup` on a
-  link/image opens the same menu for links/images configured for `hover` or
-  `click`, so touch users do not need a hover-only affordance.
-- **Where the navigation guard lives** — on the CLICK, not on the mouseup.
-  ProseMirror delivers its `handleClick` prop from its MOUSEUP handler
-  (`MouseDown.up()` → `handleSingleClick` → `someProp('handleClick')`), and
-  there is no `click` listener anywhere in prosemirror-view — so a
-  `preventDefault()` inside `handleClick` lands on the mouseup, whose default
-  action is not link activation. The navigation is the CLICK's default action,
-  so the guard that stops it is a `handleDOMEvents.click` arm, and the press
-  that opened the bubble leaves a CLAIM naming the element whose click is
-  swallowed. A keyboard activation is the same arm's other case: with no
-  mouseup, `detail === 0` is the only thing that distinguishes it from a
-  pointer click.
-- **Selection** — `bubble.refresh` runs on every transaction/selection
-  change, but a pointer selection is held until the matching document-level
-  `pointerup`/`pointercancel`; only then does a non-empty selection show the
-  text menu. This prevents the bubble from flashing while the mouse is still
-  dragging text. When the selection collapses, the bubble closes. A
-  `CellSelection` (a drag across cells, or the merged cell left selected after a
-  merge) is not a text selection and never opens it: merge/split is ON DEMAND
-  through the cell handle (`TableCellHandle`). This is also
-  why mutating actions feel sticky: the menu re-opens for as long as its
-  condition still holds. Runs in both modes (edit + readonly). The table menu
-  is available from row/column handles, the cell handle, via `Alt+Shift+T`
-  (the one bubble that carries the table group, alone — `tableMenu` on the
-  target; only over a merged cell or a multi-cell selection), and `Mod+Shift+M` dispatches merge/split from the document with no
-  selection at all — see `resolveSelectionTableActions` and
-  [editor-tables.md](editor-tables.md#merge-and-split).
-- **Blur suppression** — losing focus to the toolbar, the find/link panels or
-  the page dismisses selection-driven menus and keeps them closed until the
-  next real selection change (`selectionUpdate`); without this, the refocusing
-  transaction of a toolbar action would pop the bubble straight back under the
-  pointer. The find panel is skipped too — navigating results moves the
-  selection and would otherwise summon the text menu over the bar. Opening a
-  palette panel is exempted (its trigger's press is preventDefault'd by the
-  bubble, so focus should never leave) — it must not dismiss the bubble.
-  Outside presses set the same suppression via the pointerdown handler, so
-  the exemption can't leak.
-- **One menu at a time** — the bubble targets (`text`/`link`/`image`) share a
-  single `bubble.current` state slot; opening one replaces any other. The table
-  handle bubble is separate (it lives in `TableHandles.svelte` and closes on
-  scroll/outside-press), so the two never fight over the slot.
-
-## Renderer
-
-One `fixed` popover anchored above the target (flipped below it when near the
-viewport top), re-anchored on scroll via a capture-phase listener, themed like the
-toolbar. `onpointerdown` preventDefault keeps the editor focused so the selection a
-text menu acts on survives the button press; Escape and any press outside
-menu + editor close it. A divider renders before `danger` actions. Copy actions
-(`copy`/`copyText`) keep the bubble open and announce success or failure via
-the editor-owned polite live region with a stable button label (no visual
-flip to bare "Copied"); Open on an unsafe href renders disabled ("Unsafe link — not opened")
-instead of silent no-op. The failure sentence is `messages.actionFailed` on every surface
-that dispatches the registry (menu, bubble, table band); `contextActionFailedMessage` is
-the DEV breadcrumb, never the announcement.
-The palette actions render as dropdown panels in the component's shared
-`openMenu` slot (the two are mutually exclusive with every other panel);
-their triggers are the shared `PanelTrigger` carrying the module class `ed-cmb`,
-styled by the unscoped `editor-chrome.css` — extracted precisely so the toolbar's
-copy and this one cannot drift. A press inside an open panel is recognised directly
-(the pointerdown handler knows `openPanelEl`) and never counts as outside.
-Palette panels close with the menu — a stale open picker can never survive a
-menu re-open.
-
-For a text or link menu, the in-place link form (`bubbleLink` / `editLink`)
-swaps the button row for the shared two-field `LinkForm` (Display text + Link
-URL) with Apply, a Cancel, an Open-link icon and a Remove-link icon; Cancel renders
-in BOTH variants, because the alt-text form in the same bubble shows the same
-dismiss control and one dismissive action must not be two different controls. For an image target,
-`editImage` swaps in the alt-text form (`ImageForm.svelte`) with the same
-command-result handling: a failed update — including the form's own refusal when
-the selection no longer sits on the image it was opened for, since
-`updateAttributes` writes at the current selection — keeps the form open and
-exposes an inline error. The URL field accepts relative,
-site-relative, and dot-relative values as well as safe absolute URLs; the form's
-action is marked `novalidate` and only closes when the underlying editor operation
-returns success. The fields keep native focus because `BubbleShell`'s `onpointerdown`
-returns early for `TEXT_FIELD_SELECTOR` — a wrapper `stopPropagation` there was
-removed deliberately, since it broke Svelte's delegated walk so the document-phase
-`pointerdown` handlers in `doc-listeners.ts` never ran, and bought nothing. Both
-context form states are exempt from blur
-and hover dismissal. They also gate `bubble.refresh` so caret transactions
-cannot flash a table menu underneath an open form. Link hrefs and `hasLink` are
-read from the current selection/anchor, so editing one link cannot leave another
-link's URL or draft active. The form closes when the menu closes, another target
-replaces it or `setValue` replaces the document.
 
 ## Adding a menu
 

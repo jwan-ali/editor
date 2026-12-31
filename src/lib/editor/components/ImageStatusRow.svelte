@@ -56,7 +56,7 @@
 
 	// A row that goes fires no `pointerleave`, so its holds are released here, or the NEXT row
 	// would never fade. By its presence, so that a changed message keeps them. See
-	// docs/details/editor-upload.md §Status holds. An upload without a message shows the row too,
+	// docs/details/editor-upload-status.md §Status holds. An upload without a message shows the row too,
 	// for its bar and Cancel.
 	const message = $derived(
 		upload.imageStatus ?? (upload.imageUploading ? messages.uploadingImage : null)
@@ -104,9 +104,10 @@
 	label: string;
 	onclick: () => void;
 	tip?: string;
-	/** The message this verb acts on, for the two buttons whose name cannot
-	 * carry it (see the docstring). `undefined` for Dismiss — its tip owns
-	 * `aria-describedby`. */
+	/**
+	 * The message this verb acts on, for the two buttons whose visible name cannot carry it.
+	 * `undefined` for Dismiss, whose tip owns `aria-describedby`.
+	 */
 	describedBy?: string;
 	cancel?: boolean;
 })}

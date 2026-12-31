@@ -56,8 +56,8 @@ export function focusPanelOnOpen(
       return true;
     }
   } catch {
-    // jsdom does not support `:focus-visible`, so `matches` throws there —
-    // the mouse-open path keeps focus there.
+    // An engine that does not know `:focus-visible` throws here: the mouse-open path keeps the
+    // focus on the trigger.
   }
   return false;
 }

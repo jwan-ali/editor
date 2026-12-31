@@ -36,10 +36,8 @@
 	}
 </script>
 
-<!-- Capture-phase pointerdown (outside press closes the bubble) + scroll/resize
-     (stale geometry → close; a scroll only counts when it moved the table —
-     `scrollMovesContainer`). Svelte tears them down with the component, so there
-     is no manual add/remove pair to keep in sync. -->
+<!-- Capture-phase pointerdown closes the bubble on an outside press. Scroll and resize close it
+     over stale geometry; a scroll only counts when it moved the table (`scrollMovesContainer`). -->
 <svelte:document
 	onpointerdowncapture={band.onDocPointerDown}
 	onkeydowncapture={band.onDocKeyDown}
@@ -48,7 +46,7 @@
 	 from it (`selectionUpdate` → `syncHandlesFromCaret`) — the same arm that
 	 serves a keyboard user. `onPointerMove` returns for touch before any
 	 geometry, so a window `pointerdown` forwarding the press into it could never
-	 have served the tap (see docs/details/editor-tables.md §The gesture's transport).
+	 have served the tap (see docs/details/editor-tables-moving.md §The gesture's transport).
 
      `pointerup`/`pointercancel` are the DRAG's transport, and WINDOW-level on
      purpose: the press that arms a drag is on a 24px handle button, and the
@@ -77,11 +75,10 @@
 		<span id={band.bandHintId} class="ed-sr-only">{messages.tableBandInstruction}</span>
 		{#each band.handles as handle (handleKey(handle))}
 			<!-- No `data-tip`: it would cover the row it belongs to. See
-			     docs/details/editor-accessibility.md §`TipWrap`'s proxy contract. -->
+			     docs/details/editor-names-and-tips.md §`TipWrap`'s proxy contract. -->
 			{const handleLabel = $derived(names[`${handle.side}Handle`](handle.index))}
-			<!-- ONE answer for two attributes: `is-open` and `aria-expanded`
-			     are the same question, and spelling the comparison twice built four
-			     key strings per handle per render on a `pointermove`-driven surface. -->
+			<!-- ONE answer for two attributes: `is-open` and `aria-expanded` are the same question,
+			     asked on a `pointermove`-driven surface. -->
 			{const isOpen = $derived(band.openHandle !== null && handleKey(band.openHandle) === handleKey(handle))}
 			<!-- No `aria-haspopup`: it has no value for a toolbar, which is what opens. -->
 			<button

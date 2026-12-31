@@ -11,10 +11,8 @@ import {
   hasSafeContentAttributes,
 } from "../../safe-content";
 
-// The export is a pure serialization: stored JSON → WordprocessingML
-// (`build-docx.ts`, whose own tests cover what is written). These tests pin the
-// contract at the .docx boundary — the buffer is a real zip whose
-// word/document.xml carries the stored text and structure.
+// The contract at the `.docx` boundary: a real zip whose `word/document.xml` carries the stored
+// text and structure. What is written is `build-docx.test.ts`'s.
 
 async function documentXml(content: string): Promise<string> {
   const buf = await pageContentToDocx(content, "Install Guide");
@@ -30,13 +28,8 @@ async function mediaParts(buf: Buffer): Promise<string[]> {
 }
 
 /**
- * Every text part of the package, concatenated — the whole `.docx` boundary.
- *
- * A link's destination is in `word/_rels/document.xml.rels` as
- * the hyperlink relationship's `Target`, NOT in `word/document.xml`, which holds
- * only `r:id`. An assertion about an href written against `document.xml` is
- * vacuously true for every href, hostile or not — which is the trap the two
- * callers below are careful not to fall into.
+ * Every text part of the package: a link's target is in `word/_rels/document.xml.rels`, so an
+ * assertion on `document.xml` alone would be vacuous for any href.
  */
 async function packageText(buf: Buffer): Promise<string> {
   const zip = await JSZip.loadAsync(buf);
@@ -137,10 +130,8 @@ describe("pageContentToDocx", () => {
   });
 
   it("embeds a local image under an injected uploads base", async () => {
-    // The base was the half the exporter could not be told about: with the
-    // hard-wired `/uploads` prefix, a host that wrote `/media/...` got a
-    // 200-OK export with every image blanked and nothing thrown. A trailing
-    // slash is normalised, so both spellings map to the same prefix.
+    // A host's `/media/...` base has to be passed in, or every image would be silently blank. A
+    // trailing slash is normalised.
     const dir = await mkdtemp(join(tmpdir(), "weblars-docx-export-base-"));
     const name = "local.png";
     const bytes = Buffer.from(
@@ -224,16 +215,8 @@ describe("pageContentToDocx", () => {
   });
 
   it("survives a pathologically nested document instead of overflowing the stack", async () => {
-    // 3k nested blockquotes serializes fine but throws
-    // RangeError: Maximum call stack size exceeded inside the walkers, which
-    // escaped as a 500 rather than the documented empty-document fallback. The
-    // depth cap degrades it to a truncated (still valid) export.
-    //
-    // The payload is assembled as the STRING the route actually hands over,
-    // because `JSON.stringify` is itself recursive in V8 and threw `RangeError`
-    // on a 3k-deep object — the test failed in its own fixture, one expression
-    // short of ever calling `pageContentToDocx`. `JSON.parse` is iterative and
-    // takes 3k without complaint.
+    // Deeply nested input would overflow the walkers; the depth cap truncates it instead. The
+    // payload is built as a string, since `JSON.stringify` recurses.
     const leaf = JSON.stringify({ type: "paragraph", content: [{ type: "text", text: "x" }] });
     const open = '{"type":"blockquote","content":[';
     const nested = `${open.repeat(3_000)}${leaf}${"]}".repeat(3_000)}`;
@@ -262,19 +245,8 @@ describe("pageContentToDocx", () => {
 });
 
 /**
- * The cap is real, and this is the pair of observations that brackets it.
- *
- * A guard that cannot fire is worse than none — it is a second claim about a
- * bound, and the two can drift without either failing. Embedding is the side
- * effect with a visible artifact in the output (a `word/media/` part), so an
- * image is the only marker of how deep the walk got.
- *
- * The cap counts tree levels, and `bulletList > listItem` is two of them, so the cap
- * shows as a clean step: media at 50 nested lists, none at 51.
- *
- * What this pair does NOT claim: that swapping the two walkers would fail it.
- * The ordering claim is a static one, in the docstring at
- * `inlineLocalExportImages`; these two are the behavioural half of it.
+ * Brackets the depth cap with an image, visible in the output as a `word/media/` part. `bulletList
+ * > listItem` is two levels, so media shows at 50 nested lists and not at 51.
  */
 describe("the export depth cap degrades rather than refuses", () => {
   const PNG = Buffer.from(
@@ -304,8 +276,7 @@ describe("the export depth cap degrades rather than refuses", () => {
       "Cap",
       dir,
     );
-    // The document rendered — truncated, not refused, which is this path's policy
-    // and the reason the truncation arms exist at all.
+    // Truncated, not refused.
     expect(buf.subarray(0, 2).toString()).toBe("PK");
     expect(await mediaParts(buf), "the truncating walker runs before the embedding one").toEqual(
       [],
@@ -313,8 +284,7 @@ describe("the export depth cap degrades rather than refuses", () => {
   });
 
   it("embeds the same image one level inside the cap", async () => {
-    // The non-vacuity half, one level apart from the case above, so the pair
-    // brackets the cap rather than asserting "deep documents never embed".
+    // One level apart from the case above.
     const buf = await pageContentToDocx(
       JSON.stringify(imageInLists(MAX_CONTENT_WALK_DEPTH / 2)),
       "Cap",
@@ -362,9 +332,7 @@ describe("the export depth cap degrades rather than refuses", () => {
     expect(pkg).not.toContain("evilframe");
     // The text survives — the gate drops the attribute, not the document.
     expect(pkg).toContain("click");
-    // The negative control, and the half that makes the assertions above mean
-    // something: a safe href is still exported, so this is a gate and not the
-    // writer dropping every link.
+    // A safe href is still exported.
     expect(
       await packageText(
         await pageContentToDocx(linkDoc({ href: "https://example.com/a" }), "Links"),
@@ -373,12 +341,8 @@ describe("the export depth cap degrades rather than refuses", () => {
   });
 
   it("keeps an inert data: image the STORE gate would refuse", async () => {
-    // The deliberate divergence, made checkable. `isStorableImageSource` excludes
-    // `data:` — the KB validator refuses to persist inline base64 — while
-    // `sanitizeExportImages` keeps it, because the exporter's own job is to
-    // EMBED bytes and a `data:` URL is the shape it produces. The two gates
-    // disagree on purpose; a test that asserted they agreed would be asserting a
-    // bug.
+    // `isStorableImageSource` refuses `data:`, the exporter keeps it: it embeds bytes. The two
+    // gates differ on purpose.
     const src = `data:image/png;base64,${Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
       "base64",
@@ -391,10 +355,8 @@ describe("the export depth cap degrades rather than refuses", () => {
   });
 
   it("clamps the one attribute the store gate refuses and no render gate covers", async () => {
-    // The residual, asserted rather than described. `MAX_TABLE_SPAN` exists
-    // because a span is work per column, both in `@tiptap/extension-table` and
-    // in the writer's grid. That is why `pageContentToDocx` runs
-    // `clampTableSpans` rather than leaning on a docstring.
+    // A span is work per column in the writer's grid, so `pageContentToDocx` runs
+    // `clampTableSpans`.
     const spanDoc = (colspan: unknown) =>
       JSON.stringify({
         type: "doc",

@@ -19,9 +19,8 @@ import { flushSync } from "svelte";
 // language list has its own tests, `components/CodeLanguageMenu.dom.test.ts`.
 
 /**
- * A stand-in for a ProseMirror `Node`: the walker carries its own depth, so it
- * recurses through `forEach` rather than `doc.descendants` (whose callback gets
- * no depth) — a stub that only implements `descendants` is not a node here.
+ * A stand-in for a ProseMirror `Node`: the walker carries its own depth, so it recurses through
+ * `forEach` and not through `doc.descendants`, whose callback gets no depth.
  */
 type FakeNode = {
   type: { name: string };
@@ -59,9 +58,8 @@ describe("refreshCodeBlockDecorations", () => {
   });
 
   it("skips a subtree nested past the walk-depth cap instead of overflowing", () => {
-    // The walk is depth-capped, so a code block nested past
-    // MAX_CONTENT_WALK_DEPTH is simply not found — nothing upstream caps the
-    // document either. See docs/details/editor-safe-content.md §The depth cap.
+    // The walk is depth-capped, so a code block nested past `MAX_CONTENT_WALK_DEPTH` is not found.
+    // See docs/details/editor-content-walkers.md §The depth cap.
     let deep = fakeNode("codeBlock");
     for (let i = 0; i < 400; i++) deep = fakeNode("blockquote", [deep]);
     const dispatch = vi.fn();
@@ -190,11 +188,10 @@ describe("createCodeBlockNodeView", () => {
   });
 
   it("the RENDER gate drops a language that would split the class list", () => {
-    // The render-side re-gate, covering what the stored-content audit cannot
-    // see (a paste, a drag-in, a hand-built host document). `.ed-panel` is a
-    // BARE `position: fixed; z-index: 70` selector, so `language-x ed-panel`
-    // is a fixed overlay inside the document. See
-    // docs/details/editor-safe-content.md §The FIFTH attribute.
+    // The render-side gate covers what the stored-content audit cannot see: a paste, a drag-in, a
+    // hand-built host document. `.ed-panel` is a bare `position: fixed` selector, so `language-x
+    // ed-panel` would be a fixed overlay inside the document. See
+    // docs/details/editor-safe-content.md §"`codeBlock.language` has three sinks".
     const { editor, getPos } = makeEditor();
     const render = (language: string) =>
       createCodeBlockNodeView({
@@ -205,15 +202,14 @@ describe("createCodeBlockNodeView", () => {
 
     expect(render("x ed-panel").contentDOM.className).toBe("");
     expect(render("ts ed-tb").contentDOM.className).toBe("");
-    // The sink the `update` handler owns, which the constructor sink does not
-    // reach — a document that loads clean and is then edited into this shape.
+    // The sink the `update` handler owns: a document that loads clean and is then edited into this
+    // shape.
     const view = render("javascript");
     expect(view.update({ type: { name: "codeBlock" }, attrs: { language: "a ed-panel" } })).toBe(
       true,
     );
     expect(view.contentDOM.className).toBe("");
-    // A real grammar id still gets its class, so the gate is not "drop
-    // everything" — which would silently flatten every saved code block.
+    // A real grammar id still gets its class, so the gate is not "drop everything".
     expect(render("c++").contentDOM.className).toBe("language-c++");
   });
 
@@ -443,9 +439,8 @@ describe("createCodeBlockNodeView", () => {
   });
 
   describe("ensureExtraGrammars", () => {
-    // The lowlight plugin computes decorations once at editor creation, so the
-    // non-`common` grammars are registered in the background for documents
-    // that contain code. A second call is a fast no-op.
+    // The non-`common` grammars are registered in the background for documents that contain code. A
+    // second call is a no-op.
     it("registers powershell/dockerfile/nginx and resolves again when settled", async () => {
       await ensureExtraGrammars();
       for (const id of ["powershell", "dockerfile", "nginx"]) {
@@ -458,12 +453,9 @@ describe("createCodeBlockNodeView", () => {
 });
 
 describe("warmExtraGrammars step gate", () => {
-  // The gate asks the transaction's STEPS instead of walking the whole
-  // document, so a document without a code block pays nothing per keystroke.
-  // `resetGrammarMemo` is what makes these assertions possible at all: the
-  // grammar memo is a module singleton, so without it every case would read
-  // `extrasRegistered === true` from a previous test. See
-  // docs/details/editor-code-blocks.md §Grammar loading.
+  // The gate asks the transaction's STEPS instead of walking the document, so a document without a
+  // code block pays nothing per keystroke. The grammar memo is module state, so each case starts
+  // from `resetGrammarMemo`. See docs/details/editor-code-blocks.md §Grammar loading.
   beforeEach(() => {
     resetGrammarMemo();
   });
@@ -500,9 +492,8 @@ describe("warmExtraGrammars step gate", () => {
   }
 
   it("a step that cannot add a code block does NOT enter the repaint queue", async () => {
-    // The observable is the REPAINT — the whole consequence of entering
-    // `repaintOwed` — because on the transaction path `warmExtraGrammars` never
-    // walks the document, so "the walk did not run" is not observable here.
+    // The observable is the REPAINT: on the transaction path `warmExtraGrammars` never walks the
+    // document, so a skipped walk cannot be seen.
     resetGrammarMemo();
     const dispatch = vi.fn();
     // The document DOES hold a code block: with an empty one the repaint is
@@ -570,11 +561,9 @@ describe("warmExtraGrammars step gate", () => {
   });
 
   it("finds a code block in EVERY legal parent, table cells included", async () => {
-    // Every parent is asserted rather than the depth constant: a test that
-    // reads the constant cannot fail when the constant is wrong. A cell is
-    // `doc > table > tableRow > tableCell`, TWO container hops, not one — the
-    // shape a too-shallow cap misses. See
-    // docs/details/editor-code-blocks.md §Grammar loading.
+    // Every parent is asserted rather than the depth constant: a test that reads the constant
+    // cannot fail when the constant is wrong. A cell is two container hops down, which a
+    // too-shallow cap misses. See docs/details/editor-code-blocks.md §Grammar loading.
     const parents: [label: string, path: string[]][] = [
       ["doc", ["doc", "codeBlock"]],
       ["blockquote", ["doc", "blockquote", "codeBlock"]],
@@ -608,11 +597,9 @@ describe("warmExtraGrammars step gate", () => {
   });
 
   it("finds a code block inside REPEATED containers, not just distinct parents", async () => {
-    // REPEATED containers, which a list of DISTINCT parents cannot see:
-    // `blockquote` declares `content: "block+"` and `listItem` declares
-    // `paragraph block*`, so both are legal parents of themselves and
-    // `doc > bulletList > listItem > bulletList > listItem > codeBlock` is
-    // an ORDINARY document. `taskItem` is `nested: true` in `extensions.ts`.
+    // REPEATED containers, which a list of distinct parents cannot see: `blockquote` and `listItem`
+    // are legal parents of themselves, so a nested list around a code block is an ordinary
+    // document.
     const repeated: [label: string, path: string[]][] = [
       ["blockquote > blockquote > codeBlock", ["doc", "blockquote", "blockquote", "codeBlock"]],
       [
@@ -653,14 +640,11 @@ describe("warmExtraGrammars step gate", () => {
   });
 
   it("the step gate recognises a code block introduced into a sub-list", async () => {
-    // The same cap on the SLICE walk (`mayIntroduceCodeBlock`), which is the arm
-    // paste and every programmatic insert takes — a fix to the document walk
-    // alone leaves this one broken. Both halves must agree for the repaint to
-    // fire: the slice says the block ARRIVED and the document says it is THERE.
+    // The same cap on the SLICE walk (`mayIntroduceCodeBlock`), which paste and every programmatic
+    // insert take. Both walks must agree for the repaint to fire.
     resetGrammarMemo();
     const dispatch = vi.fn();
-    // Five container hops, so the block sits at doc-depth 6 — two past the
-    // hand-counted cap of 4.
+    // Five container hops, so the block sits at doc depth 6.
     let node = fakeNode("codeBlock");
     for (const type of ["bulletList", "listItem", "bulletList", "listItem", "bulletList"]) {
       node = fakeNode(type, [node]);
@@ -700,12 +684,9 @@ describe("warmExtraGrammars step gate", () => {
 });
 
 /**
- * `codeBlock.language` reaches THREE sinks — the node view's `class`, the
- * `renderHTML` class attribute (inherited raw on the client extension AND on
- * the DOCX export), and `renderMarkdown`'s fence delimiter — and the render-side
- * gate has to cover all three. See
- * docs/details/editor-safe-content.md §The FIFTH attribute, and
- * docs/details/editor-audit-lessons.md §24.
+ * `codeBlock.language` reaches three sinks: the node view's `class`, the `renderHTML` class (also
+ * on the DOCX export) and `renderMarkdown`'s fence, and the gate has to cover all three. See
+ * docs/details/editor-safe-content.md §"`codeBlock.language` has three sinks".
  */
 describe("the render-side gate covers every codeBlock.language sink", () => {
   // The non-vacuity inputs: both values change the DOCUMENT rather than naming
@@ -756,7 +737,7 @@ describe("the render-side gate covers every codeBlock.language sink", () => {
   });
 
   it("a REAL grammar id survives all three — the accept direction", async () => {
-    // §3: a gate needs a test that a SAFE value PASSES.
+    // A gate needs a test that a SAFE value passes.
     const { CodeBlockHighlight } = await import("./code-block-highlight");
     const renderHTML = (CodeBlockHighlight.config.renderHTML as (ctx: unknown) => unknown).call(
       { options: { HTMLAttributes: {}, languageClassPrefix: "language-" } },

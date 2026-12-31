@@ -7,14 +7,9 @@ import { createEditorShellState } from "../state/shell";
 import { DEFAULT_MESSAGES } from "../messages";
 
 /**
- * `PanelSwitch` is the single-slot dispatcher for every non-palette panel, so
- * nothing else renders its four entries and nothing else checks that each
- * supplies the props its component declares.
- *
- * The type layer catches a renamed or missing prop, but a WELL-TYPED wrong
- * VALUE — `blockTypeItems` handed to the align panel, both being
- * `{key,label,icon,action}[]` — is invisible to the type system by
- * construction. That class of mistake is what this file exists for.
+ * `PanelSwitch` renders every non-palette panel, and nothing else checks what it passes them. The
+ * types catch a wrong prop name, not a well-typed wrong value, such as the block items given to the
+ * align panel.
  */
 
 function makeShell() {
@@ -82,9 +77,7 @@ describe("PanelSwitch", () => {
   });
 
   it("renders the block-type and align menus with their OWN items", () => {
-    // The well-typed wrong value: both menus take the same item shape, so
-    // swapping them satisfies every type in the file and renders a menu whose
-    // rows say the wrong thing.
+    // The well-typed wrong value: both menus take the same item shape.
     const shell = mountSwitch(makeShell());
 
     openMenu(shell, "blockType");

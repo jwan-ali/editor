@@ -82,7 +82,7 @@
 
 /* Forced colors drop shadows and translucent fills, so state and focus use system colours. A
    `.tiptap-wrap` prefix below is there to outrank a `button.` base rule; the bare selectors win by
-   order. See docs/details/editor-styling.md. */
+   order. See docs/details/editor-styling-motion.md. */
 @media (forced-colors: active) {
   /* A swatch keeps its colour, which is its content, and gets a border in place of the shadow ring. */
   button.ed-sw {

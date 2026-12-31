@@ -1,13 +1,10 @@
-// Does the document still have content BELOW the fold? The editor caps its own
-// scroller to the space under the sticky chrome, so "the article stops here" is a
-// real reading, and the `.ed-scrollmore` hint is the module's to own because the
-// clamp is a prop it interprets. See docs/details/editor-placement.md (`The .ed-scrollmore hint`).
+// Whether the document goes on below the fold. The editor caps its own scroller to the space under
+// the sticky chrome, so the `.ed-scrollmore` hint is the module's to own. See
+// docs/details/editor-content-height.md (the "More below" hint).
 //
-// `visible` is a `$state` boolean written from a rAF-coalesced measure, NOT a
-// `$derived`: the three dimensions force a layout flush, and a derived is read
-// DURING render — so that shape flushed layout mid-frame once per keystroke. The
-// measure runs after the frame's writes settle, at most once per frame, and the
-// template reads a plain boolean.
+// `visible` is a `$state` boolean written from a rAF-coalesced measure, not a `$derived`: the three
+// dimensions force a layout flush, and a derived is read DURING render. The measure runs after the
+// frame's writes settle, at most once per frame.
 
 import { SCROLL_EDGE_EPSILON_PX } from "../placement";
 import { observeSize } from "../dom";
@@ -27,7 +24,6 @@ export function createMoreBelow(deps: {
   /** The editor's current doc node, or `null` before the instance exists. */
   getDoc: () => unknown;
 }) {
-  // jsdom reports every dimension as 0, which is why the guard is `> 1`.
   let visible = $state(false);
   const frame = createRafCoalescer();
 
@@ -40,10 +36,10 @@ export function createMoreBelow(deps: {
   }
   const markStale = () => frame.schedule(measure);
 
-  // The doc NODE the last measure was taken for. A content change always replaces
-  // `state.doc`; a selection-only transaction keeps the node, and `caretTick`
-  // cannot tell the two apart. Without this memo a held arrow key forced a layout
-  // read every frame. Plain `let`: the effect's own memory, nothing renders from it.
+  // The doc NODE the last measure was taken for. A content change always replaces `state.doc`; a
+  // selection-only transaction keeps the node, and `caretTick` cannot tell the two apart. Without
+  // this memo a held arrow key would force a layout read every frame. Plain `let`: nothing renders
+  // from it.
   let measuredDoc: unknown = null;
 
   /** The ONE clear: drop a frame the tick already queued, then write. The `cancel`

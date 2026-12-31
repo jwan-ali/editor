@@ -1,11 +1,7 @@
 /**
- *
- * The toolbar's shortcut table. The display label and the `aria-keyshortcuts`
- * value come from two parallel structures (`KEYS` + `K`) passed as two
- * positional arguments, with nothing linking them — so the component is mounted
- * rather than only asserted on the table, and the invariant under test is that
- * a button's visible `kbd` chip and the shortcut it announces are derived from
- * ONE row. See docs/details/editor-testing.md.
+ * The toolbar's shortcut table: the `kbd` chip and `aria-keyshortcuts` come from two structures
+ * (`KEYS`, `K`) with nothing linking them, so the mounted bar is checked for one row giving both.
+ * See docs/details/editor-keyboard-shortcuts.md.
  */
 import { resolve } from "node:path";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
@@ -64,12 +60,7 @@ function readRows(): Row[] {
   });
 }
 
-/**
- * The machine-readable twin of a display label: the control modifier is
- * spelled `Meta`/`Control` rather than `Cmd`/`Ctrl`, and letter keys are
- * lowercase. This is the *expected* relationship — if the component ever
- * derives one from a different row than the other, the two stop matching here.
- */
+/** The expected ARIA spelling of a label: `Meta`/`Control` for `Cmd`/`Ctrl`, lowercase letters. */
 function expectedAria(kbd: string): string {
   return kbd
     .replace(/^Cmd\+/, "Meta+")
@@ -128,10 +119,7 @@ describe("the toolbar is one Tab stop", () => {
 });
 
 describe("the toolbar consumes only the axis it declares", () => {
-  // The invariant: the axis the bar CONSUMES and the axis it DECLARES are the
-  // same one. Asserted on the MOUNTED component because the failure is a
-  // disagreement between the markup's declaration and the handler's behaviour —
-  // neither can see the other from its own file. See
+  // The axis the bar consumes and the axis it declares are the same. See
   // docs/details/editor-keyboard.md §"The axis a surface CONSUMES".
   it("leaves the vertical arrows to the page and keeps the horizontal ones", () => {
     const instance = mountToolbar(makeDeps());
@@ -181,12 +169,9 @@ describe("Toolbar shortcut pairing", () => {
   it("pins the keymap every control advertises", () => {
     markPlatformKnown();
     const instance = mountToolbar(makeDeps());
-    // Display labels are platform-formatted, so pin the *aria* spelling —
-    // which is platform-independent for the modifiers and lowercase for keys.
-    // Keyed by NAME rather than by `data-tip`: a disabled control's tip is its
-    // REASON now ("Nothing to undo."), which is the point of the tip and makes it
-    // useless as an identity. A trigger's `data-tip` is the bare label while its
-    // proxy name composes the value, so both maps are consulted.
+    // The labels are platform-formatted, so the ARIA spelling is pinned. Keyed by name, because a
+    // disabled control's `data-tip` is its reason; triggers compose their value into the proxy
+    // name, so both are consulted.
     const rows = readRows();
     const byLabel = new Map(rows.map((r) => [r.label, r.aria]));
     const byTip = new Map(rows.map((r) => [r.tip, r.aria]));
@@ -235,23 +220,16 @@ describe("Toolbar shortcut pairing", () => {
   });
 
   it("marks the bar unavailable until the editor mounts", () => {
-    // `inert` is the primary gate, but it is ignored where it is unsupported,
-    // and there the bar was fully live: enabled-looking controls whose presses
-    // reached `withEditor` and vanished. `aria-disabled` is the fallback the
-    // stylesheet turns into "no child is a hit target", so the press lands on
-    // the bar instead of on a control (or the page behind it).
+    // `inert` is ignored where unsupported, so `aria-disabled` is the fallback: the stylesheet
+    // makes no child a hit target.
     const deps = makeDeps();
     deps.ready = false;
     const instance = mountToolbar(deps);
     const bar = document.querySelector(".ed-tb")! as HTMLDivElement;
-    // The PROPERTY, not the attribute: Svelte 5 sets `inert` through the IDL
-    // property and jsdom does not reflect that back to an attribute (browsers
-    // do, which is what makes `closest('[inert]')` work in the tooltip gate).
+    // Svelte sets `inert` as a property, which jsdom does not reflect.
     expect(bar.inert).toBe(true);
     expect(bar.getAttribute("aria-disabled")).toBe("true");
-    // The fallback has to cover KEYBOARD activation, not just the pointer:
-    // where `inert` is ignored, Enter/Space on a focused child would reach
-    // `withEditor`'s silent no-op.
+    // The fallback covers the keyboard too.
     const loadingButton = bar.querySelector("button")!;
     const enterWhileLoading = new KeyboardEvent("keydown", {
       key: "Enter",
@@ -305,18 +283,9 @@ describe("Toolbar shortcut pairing", () => {
 });
 
 describe("the bar’s name and the Image button’s name", () => {
-  // Two names that must not be constants or status sentences:
-  //
-  //  - the TOOLBAR's name is `EditorProps.labels.toolbar`, because two editors on
-  //    one page are otherwise two identically-named toolbars (and a localised
-  //    host has no way to reach a literal);
-  //  - the IMAGE button's name stays "Image" while it uploads. It used to
-  //    become "Uploading image…", which made a transient state the control's
-  //    identity in the one place the module says state goes in the tip.
-  //
-  // Both are asserted on the mounted bar: the first is a host label reaching an
-  // attribute, and the second is a pair of attributes that a re-spelling of
-  // the label expression would break while the markup stayed plausible.
+  // Two names that must not be constants or status text: the toolbar's (`labels.toolbar`, so that
+  // two editors differ and a host can translate it) and the Image button's, which stays "Image"
+  // while uploading, as the state belongs in the tip.
   it("takes its accessible name from labels.toolbar, defaulting to the shipped string", () => {
     const fallback = mountToolbar(makeDeps());
     expect(document.querySelector(".ed-tb")!.getAttribute("aria-label")).toBe("Editor toolbar");
@@ -355,10 +324,8 @@ describe("the bar’s name and the Image button’s name", () => {
 });
 
 describe("the toolbar label record", () => {
-  // `ToolbarActionLabelId` is `keyof typeof DEFAULT_NAMES.toolbarActions`, so a key
-  // added to the record type-checks at every consumer while nothing renders it
-  // — a translation string a host can override and no user can ever see. The
-  // bar is the record's only consumer, so the two sets have to be the same.
+  // A key added to `DEFAULT_NAMES.toolbarActions` type-checks although nothing renders it, so the
+  // record and the bar must hold the same set.
   it("has exactly one entry per control the bar renders, and no orphan keys", () => {
     const source = readSource(resolve(process.cwd(), "src/lib/editor/components/Toolbar.svelte"));
     // Read as `names.toolbarActions.…`, or named by a `toggle('…')` row the bar renders.

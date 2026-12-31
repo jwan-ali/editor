@@ -66,14 +66,10 @@ Dropping the attribute loses the label on the trigger, which is the right price
 for not letting a stored string choose a class.
 
 **`mergeAttributes` is INJECTED, and that is what keeps this file off the eager
-host barrel.** `@tiptap/core`'s merge is upstream's own, and re-implementing it
-here would be a second spelling of how an extension's `HTMLAttributes` combine
-with its declared ones — so it is PASSED IN, and the caller is the one that
-already resolves `@tiptap/core` (dynamically, through `loadCore()`). A static
-value import of it is what put this file among `surface.dom.test.ts`'s allow-listed
-static value importers, and that allow-list is FILE-scoped: it could not see that
-the file is transitively reachable from the public barrel. See
-[editor-public-surface.md](editor-public-surface.md) and
+host barrel.** Re-implementing the merge would be a second spelling of how
+`HTMLAttributes` combine, so the caller passes in the one from the `@tiptap/core`
+it loads dynamically (`loadCore()`). A static value import would reach the public
+barrel transitively. See [editor-public-surface.md](editor-public-surface.md) and
 [editor-audit-lessons.md](editor-audit-lessons.md) §32.
 
 ## Markdown delimiters
@@ -142,12 +138,9 @@ the two spellings in step is a shared definition not yet written.
 
 **The menu's keyboard contract is shared with the other floating surfaces.**
 `handleMenuKeys` owns it: arrows rove the rows, Escape refocuses the trigger, and
-Tab dismisses WITHOUT refocusing. The Tab half is a separate callback rather than
-a flag, because the trigger is a button INSIDE the ProseMirror document:
-refocusing it put focus back inside the `contenteditable`, so the browser's next
-Tab stop was a control in the document, and the user was teleported backwards out
-of wherever they were tabbing to. The panel consumers of `handleMenuKeys` already
-pass a non-refocusing close.
+Tab dismisses WITHOUT refocusing. The trigger is a button INSIDE the ProseMirror document, so
+refocusing it on Tab would put focus back inside the `contenteditable`, and the browser's next Tab
+stop would be a control in the document.
 
 **The menu is measured by its layout size.** `layoutSize()` reads `offsetWidth` and
 `offsetHeight`, which its open animation's scale does not change; see
@@ -196,8 +189,7 @@ incremental result against a highlight of the same document from scratch.
 
 **The code block chunk is loaded with every editor.** It carries Tab indentation, the language
 menu and `common` (~35 grammars), and a block can be typed, pasted or set into any document, so
-what a document holds at mount says nothing. A probe used to skip the chunk for a short stored
-document without a code block; a block added there had no menu, and Tab left it.
+what a document holds at mount says nothing about what it will need.
 
 **The extra grammars are a deferred chunk.** The few ops-y grammars missing from `common`
 (powershell, dockerfile, nginx) are loaded lazily, so a page without a code block never pays
@@ -223,10 +215,10 @@ full walk runs from `onCreate` and from the repaint drain, which fires once per
 successful grammar load per waiting editor.
 
 **The repaint is a message to the highlight plugin, not an edit.** `repaintCodeBlocks` sets a meta
-on a transaction without steps; the plugin drops its cache and highlights every block again. It
-used to rewrite each block's node, which the document lock of a readonly or disabled editor
-refuses, so a powershell, dockerfile or nginx block there never got its colours. Because nothing
-changes, it also fires no `onchange` and costs no undo step.
+on a transaction without steps; the plugin drops its cache and highlights every block again.
+Rewriting each block's node instead would be refused by the document lock of a readonly or
+disabled editor, so their late grammars would never show. Because nothing changes, the repaint
+fires no `onchange` and costs no undo step.
 
 **The memo is a version counter, and it has one mutation point.** The registered
 grammar set changes in exactly one place — the `register()` success — so a
@@ -266,9 +258,8 @@ equality against the REAL registry rather than against a hand-typed fixture — 
 fixture is a THIRD list, and it disagrees with both.
 
 **`LANGUAGES` holds the group, the id and the name of a language in one entry**, and its key order is
-the order of the menu. Three tables kept that before, with DEV warnings for a language that was in one
-and not in another. `buildLanguageCatalog` makes the rows and the labels of what is loaded, in one
-pass; `languageCatalog` in `code-grammars.ts` keeps the result until the set of grammars changes.
+the order of the menu. `buildLanguageCatalog` makes the rows and the labels of what is loaded, in
+one pass; `languageCatalog` in `code-grammars.ts` keeps the result until the set of grammars changes.
 
 **The menu contract.** The language menu renders one listbox (`.code-lang-list`,
 `role="listbox"`) inside the editor's `.ed-panel` chrome, one `role="option"` row

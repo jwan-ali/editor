@@ -1,11 +1,6 @@
 /**
- *
- * The timeout counterpart to `raf-coalesce.ts`. The helper has no production
- * test of its own — every site that uses it exercises it through its own state
- * store — so the properties the sites RELY on and that no state test states
- * directly live here: that a fired timer stops reading as pending, that `set`
- * replaces rather than stacks, and that `destroy` latches.
- * See docs/details/editor-testing.md.
+ * The timer helper: a fired timer is no longer pending, `set` replaces, `destroy` latches. See
+ * docs/details/editor-fences.md.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -19,27 +14,14 @@ import {
 } from "./defer";
 import { blankSourceComments, moduleSources as walkModule } from "../testing/fence-blank";
 
-// The shared walker (`fence-blank.ts`). `rel` is what this file's messages key
-// on, and the walker hands it back rather than each caller re-deriving a slice.
 const moduleSources = (ext: string | readonly string[]) => walkModule(ext, { includeServer: true });
 
-/**
- * ONE spelling for "the module file called `base`": the walker's `base` field,
- * matched EXACTLY.
- *
- * The suffix form this file used (`rel.endsWith(base)`) names a file by the TAIL
- * of its path, so a differently-named file whose path merely ENDS with those
- * characters satisfies it — and a file that names the same file two ways is a
- * file whose two spellings can drift. `base` is the file's own basename, and
- * the uniqueness check below is what makes an exact match on it unambiguous.
- */
+/** The module file with exactly this basename: a suffix match would also take a longer name. */
 function byBase(ext: string | readonly string[], base: string) {
   return moduleSources(ext).filter((m) => m.base === base);
 }
 
-/** The one module file with that basename. The count keeps an allow-list of basenames from covering
- * two files, and the match is on the whole name: `table-bubble.svelte.ts` ends with
- * `bubble.svelte.ts` too. */
+/** Exactly one file per basename (`table-bubble.svelte.ts` ends with `bubble.svelte.ts`). */
 function findByBase(ext: string | readonly string[], base: string) {
   const all = moduleSources(ext);
   const exact = all.filter((m) => m.base === base);
@@ -124,21 +106,8 @@ describe("createTimeout", () => {
 });
 
 describe("the timeout idiom is not re-derived at a call site", () => {
-  // The fence is here because the failure is invisible: a duplicated clear is
-  // correct, just fragile.
-  //
-  // Only the helper itself may call `setTimeout` — and the site that justified
-  // `deferOnce` (the object-URL revoke in `export-markdown.ts`) is now one of its
-  // CALLERS, so the rule has a live example rather than only an exemption. It used
-  // to be allowlisted here instead, which is how a helper reached the point of
-  // being exported with no call sites at all.
-  //
-  // `deferOnce` and not `createTimeout` for that site: a handle exists to REPLACE
-  // a pending call, and replacing a pending URL revocation would revoke the wrong
-  // URL later.
-  //
-  // Keyed on BASENAMES — the one spelling this file uses for a module file (see
-  // `findByBase`) — so `defer.ts` names the same file here as it does below.
+  // Only the helper calls `setTimeout`. A one-off delay uses `deferOnce`, not `createTimeout`:
+  // replacing a pending URL revocation would revoke the wrong URL.
   const ALLOWED_SETTIMEOUT = new Set(["defer.ts"]);
 
   it("never calls clearTimeout outside the helper", () => {
@@ -166,27 +135,16 @@ describe("the timeout idiom is not re-derived at a call site", () => {
       }
     }
     expect(offenders).toEqual([]);
-    // The allow-list is keyed on basenames, so each allowed basename must name
-    // exactly ONE module file — otherwise it covers files it was not written
-    // for, and the exclusion above is coarser than it reads.
+    // Each allowed basename names exactly one file.
     for (const allowed of ALLOWED_SETTIMEOUT) {
       expect(byBase(".ts", allowed).length, `exactly one module file is named ${allowed}`).toBe(1);
     }
   });
 
   it("routes every fire-and-forget through the helper, so the pair cannot split", () => {
-    // The enforceable rule is a NAME: `fireAndForget` makes the pairing
-    // unrepresentable, so the raw spelling is banned outside the helper.
-    //
-    // The three `ALLOWED_` entries are each a DIFFERENT shape of promise, which
-    // is why a blanket ban would be wrong rather than merely annoying:
-    //
-    //  - `defer.ts` is the helper itself (`state/defer.ts`).
-    //  - `export-markdown.ts` revokes an object URL on a bare `setTimeout` with no
-    //    promise involved at all (the `ALLOWED_SETTIMEOUT` case above).
-    //  - `convert.ts` awaits a `mkdir` — the Node-only half of the module
-    //    (`server/word/convert.ts`), where a `.catch` on an awaited call is the
-    //    idiom, not the hazard.
+    // `void promise` is banned outside `fireAndForget`. Exempt: `defer.ts` itself,
+    // `export-markdown.ts` (a bare `setTimeout`, no promise) and the server's `convert.ts`, which
+    // awaits and catches.
     const ALLOWED = new Set(["defer.ts", "export-markdown.ts", "convert.ts"]);
     const offenders: string[] = [];
     for (const { base, rel, source } of [...moduleSources(".ts"), ...moduleSources(".svelte")]) {
@@ -196,34 +154,22 @@ describe("the timeout idiom is not re-derived at a call site", () => {
         .filter((l) => !/^\s*(\/\/|\*|<!--)/.test(l))
         .join("\n");
       for (const raw of code.split("\n")) {
-        // The bare `void promise` — an unhandled rejection the moment the chain
-        // rejects. `void new Promise` is in the head: it is the same hazard.
-        //
-        // The line NUMBER is deliberately not reported: `code` has had its
-        // comment lines FILTERED rather than blanked, so its indices do not
-        // correspond to the source, and a `file:line` pointing at the wrong
-        // line is worse than no pointer — the verdict is right and the reader
-        // concludes the fence is broken.
-        //
-        // CALLS ONLY, a narrowing to the fence's own stated hazard: a property
-        // READ cannot reject.
+        // A bare `void call()` is an unhandled rejection when the chain rejects. No line number,
+        // since comment lines are filtered out. A property read cannot reject.
         if (/\bvoid\s+(?:new\s+|[A-Za-z_$][\w$.]*\s*[([])/.test(raw)) {
           offenders.push(`${rel}: ${raw.trim()}`);
         }
       }
     }
     expect(offenders).toEqual([]);
-    // The allow-list is keyed on basenames, so each allowed basename must name
-    // exactly ONE module file — otherwise it covers files it was not written
-    // for, and the exclusion above is coarser than it reads.
+    // Each allowed basename names exactly one file.
     for (const allowed of ALLOWED) {
       expect(byBase(".ts", allowed).length, `exactly one module file is named ${allowed}`).toBe(1);
     }
   });
 
   it("still bans every CALL shape, and allows a bare property read", () => {
-    // The non-vacuity half of the narrowing above: a pattern that had simply
-    // stopped matching `void` would satisfy the previous test just as happily.
+    // The pattern still matches `void` calls.
     const pattern = /\bvoid\s+(?:new\s+|[A-Za-z_$][\w$.]*\s*[([])/;
     for (const banned of [
       "void p();",
@@ -239,10 +185,7 @@ describe("the timeout idiom is not re-derived at a call site", () => {
     for (const allowed of ["void bubble.caretTick;", "void this.state.value;", "void a.b.c;"]) {
       expect(pattern.test(allowed), `${allowed} is not a promise`).toBe(false);
     }
-    // `void somePromise;` is in the ALLOWED set above: discarding a rejected
-    // promise that way IS an unhandled rejection — a real smell this fence has
-    // never claimed to cover, and naming it here is more honest than implying the
-    // narrowing preserved it.
+    // `void somePromise;` is not covered by this fence.
   });
 
   it("the helper swallows a rejection, and resolves nothing", async () => {
@@ -251,10 +194,7 @@ describe("the timeout idiom is not re-derived at a call site", () => {
     // an unhandled rejection, and the caller gets `undefined` back because there
     // is nothing to await.
     expect(fireAndForget(Promise.reject(new Error("boom")))).toBeUndefined();
-    // A macrotask turn so an unhandled rejection would have surfaced as a test
-    // failure by now — and NOT a bare `setTimeout`, which the fence above bans
-    // for the same "no handle to clear" reason. `queueMicrotask` is the right
-    // size here: a rejection is reported at the end of the turn.
+    // One macrotask turn, so that an unhandled rejection would have surfaced.
     await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
     expect(fireAndForget(Promise.resolve("value"))).toBeUndefined();
   });
@@ -273,11 +213,7 @@ describe("createLatch", () => {
   });
 
   it("is not reactive — no proxy behind the read", () => {
-    // The one design decision worth pinning: `closed` is read inside
-    // imperative entry points and callbacks, never rendered, so a `$state`
-    // here would put a proxy behind every one of those reads for nothing.
-    // There is no behavioural way to see the difference, so the instrument is
-    // the shape: the module source declares a plain `let`, not a rune.
+    // `closed` is never rendered, so it is a plain `let`; only the source shows that.
     const file = findByBase(".ts", "defer.ts");
     expect(file, "defer.ts is walked").toBeTruthy();
     const src = blankSourceComments(file!.source);
@@ -287,23 +223,12 @@ describe("createLatch", () => {
 });
 
 /**
- * The module has ONE logging policy, and it is DEV-only.
- *
- * `docs/editor.md` states it: "Every swallowed `catch` needs a named benign
- * cause… Only the [degrades-silently-and-forever] earns a log, and a log in DEV
- * only."
- *
- * This is a source-walking fence rather than a behavioural one because the
- * property is "no other spelling exists", which a runtime assertion cannot see.
+ * The module has one logging policy (docs/editor.md): every swallowed `catch` names a benign cause,
+ * and only silent permanent degradation logs, in DEV. A source fence, since the property is that no
+ * other spelling exists.
  */
 describe("every swallowed catch names its benign cause", () => {
-  // The other half of the same policy: "Every swallowed `catch` needs a named
-  // benign cause, and 'it threw' is not one." Whether a swallow was the RIGHT
-  // judgement is a per-site call; what is mechanical is the absence of the reason.
-  //
-  // Fenced on SHAPE for the same reason the logging walk is, and over EVERY file
-  // in `state/`, derived from the walker rather than listed — a hand-maintained
-  // list is a fence that has checked only its own members.
+  // Every `state/` file, from the walker, has a named cause on each swallow.
   const STATE_SOURCES = moduleSources(".ts").filter((m) => m.rel.startsWith("state/"));
   expect(STATE_SOURCES.length, "the state stores are walked").toBeGreaterThan(10);
 
@@ -311,8 +236,7 @@ describe("every swallowed catch names its benign cause", () => {
     it(`${rel} documents each bare catch`, () => {
       const entry = findByBase(".ts", base);
       expect(entry, `${rel} is walked`).toBeTruthy();
-      // The RAW source, not `blankSourceComments`: this fence reads the
-      // comments, which is the one thing that helper removes.
+      // The raw source: this fence reads the comments.
       const lines = entry!.source.split("\n");
       lines.forEach((line, i) => {
         if (!/\}\s*catch\s*\{/.test(line)) return;
@@ -336,10 +260,7 @@ describe("the host degradation channel", () => {
   });
 
   it("hands the module\u2019s failures to the installed sink, in production too", () => {
-    // The DEV gate is what makes the console silent in a shipped build; the
-    // host channel is what keeps that from meaning "no breadcrumb anywhere".
-    // The ordering — sink FIRST, gate second — is the whole property: a sink
-    // call below the gate would only ever fire under Vitest.
+    // The host's sink is called before the DEV gate, or it would only ever fire under tests.
     const sink = vi.fn();
     const release = onEditorError(sink);
     try {
@@ -349,9 +270,7 @@ describe("the host degradation channel", () => {
         "context-menu anchor detached \u2014 action skipped.",
         error,
       );
-      // No `Editor: ` prefix: that belongs to the console channel, and a host
-      // forwarding this to its own logger should not carry another app's
-      // prefix.
+      // No `Editor: ` prefix in the host's channel.
       expect(sink.mock.calls[0]![0]).not.toMatch(/^Editor: /);
     } finally {
       release();
@@ -359,9 +278,7 @@ describe("the host degradation channel", () => {
   });
 
   it("the release is ownership-checked, so a late teardown cannot clear a newer sink", () => {
-    // The `setAriaControls` rule, for the same reason: two editors can be
-    // mounted, and the one that unmounts SECOND must not leave the survivor
-    // reporting into a void.
+    // Two editors may be mounted: releasing one sink must leave the other.
     const first = vi.fn();
     const second = vi.fn();
     const releaseFirst = onEditorError(first);
@@ -379,10 +296,7 @@ describe("the host degradation channel", () => {
   });
 
   it("reports reach every mounted editor, so a later mount cannot take over the channel", () => {
-    // Two editors on one page (`KbPageForm` mounts the edit one, then a
-    // readonly preview). Under the single-pointer model editor A's failure was
-    // delivered to B's handler and B never heard its own: the newest mount
-    // owned the channel and every older editor reported into it.
+    // Each editor hears every report: a single slot would give the newest mount the channel.
     const first = vi.fn();
     const second = vi.fn();
     const releaseFirst = onEditorError(first);
@@ -399,9 +313,7 @@ describe("the host degradation channel", () => {
   });
 
   it("unmounting the NEWEST editor leaves the older sink live", () => {
-    // The half a single pointer got wrong in the other direction: releasing the
-    // newest set the slot to null rather than restoring the older entry, so the
-    // editor that stayed mounted had no channel for the rest of its life.
+    // Releasing the newest restores the older sink.
     const first = vi.fn();
     const second = vi.fn();
     const releaseFirst = onEditorError(first);
@@ -452,8 +364,7 @@ describe("the host degradation channel", () => {
   });
 
   it("a throwing sink cannot break the call site that reported", () => {
-    // The error channel of all places: reporting a broken error channel
-    // through the error channel is a loop, so the throw is dropped.
+    // A throwing sink is dropped, not reported through itself.
     const release = onEditorError(() => {
       throw new Error("sink is broken");
     });
@@ -469,9 +380,8 @@ describe("logging policy: DEV-only, and one seam", () => {
   const SIBLINGS = ["panel.svelte.ts", "find.svelte.ts", "table-grid.svelte.ts", "actions.ts"];
 
   it("callHostCallback is silent in production", () => {
-    // The behavioural half of the fence, for the seam itself. `import.meta.env
-    // .DEV` is true under Vitest, so this asserts the guard is reached rather
-    // than skipped — the production branch is covered by the walk below.
+    // `import.meta.env.DEV` is true under Vitest, so this shows the guard is reached; the walk
+    // below covers production.
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       // Not vacuous: it DOES log under DEV, which is what makes the
@@ -490,13 +400,9 @@ describe("logging policy: DEV-only, and one seam", () => {
     it(`${base} reports through the shared seam, not a bare console.error`, () => {
       const entry = findByBase(".ts", base);
       expect(entry, `${base} is walked`).toBeTruthy();
-      // Any surviving `console.error` in these stores is a per-site decision
-      // about `import.meta.env.DEV`, which is the exact thing the seam
-      // replaces. Their docstrings name `reportDegradation` instead.
+      // A `console.error` left in these stores would be a second logging policy.
       expect(entry!.source, `${base} has a bare console.error`).not.toMatch(/console\.error/);
-      // Either the seam itself or the function that routes to it, so accepting
-      // only the former would forbid the consolidation this fence exists to
-      // encourage.
+      // The seam or the function that routes to it.
       expect(entry!.source, `${base} does not route through the seam`).toMatch(
         /reportDegradation|callHostCallback/,
       );
@@ -504,11 +410,8 @@ describe("logging policy: DEV-only, and one seam", () => {
   }
 
   it("the state stores report through the seam", () => {
-    // Scoped to `state/` on purpose: outside it the module has sites whose
-    // failure IS user-visible and separately reported (`mount-editor.ts` renders
-    // the Retry row, `upload.ts` writes the status row), and gating those is a
-    // PRODUCT decision about production diagnostics. Stating that here stops a
-    // reader assuming the rule is unenforced.
+    // Only `state/`: elsewhere some failures are shown to the user, and logging those is a product
+    // decision.
     for (const entry of moduleSources([".svelte.ts", ".ts"])) {
       if (!entry.rel.startsWith("state/")) continue;
       // `defer.ts` OWNS the console call — that is the seam. Every other
@@ -522,9 +425,7 @@ describe("logging policy: DEV-only, and one seam", () => {
   });
 
   it("reportDegradation is the only ungated console call in state/", () => {
-    // Non-vacuity on the exclusion above: the seam really does hold a raw
-    // `console.error`, so "no store logs directly" is a real constraint rather
-    // than a spelling the module never had — and the gate is right there.
+    // Non-vacuity: the seam really holds the gated `console.error`.
     const deferSource = findByBase(".ts", "defer.ts");
     expect(deferSource, "defer.ts is walked").toBeTruthy();
     expect(deferSource!.source).toMatch(/console\.error\(/);
@@ -551,9 +452,7 @@ describe("callHostValue — a host read during render", () => {
   });
 
   it("accepts a non-object anchor instead of throwing from the latch write", () => {
-    // `anchor` is typed `object`, but it is a HOST callback reached through
-    // plain JS. A primitive used to make `WeakMap#set` throw a TypeError out of
-    // the function whose whole job is containing host faults — during render.
+    // `anchor` comes from a host: a primitive must not make `WeakMap#set` throw during render.
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const anchor = "not-an-object" as unknown as object;
     const read = () => {

@@ -1,6 +1,6 @@
 // The row and column handles of a table: which show, the open bubble, the preview, and the rules
 // between pointer, focus and keyboard. `TableHandles.svelte` renders it. See
-// docs/details/editor-tables.md.
+// docs/details/editor-tables-handles.md.
 
 import { tick, untrack } from "svelte";
 import { asElement, composedElementFromEvent, isContainingShadowHost, observeSize } from "../dom";
@@ -83,7 +83,7 @@ export function createTableBand(options: TableSurfaceOptions) {
   const { handlesEnabled, resolveBubbleButtons } = createTableHandleActions(() => menus);
 
   // Derived HERE, where `openHandle` lives: in another module, through a getter, it would go stale.
-  // See docs/details/editor-tables.md.
+  // See docs/details/editor-tables-handles.md.
   const bubbleButtons = $derived(resolveBubbleButtons(menus, openHandle));
 
   // The reorder gesture. What touches the handles or the focus stays here, behind these callbacks.
@@ -195,7 +195,7 @@ export function createTableBand(options: TableSurfaceOptions) {
   /**
    * The one writer of `handles`. Returns false when it REFUSES: a replacement without the focused
    * handle would unmount it, and a removed element reports no `blur`. See
-   * docs/details/editor-tables.md.
+   * docs/details/editor-tables-handles.md.
    */
   function replaceHandles(next: HandlePosition[], tableChanged: boolean): boolean {
     if (handleFocused()) {
@@ -324,7 +324,7 @@ export function createTableBand(options: TableSurfaceOptions) {
       return;
     }
     // A FINGER on a table is a SCROLL, not a hover, and the scroll listener clears the band for
-    // the same frame. A touch TAP is the caret path's. See docs/details/editor-tables.md.
+    // the same frame. A touch TAP is the caret path's. See docs/details/editor-tables-handles.md.
     if (e.pointerType === "touch") return;
     if (!handlesEnabled()) {
       // `clearHandles`, not `dropHandles`: `menus.enabled` flipping to false with a handle focused
@@ -374,8 +374,8 @@ export function createTableBand(options: TableSurfaceOptions) {
     // set, and a band kept there would stay after a keyboard user leaves it. Before
     // `replaceHandles`, because a refused write is still a hit.
     bandLiveForPointer = true;
-    // Deliberately not rAF-coalesced (like the hover tracker in doc-listeners.ts, this path is
-    // event-sequence-sensitive and the browser already coalesces pointermove per frame).
+    // Deliberately not rAF-coalesced: like the hover tracker, this path is sensitive to the order
+    // of events, and the browser already coalesces `pointermove` per frame.
     showBand(tableEl, info, rect);
   }
 
@@ -475,7 +475,7 @@ export function createTableBand(options: TableSurfaceOptions) {
     const ed = activeEditor();
     const tableEl = openTableEl ?? (ed ? caretTableEl(ed) : null);
     // On the handle's band, not the caret's. `false` is normal when the band is gone. See
-    // docs/details/editor-tables.md §Band dispatch.
+    // docs/details/editor-tables-handles.md §Band dispatch.
     const command = bandCommandOf(id);
     const outcome =
       command && ed && tableEl && handle

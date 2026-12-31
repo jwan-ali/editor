@@ -8,20 +8,13 @@ import type { EditorInstance } from "./mount-editor";
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { readSource } from "./testing/read-source";
 
-// Editor.svelte's mount lifecycle: onMount attaches the doc listeners
-// SYNCHRONOUSLY, then starts the async wireEditorInstance (the dynamic tiptap
-// import); only when it resolves does the skeleton swap for the editor host.
-// Unmounting mid-load must flip the cancelled flag so the late instance is
-// torn down instead of leaking; unmounting after ready must detach listeners
-// BEFORE destroying the editor. wireEditorInstance itself is pinned in
-// mount-editor.dom.test.ts — here it is mocked with a deferred so the tests
-// control exactly when the "chunk" finishes loading. doc-listeners is mocked
-// to log attach/detach into the same event log, which is what makes the
-// teardown ORDER observable.
+// Editor.svelte's mount lifecycle: onMount attaches the doc listeners SYNCHRONOUSLY, then starts
+// the async wireEditorInstance. Unmounting mid-load must tear the late instance down, and
+// unmounting after ready must detach the listeners BEFORE destroying the editor.
 //
-// (Deliberately raw mount()/unmount() — no testing-library: the module's
-// portability contract is tiptap + svelte only, and teardown-order tests want
-// manual control, not query ergonomics. See docs/editor.md.)
+// wireEditorInstance is mocked with a deferred, so the tests control when the "chunk" finishes
+// loading; doc-listeners is mocked to log into the same event log, which makes the teardown order
+// observable.
 
 const h = vi.hoisted(() => ({
   /** Event log: 'attach' | 'wire' | 'detach' | 'inst.teardown'. */
@@ -32,9 +25,7 @@ const h = vi.hoisted(() => ({
   capturedDeps: null as Record<string, unknown> | null,
 }));
 
-// The clipboard is mocked so no test in this file can reach the real clipboard
-// API — `navigator.clipboard` is absent in jsdom, so the real helper would take
-// its `execCommand` fallback and mount a transient textarea into the document.
+// Mocked so that no test here reaches the real clipboard API or its `execCommand` fallback.
 vi.mock("./clipboard", () => ({
   copyText: vi.fn(() => Promise.resolve(true)),
 }));
@@ -127,13 +118,9 @@ describe("Editor.svelte mount lifecycle", () => {
     expect(skeleton()).not.toBeNull();
     expect(editorHost()).not.toBeNull();
     expect(editorHost()!.classList.contains("is-loading")).toBe(true);
-    // The class must be one the MODULE styles: `class:hidden` is applied as a
-    // class rather than the `hidden` attribute, so the UA `[hidden]{display:none}`
-    // rule never applied and the host's Tailwind build was the only thing
-    // styling it — the sole host-CSS dependency in a module whose contract is
-    // "tiptap + svelte".
+    // The class must be one the MODULE styles: `class:hidden` is a class and not the `hidden`
+    // attribute, so without a rule here only the host's CSS would hide it.
     expect(editorHost()!.hasAttribute("hidden")).toBe(false);
-    // Listeners attached synchronously, before the wire even started.
     expect(h.calls).toEqual(["attach", "wire"]);
 
     resolveWire(makeInstance());
@@ -185,7 +172,6 @@ describe("Editor.svelte mount lifecycle", () => {
     resolveWire(makeInstance());
     await vi.waitFor(() => expect(skeleton()).toBeNull());
     await m.unmount();
-    // Order is the invariant: listeners off first, then the editor teardown.
     const detach = h.calls.indexOf("detach");
     const teardown = h.calls.indexOf("inst.teardown");
     expect(detach).toBeGreaterThan(-1);
@@ -203,7 +189,6 @@ describe("Editor.svelte mount lifecycle", () => {
     const wireCalls = h.calls.filter((c) => c === "wire").length;
     (document.querySelector(".ed-loadfail button") as HTMLButtonElement).click();
     await vi.waitFor(() => expect(h.calls.filter((c) => c === "wire").length).toBe(wireCalls + 1));
-    // Retry clears the failure back to the loading skeleton.
     expect(document.querySelector(".ed-loadfail")).toBeNull();
     expect(skeleton()).not.toBeNull();
     resolveWire(makeInstance());
@@ -292,20 +277,11 @@ describe("Retry after a failed load", () => {
 });
 
 describe("the size cap: refused, not emitted, when the property cannot use it", () => {
-  // `max-height` is non-negative, and a bad cap is worse than a dropped
-  // declaration: the same value feeds the template's `min(var(--ed-doc-min-h), …)`
-  // floor, so `-12` removed the cap AND collapsed the document's minimum height.
-  // Measured in Chrome rather than assumed: `max-height: -12px` computes to
-  // `none`, and `min-height: min(400px, -12px)` computes to `0px`.
-  //
-  // `resolveContentCap` makes that decision and `placement.dom.test.ts` pins it. This
-  // is the COMPONENT half: the refusal has to reach the DOM as "no inline cap" (the
-  // stylesheet's clamp stays in force) rather than as `max-height: none`, which is
-  // the `null` arm — UNCAPPED. The old code got both halves wrong at once: a
-  // non-finite number became that `null`, and the DEV guard bailed on `null` first,
-  // so `NaN` silently removed the cap with nothing in the console.
-  // `console.error`, because the refusal reports through `reportDegradation`
-  // (the module's one logging seam) rather than a bare `console.warn`.
+  // A bad cap is worse than a dropped declaration: the same value feeds the template's
+  // `min(var(--ed-doc-min-h), …)` floor, so `-12` would remove the cap AND collapse the document's
+  // minimum height. `placement.dom.test.ts` pins `resolveContentCap`; this is the COMPONENT half.
+  // The refusal has to reach the DOM as "no inline cap", not as `max-height: none`, which is the
+  // uncapped `null` arm, and it is reported through `reportDegradation`.
   let warn: MockInstance<typeof console.error>;
 
   beforeEach(() => {
@@ -325,9 +301,7 @@ describe("the size cap: refused, not emitted, when the property cannot use it", 
     ["a negative number", -12],
     ["a bare negative length", "-12px"],
     ["a bare unitless number", "12"],
-    // The shape check's own rejects reach the same floor: emitting one left
-    // `max-height` dropped AND `min-height: min(var(--ed-doc-min-h), 60 vh)`
-    // invalid at computed-value time.
+    // The shape check's own rejects reach the same floor.
     ["an unparseable string", "60 vh"],
   ])("refuses %s and says so", async (_label, cap) => {
     const m = await mountEditor({ contentMaxHeight: cap });

@@ -1,15 +1,7 @@
 /**
- * The find bar's regex gate, against the engine that will actually COMPILE the
- * pattern.
- *
- * The seam exists because the engine is not the platform's: regex-mode terms
- * are compiled with RE2JS (`@tiptap/extension-find-and-replace`), and the
- * extension SWALLOWS a compile failure into an empty result set. So a gate
- * that asked the platform engine answered a different question from the one
- * the search asks — in both directions.
- *
- * The fences here use the REAL compiler, so they are a claim about the shipped
- * behaviour rather than about a stub.
+ * The find bar's regex gate, against the engine that compiles the pattern: RE2JS, through
+ * `@tiptap/extension-find-and-replace`, which swallows a compile failure into no results. The real
+ * compiler is used.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { isSupportedFindRegex, setFindRegexValidator } from "./find-regex";
@@ -31,19 +23,14 @@ async function installExtensionCompiler(): Promise<void> {
 describe("the find regex gate asks the engine that compiles the pattern", () => {
   it("refuses a pattern the search engine cannot compile", async () => {
     await installExtensionCompiler();
-    // RE2 has no lookbehind. The platform's engine has it, and the gate
-    // used to be the platform's — so this pattern was ACCEPTED, committed,
-    // and then silently found nothing: the bar said "No results" for a
-    // pattern that was never searched.
+    // RE2 has no lookbehind, so the gate must refuse what the platform's engine would accept.
     expect(isSupportedFindRegex("(?<=foo)bar", false)).toBe(false);
     expect(isSupportedFindRegex("(?<!foo)bar", false)).toBe(false);
   });
 
   it("accepts a pattern the search engine CAN compile, even when the platform cannot", async () => {
     await installExtensionCompiler();
-    // RE2 accepts RE2's inline flag syntax; the platform's engine does
-    // not. The gate used to be the platform's, so it refused a pattern
-    // the search would have run.
+    // And RE2 accepts inline flags that the platform's engine refuses.
     expect(isSupportedFindRegex("(?i)hello", false)).toBe(true);
     expect(isSupportedFindRegex("a{2,", false)).toBe(true);
   });
@@ -55,9 +42,7 @@ describe("the find regex gate asks the engine that compiles the pattern", () => 
   });
 
   it("falls back to the platform engine when no compiler is installed", () => {
-    // The state layer's standalone-test configuration. The fallback is
-    // CONSERVATIVE: a pattern the platform rejects is refused rather than
-    // passed through to an engine that might accept it.
+    // With no compiler installed the platform's engine decides, conservatively.
     expect(isSupportedFindRegex("(?<=foo)bar", false)).toBe(true);
     expect(isSupportedFindRegex("(unclosed", false)).toBe(false);
   });

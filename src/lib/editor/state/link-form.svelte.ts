@@ -2,7 +2,7 @@
 // link, which the bubble's card shows. The bubble store decides when the form closes.
 //
 // That URL has two sources, the anchor element and the document's link mark, which can disagree.
-// See docs/details/editor-bubbles.md §"`link.href` has TWO SOURCES".
+// See docs/details/editor-bubbles-actions.md §"`link.href` has TWO SOURCES".
 
 import { tick } from "svelte";
 import type { Editor } from "@tiptap/core";

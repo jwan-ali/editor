@@ -1,24 +1,10 @@
 /**
  */
 /**
- * The toolbar's ADVERTISED shortcuts must be the editor's REAL ones.
- *
- * The toolbar's plain-`.ts` `SHORTCUTS` record feeds both halves a button
- * shows from a single row: the `kbd` chip in its tooltip AND the
- * `aria-keyshortcuts` value a screen reader announces. The module's rule about
- * that record — "a row may carry `keys` only once the keymap actually registers
- * it" — is mostly a claim about somebody ELSE's code: ten of the fifteen rows
- * are `@tiptap/starter-kit` defaults this module does not own, so a StarterKit
- * bump turns an announced binding into a lie with no test failing.
- *
- * So this fence presses the key on a REAL editor and asserts the DOCUMENT
- * changed the way the button is labelled, and it IMPORTS `SHORTCUTS` rather
- * than retyping it — a fence handed its own copy would assert against a
- * literal the test itself typed.
- *
- * See docs/details/editor-keyboard.md §The advertised shortcuts are a claim
- * about somebody else's code, and docs/details/editor-testing.md §The textual
- * fences, and the shape they share.
+ * The toolbar's ADVERTISED shortcuts must be real: `SHORTCUTS` feeds the `kbd` chip and
+ * `aria-keyshortcuts`, and many rows are StarterKit defaults that an upgrade could change. So each
+ * row is pressed on a real editor, and the record is imported, not retyped. See
+ * docs/details/editor-keyboard-shortcuts.md §The advertised shortcuts are a claim about somebody else's code.
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { resolve } from "node:path";
@@ -38,27 +24,11 @@ const SHORTCUT_ROWS = SHORTCUTS as Readonly<Record<string, KeyList>>;
 type ShortcutId = keyof typeof SHORTCUT_ROWS;
 
 /**
- * One row → the `KeyboardEvent` a real browser sends for it.
- *
- * `keyCode` is load-bearing: `prosemirror-keymap` matches against a table keyed
- * by `normalizeKeyName(binding)` without lowercasing, so a real `Ctrl+Shift+S`
- * (`key: 'S'`, `keyCode: 83`) reaches the binding only through the keyCode
- * fallback path. A synthetic event with no `keyCode` cannot take it, so the
- * instrument would report a working binding as dead.
- *
- * So every case below is spelled the way a browser spells it, `key` and `keyCode`
- * together: `Shift+8` is `key: '*', keyCode: 56`, and `-` is `keyCode: 189` (not
- * its char code 45). The shift rows are checked with the SHIFTED `key` — a row
- * saying `['Shift','S']` means "Ctrl+Shift+S", and a synthetic `'s'` with
- * `shiftKey` is a combination no keyboard produces.
+ * The `KeyboardEvent` a browser sends for a row. `keyCode` matters: `prosemirror-keymap` reaches
+ * `Ctrl+Shift+S` only through its keyCode fallback. The shifted rows carry the shifted `key`
+ * (`Shift+8` is `*`).
  */
-/**
- * The init a row produces. `keyCode` is a LEGACY property and is deliberately
- * not in `KeyboardEventInit`, so the shape is spelled here and the
- * `KeyboardEvent` construction casts once. Reaching for `code` instead (which
- * IS in the init) is the mistake to avoid: it is the physical-key string
- * (`"KeyS"`), so passing a number there stringifies it and leaves `keyCode` at 0.
- */
+/** `keyCode` is legacy and not in `KeyboardEventInit`, so the shape is spelled here. */
 type RowKeyEvent = {
   key: string;
   keyCode: number;
@@ -72,13 +42,7 @@ function keyEventFor(keys: KeyList): RowKeyEvent {
   const shift = keys.includes("Shift");
   const alt = keys.includes("Alt");
   return {
-    // `Mod` is tiptap's platform-abstract modifier and this runs in jsdom,
-    // where `navigator.platform` is not Apple — so `Mod` is `Control`.
-    //
-    // `key` is the CHARACTER the keyboard produces: Shift+S is `S`, and
-    // Shift+8 is `*` — not the `8` on the key. The row's own spelling is the
-    // unshifted character, so a `key` the keyboard cannot produce would test
-    // something no user can do.
+    // `Mod` is `Control` under jsdom.
     key: shift ? (SHIFTED[bare] ?? bare) : bare.toLowerCase(),
     keyCode: KEY_CODES[bare]!,
     ctrlKey: true,
@@ -132,16 +96,13 @@ const CANONICAL: Record<string, RowKeyEvent> = {
   DIVIDER: { key: "-", keyCode: 189, ctrlKey: true, shiftKey: false, altKey: true },
 };
 
-/** The rows `mount-editor.ts` dispatches from its own keydown listener, so they
- * are in no extension's keymap and this file cannot press them. Each is covered
- * behaviourally in `mount-editor.dom.test.ts` — checked by name below, so the claim
- * is verified rather than written here and trusted. */
+/**
+ * Rows that `mount-editor.ts` dispatches itself, covered in `mount-editor.dom.test.ts`, which is
+ * checked below.
+ */
 const DISPATCHED_ELSEWHERE = ["LINK", "FIND"] as const;
 
 describe("the row → keystroke translation", () => {
-  // An instrument with no isolating case is evidence about the fence rather
-  // than about the module — the lesson `placement.dom.test.ts` and
-  // `a11y.dom.test.ts` both carry in their own reader suites. These are inputs.
   it("splits a row into a key, a legacy code and its modifier flags", () => {
     expect(keyEventFor(["Z"])).toEqual({
       key: "z",
@@ -171,9 +132,7 @@ describe("the row → keystroke translation", () => {
       shiftKey: true,
       altKey: true,
     });
-    // A row leads with its MODIFIERS and trails with the key, so the last
-    // entry is the key. This is the one structural assumption the fence rests
-    // on, and it is checked over every row rather than assumed.
+    // A row is modifiers then the key; checked over every row.
     for (const [id, keys] of Object.entries(SHORTCUT_ROWS)) {
       expect(KEY_CODES, `${id} has no keyCode, so it cannot be pressed here`).toHaveProperty(
         keys[keys.length - 1]!,
@@ -205,13 +164,10 @@ describe("every advertised binding actually does something", () => {
     return JSON.stringify(editor.getJSON()) !== before;
   }
 
-  /** Every node type currently in the document, for the block rows.
-   *
-   * `isActive` answers "is the CARET in this", which is the right question for
-   * a mark and the wrong one for a block action: pressing the divider with a
-   * whole-document selection inserts the rule and leaves the caret in the
-   * trailing paragraph. Node types describe the DOCUMENT, which is what these
-   * rows change. */
+  /**
+   * Node types for the block rows: `isActive` answers for the caret, and inserting a divider leaves
+   * the caret elsewhere.
+   */
   function nodeTypes(): Set<string> {
     const found = new Set<string>();
     type JsonNode = { type?: string; content?: JsonNode[] };
@@ -223,25 +179,19 @@ describe("every advertised binding actually does something", () => {
     return found;
   }
 
-  /** A fresh document with a CARET inside its single paragraph.
-   *
-   * A whole-document selection is wrong for a block toggle: pressing blockquote
-   * with the whole document selected wraps it, and pressing again re-wraps
-   * rather than unwrapping, so an on/off assertion fails on a binding that
-   * works. A caret is also what a user actually has. */
+  /**
+   * A caret, not a whole-document selection, which a block toggle would re-wrap instead of
+   * unwrapping.
+   */
   function caret() {
     editor.commands.setContent("<p>hello world</p>");
     editor.commands.setTextSelection(3);
   }
 
-  /** Assert a row toggles its own state on and back off, leaving the document
-   * exactly as it started. The identity check is the strong half: a binding that
-   * applied once and never undid would pass an `isActive` pair.
-   *
-   * `select` is a parameter because the two kinds genuinely differ: a MARK
-   * needs a range to apply to or `isActive` reports the caret's stored marks,
-   * while a BLOCK needs a caret or a whole-document wrap does not come back
-   * clean. */
+  /**
+   * A row toggles on and off again, leaving the document as it started. A mark needs a range, a
+   * block a caret.
+   */
   function assertToggles(id: ShortcutId, active: () => boolean, select: () => void = caret) {
     select();
     const before = JSON.stringify(editor.getJSON());
@@ -263,9 +213,7 @@ describe("every advertised binding actually does something", () => {
   }, 30000);
 
   it("binds the four mark toggles, on and off", () => {
-    // A mark applies to the CARET's stored marks, so a whole-document selection
-    // is what makes `isActive` see it — a caret alone reports the mark as
-    // inactive until text is typed.
+    // A selection, so that `isActive` sees the mark.
     const selectAll = () => {
       caret();
       editor.commands.selectAll();
@@ -296,10 +244,7 @@ describe("every advertised binding actually does something", () => {
   });
 
   it("binds the divider", () => {
-    // The one row that is NOT a toggle: `setHorizontalRule` inserts, so there
-    // is no "off" and asserting one would be asserting a product decision the
-    // module does not make. The row is checked in the on direction and the
-    // absence of an off is why it is spelled separately.
+    // The divider inserts and has no "off".
     caret();
     expect(press("DIVIDER")).toBe(true);
     expect(nodeTypes(), "the divider row inserted no horizontalRule").toContain("horizontalRule");
@@ -318,10 +263,7 @@ describe("every advertised binding actually does something", () => {
   });
 
   it("accounts for every row in the table", () => {
-    // The closing balance, and the reason the file can be trusted when a row
-    // is added: a new shortcut is either pressed here, named in
-    // `DISPATCHED_ELSEWHERE`, or this fails. Without it the fence would
-    // quietly cover only the rows it names.
+    // A new shortcut must be pressed here or listed in `DISPATCHED_ELSEWHERE`, or this fails.
     const covered = [...Object.keys(CANONICAL), ...DISPATCHED_ELSEWHERE];
     expect([...Object.keys(SHORTCUTS)].sort()).toEqual(covered.sort());
   });
@@ -334,15 +276,8 @@ describe("the rows mount-editor.ts owns", () => {
   }
 
   it("are covered by name in mount-editor.dom.test.ts, not merely claimed to be", () => {
-    // These two are dispatched from `mount-editor.ts`'s own keydown listener,
-    // so no extension keymap contains them and this file cannot press them.
-    // `mount-editor.dom.test.ts` covers both behaviourally; the claim is
-    // CHECKED here rather than written in a comment and trusted.
-    //
-    // The chord is DERIVED from the row, not typed: a literal would be this
-    // test's own claim about what the row should be. `Cmd/Ctrl+K` CONTAINS the
-    // derived `Ctrl+K`, which is the point — the check is that the row still
-    // names a chord that file claims to press.
+    // The claim that `mount-editor.dom.test.ts` presses these is checked, with the chord derived
+    // from the row.
     const source = readSource(resolve(process.cwd(), "src/lib/editor/mount-editor.dom.test.ts"));
     for (const id of DISPATCHED_ELSEWHERE) {
       expect(

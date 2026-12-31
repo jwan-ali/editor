@@ -25,29 +25,20 @@ import {
 import { composedActiveElement } from "./dom";
 import { readSource } from "./testing/read-source";
 
-// The shared walker (`fence-blank.ts`) — see its header for why the `server/`
-// policy is stated there rather than re-derived per fence. This fence reads the
-// client tree AND `server/`, because the Word importer walks the same DOM
-// helpers and a selector spelled there is just as much a second spelling.
+// `server/` included: the Word importer walks the same DOM helpers.
 const moduleSources = (ext: string) => walkModule(ext, { includeServer: true });
 
 describe("the editable-selector lists are the only spelling of them", () => {
-  // Nobody hand-writes a list of editable elements: `isTypingTarget` answers, and its two selector
-  // lists are exported for a caller that cannot use it. A drift shows nowhere, since the bare
-  // attribute also matches `[contenteditable="false"]`.
-  //
-  // The pattern accepts backticks, quotes inside the selector, and a call that is wrapped over
-  // several lines.
+  // Editability is asked through `isTypingTarget` or its exported selector lists, never a
+  // hand-written list, which drifts silently: a bare `[contenteditable]` also matches `"false"`.
+  // The pattern reads wrapped calls.
   const SELECTOR_CALL =
     /\b(?:closest|querySelector|querySelectorAll|matches)\s*(?:<[^>]*>)?\??\.??\s*\(\s*(['"`])((?:(?!\1)[^])*)\1/g;
   const INTERPOLATED_PART = /^\$\{(?:CONTENTEDITABLE|TEXT_FIELD)_SELECTOR\}$/;
   const INTERPOLATES = new RegExp(INTERPOLATED_PART.source.slice(1, -1));
   /** The editable family, by element or attribute name. */
   const FAMILY = /\b(?:contenteditable|input|textarea|select)\b/;
-  /**
-   * What a selector built from the exported lists may add: ONLY `a`. Not the lists' own tokens, or
-   * a hand-written copy of them would pass.
-   */
+  /** A selector built from the exported lists may add only `a`. */
   const ALLOWED_EXTRA = new Set(["a"]);
 
   /**
@@ -95,9 +86,7 @@ describe("the editable-selector lists are the only spelling of them", () => {
       }
       if (line.startsWith("//") || line.startsWith("*") || line.startsWith("<!--")) continue;
       pending = pending ? `${pending} ${line}` : line;
-      // Complete only when the statement is CLOSED. A line ending in `(` is
-      // the wrapped-call case, and flushing there would put the call and its
-      // argument in different statements — which is the blindness being fixed.
+      // A statement ends only when closed, so a wrapped call stays with its argument.
       if (/[;)}]\s*$/.test(pending)) flush();
     }
     flush();
@@ -117,15 +106,12 @@ describe("the editable-selector lists are the only spelling of them", () => {
       }
     }
     expect(offenders).toEqual([]);
-    // Non-vacuity: the fence has to be SEEING selectors, or every rule above
-    // is decoration. It is also the assertion that would fail if the
-    // extraction stopped matching Svelte's real syntax.
+    // Non-vacuity: the fence sees selectors.
     expect(compared).toBeGreaterThan(20);
   });
 
   it("sees a quoted-attribute selector and a wrapped call", () => {
-    // The two shapes the pattern above is built for, asserted directly so a
-    // future edit to the regex cannot quietly narrow it back.
+    // The two shapes the pattern is built for.
     const probe = [
       `const a = el.matches('[contenteditable="false"]');`,
       `const b = el.closest(`,
@@ -164,8 +150,7 @@ describe("the editable-selector lists are the only spelling of them", () => {
 });
 
 describe("the navigation key set is spelled once", () => {
-  // The keys a surface takes have to be those of the `aria-orientation` it declares. Compared here,
-  // because one is in the markup and the other in the code. See docs/details/editor-keyboard.md.
+  // The keys a surface consumes match its `aria-orientation`. See docs/details/editor-keyboard.md.
   it("arrowAxis answers each axis, and refuses the keys outside it", () => {
     const key = (k: string) => ({ key: k }) as KeyboardEvent;
     // vertical (the default): Down/Up only.
@@ -781,9 +766,7 @@ describe("roving origin across a shadow boundary", () => {
   it("advances from the focused item when the event target is a shadow host", () => {
     const t = shadowRow(3, 1);
     try {
-      // `document.activeElement` is the HOST while focus is inside a shadow
-      // root — which is exactly the read `composedActiveElement` exists to
-      // fix, and the reason the ambient read cannot be used directly.
+      // Inside a shadow root `document.activeElement` is the host, hence `composedActiveElement`.
       expect(document.activeElement, "the ambient read is the host").toBe(t.host);
       expect(composedActiveElement(), "the composed read is the item").toBe(t.items[1]);
       // A binding at the shadow boundary sees the HOST as the event target.
@@ -801,9 +784,7 @@ describe("roving origin across a shadow boundary", () => {
   });
 
   it("still roves from the target when the composed read is elsewhere", () => {
-    // The converse, so the fix cannot be "always prefer composedActiveElement":
-    // with focus OUTSIDE the container, the ambient read points at another
-    // surface entirely and roving must fall back to the event's own target.
+    // And with focus outside the container, roving falls back to the event's target.
     const container = document.createElement("div");
     for (let i = 0; i < 3; i++) container.append(document.createElement("button"));
     document.body.append(container);
@@ -828,9 +809,7 @@ describe("roving origin across a shadow boundary", () => {
   });
 
   it("collects the rovable items ONCE per keypress", () => {
-    // The items are collected once for the emptiness guard and once inside
-    // the helper that acted on it. Every Home/End/arrow press built the array
-    // twice.
+    // The items are collected once per press.
     const container = document.createElement("div");
     for (let i = 0; i < 3; i++) container.append(document.createElement("button"));
     document.body.append(container);
@@ -859,7 +838,7 @@ describe("roving origin across a shadow boundary", () => {
 });
 
 /**
- * Both halves of the bubble's focus latch are shared. See docs/details/editor-keyboard.md §
+ * Both halves of the bubble's focus latch are shared. See docs/details/editor-keyboard-shortcuts.md §
  * "`bubbleFocusLatch`".
  */
 describe("the bubble focus latch is shared in both directions", () => {
@@ -918,8 +897,8 @@ describe("the bubble focus latch is shared in both directions", () => {
 });
 
 /**
- * The typing guard must not swallow Tab in a bubble's form: the form would stay open behind the
- * focus. See docs/details/editor-keyboard.md § "Escape and Tab are NOT the same callback".
+ * The typing guard must not swallow Tab in a bubble's form, or the form would stay open behind the
+ * focus. See docs/details/editor-keyboard.md § "Escape and Tab do not return focus alike".
  */
 describe("handleDismissKeys / handleBubbleKeys ignore the typing guard for DISMISSAL", () => {
   function bubbleWithField(): {
@@ -1043,11 +1022,9 @@ describe("IME composition owns the dismissal keys", () => {
 });
 
 /**
- * A `focusout` bubbles from the element being LEFT, so its `target` is always inside.
- * `relatedTarget`, where the focus went, is the read that answers; `focusStaysWithin` reads it.
- *
- * - The binding is a NAMED handler, or this test could not follow it.
- * - The file that defines it reads `relatedTarget` or asks `focusStaysWithin`, or takes it from the shared pair.
+ * A `focusout` comes from the element being LEFT, so its `target` is always inside; `relatedTarget`
+ * says where focus went. So a binding is a named handler, and its file reads `relatedTarget`, asks
+ * `focusStaysWithin` or takes the shared pair.
  */
 describe("a focusout handler reads relatedTarget, never the event target", () => {
   const sources = [...moduleSources(".ts"), ...moduleSources(".svelte")].map((m) => ({
@@ -1067,9 +1044,7 @@ describe("a focusout handler reads relatedTarget, never the event target", () =>
   ]);
 
   it("finds the bindings at all", () => {
-    // A fence whose reader silently matches nothing passes forever. The
-    // per-file list is derived, so this is the one assertion that the walk is
-    // looking at the module rather than at an empty set.
+    // Non-vacuity: the walk found registrations.
     expect(registrations.length).toBeGreaterThan(0);
   });
 
@@ -1111,8 +1086,8 @@ describe("a focusout handler reads relatedTarget, never the event target", () =>
   });
 
   it("feeding containment the event TARGET is the defect, and no site does it", () => {
-    // The exact shape the tooltip had: a `document`/container binding testing
-    // `contains(e.target)`, which is true for every event that can reach it.
+    // The banned shape: `contains(e.target)`, which is true for every event that reaches the
+    // binding.
     for (const { rel, code: src } of sources) {
       expect(src, rel).not.toMatch(
         /contains\(\s*(?:composedElementFromEvent|asNode)?\(?\s*e\.target\b/,

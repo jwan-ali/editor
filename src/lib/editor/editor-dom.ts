@@ -87,7 +87,7 @@ export function mountFromElement(
 /**
  * The last resort of the mount ladder: `mount` as it is, else the body, else null, which means
  * "cannot mount". A shadow root passes through, because the body is outside the tree the host owns.
- * See docs/details/editor-focus.md §The transient-mount ladder.
+ * See docs/details/editor-dom-seams.md §The transient-mount ladder.
  */
 export function lastResortMount(
   preferred: HTMLElement | DocumentFragment | null | undefined,

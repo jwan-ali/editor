@@ -7,7 +7,6 @@
  */
 export const MAX_FILENAME_BYTES = 100;
 
-// Module scope (not per call): one encoder per app, not per filename.
 const SHARED_ENCODER = typeof TextEncoder !== "undefined" ? new TextEncoder() : null;
 
 /** Truncate code points to a UTF-8 byte budget without splitting a

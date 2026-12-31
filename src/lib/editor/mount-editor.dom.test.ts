@@ -5,11 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { Schema } from "@tiptap/pm/model";
 
-// wireEditorInstance is Editor.svelte's extracted tiptap wiring. The tiptap
-// graph is dynamically imported inside it, so the stubs must be installed
-// BEFORE the dynamic import resolves — vi.doMock patches './extensions' and
-// '@tiptap/core' for subsequently loaded modules, while vi.mock (hoisted)
-// covers this file's own static import.
+// `wireEditorInstance` imports the tiptap graph dynamically, so the stubs are installed with
+// `vi.doMock` before it resolves.
 
 vi.mock("./extensions", () => ({
   createClientExtensions: vi.fn(async () => []),
@@ -97,10 +94,8 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     focus: vi.fn(async () => undefined),
     shouldKeepOpenOnBlur: false,
   };
-  // The mount path coalesces bubble + toolbar refreshes into one shared rAF
-  // (selectionUpdate always rides a transaction in tiptap), so neither
-  // `*Deferred` state helper is called from here — the states' own coalescers
-  // are the rewiring seam, exercised in their own state tests.
+  // The mount path coalesces bubble and toolbar refreshes into one frame; the states' own
+  // coalescers are tested with the states.
   const toolbar = { refreshToolbar: vi.fn() };
   const find = createTestFindState({
     getEditor: () => null,
@@ -161,16 +156,7 @@ beforeEach(() => {
   };
 });
 
-/**
- * The id `wireEditorInstance` stamped onto this test's editor's view DOM.
- *
- * Read off the stub rather than re-derived: the counter is module-private and
- * increments per mount, so a test that computed the expected value would be
- * asserting its own arithmetic. What matters is only that the portalled menu
- * carries the SAME id the editor stamped, which is what production's
- * `createLanguageMenu` does (it reads the id back off the trigger's `.tiptap`
- * ancestor).
- */
+/** The id stamped on this editor's view DOM, read off the stub: the counter is module-private. */
 function editorOwnerId(): string {
   const id = editorStub.view.dom?.getAttribute("data-ed-editor-owner");
   expect(id, "the mount must stamp an owner id onto the view DOM").toBeTruthy();
@@ -239,23 +225,9 @@ describe("wireEditorInstance", () => {
     target.remove();
   });
 
-  // The Escape the editor's own arm used to steal from a floating surface.
-  //
-  // Svelte 5 DELEGATES `keydown`, so the surfaces' handlers are dispatched
-  // from the app root — ABOVE `.tiptap-wrap`, where this module's own
-  // listener lives. Native propagation therefore runs this listener FIRST,
-  // and `e.defaultPrevented` is still false when the Escape arm reads it: the
-  // surface's `preventDefault()` has not happened yet. The editor's arm used
-  // to close the bubble and the panel on that reading, so Escape in the
-  // bubble's link form tore the WHOLE bubble down instead of dismissing the
-  // form — the outcome `FormShell.svelte`, `TipWrap.svelte` and
-  // `LinkForm.svelte` all state they prevent.
-  //
-  // The ownership question is now answered from the DOM, and these two cases
-  // are its two answers: a key aimed INSIDE the bubble is the bubble's, and a
-  // key aimed INSIDE the panel is the panel's. Both surfaces are DOM
-  // descendants of the wrapper (`position: fixed` moves a box, not a node),
-  // so the fixture puts them there.
+  // Svelte delegates `keydown`, so a surface's handler runs AFTER this module's listener on
+  // `.tiptap-wrap`, and `defaultPrevented` is still false there. Ownership of an Escape is
+  // therefore read from the DOM: a key aimed inside the bubble or the panel is theirs.
   it("Escape aimed inside the bubble is the bubble's to answer, not the editor's", async () => {
     const deps = makeDeps();
     const bubbleEl = document.createElement("div");
@@ -296,33 +268,12 @@ describe("wireEditorInstance", () => {
     expect(deps.panel.openMenu, "the panel owns its own close").toBe("find");
   });
 
-  // The Escape branch of `editorKeydown` is the only one of its five with no
-  // scoping, and in readonly that matters because the listener is on
-  // `document` — so the key can arrive from ANYWHERE on the page. The
-  // ContextMenu branch guards with `!containerEl?.contains(target)` and
-  // Ctrl+F with its own multi-editor arbitration; Escape had neither, and
-  // could not get one because `composedElementFromEvent(e)` is only computed
-  // INSIDE each branch, never once at the top.
-  //
-  // **Named by arm, never by coordinate.** A coordinate in a comment goes
-  // stale by the next edit that moves code, and a fence is the worst possible
-  // place for one to survive: it is the thing a reader trusts without
-  // re-deriving.
-  //
-  // So a knowledge-base page's own `<dialog>`, filter input or header link
-  // had its Escape silently tear down this editor's find bar, link bubble and
-  // panel slot. The non-vacuity half follows: an Escape from INSIDE the editor
-  // must still work, or the guard would be "Escape does nothing". See
-  // docs/details/editor-keyboard.md § "`mount-keyboard.ts` keydown".
+  // The Escape arm is scoped: in readonly the listener is on `document`, so an Escape from anywhere
+  // on the page would otherwise close this editor's surfaces. One from inside the editor still
+  // works. See docs/details/editor-keyboard.md § "`mount-keyboard.ts` keydown".
   it("a composing keystroke does not reach any of the editor keydown arms", async () => {
-    // `editorKeydown` is bound to `document` (readonly) or the wrapper — NOT to
-    // the ProseMirror view — so the `inOrNearComposition` early return upstream
-    // does not apply. `inTextField()` is no substitute: the editor's own
-    // `contenteditable` is deliberately exempt from it, which is exactly where
-    // a user composes Japanese, Chinese or Vietnamese text.
-    //
-    // Escape, Ctrl+K and the ContextMenu key all `preventDefault()` below, so
-    // without the guard they eat the keystroke mid-word.
+    // `editorKeydown` is not bound to the ProseMirror view, so it guards against composition
+    // itself: its arms `preventDefault()` and would eat a keystroke mid-word.
     const deps = makeDeps({ readonly: true });
     await trackedWireEditorInstance(deps);
     deps.panel.openMenuForced("find", null);
@@ -338,9 +289,7 @@ describe("wireEditorInstance", () => {
         isComposing: true,
       });
       editable.dispatchEvent(e);
-      // Every one of these arms calls `preventDefault()`, so an unprevented
-      // event IS the proof the arm never ran — and it is also the property
-      // that matters, since a swallowed keystroke is what breaks the IME.
+      // An unprevented event is the proof that the arm did not run.
       expect(e.defaultPrevented, `${init.key} reached the IME`).toBe(false);
     }
 
@@ -551,10 +500,8 @@ describe("wireEditorInstance", () => {
   });
 
   it("Alt+Shift+T does not open the table bubble from a text field", async () => {
-    // In edit mode this listener is bound to the wrapper, which CONTAINS the
-    // find bar and the link form — so the shortcut fired while the user was
-    // typing a find query. Ctrl+K and Ctrl+F both guard this; this branch
-    // was the only modifier combo that did not.
+    // In edit mode the listener is on the wrapper, which contains the find bar and the link form,
+    // so the shortcut must not fire from a field.
     const deps = makeDeps();
     await trackedWireEditorInstance(deps);
     const bubble = deps.bubble as unknown as {
@@ -667,12 +614,8 @@ describe("wireEditorInstance", () => {
     const inst = await trackedWireEditorInstance(deps);
     const menu = document.createElement("div");
     menu.className = "code-lang-menu";
-    // Stamped the way `CodeLanguageMenu.svelte` stamps it —
-    // from the trigger's own `.tiptap` ancestor. Omitting it asserts the
-    // FAIL-OPEN branch: with no owner attribute a guard written
-    // `if (owner && owner !== editorOwnerId) return` let ANY mounted editor
-    // claim the key, so the test passed for the wrong reason and two editors
-    // on one page would both have opened a find bar.
+    // Stamped as `CodeLanguageMenu` does it. Without the owner attribute this would test the other
+    // branch.
     menu.setAttribute("data-ed-editor-owner", editorOwnerId());
     const row = document.createElement("button");
     menu.appendChild(row);
@@ -694,16 +637,9 @@ describe("wireEditorInstance", () => {
   });
 
   it("an UNSTAMPED language menu is claimed by nobody (the guard fails closed)", async () => {
-    // The counterpart to the case above, and the reason the guard reads
-    // `owner !== editorOwnerId` rather than `owner && owner !== …`.
-    //
-    // `createLanguageMenu` omits the attribute whenever the trigger has no
-    // `.tiptap` ancestor to read an owner from (`?? ''`, then `if (opts.ownerId)`).
-    // So "no owner attribute" is a REACHABLE production state, and under the
-    // fail-open spelling every editor on the page claimed it — a cross-instance
-    // misfire, which is strictly worse than the mirror-image cost: an editor
-    // that cannot stamp does not bridge, and the user gets the browser's own
-    // find instead. Nothing happens twice either way.
+    // A menu with no owner attribute (its trigger had no `.tiptap` ancestor) is claimed by NO
+    // editor: the guard is `owner !== editorOwnerId`. Claiming it would open a find bar in every
+    // editor on the page.
     const deps = makeDeps();
     const inst = await trackedWireEditorInstance(deps);
     const menu = document.createElement("div");
@@ -1099,11 +1035,8 @@ describe("wireEditorInstance", () => {
   });
 
   it("ignores a blur whose focus moved inside the editable DOM", async () => {
-    // The code block's scroll container is `tabindex="0"`, and Chrome
-    // focuses it on a press inside the block before handing focus back to
-    // the editable root. That intermediate blur used to read as an outside
-    // press, arming `selectionBlock = 'outside'` — which the next
-    // `selectionUpdate` clears, so the selection bubble opened mid-drag.
+    // Chrome focuses the code block's scroller on a press before handing focus back; that blur must
+    // not count as an outside press, or the selection bubble opens mid-drag.
     const deps = makeDeps();
     await trackedWireEditorInstance(deps);
     const blur = editorStub.on.mock.calls.find(([type]) => type === "blur")?.[1] as (p: {
@@ -1204,17 +1137,9 @@ describe("wireEditorInstance", () => {
   });
 
   it("a touch tap opens the bubble without also following the link", async () => {
-    // `preventDefault()` on `pointerup` cannot suppress the compat click
-    // that drives link activation, and the mouseup ProseMirror delivers to
-    // `handleClick` is not the event whose default action is the
-    // navigation. Without a guard on the CLICK, a tap would open the
-    // bubble AND navigate away with unsaved edits, the exact outcome
-    // `openOnClick: false` exists to prevent.
-    //
-    // **The `await` between the two handler calls is the assertion.** Calling
-    // both handlers in one synchronous block skips the microtask checkpoint a
-    // browser always performs between the two dispatches (audit lesson §2: a
-    // fixture that omits the distinguishing input makes a test unfailable).
+    // A tap needs a guard on the CLICK: `preventDefault()` on `pointerup` does not stop the compat
+    // click from navigating. The `await` between the two calls is the microtask a browser runs
+    // between dispatches, and is part of the assertion (audit lesson §2).
     const deps = makeDeps();
     await trackedWireEditorInstance(deps);
     const props = editorStub.opts.editorProps as {
@@ -1243,8 +1168,7 @@ describe("wireEditorInstance", () => {
     tap();
     expect(ctx.open).toHaveBeenCalledWith("link", link);
 
-    // The microtask checkpoint a browser performs between the pointerup
-    // dispatch and the compatibility click. The guard must survive it.
+    // The microtask between `pointerup` and the compat click.
     await Promise.resolve();
 
     // The MOUSEUP — where ProseMirror delivers `handleClick`. The tap's
@@ -1265,11 +1189,8 @@ describe("wireEditorInstance", () => {
   });
 
   it("a keyboard activation in readonly opens the bubble instead of navigating away", async () => {
-    // A keyboard activation dispatches a `click` with NO mouseup, so
-    // ProseMirror's `handleClick` — which it delivers from the MOUSEUP
-    // handler — never sees it. In READONLY the link bubble is the only
-    // link affordance, so before this the browser navigated away and the
-    // bubble never appeared.
+    // A keyboard activation sends a `click` with no mouseup, so `handleClick` never sees it. In
+    // readonly the bubble is the only link affordance, so the click is guarded.
     const deps = makeDeps({ readonly: true });
     await trackedWireEditorInstance(deps);
     const props = editorStub.opts.editorProps as {
@@ -1306,12 +1227,8 @@ describe("wireEditorInstance", () => {
   });
 
   it("a new gesture clears a one-shot guard whose click never arrived", async () => {
-    // The other reason the slot has to be cleared by hand: `pointercancel`, a
-    // removed element, or a browser that sends no compat click all leave it
-    // set. A `pointerdown` is the one signal guaranteed to precede the click
-    // it invalidates, which is why it — and not a timer — is the reset. A
-    // `setTimeout` here would pass while the guard still outlived the click
-    // it exists to suppress.
+    // A cancelled gesture leaves the claim set. The next `pointerdown` resets it, not a timer,
+    // which could let it outlive its click.
     const deps = makeDeps();
     await trackedWireEditorInstance(deps);
     const props = editorStub.opts.editorProps as {
@@ -1351,10 +1268,7 @@ describe("wireEditorInstance", () => {
   });
 
   it("a disabled menu config opens nothing on any press path", async () => {
-    // Regression guard for the extraction: `pointerup` carried its own
-    // `menus.enabled` check, and moving the resolution into the shared
-    // resolver dropped it — a tap would still have opened a bubble with
-    // menus disabled.
+    // The tap path checks `menus.enabled` too.
     const deps = makeDeps({ getMenus: () => ({ enabled: false }) as never });
     await trackedWireEditorInstance(deps);
     const props = editorStub.opts.editorProps as {
@@ -1381,11 +1295,7 @@ describe("wireEditorInstance", () => {
   });
 
   it("a linked image opens the LINK bubble on touch AND on click", async () => {
-    // The drift this pins: `pointerup` resolved the target with a combined
-    // `closest('a, img')` (nearest match → the inner `img`) while
-    // `handleClick` preferred the ancestor link. A touch tap on a link-wrapped
-    // image therefore opened the IMAGE bubble and a mouse click on the same
-    // pixels opened the LINK one. One resolver, link-preferred, both paths.
+    // A tap and a click on a linked image resolve the same target, the link.
     const deps = makeDeps();
     await trackedWireEditorInstance(deps);
     const props = editorStub.opts.editorProps as {
@@ -1417,12 +1327,7 @@ describe("wireEditorInstance", () => {
   });
 
   it("a linked image opens the LINK bubble on a plain mouse click", async () => {
-    // The other half of the same divergence, on the path that was already
-    // correct: `handleClick` preferred the ancestor link, and now reaches
-    // that answer through the shared resolver instead of its own copy of it.
-    // Readonly, because in edit mode a mouse press does not open the bubble
-    // (the press belongs to the caret) — the tap above is the edit-mode
-    // press path.
+    // The click path, in readonly, since in edit mode a mouse press belongs to the caret.
     const deps = makeDeps({ readonly: true });
     await trackedWireEditorInstance(deps);
     const props = editorStub.opts.editorProps as {
@@ -1445,20 +1350,10 @@ describe("wireEditorInstance", () => {
   });
 
   it("the ContextMenu key is scoped to the container and ignores the pointer config", async () => {
-    // Two properties of the keyboard route, both of which had to be stated
-    // rather than left emergent: the listener binds to `document` in
-    // readonly, so its target can be anywhere on the page and MUST be
-    // containment-checked; and it deliberately carries NO press-section
-    // gate, because a bubble a host restricted to hover/click would
-    // otherwise be unreachable without a pointer.
-    //
-    // The chrome case needs a REAL `view.domAtPos` answer, because the bug
-    // it guards lived in the `?? contextTargetAtSelection(editor)` fallback
-    // rather than in `pressBubbleTarget`: the fallback reads the editor's
-    // selection, so it is only reachable if resolving a position actually
-    // works. The shared stub's `view` is `{}`, so that call throws into its
-    // own `catch { return null }` and this case passed for the wrong reason
-    // — with a working view it returns the abandoned caret's link.
+    // The keyboard route binds to `document` in readonly, so its target must be inside the
+    // container, and it has no press-section gate, or a hover-only bubble would be unreachable
+    // without a pointer. The chrome case needs a working `view.domAtPos`, or the selection fallback
+    // is never reached and the test proves nothing.
     const deps = makeDeps({
       readonly: true,
       getMenus: () =>
@@ -1538,13 +1433,7 @@ describe("wireEditorInstance", () => {
   });
 
   it("a tap that never produces a click does not leave the guard armed", async () => {
-    // Some webviews send no compat click at all (pointercancel, an element
-    // removed mid-gesture), so the slot has to be releasable without one.
-    //
-    // **The release is the NEXT GESTURE, not a timer.** The next `pointerdown`
-    // is the one signal guaranteed to precede the click it invalidates, and it
-    // is what releases the stale slot. Dropping the `pointerdown` arm fails
-    // this; so would restoring a microtask reset.
+    // Some webviews send no compat click. The next `pointerdown` releases the claim, not a timer.
     const deps = makeDeps();
     await trackedWireEditorInstance(deps);
     const props = editorStub.opts.editorProps as {
@@ -1565,9 +1454,7 @@ describe("wireEditorInstance", () => {
       preventDefault: vi.fn(),
     } as unknown as Event);
     await Promise.resolve();
-    // A mouse click on the SAME link later: its own `pointerdown` is what
-    // releases the stale slot, so the click dispatches normally instead of
-    // being swallowed by a guard that outlived its gesture.
+    // The later click's own `pointerdown` releases the stale claim.
     props.handleDOMEvents.pointerdown({}, {} as Event);
     const later = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
     expect(props.handleDOMEvents.click({}, later)).toBe(false);
@@ -1633,12 +1520,8 @@ describe("wireEditorInstance", () => {
   });
 
   it("contains a throw from onready: the mount resolves and the fault is reported", async () => {
-    // A host callback is the one thing this module calls out of its own
-    // control, and a throwing `onReady` is a host coding error — not a failed
-    // mount. Tearing the instance down made `Editor.svelte`'s `.catch`
-    // announce "failed to load the editor bundle" and offer a Retry over a
-    // working editor, so this case asserts the opposite: the handoff is
-    // reported through the module's one logging policy and the editor stays.
+    // A throwing `onReady` is the host's error, not a failed mount: it is logged and the editor
+    // stays.
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     const seen: [string, unknown][] = [];
     const release = onEditorError((label, error) => seen.push([label, error]));
@@ -1673,14 +1556,8 @@ describe("wireEditorInstance", () => {
 });
 
 describe("handlePaste / handleDrop", () => {
-  // The clipboard contract: `imageFiles`, the mixed-payload branch, and the
-  // iterative depth-bounded `DOMParser` walk behind `hasTextPayload`.
-  // `handleClick` is driven through the same `editorStub.opts` seam these use.
-  //
-  // The behaviour is asserted in docs/editor.md as fact in two places
-  // ("one paste of N images inserts all N sequentially", "Mixed paste/drop
-  // queues the upload yet lets the text insert instead of swallowing it").
-  // See docs/details/editor-upload.md § "Paste and drop".
+  // The clipboard contract: `imageFiles`, mixed payloads and `hasTextPayload`, driven through the
+  // props `handleClick` uses. See docs/details/editor-clipboard.md § "Paste and drop".
   type EditorProps = {
     // The production handlers take the real DOM event types; the tests build
     // a `{ clipboardData }` / `{ dataTransfer }` double, so the parameter is
@@ -1722,9 +1599,7 @@ describe("handlePaste / handleDrop", () => {
   }
 
   it("queues EVERY image in the batch, not just the first", async () => {
-    // One lock for the whole batch is the point (docs: "so files in the same
-    // paste don't trip the single-flight guard against each other"), and it
-    // only holds if all of them are handed over at once.
+    // One lock for the batch, so all files have to be handed over at once.
     const { uploadAndInsert, props } = await wire();
     const files = [image("a.png"), image("b.png"), image("c.png")];
     const handled = props.handlePaste({}, { clipboardData: payload(files) });
@@ -1773,21 +1648,8 @@ describe("handlePaste / handleDrop", () => {
   });
 
   it("finds text anywhere in the payload, however deep", async () => {
-    // ONE case, because there is only one answer to pin: the walk is a single
-    // `textContent` read (see `hasTextPayload`), so neither the depth nor the
-    // cap can change the result.
-    //
-    // That runtime was not small. jsdom's parse is superlinear in NESTING
-    // depth specifically (same node count, measured on this machine: 500 →
-    // 45ms, 1000 → 136ms, 2000 → 483ms, 3000 → 971ms, 4000 → 2463ms, while
-    // 5000 SIBLING divs parse in ~155ms — it is the ancestor chain that
-    // costs). The depth-4000 copy spent ~1.8s of a 5s budget alone, and
-    // ~6.3s under the full suite, where it TIMED OUT.
-    //
-    // Depth 2000 is 20× the walk cap and ~0.5s, and it is the property that
-    // matters: the answer is depth-INDEPENDENT. The cap's own bound is pinned
-    // exactly, and cheaply, by the read-count test below. It was never a
-    // stack-overflow probe and does not need to be one: no affordable depth is.
+    // One case: the check is a single `textContent` read, so depth cannot change the answer. Depth
+    // 2000 is 20 times the walk cap and affordable; jsdom's parse grows superlinearly with nesting.
     const { uploadAndInsert, props } = await wire();
     const deep = `${"<div>".repeat(2000)}deep text${"</div>".repeat(2000)}`;
     // Text found ⇒ mixed payload ⇒ default paste still runs. (`body`'s own
@@ -1798,17 +1660,8 @@ describe("handlePaste / handleDrop", () => {
   });
 
   it("costs ONE textContent read whatever the payload, in DEPTH and in BREADTH", async () => {
-    // The property to pin is the strong one: the read count is 1 — not merely
-    // depth-independent — and stays 1 for a payload that is both deep AND
-    // wide. A per-node walk fails this at both.
-    //
-    // A walk that reads `textContent` at every node it visits cannot change
-    // its own answer: `textContent` is transitive, so any text anywhere
-    // returns on the first read, and a payload with no text anywhere makes
-    // every descendant's read empty too. The cheap way to make a fully
-    // attacker-controlled payload expensive is BREADTH (N shallow
-    // `<div><img></div>` reps), and that never approached any depth cap while
-    // costing N reads per image paste.
+    // The read count is exactly 1, for a deep AND wide payload. Breadth is the cheap way to make an
+    // attacker's payload expensive, and a per-node walk would read once per node.
     const original = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
     let reads = 0;
     Object.defineProperty(Node.prototype, "textContent", {
@@ -1822,8 +1675,7 @@ describe("handlePaste / handleDrop", () => {
       async function countReads(html: string) {
         reads = 0;
         const { props, uploadAndInsert } = await wire();
-        // No text anywhere, so the walk — had there still been one — would
-        // have had to descend the whole tree instead of short-circuiting.
+        // No text anywhere, so a walk would have to visit the whole tree.
         expect(props.handlePaste({}, { clipboardData: payload([image("a.png")], html) })).toBe(
           true,
         );

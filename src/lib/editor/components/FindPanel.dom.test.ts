@@ -59,9 +59,8 @@ describe("FindPanel mode split", () => {
 
 describe("FindPanel keyboard reachability", () => {
   it("keeps the bar open when Tab moves focus through its controls", async () => {
-    // The panel's shared keydown dismisses on Tab, which made every control
-    // after the search field pointer-only. `PANEL_TRAITS.find.dialog` is the
-    // exception; the input handler owns only Enter and Escape.
+    // The panel's keydown dismisses on Tab, so `find` is a dialog (`PANEL_TRAITS`) and the input
+    // handler owns only Enter and Escape.
     const { instance, panel } = await mountPanelWithStore(false);
     try {
       panel.toggleMenu("find", document.createElement("button"));
@@ -85,11 +84,9 @@ describe("FindPanel keyboard reachability", () => {
 
 describe("FindPanel count honesty", () => {
   it("blanks the counter while the box holds a term no result set describes", async () => {
-    // THE MUTATION THIS GUARDS: deriving `countState` from `find.total` alone.
-    // That mirror belongs to the last COMMITTED term, so during the debounce the
-    // counter rendered "1/12" for a query that had not run yet — the same
-    // stale-verdict bug the pattern half already had fixed. The counter has no
-    // flush to save it (the buttons do), so it declines to speak instead.
+    // THE MUTATION: deriving `countState` from `find.total` alone. That count belongs to the last
+    // committed term, so during the debounce the counter would show it for a query that has not
+    // run.
     const { instance, find } = await mountPanelWithStore(false);
     try {
       const countText = () => document.body.querySelector(".ed-count")?.textContent ?? "";
@@ -138,11 +135,8 @@ describe("FindPanel count announcement", () => {
 
 describe("FindPanel replace availability", () => {
   it("stays pressable while a term is pending, even though the count is zero", async () => {
-    // THE MUTATION THIS GUARDS: gating on `find.total === 0` alone. That count
-    // belongs to the last COMMITTED term, so a box holding a new term after a
-    // search with no hits showed two DEAD buttons for the whole debounce — for
-    // a term that does match. The press flushes the term first, which is the
-    // same argument the steppers already make for not gating on the count.
+    // THE MUTATION: gating replace on `find.total === 0` alone, which would disable both buttons
+    // for a new term until the debounce ran. The press flushes the term first.
     const { instance, find } = await mountPanelWithStore(false);
     try {
       document.body.querySelector<HTMLButtonElement>('[aria-label="Toggle replace"]')!.click();
@@ -190,8 +184,7 @@ describe("FindPanel option group", () => {
 });
 
 describe("FindPanel field labelling", () => {
-  // A field named by `aria-label` alone would have no visible-to-AT `<label>`,
-  // so assert the LABEL elements exist and point at the inputs.
+  // A field named by `aria-label` alone has no `<label>`.
 
   it("gives both inputs a real <label for> pair", async () => {
     const instance = await mountPanel(true);
@@ -216,9 +209,8 @@ describe("FindPanel field labelling", () => {
   });
 
   it("the two fields have DIFFERENT ids, so each label binds its own field", async () => {
-    // The non-vacuity half: a component that allocated one id for both fields
-    // would render two labels and bind both to the first input, and the test
-    // above would still pass.
+    // One id for both fields would bind both labels to the first input and still pass the test
+    // above.
     const instance = await mountPanel(false);
     try {
       document.body.querySelector<HTMLButtonElement>('[aria-label="Toggle replace"]')!.click();
@@ -243,13 +235,9 @@ describe("FindPanel field labelling", () => {
 });
 
 /**
- * Enter on the Replace button must NOT cancel the keydown.
- *
- * **The test asserts on the EVENT, not on a click.** A `.click()` test passes
- * with or without the handler — `click()` bypasses the keydown entirely — so
- * the assertion is `defaultPrevented`: Enter's activation of a `<button>` is the
- * default action of the keydown, and the default action runs only while the
- * keydown is uncancelled. See docs/details/editor-keyboard.md.
+ * Enter on the Replace button must NOT cancel the keydown: a button's activation is the keydown's
+ * default action. Asserted on the event, because `.click()` bypasses the keydown. See
+ * docs/details/editor-keyboard.md.
  */
 describe("FindPanel Enter reaches the Replace button", () => {
   /** Open the replace fold and return the two controls it revealed. */
@@ -290,10 +278,7 @@ describe("FindPanel Enter reaches the Replace button", () => {
   });
 
   it("…while the FIELD beside it still consumes Enter, so the assertion is not vacuous", async () => {
-    // The non-vacuity half: `defaultPrevented === false` is also what a
-    // handler-free keydown returns everywhere, so this pins that the panel
-    // really does cancel Enter in the place that owns it — `findInputKeys`
-    // steps/replaces and stops the event reaching a surrounding form.
+    // The panel does cancel Enter in the field that owns it.
     const { instance, replaceField } = await openReplaceFold();
     try {
       expect(replaceField, "the replace field rendered").toBeTruthy();
@@ -305,14 +290,8 @@ describe("FindPanel Enter reaches the Replace button", () => {
   });
 
   it("leaves Enter and Escape to the IME while it is composing", async () => {
-    // `isComposing` is how the browser reports a keystroke that belongs to the
-    // input method: Enter commits the candidate, so stepping the search on it
-    // compares against a query the field does not contain yet, and Escape
-    // cancels the candidate window rather than the bar. Both must pass
-    // through untouched until the composition ends.
-    //
-    // Mounted here rather than through `mountPanel` because the assertion is
-    // about the CLOSE callback, which that helper does not hand back.
+    // While an input method composes, Enter commits the candidate and Escape cancels it, so both
+    // pass through. Mounted by hand to observe the close callback.
     const panel = createPanelState({ getReadonly: () => false });
     const find = createTestFindState({
       getEditor: () => null,
@@ -348,12 +327,8 @@ describe("FindPanel Enter reaches the Replace button", () => {
 });
 
 /**
- * The replace fold is a DISCLOSURE, so it names the region it controls.
- *
- * Every other popup in the module wires the `aria-expanded` ↔ `aria-controls`
- * pair centrally through `PanelShell`/`setAriaControls`; this one is not a
- * panel slot, so the id comes from the panel's own `$props.id()` and the
- * pairing is written here. See docs/details/editor-accessibility.md.
+ * The replace fold is a disclosure, so it names the region it controls. It is not a panel slot, so
+ * the pairing is written here from `$props.id()`.
  */
 describe("FindPanel replace fold is a disclosure", () => {
   function toggle(): HTMLButtonElement {
@@ -367,8 +342,7 @@ describe("FindPanel replace fold is a disclosure", () => {
       const controls = fold.getAttribute("aria-controls");
       expect(controls, "the fold names what it controls").toBeTruthy();
       expect(fold.getAttribute("aria-expanded"), "collapsed to begin with").toBe("false");
-      // A DISCLOSURE, not a toggle: `aria-pressed` is the other question,
-      // and answering both leaves "is it on?" with two answers.
+      // A disclosure, not a toggle: no `aria-pressed`.
       expect(fold.hasAttribute("aria-pressed"), "no pressed state on a fold").toBe(false);
 
       fold.click();
@@ -387,11 +361,8 @@ describe("FindPanel replace fold is a disclosure", () => {
   });
 
   it("its `aria-controls` resolves WHILE the fold is closed", async () => {
-    // `aria-controls` is a reference to a real element, and half a disclosure
-    // pairing is worse than none: the region is mounted either way, with the
-    // ROW (and its fields) inside it — so the IDREF resolves, the id is stable
-    // across the toggle, and the replace input is still not mounted while the
-    // fold is closed.
+    // `aria-controls` must resolve whether the fold is open or not, so the region stays mounted and
+    // only the row inside it is not.
     const instance = await mountPanel(false);
     try {
       const controls = toggle().getAttribute("aria-controls");
@@ -401,9 +372,7 @@ describe("FindPanel replace fold is a disclosure", () => {
       // …and the region is HIDDEN, so it is not announced and its contents
       // are not reachable.
       expect(region!.hasAttribute("hidden"), "the collapsed region is hidden").toBe(true);
-      // The replace FIELD is not mounted while the fold is closed — a
-      // mounted input is a SUBMITTED one, and the find bar lives inside the
-      // host's own form.
+      // A mounted input is a submitted one, and the find bar sits inside the host's form.
       expect(
         region!.querySelector('input[placeholder="Replace…"]'),
         "no replace field while collapsed",
@@ -415,10 +384,7 @@ describe("FindPanel replace fold is a disclosure", () => {
   });
 
   it("keeps the pixel state and the promise as one value", async () => {
-    // The disclosure still has to LOOK open, which `IconToggle` guarantees by
-    // taking the same `expanded` value for `aria-expanded` and `is-on`. A
-    // control that announces "expanded" while painting as closed is the same
-    // split the pressed mirror exists to prevent, one attribute over.
+    // `IconToggle` takes one `expanded` value for `aria-expanded` and `is-on`.
     const instance = await mountPanel(false);
     try {
       const fold = toggle();
@@ -434,14 +400,9 @@ describe("FindPanel replace fold is a disclosure", () => {
 });
 
 /**
- * The way back from a replace-all, as the bar renders it.
- *
- * The state owns the promise (see `state/find.dom.test.ts`); what this pins is that
- * the button exists only while that promise holds, and that it is a SIBLING of
- * the outcome paragraph rather than a child of it. Inside it, the control would
- * live in a `role="status"` region — interactive content in a live region is
- * announced as part of the message — and the paragraph is a `flex-basis: 100%`
- * hint, so it would also have no room in the row.
+ * The undo button of a replace-all exists only while it can undo (`state/find.dom.test.ts`), and is
+ * a sibling of the outcome paragraph: inside that `role="status"` region it would be read as part
+ * of the message.
  */
 describe("FindPanel replace-all undo", () => {
   it("offers Undo beside the outcome, outside the status region, and clicking it reverts", async () => {

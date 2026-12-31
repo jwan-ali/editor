@@ -23,12 +23,8 @@ describe("markdownFilename", () => {
   });
 
   it("shares ONE extension policy with the .docx download", () => {
-    // The two download formats must strip the SAME trailing extensions, so the
-    // same title produces the same basename whichever export it goes out
-    // through.
-    //
-    // Asserted against the OTHER function rather than against a list, so the
-    // two cannot drift by one gaining an extension the other lacks.
+    // Both download formats strip the same trailing extensions, so one is asserted against the
+    // other.
     for (const title of ["Report.docx", "notes.md", "notes.txt", "Install Guide"]) {
       const md = markdownFilename(title).replace(/\.md$/, "");
       expect(docxContentDisposition(title), `docx stem for "${title}"`).toContain(
@@ -81,14 +77,8 @@ describe("downloadMarkdownFile", () => {
   });
 
   it("REPORTS whether the download started, instead of returning void", () => {
-    // Returning `void` and discarding `clickTransientAnchor`'s own boolean makes
-    // three genuinely different failures indistinguishable from success: a
-    // CSP-blocked synthetic click, no `document.body` to mount on, and a
-    // browser refusing the download. Asserted as a return value because a
-    // caller cannot report a failure it is never told about.
-    //
-    // Only the `true` half is reachable under jsdom: `clickTransientAnchor`
-    // answers `false` solely when there is no mount target at all.
+    // Returns a boolean, because a caller cannot report a failure it is never told about. Only
+    // `true` is reachable here: `false` means there was no mount target.
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:ok");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
@@ -100,10 +90,7 @@ describe("downloadMarkdownFile", () => {
   });
 
   it("still releases the anchor and revokes the url when the click throws", async () => {
-    // The composition: `clickTransientAnchor` owns the anchor release and
-    // rethrows, and this function's own `finally` owns the object URL. Both
-    // must fire, and the throw must reach the caller — a CSP-blocked click is
-    // a fault to report, not a download that quietly did not happen.
+    // A throwing click must release both the anchor and the object URL, and reach the caller.
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:y");
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {

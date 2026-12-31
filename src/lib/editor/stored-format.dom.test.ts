@@ -1,10 +1,10 @@
 /**
  * @vitest-environment jsdom
  */
-// The stored format, pinned. Apps hold documents written in it, so a failure here (from an
-// edit or a tiptap upgrade) can mean stored documents stop loading or change on their next
-// save. Change these expectations only on purpose: a removed or renamed node, mark or
-// attribute needs a migration for stored documents, and every change goes in CHANGELOG.md.
+// The stored format, pinned. Apps hold documents written in it, so a failure here (from an edit or
+// a tiptap upgrade) can mean stored documents stop loading or change on their next save. Change
+// these expectations only on purpose: a removed or renamed node, mark or attribute needs a
+// migration for stored documents, and every change goes in CHANGELOG.md.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getSchema } from "@tiptap/core";

@@ -119,7 +119,7 @@ export type AlignKey = "left" | "center" | "right" | "justify";
  * The editor's own words, as overrides: `names.ts` lists the names and their defaults, and
  * what is not given stays English. Keep the object and its functions the same between renders,
  * like `menus`: the size grid builds 100 cell names from `tableCell`.
- * See docs/details/editor-accessibility.md §"Two editors on one page".
+ * See docs/details/editor-names-and-tips.md §"Two editors on one page".
  */
 export type EditorLabels = NameOverrides & {
   /** An empty document that cannot be edited. */
@@ -205,12 +205,11 @@ export type EditorProps = {
   /** Override image upload. Receives the upload-session signal (the built-in fetch
    * aborts on teardown; a late result is dropped). Settle after an abort, with
    * `{ aborted: true }` or by rejecting. The editor stops waiting on an abort, or after 30 s
-   * without progress. See docs/details/editor-upload.md §"The transport split". */
+   * without progress. See docs/details/editor-upload-transport.md §"The transport split". */
   uploadImage?: (
     file: File,
     signal?: AbortSignal,
-    /** The progress channel: supplying it is what makes the row show a real bar.
-     * Optional and third so every two-argument host still satisfies the type. */
+    /** The progress channel: supplying it is what makes the row show a real bar. */
     onProgress?: (p: UploadProgress) => void,
   ) => Promise<UploadResult>;
   /** Upload endpoint for the default uploader (ignored when `uploadImage` is
@@ -218,10 +217,8 @@ export type EditorProps = {
    * HOST's to validate — it goes straight to the transport. */
   uploadUrl?: string;
   /**
-   * Accessible-name overrides for the module's own surfaces. Read live, like
-   * every other optional prop here, and every field defaults to today's
-   * English — a host that passes none renders byte-identical markup.
-   * See `EditorLabels`.
+   * Accessible-name overrides for the module's own surfaces, read live. What is not given stays
+   * English. See `EditorLabels`.
    */
   labels?: EditorLabels;
   /**

@@ -1,22 +1,10 @@
 /**
+ * The module's own `<form>`s must not leak a submit into the host's form.
  *
- * **The module's own `<form>`s must not leak a submit into the host's form.**
- *
- * The editor is rendered inside the host's form (`KbPageForm` wraps `<Editor>`
- * in `<form method="POST" use:enhance>`), so every form this module renders is
- * a NESTED form — invalid HTML, and `submit` bubbles. Two consumers break:
- * `use:enhance`'s handler runs for the host form and calls
- * `new FormData(hostForm, event.submitter)`, which throws a `DOMException`
- * because the submitter belongs to the inner form; a hand-written host handler
- * simply runs, saving the page on a dialog press.
- *
- * The behaviour is asserted here rather than on the markup, because the fix is
- * an event-propagation statement: a reader of the markup cannot see it, and a
- * fence that only checked for `onsubmit` would pass on both broken and fixed
- * code. The control case at the bottom runs the same experiment on a plain
- * nested form, so the instrument is seen to report the defect it forbids.
- *
- * See docs/details/editor-shell.md §"The form boundary".
+ * The editor sits inside the host's `<form>`, so its forms are nested and `submit` bubbles: a host
+ * handler would save the page on a dialog press. Asserted on behaviour, not markup; the control
+ * case at the bottom shows the instrument sees the defect on a plain nested form. See
+ * docs/details/editor-shell-lifecycle.md §"The form boundary".
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRawSnippet, flushSync, mount, tick, unmount } from "svelte";
@@ -33,9 +21,7 @@ afterEach(async () => {
 });
 
 /**
- * The host's form, with the one listener every browser fires on a nested
- * submit. It does NOT preventDefault: whether the page would navigate is
- * irrelevant to the claim, and leaving it out is what keeps the control case
+ * The host's form and its submit listener. No `preventDefault`, which keeps the control case
  * honest.
  */
 function hostForm() {

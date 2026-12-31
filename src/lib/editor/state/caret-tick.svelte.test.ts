@@ -1,17 +1,6 @@
 /**
- * The reactive edge for an editor read Svelte cannot see.
- *
- * `editor.isActive('table')` is an imperative read of ProseMirror state. Nothing in
- * Svelte's graph changes when the caret moves, so a `$derived` containing one
- * recomputes only when some *other* tracked dependency happens to move. Two
- * reachable ways:
- *
- *  - `sameContextMenu` skips the `contextMenu` write when every observable field is
- *    unchanged, so a caret move inside one visual line does not rewrite it;
- *  - an anchor (link/image) bubble carries no selection, so no transaction touches
- *    its `contextMenu` while it stays open.
- *
- * This suite pins the counter's contract and the claim that made it necessary.
+ * The reactive edge for an editor read that Svelte cannot see: `isActive` reads ProseMirror state,
+ * and `contextMenu` may not change when the caret moves (same visual line, or an anchor bubble).
  */
 import { describe, expect, it } from "vitest";
 import { resolve } from "node:path";
@@ -28,20 +17,8 @@ describe("caretTick", () => {
   });
 
   it("invalidates a $derived that reads it", () => {
-    // The property the counter exists for, as a real derivation rather than a
-    // claim. An implementation that returned a constant, or a non-reactive `let`,
-    // would pass every assertion above and fail here.
-    //
-    // **This test emits a `state_referenced_locally` warning, deliberately.**
-    // The obvious "fix" — hold the DERIVATION and call it, `seen()` — is not
-    // available in the pinned Svelte: `$derived` is not a callable here. The
-    // warning is accurate about the construct and wrong about the
-    // CONSEQUENCE: nothing mutates between construction and the first
-    // assertion, so the captured value and the live one are the same.
-    //
-    // Restructuring to a module-scope `$derived` over a module-scope
-    // `$state` would silence it and couple four independent cases to one
-    // shared mutable holder — a worse trade than a known-benign warning.
+    // A real derivation: a constant or a plain `let` would pass the cases above. The
+    // `state_referenced_locally` warning is expected: nothing changes before the first assertion.
     const tick = createCaretTick();
     const seen = $derived.by(() => {
       void tick.tick;
@@ -53,10 +30,7 @@ describe("caretTick", () => {
   });
 
   it("is NOT derivable from the editor instance alone", () => {
-    // The false claim, recorded as a negative: a `$derived` that reaches the
-    // editor through a plain function DOES track the `$state` behind it. What
-    // it cannot track is the caret, because that is not `$state`. Same
-    // deliberate warning, and the same reason — see the note above.
+    // A derivation does track `$state` through a plain function; the caret is simply not `$state`.
     let instance = $state.raw<{ id: number } | null>({ id: 1 });
     const getEditor = () => instance;
     const viaGetter = $derived.by(() => getEditor()?.id ?? -1);
@@ -77,19 +51,14 @@ describe("caretTick", () => {
 
 describe("the per-transaction refresh bumps it", () => {
   it("mount-editor bumps the counter in the coalesced refresh", () => {
-    // The wiring, not the store: a counter nothing bumps is the same defect one
-    // layer up, and the bump has to be INSIDE the coalesced frame so a consumer
-    // cannot lag the toolbar by a frame.
+    // The bump is inside the coalesced frame, so no consumer lags the toolbar.
     const src = readSource(resolve(import.meta.dirname, "../mount-editor.ts"));
     const refresh = src.slice(src.indexOf("function scheduleUiRefresh()"));
     expect(refresh).toMatch(/bumpCaretTick\(\)/);
   });
 
   it("every editor-reading derived in the bubble view reads it", () => {
-    // The RULE, not a count: a `$derived` body that reads the editor without
-    // reading the tick is a control that lies about its state until the next
-    // unrelated render. The set of such deriveds grows with what the bubble
-    // renders, so a pinned total would check the list this file once knew.
+    // Every `$derived` that reads the editor also reads the tick.
     const src = readSource(resolve(import.meta.dirname, "./bubble-view.svelte.ts"));
     const bodies = [
       ...src.matchAll(/\$derived\.by\(\(\)(?:: [\w[\]]+)? => \{([\s\S]*?)\n\t\}\);/g),
@@ -101,19 +70,13 @@ describe("the per-transaction refresh bumps it", () => {
     );
     expect(readers.length, "the scan found the editor-reading deriveds").toBeGreaterThanOrEqual(2);
     for (const body of readers) expect(body).toMatch(/track\(bubble\.caretTick\);/);
-    // …and inside the derivation bodies, not at component scope: an eager read
-    // registers no dependency, which is the mistake this shape invites.
+    // Inside the derivation: an eager read registers nothing.
     expect(src).not.toMatch(/^\ttrack\(bubble\.caretTick\);$/m);
   });
 
   it("gates the rows read on the ROWS, not on the target type", () => {
-    // THE MUTATION THIS GUARDS: `if (isText) void bubble.caretTick;` in
-    // `rows`. The reasoning was that an anchor bubble carries no
-    // selection — true of the built-in sections, false of a host's, because
-    // `pressed` answers for any id in the toggle actions and both the
-    // registry and that list are extension points. A toggle registered in
-    // `menus.link.edit` then kept the `aria-pressed` it had when the editor
-    // was last in a text block, for as long as the bubble was open.
+    // THE MUTATION: `if (isText) void bubble.caretTick;` in `rows`. A host may put a toggle in
+    // `menus.link.edit`, whose `aria-pressed` would then go stale.
     const src = readSource(resolve(import.meta.dirname, "./bubble-view.svelte.ts"));
     expect(src).toMatch(/rowActions\.some\(isEditorReadingAction\)/);
     expect(src).not.toMatch(/if \(isText\) void bubble\.caretTick;/);

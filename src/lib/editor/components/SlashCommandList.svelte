@@ -41,7 +41,7 @@
 
 	/**
 	 * A region that mounts with its text announces nothing, so the empty sentence waits for the
-	 * next frame. See docs/details/editor-accessibility.md.
+	 * next frame. See docs/details/editor-announcements.md.
 	 */
 	let emptyReady = $state(false);
 	const emptyDelay = createTimeout();
@@ -135,7 +135,7 @@
 		/*
 		 * The fallbacks are for a host without `tokens.css`; `placement.dom.test.ts` keeps them in
 		 * step with it. Without the one on the height the list would run off the screen. See
-		 * `--ed-clamp` in docs/details/editor-styling.md.
+		 * `--ed-clamp` in docs/details/editor-styling-values.md.
 		 */
 		max-width: var(--ed-clamp, calc(100vw - (var(--ed-viewport-margin, 8px) * 2)));
 		max-height: min(
@@ -175,8 +175,6 @@
 			padding: var(--ed-pad-sm);
 		}
 	}
-	/* Spinner lives in tokens.css (.ed-spin, shared with the toolbar) — no
-	   local duplicate. */
 	/* Icon size is :global under the popup: the class sits on a lucide <svg>
 	   root, which never receives this component's scope class. */
 	/*
@@ -194,7 +192,6 @@
 		font-size: var(--ed-fs-sm);
 		color: var(--ed-muted-fg);
 	}
-	/* (Visually-hidden live region shares tokens.css with .ed-sr-only.) */
 	.sc-txt {
 		min-width: 0;
 		display: block;
@@ -226,8 +223,8 @@
 			border: 1px solid CanvasText;
 			animation: none;
 		}
-		/* Hover, which the module expresses as a background+color pair — and
-		   BOTH are forced under HCM, so a pointer user got no feedback at all. */
+		/* Hover is a background and colour pair, and both are forced under HCM, so a pointer user
+		   would get no feedback. */
 		.sc-item:hover {
 			outline: 1px solid Highlight;
 			outline-offset: var(--ed-ring-outset);

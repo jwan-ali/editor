@@ -15,13 +15,8 @@ import { applyLink } from "../link-commands";
 import { SafeLink } from "../safe-link";
 
 /**
- * Runs `handle` on a pointermove the way production does: dispatched on a node
- * INSIDE the container, observed by a window listener, and handled DURING the
- * dispatch.
- *
- * `composedPath()` is only populated while the event is being dispatched, so a
- * synthetic `target` is not enough — the tracker resolves the bubble target
- * from the composed path, and a path read after the fact is empty.
+ * A pointermove on a node inside the container, handled by a window listener DURING the dispatch:
+ * `composedPath()` exists only then.
  */
 function dispatchPointerMove(node: Node, handle: (e: PointerEvent) => void) {
   const capture = (e: Event) => handle(e as PointerEvent);
@@ -60,13 +55,8 @@ describe("context-menu state", () => {
   });
 
   it("openTableMenu declines a host config with no `edit` list instead of throwing", () => {
-    // The defect: the guard optional-chained `menus.table?.event` and then read
-    // `menus.table.edit.length` unguarded, so the ONE host config
-    // `sectionActionIds` was created to survive —
-    // `{ enabled: true, table: { event: 'handle' } }` — threw.
-    // Reachable from `mount-editor.ts`'s ContextMenu key, which has already
-    // called `e.preventDefault()` by then: the browser's own menu is eaten and
-    // nothing opens.
+    // A host may configure a section without a list: opening must not throw after the native menu
+    // has been eaten.
     const s = makeState({
       getMenus: () => ({ enabled: true, table: { event: "handle" } }),
     });
@@ -88,11 +78,8 @@ describe("context-menu state", () => {
   });
 
   it("openTableMenu declines when the editor throws from isActive", () => {
-    // `isActive` throws on a destroyed instance, and this method is reached
-    // from a rAF / raw keydown path where an escaping throw is an uncaught
-    // listener error. `liveEditor` only filters `isDestroyed === true`, so the
-    // probe itself carries the guard — the rule `bubble-actions.ts` already
-    // follows. Regression: this store used to call `editor.isActive` raw.
+    // `isActive` throws on a destroyed instance, and this runs from a raw keydown, so the probe is
+    // guarded.
     const s = makeState({
       getEditor: () =>
         ({
@@ -107,13 +94,7 @@ describe("context-menu state", () => {
     expect(s.current).toBeNull();
   });
 
-  // An armed hover open must not take over a bubble that opened AFTER it.
-  //
-  // The hover arms for one element and opens a bubble for it after
-  // `showDelay`; anything that opens a bubble for a DIFFERENT element in that
-  // window — a keyboard selection opening the text bubble — is the newer
-  // surface. The armed timer used to fire anyway and REPLACE it, so the
-  // user's selection bubble was gone a third of a second after it appeared.
+  // An armed hover open must not replace a bubble that opened after it.
   it("an armed hover open does not replace a bubble that opened after it", () => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
@@ -158,42 +139,21 @@ describe("context-menu state", () => {
   });
 
   it("destroy releases the bubble, its anchor and both form flags", () => {
-    // `destroy()` must clear `contextMenu` itself (and the DOM node
-    // `activeContextEl` holds), not only the two form flags. The
-    // returned handlers stay reachable, so a late caller
-    // could still drive a `$state` write after teardown.
+    // `destroy()` clears the menu and the anchor node, since the returned handlers stay reachable.
     const s = makeState();
     const el = document.createElement("a");
     el.setAttribute("href", "https://example.com");
     s.open("link", el);
     s.link.open = true;
     s.imageAlt.open = true;
-    // Bind the nodes the template's `bind:this` would normally own. Without
-    // this the `contextMenuEl` assertion below was VACUOUS: nothing had ever
-    // set the field, so it was trivially null after destroy. A rewiring host
-    // driving this store without a component never runs Svelte's unmount
-    // teardown, so `destroy()` has to release them itself.
-    //
-    // All four, deliberately: `link.textInput` is the one that was
-    // being missed, because `destroy()` nulled the other three from memory
-    // rather than from the `bind:` sites, and the test bound the same three.
-    // One list, written down in both places, is what a new field would have
-    // to be added to twice.
+    // The four nodes `bind:this` would own, bound so that the assertions are not vacuous: a host
+    // without a component runs no unmount teardown.
     s.el = document.createElement("div");
     s.link.input = document.createElement("input");
     s.link.textInput = document.createElement("input");
     s.imageAlt.input = document.createElement("input");
-    // …and the three user-entered drafts, bound and NON-default for the same
-    // reason the four nodes above were: `link.close` clears the form
-    // FLAGS and the link mirror and deliberately leaves what the user TYPED
-    // alone, because `accumulate` mode depends on a draft surviving a re-open.
-    // Correct for a close, wrong for a TEARDOWN — there is nothing left to
-    // re-open into, and the returned handlers stay reachable,
-    // so a URL, a label and an alt-text outlived the component that
-    // owned them.
-    //
-    // Asserting only the empty strings would be vacuous, so each is written
-    // first.
+    // And the three typed drafts: a close keeps them, for `accumulate` mode, but a teardown
+    // releases them. Each is written first.
     s.link.url = "https://draft.example";
     s.link.text = "Draft label";
     s.imageAlt.alt = "Draft alt text";
@@ -215,11 +175,7 @@ describe("context-menu state", () => {
   });
 
   it("a CLOSE keeps the drafts (the non-vacuity half of destroy releasing them)", () => {
-    // The other half of the fence in the destroy test above. `close()` must NOT
-    // clear the drafts: `openForm(…, 'accumulate')` exists precisely to keep
-    // what the user typed across a re-open, so clearing them here would open an
-    // empty form after an Escape. Only a TEARDOWN releases them, because only a
-    // teardown ends the component that owns them.
+    // `close()` keeps the drafts; only teardown releases them.
     const s = makeState();
     s.link.url = "https://draft.example";
     s.link.text = "Draft label";
@@ -232,21 +188,8 @@ describe("context-menu state", () => {
   });
 
   it("refuses to open after destroy — the funnel and the openers latch", () => {
-    // `destroy()` ends with `setMenu(null)` precisely so teardown cannot
-    // leave the bubble, its anchor DOM node, or the form flags live on a
-    // store whose handlers stay reachable. But `setMenu` itself had no
-    // teardown latch, so one call after teardown undid all of it:
-    //
-    //   s.destroy();
-    //   s.open('link', el);   // -> contextMenu = <target>
-    //
-    // resurrecting the store with a live `$state.raw` write and a retained
-    // anchor. `announce` and `focusContextMenu` already carried a latch;
-    // the funnel did not, because it was only reached from paths that
-    // happened to no-op once the state was empty — an accident of ordering,
-    // not a guard. Each opener needs its own too, since `openContextMenu`
-    // and `openForm` write `activeContextEl` / the form flags BEFORE
-    // reaching the funnel.
+    // After `destroy()` no call may bring the store back: `setMenu` and each opener, which write
+    // before reaching it, are latched.
     const s = makeState();
     const el = document.createElement("a");
     el.setAttribute("href", "https://example.com");
@@ -260,15 +203,8 @@ describe("context-menu state", () => {
 
     expect(s.openTableMenu()).toBe(false);
 
-    // The four entry points that are NOT neutralised by the funnel's latch the
-    // way `runMenuAction` is: `refreshContextMenu` writes `activeContextEl` and
-    // `repositionContextMenu` writes it plus the link mirror before the funnel
-    // refuses,
-    // `onDocPointerDown` writes `selectionBlock` on two arms, and the two
-    // reposition paths each pay two `coordsAtPos` layout reads per keystroke
-    // against a destroyed store. Fenced only by `Editor.svelte`'s teardown
-    // ORDER (listeners detached, then `instance.teardown()`, then
-    // `shell.destroy()`).
+    // The four entry points the latch of `setMenu` does not cover: they write fields, or pay layout
+    // reads, before reaching it.
     const anchor = document.createElement("a");
     anchor.setAttribute("href", "https://example.com");
     s.open("link", anchor);
@@ -288,11 +224,8 @@ describe("context-menu state", () => {
   });
 
   it("hands focus back to the document when a close strands it", async () => {
-    // The Escape path reclaims for itself (`handleBubbleKeys`); the wheel
-    // scroll, scrollbar drag, mobile-keyboard resize, Tab-off-the-last-button
-    // and outside-press paths all funnel through `setMenu(null)`, which has to
-    // reclaim the caret: without it the caret lands on <body> with the bubble
-    // gone.
+    // Every close path that goes through `setMenu(null)` hands the caret back; the Escape path does
+    // so itself.
     const focus = vi.fn();
     const chain = vi.fn(() => ({ focus: () => ({ run: focus }) }));
     const editor = { isDestroyed: false, chain } as never;
@@ -386,14 +319,8 @@ describe("context-menu state", () => {
     // SELECTION moved must, or the toggles go stale.
 
     /**
-     * The rect `placeAtSelection` builds from the two `coordsAtPos` reads,
-     * which is where the bubble's vertical placement comes from. Pinned
-     * because it is a hand-written min/max over two rects and nothing else
-     * covers it: `flipAboveBelow` has its own tests, but passing it the
-     * wrong rect is invisible to them. A selection near the top of the
-     * viewport must flip BELOW (anchoring to `bottom`), and one lower down
-     * must sit ABOVE (anchoring to `top`) — so the two rects are handed back
-     * with genuinely different `top`/`bottom` values.
+     * The rect `placeAtSelection` builds from the two `coordsAtPos` reads decides above or below,
+     * so the two rects differ.
      */
     function bubbleYFor(fromRect: DOMRectLike, toRect: DOMRectLike): number | undefined {
       const container = document.createElement("div");
@@ -431,9 +358,7 @@ describe("context-menu state", () => {
     });
 
     it("unions the two rects, so a multi-line selection uses the outer edges", () => {
-      // A selection spanning two lines has different rects; the bubble must
-      // enclose both. Anchoring to the INNEGER top (20) instead of the outer
-      // top (20 here, but the max of the two tops) is the bug this pins.
+      // A selection over two lines: the bubble encloses both.
       expect(
         bubbleYFor(
           { top: 200, bottom: 220, left: 0, right: 40 },
@@ -463,13 +388,8 @@ describe("context-menu state", () => {
     }
 
     it("leaves an open link bubble anchored when the selection placement fails", () => {
-      // The ordering this pins: both `text` openers null
-      // `activeContextEl` BEFORE the fallible `placeAtSelection`, so a
-      // `coordsAtPos` throw leaves an OPEN link/image bubble with no anchor.
-      // Two guards key on that field and both invert when it is null —
-      // `anchorIsVisible` skips its container-clipping check, and
-      // `repositionContextMenu` runs neither branch, so the bubble freezes
-      // where it was and never closes on a detached anchor.
+      // The text openers clear the anchor before the fallible `placeAtSelection`, so a throw must
+      // not leave an open link bubble without one: it would neither move nor close.
       const container = document.createElement("div");
       const editor = {
         isDestroyed: false,
@@ -484,10 +404,7 @@ describe("context-menu state", () => {
         },
         isActive: () => false,
       } as never;
-      // Real rects: jsdom's all-zero `getBoundingClientRect` makes every box
-      // zero-sized, which `anchorVisibleInContainer` reads as "clipped away"
-      // — the visibility check would close the bubble for a reason that has
-      // nothing to do with the anchor.
+      // Real rects: a zero-sized box reads as clipped.
       container.getBoundingClientRect = () =>
         ({ top: 0, left: 0, right: 500, bottom: 500, width: 500, height: 500 }) as DOMRect;
       const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
@@ -515,19 +432,8 @@ describe("context-menu state", () => {
     });
 
     it("repositioning an ELEMENT bubble reads the anchor rect ONCE per frame", () => {
-      // The same rule as the text path above, on the path that had none.
-      //
-      // `anchorIsVisible`'s parameter was typed `SelectionGeometry | null`, so
-      // the text caller could thread its one `coordsAtPos` read through both
-      // decisions while the element caller had nowhere to put its rect and
-      // re-read `activeContextEl.getBoundingClientRect()` inside the
-      // visibility check and again for the placement. That is three forced
-      // layouts a frame — on every scroller on the page, for as long as a
-      // link or image bubble is open — and the asymmetry was the defect, not
-      // the count.
-      //
-      // Counted per ELEMENT, because "the total is small" is satisfiable by a
-      // change that traded one read for another.
+      // One read of the anchor and one of the container per frame: both are forced layouts, on
+      // every scroll. Counted per element.
       const container = document.createElement("div");
       container.getBoundingClientRect = () =>
         ({ top: 0, left: 0, right: 500, bottom: 500, width: 500, height: 500 }) as DOMRect;
@@ -545,11 +451,7 @@ describe("context-menu state", () => {
         anchorReads++;
         return { top: 40, left: 10, right: 90, bottom: 56, width: 80, height: 16 } as DOMRect;
       }) as never;
-      // In the tree, all the way up: `repositionContextMenu` closes a
-      // DETACHED anchor before it reads a rect, and `isDetached` is
-      // `!isConnected` — so a container that was never appended would measure
-      // zero reads for a reason that has nothing to do with what is under
-      // test.
+      // Attached, since a detached anchor closes before any read.
       document.body.append(container);
       container.append(anchor);
 
@@ -573,25 +475,16 @@ describe("context-menu state", () => {
       const beforeMove = s.current?.y;
       s.reposition();
       expect(anchorReads, "a real move does not re-read either").toBe(1);
-      // The placement came from the ONE read: the anchor moved 50px down,
-      // so the bubble did too. Asserting the relation rather than a literal
-      // because which edge `y` names depends on the flip, and the flip is
-      // `placement.dom.test.ts`'s subject, not this fence's.
+      // The placement follows the one read. A relation, because which edge `y` names depends on the
+      // flip.
       expect(s.current?.y).not.toBe(beforeMove);
       expect(s.current?.y).toBeGreaterThan((beforeMove ?? 0) + 40);
       container.remove();
     });
 
     it("repositioning a text bubble reads the selection coords ONCE per frame", () => {
-      // `repositionContextMenu` runs from the capture-phase window
-      // scroll/resize bundle, so it is once per frame for as long as a text
-      // bubble is open, on every scroller on the page — and `coordsAtPos` is
-      // the layout-forcing read. Two decisions wanted the same box (is the
-      // anchor still visible, where does the bubble go) and each read it
-      // separately: four reads a frame.
-      //
-      // Counted, not estimated, and counted per POSITION, because a
-      // `min`/`max` over the pair is only correct if both halves are read.
+      // `repositionContextMenu` runs once per scroll frame, and `coordsAtPos` forces layout: one
+      // read per position.
       const container = document.createElement("div");
       container.getBoundingClientRect = () =>
         ({ top: 0, left: 0, right: 500, bottom: 500, width: 500, height: 500 }) as DOMRect;
@@ -646,9 +539,7 @@ describe("context-menu state", () => {
     }
 
     it("does not open the automatic bubble over a CellSelection", () => {
-      // A drag across cells, or the merged cell that stays selected after a merge,
-      // used to pop a formatting pill unasked. The merge/split handle is the
-      // on-demand surface for it.
+      // A cell selection opens no formatting pill: the merge/split handle is the surface for it.
       const { editor, coords } = tableEditor(true);
       const s = makeState({ getEditor: () => editor, getContainerEl: container });
       s.refresh();
@@ -678,9 +569,7 @@ describe("context-menu state", () => {
     });
 
     it("a link bubble repositions without reading the selection at all", () => {
-      // The other direction: the shared read must not become a cost the
-      // link/image path never had. Its anchor is an element, so zero
-      // `coordsAtPos` calls is the correct answer, not merely a cheaper one.
+      // An element anchor needs no `coordsAtPos` at all.
       const container = document.createElement("div");
       container.getBoundingClientRect = () =>
         ({ top: 0, left: 0, right: 500, bottom: 500, width: 500, height: 500 }) as DOMRect;
@@ -719,19 +608,13 @@ describe("context-menu state", () => {
       const first = s.current;
       expect(first?.type).toBe("text");
 
-      // A second refresh with the identical selection and identical
-      // geometry — the double-fire of one keystroke, or a no-op
-      // transaction. Same object out, so nothing downstream re-renders.
+      // An identical refresh writes nothing.
       s.refresh();
       expect(s.current).toBe(first);
     });
 
     it("skips both layout reads when the selection range is unchanged", () => {
-      // The range pre-check exists to keep the LAYOUT out of the refresh, not
-      // only the state write: `coordsAtPos` forces layout, and the second
-      // half of one keystroke's double fire carries the same range as the
-      // first. A moved range still pays both reads — the sibling test above
-      // pins that half.
+      // An unchanged range skips the layout reads, not only the write.
       const container = document.createElement("div");
       let reads = 0;
       const editor = {
@@ -774,10 +657,7 @@ describe("context-menu state", () => {
       s.refresh();
       const first = s.current;
 
-      // Typing inside the selection: same anchor element, same rects (the
-      // stub returns fixed coords), DIFFERENT range. The bubble's mark
-      // toggles are re-probed on render, so this MUST go through setMenu —
-      // this is the case an epsilon guard would have wrongly swallowed.
+      // A moved range must write, even with identical rects: the toggles are probed on render.
       from = 1;
       to = 5;
       s.refresh();
@@ -829,12 +709,7 @@ describe("context-menu state", () => {
   });
 
   it("an action with no implementation declines instead of reporting success", () => {
-    // `run` is OPTIONAL in `MenuAction`, for the built-ins that use a hook or a
-    // palette, so this store is where an entry with none of the three is caught.
-    //
-    // `action.run?.()` yielded `undefined`, and `runSettled` folds
-    // that as `raw !== false`, i.e. SUCCESS: the bubble closed as if the
-    // command had run, and `ContextBubble.runBubbleAction` took its `ok` arm.
+    // A menu entry with no `run`, hook or palette declines, instead of counting as success.
     const s = makeState({ getEditor: () => ({ chain: () => ({}) }) as never });
     const el = document.createElement("a");
     el.setAttribute("href", "https://example.com");
@@ -843,8 +718,7 @@ describe("context-menu state", () => {
 
     const result = s.runAction({ id: "no-implementation", label: "Does nothing" });
     expect(result).toBe(false);
-    // Load-bearing: a "success" closes the bubble, so the assertion above
-    // alone could pass on a decline that still tore the menu down.
+    // A "success" would close the bubble.
     expect(s.current, "a decline must not close the bubble").not.toBe(null);
   });
 
@@ -875,9 +749,8 @@ describe("context-menu state", () => {
     expect(closeOrphanPalettes).toHaveBeenCalledOnce();
   });
 
-  // Load-bearing regression pin: the toolbar link form lives in the panel
-  // slot, so it opens with contextMenu already null. The null-write reset
-  // (clearing the stale link.open) must survive the idempotence guard.
+  // The toolbar's link form opens with `contextMenu` already null, so a null write still resets the
+  // form flag.
   it("a null write still resets the link form when only the form is open", () => {
     const s = makeState();
     s.link.open = true;
@@ -966,17 +839,9 @@ describe("context-menu state", () => {
   });
 
   it("a LIVE subordinate form is reset by any bubble opening behind it", () => {
-    // The type-agnostic half of the rule. A geometry-only refresh rebuilds the
-    // menu from the same anchor, so keying the reset on the incoming TYPE is
-    // what would make every such write dismiss the form being typed in — and
-    // it is `replacesTarget` (the target actually changing) that must drive
-    // those, not this arm.
-    //
-    // What this arm is for is the case `replacesTarget` cannot cover: a bubble
-    // opening with NO prior bubble, so there is no target to replace, while the
-    // panel-slot toolbar link form is sitting open behind it. Asking whether a
-    // form is LIVE covers every target type, which the `menu.type === 'image'`
-    // spelling did not.
+    // A geometry-only refresh rebuilds the menu from the same anchor, so the forms are reset when
+    // the TARGET changes, not by type. This arm covers what that cannot: a bubble opening with no
+    // prior one while the toolbar's link form is open behind it.
     for (const type of ["link", "image"] as const) {
       const s = makeState();
       s.link.open = true;
@@ -987,9 +852,7 @@ describe("context-menu state", () => {
   });
 
   it("no bubble at all leaves the flags alone, and only a real form-live blocks the reset", () => {
-    // The negative control for the arm above: with no form open, `noPriorBubble`
-    // is true and nothing is live, so the reset must NOT fire. This is what keeps
-    // the predicate from degrading into "the first bubble always clears".
+    // With no form open the reset must not fire.
     const s = makeState();
     s.open("link", document.createElement("a"));
     expect(s.current?.type).toBe("link");
@@ -998,13 +861,9 @@ describe("context-menu state", () => {
   });
 
   it("an image bubble with NO prior bubble still clears the toolbar link form", () => {
-    // The panel-slot toolbar form owns `link.open` while
-    // `contextMenu` is still null, so there is no target to "replace" —
-    // this is the one case `replacesTarget` cannot cover, so the guard
-    // cannot read `contextMenu === null` AFTER the
-    // write: that predicate is permanently false. A stale flag here gates
-    // `refreshContextMenu`, so the image bubble would refuse to die on
-    // blur and would silence selection menus behind it.
+    // The toolbar's form owns `link.open` while `contextMenu` is null, so the guard must not test
+    // for null AFTER the write. A stale flag gates `refreshContextMenu`, and an image bubble would
+    // survive blur.
     const s = makeState();
     s.link.open = true;
     const img = document.createElement("img");
@@ -1016,20 +875,9 @@ describe("context-menu state", () => {
   });
 
   it("a link bubble with no prior bubble CLEARS the link form flags it would double-bind", () => {
-    // There is ONE shared `LinkForm` and TWO independent render gates for
-    // it — the panel slot in `Editor.svelte` and the bubble's own
-    // `link.open` in `ContextBubble.svelte` — and neither was aware of
-    // the other. `setMenu` deliberately does NOT clear `link.open`
-    // when a bubble opens with no prior bubble, precisely so the panel-slot
-    // form can sit open behind it, so opening the bubble's form on top of a
-    // live panel form mounted BOTH: two visible "Edit link" dialogs editing
-    // one URL, with one pair of drafts and inputs bound
-    // twice. Whichever unmounted first then wrote `null` over the
-    // survivor's node.
-    //
-    // Reachable from `openTableMenu` with no pointer involved at
-    // all — `Alt+Shift+T` / `Shift+F10` reach a `text` target whose `showForm`
-    // is also true.
+    // One `LinkForm` has two render gates, the panel slot and the bubble. Opening the bubble's form
+    // over a live panel form would mount both, editing one URL with shared drafts. Reachable from
+    // `openTableMenu` by keyboard alone.
     const s = makeState();
     s.link.open = true;
     s.open("link", document.createElement("a"));
@@ -1182,13 +1030,8 @@ describe("context-menu state", () => {
   });
 
   it("openForm resolves false when it declines or is superseded", async () => {
-    // The RETURN is the fence for the supersede check living inside the
-    // function rather than at its callers. `openForm` has two early
-    // returns above the `++openEpoch` that takes its ticket
-    // (`destroyed`, `getReadonly()`), so "whatever the counter holds after
-    // the call" is not reliably this open's ticket — the `editLink` caller
-    // reading it back that way inherits the PREVIOUS open's.
-    // `false` makes that unrepresentable rather than merely guarded.
+    // `openForm` returns whether this open won: two early returns precede the `openEpoch` ticket,
+    // so reading the counter afterwards could inherit the previous open's.
     const editor = {
       getAttributes: () => ({}),
       isActive: () => false,
@@ -1211,15 +1054,7 @@ describe("context-menu state", () => {
   });
 
   it("a link-form open still awaiting its tick cannot focus after destroy()", async () => {
-    // The `openEpoch++` in `destroy()`.
-    //
-    // The positive half that fences the epoch is the epoch's own reach: an open
-    // that has already passed `setMenu`/the flag writes and is parked on the
-    // tick must not reach its focus call.
-    //
-    // So drive it through the path where the flag is NOT what stops the
-    // continuation: open, let the seeding land, then destroy, and assert the
-    // input was never focused at all.
+    // `destroy()` bumps `openEpoch`: an open parked on its tick must not reach its focus call.
     const input = document.createElement("input");
     const textInput = document.createElement("input");
     const urlFocus = vi.spyOn(input, "focus");
@@ -1273,20 +1108,9 @@ describe("context-menu state", () => {
   });
 
   it("panelHooks: opening the link panel CLOSES a bubble already sitting behind it", async () => {
-    // There is ONE shared `LinkForm` and TWO independent render gates for
-    // it — the panel slot in `Editor.svelte` and the bubble's own
-    // `link.open` in `ContextBubble.svelte` — and neither was aware of
-    // the other. `setMenu` deliberately does NOT clear `link.open`
-    // when a bubble opens with no prior bubble, precisely so the panel-slot
-    // form can sit open behind it, so opening the panel's form on top of a
-    // live bubble mounted BOTH: two visible "Edit link" dialogs editing one
-    // URL, with one pair of drafts and inputs bound
-    // twice. Whichever unmounted first then wrote `null` over the
-    // survivor's node.
-    //
-    // Reachable with no document `pointerdown` (which would have closed the
-    // bubble for us): Ctrl/Cmd+K over a selection, or a tap on a link while
-    // the toolbar link panel is already open.
+    // The other direction: opening the panel's form over a live bubble must close the bubble.
+    // Reachable with no `pointerdown`: Ctrl/Cmd+K over a selection, or a tap on a link with the
+    // panel open.
     const hooks: Record<"onOpen" | "onClose", (id: MenuId) => void> = {} as never;
     const editor = {
       getAttributes: () => ({ href: "https://current" }),
@@ -1313,9 +1137,7 @@ describe("context-menu state", () => {
     hooks.onOpen!("link" as MenuId);
     await vi.waitFor(() => expect(s.link.open).toBe(true));
 
-    // The bubble is GONE, so exactly one of the two gates is true. Asserting
-    // the invariant rather than "the panel opened" is the point: the panel
-    // opening is not what was broken.
+    // The bubble is gone, so exactly one gate is true.
     expect(s.current).toBeNull();
     expect(s.link.open).toBe(true);
     para.remove();
@@ -1334,17 +1156,8 @@ describe("context-menu state", () => {
   });
 
   it("keeps the image alt form open through a reposition (scroll/resize)", () => {
-    // `repositionContextMenu` runs on every capture-phase window scroll, so
-    // ANY scroller on the page reached it — and its write carries the same
-    // (type, el), which a form reset reading only that pair mistakes for "an
-    // image target replaced the link one". One trackpad scroll then closes the
-    // alt-text form the user was typing in. The reset is keyed on the TARGET
-    // changing, so a geometry-only refresh is a no-op for the forms.
-    //
-    // Rect stubs are load-bearing: with jsdom's all-zero rects the anchor
-    // reads as scrolled away and `repositionContextMenu` closes the bubble
-    // (a different, correct path), which would make this pass for the
-    // wrong reason.
+    // `repositionContextMenu` runs on every scroll and writes the same target, which must not reset
+    // the form being typed in. Rect stubs keep the anchor from reading as scrolled away.
     const container = document.createElement("div");
     container.getBoundingClientRect = () =>
       ({ top: 0, bottom: 2000, left: 0, right: 2000, width: 2000, height: 2000 }) as DOMRect;
@@ -1366,9 +1179,8 @@ describe("context-menu state", () => {
   });
 
   it("clears linkHref for an image target so the Open gate reads the image src", () => {
-    // `ContextBubble`'s `liveHref` is `link.href || contextMenu.href`, and
-    // an image menu has no `href` — a leftover link href made the image's
-    // Open/Copy safety gate evaluate the PREVIOUS link's URL.
+    // An image menu has no `href`, so a leftover link href would gate the image's Open and Copy on
+    // the previous link.
     const s = makeState();
     const a = document.createElement("a");
     a.getAttribute = (name: string) => (name === "href" ? "https://old.example" : null);
@@ -1383,14 +1195,8 @@ describe("context-menu state", () => {
   });
 
   it("clears linkHref for a TEXT target opened through openContextMenu", () => {
-    // `openContextMenu`'s signature accepts `'text'`, and the shipped callers
-    // pass `'link' | 'image'` (see `resolveBubbleTarget`) — so the exported
-    // `openMenu` seam could open a text bubble carrying the previous link's
-    // URL, and `ContextBubble`'s `liveHref` (`link.href || contextMenu.href`)
-    // then gated its Open/Copy on a link the text does not have.
-    //
-    // THE MUTATION: dropping the funnel's non-link clear in `setMenu` fails
-    // this.
+    // The exported `openMenu` accepts `'text'`. THE MUTATION: dropping the non-link clear in
+    // `setMenu`, which would gate a text bubble on the previous link's URL.
     const s = makeState();
     const a = document.createElement("a");
     a.getAttribute = (name: string) => (name === "href" ? "https://old.example" : null);
@@ -1406,17 +1212,9 @@ describe("context-menu state", () => {
   });
 
   it("clears linkHref for a TEXT target too, not just an image one", () => {
-    // The selection path, and the one the funnel's own arms could not cover: a
-    // text bubble opening with NO prior bubble and no live form reaches neither
-    // `replacesTarget` nor `formTakesOver`, so
-    //   hover a link → bubble closes → user selects plain text
-    // used to leave `link.href` at the PREVIOUS link's URL and gate the text
-    // bubble's Open and Copy actions on an unrelated link. `setMenu` now clears
-    // the mirror for every target it installs that is not a link, whichever
-    // path the target arrived by. Latent today only because the shipped
-    // `text.edit` list omits `open` — and `'open'` is the FIRST entry of both
-    // `link.edit` and `image.edit`, so one config line arms it. See
-    // docs/details/editor-bubbles.md § "`link.href` has TWO SOURCES".
+    // `setMenu` clears the link mirror for every target that is not a link, or a text bubble would
+    // gate Open and Copy on an unrelated URL. See docs/details/editor-bubbles-actions.md § "`link.href` has
+    // TWO SOURCES".
     const s = makeState();
     const a = document.createElement("a");
     a.getAttribute = (name: string) => (name === "href" ? "https://old.example" : null);
@@ -1440,30 +1238,16 @@ describe("context-menu state", () => {
   });
 
   it("seeds the form and the mirror from the SAME source when they disagree", async () => {
-    // Two fields describe "the link's URL" and used opposite precedence on the
-    // same two inputs:
-    //
-    //   link.href       = editorHref || seedHref                        (mark wins)
-    //   link.url = ... || seedHref || editorHref                (seed wins)
-    //
-    // `editorHref` is the DOCUMENT's link mark; `seedHref` is the anchor
-    // ELEMENT's `href` attribute. They diverge whenever a sanitising renderer
-    // has rewritten one — and the two SEEDS were ordered against each other.
-    //
-    // The consequence: `link.href` (which feeds `ContextBubble`'s `liveHref`
-    // and its `unsafeOpen` gate) and `link.url` (the bound `<input>`,
-    // i.e. what gets COMMITTED) were different strings — and the form is the
-    // only place the user can see the divergence before committing it over
-    // the correct value. The mark is the right winner for BOTH: the form
-    // wraps/edits the document's link mark. See
-    // docs/details/editor-bubbles.md § "`link.href` has TWO SOURCES".
+    // When the document's mark and the anchor element's `href` differ (a sanitising renderer), the
+    // mark wins for both `link.href` (which gates) and `link.url` (which is committed). See
+    // docs/details/editor-bubbles-actions.md § "`link.href` has TWO SOURCES".
     const editor = {
       getAttributes: () => ({ href: "https://mark.example/doc" }),
       isActive: () => true,
       state: { selection: { from: 0, to: 4, empty: false }, doc: { textBetween: () => "Docs" } },
     } as never;
     const s = makeState({ getEditor: () => editor });
-    // A stale anchor attribute — what a sanitising renderer leaves behind.
+    // A stale anchor attribute.
     await s.link.openForm("https://stale-attr.example", "replace");
     expect(s.link.href, "the mirror reads the mark").toBe("https://mark.example/doc");
     expect(
@@ -1473,8 +1257,7 @@ describe("context-menu state", () => {
   });
 
   it("falls back to the seed when the document carries no link mark", async () => {
-    // The non-vacuity half: if the mark is empty the seed must still win, or
-    // "prefer the mark" would blank the field.
+    // With an empty mark the seed still wins.
     const editor = {
       getAttributes: () => ({}),
       isActive: () => false,
@@ -1537,28 +1320,11 @@ describe("context-menu state", () => {
 });
 
 describe("the link mark has one reader", () => {
-  // `link.href` is answered from TWO sources — the anchor element's attribute
-  // and the document's link mark — and the two are genuinely different
-  // questions, so it needs one writer per source rather than one rule. The mark
-  // side had THREE readers, and they disagreed about the only thing a read of
-  // `getAttributes` can disagree about: `openForm` read the href inside a
-  // `try` whose catch also covered an unrelated `isActive` probe, so a throw
-  // there discarded the `isActive` answer too; the `editLink` reseed used its
-  // own `try`; and the bubble form's own close used a third that set both
-  // fields to a hard-coded empty pair. So an editor torn down mid-read was
-  // handled three ways.
-  //
-  // `markHref` is the one reader now, and it is EXPORTED because the bubble store
-  // is not in this module. So the rule cannot be "only this file may read it" —
-  // it has to be "nobody may spell the call", which is what this checks. See
-  // docs/details/editor-bubbles.md § "`link.href` has TWO SOURCES".
+  // `markHref` is the one reader of the link mark's `href`, exported for the bubble store, so the
+  // raw call is banned elsewhere. See docs/details/editor-bubbles-actions.md § "`link.href` has TWO
+  // SOURCES".
   it("is spelled at no other call site", () => {
-    // ROOT-relative, and one file: the definition. A `.test.ts` never reaches
-    // the walk at all, so listing one would be a second spelling of a rule the
-    // glob already states.
-    // The reader's home. It was `context-menu.svelte.ts` and moved with the
-    // link form's own state into `state/link-form.svelte.ts` — and the rule is
-    // about the DEFINITION, not about the file it happens to sit in.
+    // One file is exempt: the definition.
     const EXEMPT = new Set(["state/link-form.svelte.ts"]);
     const root = resolve(process.cwd(), "src/lib/editor");
     const offenders: string[] = [];
@@ -1572,10 +1338,7 @@ describe("the link mark has one reader", () => {
         if (!/\.(ts|svelte)$/.test(entry.name) || entry.name.endsWith(".test.ts")) continue;
         const rel = full.slice(root.length + 1);
         if (EXEMPT.has(rel)) continue;
-        // Block comments blanked IN PLACE (newlines kept, so line numbers
-        // stay true) as well as line comments: `markHref`'s own JSDoc quotes
-        // both spellings it replaced, and that is the paragraph a reader is
-        // most likely to copy from.
+        // Comments blanked, since the JSDoc of `markHref` quotes the spellings.
         blankSourceComments(readSource(full))
           .split("\n")
           .forEach((raw, i) => {
@@ -1593,10 +1356,7 @@ describe("the link mark has one reader", () => {
   });
 
   it("returns the mark href, and an empty string when the editor cannot answer", () => {
-    // The reader's own contract, because a fence on the call sites cannot see
-    // what the function does. Both halves: a value when there is a mark, and a
-    // NAMED empty when the read throws — the shape every caller treats as "no
-    // href", so it has to be reachable and it has to be silent about the reason.
+    // What the function does: a value when there is a mark, and empty when the read throws.
     const withMark = {
       getAttributes: (name: string) => (name === "link" ? { href: "https://example.test/a" } : {}),
     } as never;
@@ -1621,12 +1381,8 @@ describe("the link mark has one reader", () => {
 });
 
 describe("the selection block carries a REASON, not a boolean", () => {
-  // A single boolean cannot mean "no selection menu right now" in this module and
-  // in `mount-editor.ts`, with different release events: `pointerup`/`pointercancel`
-  // for the drag, `selectionUpdate` for the outside press. A single boolean
-  // setter cannot express that, because each release has to clear exactly its own
-  // reason — and getting it wrong is not a wrong answer, it is a menu that
-  // reappears mid-drag or one that never comes back.
+  // "No selection menu now" has two reasons with different releases (the drag ends on
+  // `pointerup`/`pointercancel`, the outside press on `selectionUpdate`), so it is not one boolean.
   const press = (s: ReturnType<typeof makeState>, target: Element) =>
     s.onDocPointerDown({ target } as unknown as PointerEvent);
 
@@ -1656,10 +1412,7 @@ describe("the selection block carries a REASON, not a boolean", () => {
   });
 
   it("does NOT let a selection update cancel a drag in progress", () => {
-    // The half a boolean could not have said, and the reason the field is not
-    // one. `mount-editor.ts` fires this from `selectionUpdate`, which a drag
-    // inside the editor produces continuously — so a boolean cleared here
-    // re-opened the selection menu on every pointermove of a text selection.
+    // A drag fires `selectionUpdate` continuously, which must not release the drag's reason.
     const container = document.createElement("div");
     document.body.appendChild(container);
     const s = makeState({ getContainerEl: () => container });
@@ -1672,9 +1425,7 @@ describe("the selection block carries a REASON, not a boolean", () => {
   });
 
   it("does NOT let a pointer release clear the outside press", () => {
-    // The mirror: an outside press is cleared by the caret MOVING, not by the
-    // finger lifting, so the two release events are not interchangeable in
-    // either direction.
+    // And an outside press is not released by the finger lifting.
     const container = document.createElement("div");
     document.body.appendChild(container);
     const outside = document.createElement("div");

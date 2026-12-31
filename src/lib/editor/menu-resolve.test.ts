@@ -60,11 +60,8 @@ describe("editorMenus config", () => {
   });
 
   it("a NON-ITERABLE mode list degrades to an empty menu instead of throwing", () => {
-    // `resolveMenuActions` runs inside a `$derived`, so a `TypeError` here is a
-    // swallowed console error and a blanked menu — the exact outcome its guards
-    // exist to prevent. A guard that catches only a MISSING list leaves a
-    // non-iterable one to iterate, and a plain-JS host config type-checks
-    // nothing.
+    // `resolveMenuActions` runs inside a `$derived`, where a throw blanks the menu, and a plain-JS
+    // host config is not type-checked: a list that is not iterable must be refused.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       expect(
@@ -77,8 +74,6 @@ describe("editorMenus config", () => {
           },
         } as never),
       ).toEqual([]);
-      // A STRING is iterable, so it iterated CHARACTERS, emitting four bogus
-      // unknown-action warnings for one bad id.
       const warned = warn.mock.calls.flat().join("\n");
       expect(warned).not.toContain('"c"');
       expect(warned).toMatch(/missing context-menu list "link\.edit"/);
@@ -160,13 +155,8 @@ describe("editorMenus config", () => {
       "mergeOrSplit",
       "deleteTable",
     ]);
-    // …and that list IS `TABLE_BAND`'s key set, in order, because `menus.table.edit`
-    // is `[...Object.keys(TABLE_BAND)]`.
-    //
-    // THE MUTATION THIS GUARDS: re-spelling the literals in
-    // `editorMenus.table.edit`. The two lists have to agree — `resolveBandActions`
-    // INTERSECTS them, so a band key that never reached the config list renders
-    // NOTHING — and nothing reports the divergence.
+    // And the list is `TABLE_BAND`'s key set, in order. THE MUTATION: re-spelling the ids in
+    // `editorMenus.table.edit`, where `resolveBandActions` would silently drop one that is missing.
     expect([...Object.keys(TABLE_BAND)]).toEqual([
       "addRowBefore",
       "addRowAfter",
@@ -189,9 +179,7 @@ describe("editorMenus config", () => {
     // The delete-table slot is typed against that key set, so a rename fails to
     // COMPILE there. Asserted because "it typechecks" is not a test.
     expect(Object.keys(TABLE_BAND)).toContain(DELETE_TABLE_BAND_ID);
-    // And the slot is not "whichever band-less key comes first" — there are two
-    // `side: null` entries now, and key order puts `mergeOrSplit` ahead of
-    // `deleteTable`.
+    // Not "the first band-less key": there are two, and `mergeOrSplit` comes first.
     expect(
       Object.keys(TABLE_BAND).filter(
         (id) => TABLE_BAND[id as keyof typeof TABLE_BAND].side === null,
@@ -336,17 +324,6 @@ describe("hostActions", () => {
   });
 });
 
-/**
- * The set of ids whose `run` consults `isRenderableHref`, and the set the bubble
- * renders DISABLED for, are one fact with two homes — and the failure is silent
- * in the worst direction: an id in the first and not the second renders a live
- * button that refuses the click, which is precisely the state the disabled
- * attribute exists to prevent.
- *
- * It is a fence rather than a value pin because the ids are not a constant
- * anyone maintains by hand: they are whichever built-ins happen to call
- * `isRenderableHref`. So the test derives one from the other.
- */
 describe("hoverShowDelayMs", () => {
   it("passes a usable delay through unchanged", () => {
     expect(hoverShowDelayMs({ showDelay: 0 })).toBe(0);
@@ -355,9 +332,7 @@ describe("hoverShowDelayMs", () => {
   });
 
   it("replaces everything a timer would coerce to zero", () => {
-    // `setTimeout(fn, NaN)` runs on the NEXT TICK, i.e. the bubble opened the
-    // moment the pointer touched a link and reopened on every pointermove —
-    // the config looked like a typo and behaved like "hover is disabled".
+    // `setTimeout(fn, NaN)` runs on the next tick, so a bad value would open the bubble at once.
     for (const bad of [undefined, NaN, Infinity, -1, "350"] as unknown as number[]) {
       expect(hoverShowDelayMs({ showDelay: bad }), String(bad)).toBe(DEFAULT_SHOW_DELAY_MS);
     }
@@ -377,16 +352,8 @@ describe("needsSafeHref agrees with the built-ins that gate on isRenderableHref"
 });
 
 describe("resolveMenuActionsMemo", () => {
-  // Every caller derives this inside a `$derived` whose invalidation edge is a
-  // whole `OpenBubble` OBJECT — `bubble.current` is one `$state.raw`
-  // signal and the caret rewrites it per keystroke. Svelte cannot track a
-  // sub-field of a raw signal, so reading `.type` off it registers the whole
-  // object: without a memo, the array + the dedupe `Set` + ~10 registry lookups
-  // are re-derived on every keystroke to produce a byte-identical answer.
-  //
-  // The fence is IDENTITY, not a timing budget: a wall-clock assertion would be
-  // flaky and would not fail on a memo that "works". A caller that derives from
-  // this is invalidated by a new OBJECT; the answer must not be.
+  // Callers derive this from `bubble.current`, one raw signal rewritten per keystroke, so the
+  // answer is memoized. Fenced on IDENTITY: a timing budget would be flaky.
   it("returns the SAME array for the same (type, readonly, menus) triple", () => {
     const first = resolveMenuActionsMemo("text", false);
     const second = resolveMenuActionsMemo("text", false);
@@ -409,14 +376,8 @@ describe("resolveMenuActionsMemo", () => {
   });
 
   it("re-derives when the config is mutated IN PLACE", () => {
-    // Audit lesson §18, reached from the other direction: the outer key compared
-    // the container by IDENTITY, so a host whose config object is stable while it
-    // swaps a section's list in place — `push` an action when a feature is
-    // enabled — got a permanently stale array.
-    //
-    // The stale array is not cosmetic: `runMenuAction`'s `action === registered`
-    // identity check fails against it, so an overridden action is not merely
-    // unrendered, it is unreachable.
+    // The cache key covers the CONTENTS of the list: a host may `push` into a stable config. A
+    // stale array would also make `runMenuAction`'s identity check refuse an overridden action.
     const mine = { ...editorMenus, text: { ...editorMenus.text, edit: ["bold"] } };
     const before = resolveMenuActionsMemo("text", false, mine);
     expect(before.map((x) => x.id)).toEqual(["bold"]);
@@ -441,11 +402,7 @@ describe("resolveMenuActionsMemo", () => {
   });
 
   it("the SELECTION table list re-derives on the same in-place mutation", () => {
-    // The sibling memo had the contents fingerprint and this one did not: the
-    // outer entry was keyed on `menus` identity + `registryVersion` only, so a
-    // host that pushed an id into `menus.table.edit` got the PREVIOUS filtered
-    // array back for the life of the config — and the bubble's selection-scoped
-    // row silently never appeared.
+    // The same for the table actions' memo.
     const mine = {
       ...editorMenus,
       table: { ...editorMenus.table, edit: ["mergeOrSplit"] },
@@ -470,10 +427,8 @@ describe("resolveMenuActionsMemo", () => {
   });
 
   it("warns once when a fresh but identical config keeps arriving (the inline-literal shape)", () => {
-    // The failure is invisible otherwise: the memo misses, the same array is
-    // re-derived per keystroke, and nothing looks wrong. A SINGLE swap must not
-    // warn — two editors with their own configs do that legitimately — so the
-    // warning keys on the pattern repeating.
+    // A config object rebuilt on every call defeats the memo silently, so it warns. A single swap
+    // must not.
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       for (let i = 0; i < 4; i++) resolveMenuActionsMemo("text", false, { ...editorMenus });
@@ -485,12 +440,8 @@ describe("resolveMenuActionsMemo", () => {
   });
 
   it("keeps EVERY live config cached, so a second editor on its own config still hits", () => {
-    // The outer key is PER CONFIG, so each live config keeps its own answers:
-    // one shared slot meant a page with two editors on different `menus`
-    // objects MISSED on every call.
-    //
-    // What the key is MADE OF is a different claim, and it is fenced on its own
-    // below: this test observes the CACHING, not the container.
+    // The cache is per config, so two editors on one page do not evict each other. What the key is
+    // made of is fenced below.
     const mine = { ...editorMenus, text: { ...editorMenus.text, edit: ["bold"] } };
     const yours = { ...editorMenus, text: { ...editorMenus.text, edit: ["italic"] } };
     const a = resolveMenuActionsMemo("text", false, mine);
@@ -504,34 +455,15 @@ describe("resolveMenuActionsMemo", () => {
   });
 
   /**
-   * The outer key is a `WeakMap`, not a `Map`.
-   *
-   * A host's config is collectable the moment its surface drops it; a flat `Map`
-   * would retain every config the page ever rendered, for the module's lifetime.
-   *
-   * **A SHAPE fence, because the property has no observable consequence.** The
-   * cache is module-private, so no caller can see whether the key is weak — and
-   * the assertion this replaces (`Object.getPrototypeOf(config)`) says nothing
-   * about it at all: it reads the CONFIG's prototype, which is
-   * `Object.prototype` whether the cache holds that config weakly or strongly.
-   * A comment claiming a `WeakMap` next to an assertion that cannot see one is a
-   * claim with no instrument, which is the shape this file's own doctrine
-   * (§"A rule with no observable consequence needs a fence on its SHAPE") says
-   * to fence rather than to assert.
-   *
-   * So the claim is read off the SOURCE — the module's own way of fencing a
-   * module-private construct — and the READER is pinned on its inputs, so a
-   * reader that stopped seeing the declaration fails here instead of reporting
-   * a clean file.
+   * The outer key is a `WeakMap`, so a dropped config is collectable. Nothing observable differs,
+   * so the declaration is read from the source, and the reader is tested on its inputs.
    */
   it("keys the outer cache on a WeakMap, so a dropped config is collectable", () => {
     const source = readSource(resolve(import.meta.dirname, "menu-resolve.ts"));
     expect(outerCacheKind(source), "the config-keyed cache is weak").toBe("WeakMap");
-    // The reader is not satisfied by a COMMENT that names the type: a prose
-    // mention is not a declaration.
+    // A comment naming the type is not a declaration.
     expect(outerCacheKind("// new WeakMap<EditorMenusConfig, Map<string, X>>();")).toBe(null);
-    // …and a plain `Map` is reported as one — THE MUTATION this fence exists
-    // for: swapping the WeakMap for a Map turns the first assertion red.
+    // THE MUTATION: a `Map` instead of the `WeakMap`.
     expect(outerCacheKind("const memo = new Map<EditorMenusConfig, Map<string, X>>();")).toBe(
       "Map",
     );
@@ -596,10 +528,8 @@ describe("warnUnreachableMenus", () => {
   });
 
   it("reports a text section moved off the caret trigger", () => {
-    // The case no resolver can see: the press and hover paths only ever resolve
-    // a link/image target, and the selection path is what opens the text
-    // bubble — so `resolveMenuActions('text', …)` runs for a config whose bubble
-    // can never be constructed, and reports nothing.
+    // The selection path asks for `text` even when this config can never open that bubble, so only
+    // a config check can report it.
     const warn = warns();
     try {
       warnUnreachableMenus({ ...editorMenus, text: { ...editorMenus.text, event: "hover" } });
@@ -640,9 +570,8 @@ describe("warnUnreachableMenus", () => {
   });
 
   it("stays silent for a section that names no actions, and for disabled menus", () => {
-    // Two different reasons not to report, and one assertion each: an empty
-    // section has nothing to lose, and `menus.enabled: false` is the documented
-    // global switch — a host that turns the surface off has said so.
+    // An empty section has nothing to lose, and `menus.enabled: false` turns the surface off on
+    // purpose.
     const warn = warns();
     try {
       warnUnreachableMenus({
@@ -680,15 +609,8 @@ describe("warnUnreachableMenus", () => {
 });
 
 /**
- * The constructor the memo's OUTER, config-keyed cache is built with — or `null`
- * when the source declares no such cache.
- *
- * Comments are blanked FIRST, because a paragraph that NAMES the type is prose
- * and not a declaration: `extensions.ts`'s own reader had this defect once, and
- * a reader that cannot tell a mention from a declaration reports a clean file.
- *
- * The type PARAMETER is the anchor rather than the variable's name, so a rename
- * does not silently stop the reader from seeing the declaration.
+ * The constructor of the memo's outer cache, or `null`. Comments blanked first; anchored on the
+ * type parameter, so that a rename does not blind the reader.
  */
 function outerCacheKind(source: string): string | null {
   const code = blankSourceComments(source);

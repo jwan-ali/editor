@@ -33,7 +33,7 @@ export type PaletteConfig = {
   colors: readonly string[];
   current: () => string | null;
   pick: (hex: string | null) => void;
-  /** The `MenuId` this palette opens under when a BUBBLE row asks for it.. */
+  /** The `MenuId` this palette opens under when a BUBBLE row asks for it. */
   ctxId: PaletteId;
 };
 
@@ -76,7 +76,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
   panel.setPanelHooks(find.panelHooks);
 
   // Counts the transactions, for whoever reads the editor in a derived. See
-  // docs/details/editor-bubbles.md §The caret tick.
+  // docs/details/editor-bubbles-actions.md §The caret tick.
   const caretTick = createCaretTick();
 
   const bubble = createBubbleState({

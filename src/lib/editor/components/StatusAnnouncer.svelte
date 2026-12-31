@@ -2,7 +2,7 @@
 	/**
 	 * What a status row says to a screen reader. Always mounted, because a region that enters the
 	 * page with its text announces nothing, and apart from the row, whose buttons it would read out.
-	 * See docs/details/editor-accessibility.md §"The always-mounted live region".
+	 * See docs/details/editor-announcements.md §"The always-mounted live region".
 	 */
 	let {
 		message,

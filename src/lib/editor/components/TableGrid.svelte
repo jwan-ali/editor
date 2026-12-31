@@ -232,7 +232,7 @@
 		{previewText}
 	</div>
 	<!-- A FORM, so that Enter submits. It stops the event, because the editor may sit in the host's
-	     own form: see docs/details/editor-shell.md §"The form boundary". `novalidate`, because a
+	     own form: see docs/details/editor-shell-lifecycle.md §"The form boundary". `novalidate`, because a
 	     number that is too large is reduced and not refused. -->
 	<form
 		class="ed-tsize"

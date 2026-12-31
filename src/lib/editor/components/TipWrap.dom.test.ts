@@ -9,16 +9,9 @@ import { createPanelState } from "../state/panel.svelte";
 import { readSource } from "../testing/read-source";
 
 /**
- * `TipWrap` is the module's one "a control that can disable" wrapper, and the
- * invariant it owns is the one nobody can see: the DISABLED branch swaps the
- * inner control for a focusable proxy that mirrors its name and state, and the
- * two must not both reach the accessibility tree. `disabled` is a STATE, not
- * `display:none`/`aria-hidden`, so a child that is merely hidden stays exposed.
- *
- * These cases drive the real `FindPanel` rather than `TipWrap` with a
- * hand-built snippet, because what is under test is the relationship between
- * the proxy and what a real consumer renders inside it. See
- * docs/details/editor-accessibility.md.
+ * `TipWrap` swaps a disabled control for a focusable proxy with its name and state, and the two
+ * must not both reach the accessibility tree (`disabled` hides nothing). Driven through the real
+ * `FindPanel`. See docs/details/editor-names-and-tips.md.
  */
 afterEach(() => {
   document.body.innerHTML = "";
@@ -38,9 +31,7 @@ async function mountFindPanel() {
     setReplaceTerm: () => {},
     setCaseSensitive: () => {},
     setWholeWord: () => {},
-    // FAITHFUL to the real extension: these WRITE storage. Bare no-op
-    // stubs make `find.sync` (which re-reads storage after every
-    // command) revert the state, and the test then measures the mock.
+    // These write storage, as the real extension does: `find.sync` re-reads it after every command.
     setUseRegex: (v: boolean) => {
       storage.useRegex = v;
     },
@@ -94,17 +85,12 @@ describe("a disabled TipWrap proxy does not double-expose its control", () => {
     expect(proxy, "the Whole word proxy").toBeTruthy();
     expect(proxy.getAttribute("aria-disabled")).toBe("true");
     expect(proxy.getAttribute("aria-pressed")).toBe("true");
-    // The REASON is a static description, not only a tip: the tip's own
-    // `aria-describedby` exists only while the tooltip is showing, so a
-    // keyboard user tabbing through heard the name and "unavailable" and
-    // could leave before the reason arrived.
+    // The reason is a static description too: the tip's own `aria-describedby` exists only while
+    // the tooltip shows.
     expect(proxy.getAttribute("aria-description")).toBe("Whole word (unavailable with regex)");
 
-    // BOTH directions. The PROXY is the control, so nothing may hide it; the
-    // INNER wrapper is what hides the child. A `closest('[aria-hidden="true"]')`
-    // test cannot tell the two apart — `closest` walks ANCESTORS, so moving the
-    // attribute onto the proxy satisfies it while taking `role`, the name and
-    // the mirrored state out of the tree together.
+    // The proxy is the control, so nothing may hide it; the inner wrapper hides the child. Checked
+    // on both, because `closest` cannot tell them apart.
     for (const p of proxies) {
       expect(
         p.getAttribute("aria-hidden"),
@@ -147,10 +133,8 @@ describe("a disabled TipWrap proxy does not double-expose its control", () => {
   });
 
   it("the wrapper the fix introduces is display:contents, so it adds no box", () => {
-    // The layout half: without `display: contents` the a11y-hidden wrapper
-    // becomes a real box inside the proxy's `inline-flex`. Asserted against
-    // the stylesheet because jsdom resolves no layout, and read as TEXT
-    // because a computed style here would be a vacuous pass.
+    // Without `display: contents` the hidden wrapper would be a box inside the proxy. Read from the
+    // stylesheet, as there is no layout here.
     const css = readSource(resolve(import.meta.dirname, "../editor-chrome.css"));
     // Comments stripped first: the rule's own comment legitimately names the
     // property, so a substring test would match the comment alone.
@@ -162,14 +146,8 @@ describe("a disabled TipWrap proxy does not double-expose its control", () => {
 });
 
 /**
- * Flipping `disabled` must not move focus: a focused control that loses its
- * focus to `<body>` has no reclaim and nothing in the a11y tree to notice.
- *
- * The reachable cases are ordinary user actions, and this is driven through the
- * REAL `FindPanel`, because the property is about the relationship between the
- * wrapper and a live control. `find.total` is a getter over the extension's
- * storage, so it is driven the way the extension drives it — write
- * `storage.results`, then `find.sync()` — rather than assigned.
+ * Flipping `disabled` must not drop a focused control's focus to `<body>`. Driven through the real
+ * `FindPanel`, by writing `storage.results` and calling `find.sync()` as the extension does.
  */
 describe("a control that merely disables keeps focus", () => {
   async function mountFind(matches: number) {
@@ -209,13 +187,7 @@ describe("a control that merely disables keeps focus", () => {
     find.open(document.createElement("button"));
     find.toggleReplaceRow();
     find.term = "alpha";
-    // COMMIT the term, don't just move the mirror: the bar reads `find.total`
-    // only while it describes the box's term, so a store left "pending" would
-    // treat this fixture's zero matches as a term nobody has searched yet
-    // rather than as an honest zero — and the disable this suite is about
-    // would never happen. `find.applyTerm` is the same commit a debounced
-    // keystroke performs; the commands are noops, so the count comes from
-    // `storage` either way.
+    // Commit the term: the bar reads `find.total` only while it describes the box's term.
     find.applyTerm();
     // `open` seeds from the editor before the storage above is published.
     find.sync();
@@ -280,10 +252,7 @@ describe("a control that merely disables keeps focus", () => {
     await setMatches(1);
 
     expect(document.activeElement, "focus did not fall to <body>").not.toBe(document.body);
-    // The wrapper SPAN is where focus rests: it is the element that was already
-    // focused, so it never left. Asserting `tagName === 'BUTTON'` would be
-    // asserting a DIFFERENT fix (moving focus on enable), which nobody asked
-    // for; what must not happen is the unmount.
+    // Focus stays on the wrapper span, which already had it; the point is that nothing unmounts.
     expect(
       document.activeElement?.closest(".ed-tbc"),
       "focus is still inside the wrapper",
@@ -295,11 +264,8 @@ describe("a control that merely disables keeps focus", () => {
 });
 
 /**
- * `busy` is tri-state, and the default has to be `undefined`.
- *
- * `TipWrap` renders `aria-busy` verbatim, so a caller with no busy notion that
- * is forced to state one ends up advertising that a merely UNAVAILABLE control
- * is not busy.
+ * `busy` is tri-state and defaults to `undefined`: a merely unavailable control must not advertise
+ * `aria-busy`.
  */
 describe("aria-busy is opt-in, not a default", () => {
   async function toggleProxies() {
@@ -326,10 +292,7 @@ describe("aria-busy is opt-in, not a default", () => {
   });
 
   it("no component defaults busy to a value", async () => {
-    // The shape half, and the half that would catch the regression at its
-    // source: a future `busy = false` re-introduces the attribute on every
-    // proxy without changing any caller's behaviour, which is why the
-    // behavioural case above cannot be the only fence.
+    // The shape half: a `busy = false` default would add the attribute to every proxy.
     const src = readSource(resolve(import.meta.dirname, "IconToggle.svelte"));
     const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "");
     expect(code).toMatch(/\bbusy\s*=\s*undefined\b/);

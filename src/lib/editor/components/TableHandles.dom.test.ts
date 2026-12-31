@@ -12,15 +12,9 @@ import { blankSourceComments } from "../testing/fence-blank";
 import { editorMenus, type EditorMenusConfig } from "../menu-config";
 import { readSource } from "../testing/read-source";
 
-// The component is thin glue over table-handles.ts (whose math is pinned in
-// table-handles.dom.test.ts): pointermove → computeHandles → handle buttons, a
-// handle click opens the bubble, a handle DRAG reorders the band, and a bubble
-// action dispatches its band command (with the handle's index). These tests pin
-// that wiring with stubbed rects, the same idiom as the table-handles tests.
-//
-// `@tiptap/pm/tables` is the MOVE dispatch, and what the component owns is the
-// gesture — press, threshold, drop target, teardown — so its two commands are
-// replaced and asserted on.
+// The wiring over `table-handles.ts`, whose math is in `table-handles.dom.test.ts`: pointer move to
+// handles, click to bubble, drag to reorder, bubble action to band command, with stubbed rects. The
+// two move commands of `@tiptap/pm/tables` are replaced; the component owns the gesture.
 vi.mock("@tiptap/pm/tables", () => ({
   moveTableRow: vi.fn(() => vi.fn(() => true)),
   moveTableColumn: vi.fn(() => vi.fn(() => true)),
@@ -117,12 +111,10 @@ type Mount = {
   cellRef: { el: HTMLTableElement | null };
 };
 
-/** Mount the component with a 2×3 table as the caret's cell context.
- *
- * `editor` is the component's ONE editor input (there is no getter prop beside
- * it), and it is what the subscription effect tracks — a bare accessor would
- * not re-run when the async tiptap instance resolves. `menus` overrides the
- * menu config, for the arms that are about the CONFIG rather than the pointer. */
+/**
+ * Mounts with a 2×3 table as the caret's context. `editor` is a prop, not a getter: the
+ * subscription effect tracks it, so it re-runs when the async instance resolves.
+ */
 async function mountHandles(
   menus?: EditorMenusConfig,
   /** Put the table and the component in a container, as `Editor.svelte` does, for the cases
@@ -202,11 +194,10 @@ function pointerMoveAt(x: number, y: number, target: Element) {
   window.dispatchEvent(e);
 }
 
-/** One animation frame. The handle HOVER/FOCUS preview is coalesced to a frame
- * (a leave+enter pair in one frame used to repaint the band twice, with the
- * intermediate band visible for a paint), so its write lands here rather than
- * in the same microtask. The pointer-move preview is not coalesced and is still
- * synchronous. */
+/**
+ * One animation frame. The preview under a handle's hover or focus is coalesced to a frame; the
+ * pointer-move preview is not.
+ */
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
@@ -242,10 +233,8 @@ afterEach(() => {
 
 describe("TableHandles.svelte", () => {
   it("ignores a touch pointermove, which is a scroll rather than a hover", async () => {
-    // A finger over a table emits a move per frame while the capture `scroll`
-    // listener clears the band for the same frame, so the hover path rebuilt
-    // the set and the preview dozens of times a second — two forced layouts
-    // apiece — for geometry the scroll discarded.
+    // A finger over a table emits a move per frame while the scroll listener clears the band, so
+    // building one would be wasted layout.
     const m = await mountHandles();
     const cell = document.body.querySelector("td")!;
     const e = new Event("pointermove", { bubbles: true }) as PointerEvent;
@@ -256,8 +245,7 @@ describe("TableHandles.svelte", () => {
     expect(handleButtons(), "no band for a finger").toHaveLength(0);
     expect(document.body.querySelector(".tbl-preview")).toBeNull();
 
-    // A mouse move at the SAME point still builds one, so the gate is about the
-    // pointer's TYPE and not about where it is.
+    // The gate is about the pointer's type, not its position.
     pointerMove(60, 30);
     await Promise.resolve();
     expect(handleButtons()).toHaveLength(2);
@@ -265,12 +253,8 @@ describe("TableHandles.svelte", () => {
   });
 
   it("ignores a window `pointercancel` with no gesture armed", async () => {
-    // The listener is on the WINDOW, so it sees every cancelled pointer on the
-    // page — a touch scroll, a host widget losing capture. The guard used to
-    // read `if (drag && …)`, so the no-drag case fell through to
-    // `clearHandles()` and dropped a caret-derived band on a cancel that had
-    // nothing to do with this surface (and left the hover claim set, which
-    // suppresses the caret path afterward).
+    // The listener is on the window, so it sees every cancelled pointer of the page: a cancel with
+    // no drag armed must not drop a band that came from the caret.
     const m = await mountHandles();
     pointerMove(60, 30);
     await Promise.resolve();
@@ -299,11 +283,8 @@ describe("TableHandles.svelte", () => {
   });
 
   it("renders no tooltip on the handles — the name is for assistive tech only", async () => {
-    // The handle sits under the pointer at the band's own edge, so a tip would
-    // paint over the preview band the same hover just started. `data-tip` is the
-    // module's whole tooltip channel (the store finds its anchor with
-    // `closest('[data-tip]')`), so its absence here — rather than a CSS override —
-    // is what keeps the surface label-free.
+    // No tip: it would paint over the preview band. `data-tip` is the module's only tooltip
+    // channel.
     const m = await mountHandles();
     pointerMove(60, 30);
     await Promise.resolve();
@@ -311,12 +292,9 @@ describe("TableHandles.svelte", () => {
     expect(handles).toHaveLength(2);
     for (const handle of handles) {
       expect(handle.hasAttribute("data-tip"), "no tooltip anchor on a handle").toBe(false);
-      // The accessible NAME stays: it is how the control is announced.
       expect(handle.getAttribute("aria-label")).toMatch(/^(Row|Column) \d+ actions$/);
-      // The popup promise, deliberately WITHOUT `aria-haspopup`: the bubble is a
-      // `role="toolbar"`, and `aria-haspopup` has no `toolbar` value — `dialog`
-      // would promise a role the surface does not render. `aria-expanded` +
-      // `aria-controls` is the pair a toolbar popup can honestly announce.
+      // No `aria-haspopup`: it has no `toolbar` value. `aria-expanded` and `aria-controls` are what
+      // a toolbar popup can announce.
       expect(handle.getAttribute("aria-haspopup")).toBeNull();
     }
     await m.unmount();
@@ -341,17 +319,10 @@ describe("TableHandles.svelte", () => {
     const band = document.body.querySelector<HTMLElement>(".tbl-preview")!;
     expect(band.style.top).toBe("0px");
     expect(band.style.height).toBe("20px");
-    // …and it is STYLED as a drop, not as the hover hint: the tint alone did
-    // not distinguish "you are over this band" from "this band is moving
-    // here", which is the whole feedback a drag has. The carried handle is
-    // marked too — the pointer left it on the first move, so `:hover` alone
-    // could not keep it looking held — and only that one.
+    // The drop band is styled as a drop and not as the hover, and the carried handle alone is
+    // marked, since the pointer has left it.
     expect(band.classList.contains("is-drop")).toBe(true);
-    // …and the destination is ANNOUNCED as it changes. The drop tint is the
-    // only feedback the gesture has, and it is a painted div, so without a
-    // live-region sentence a screen-reader user can start a reorder and never
-    // learn where it is aimed — only where it ended up. One sentence per band
-    // crossed, so it reads as a position rather than a stream.
+    // The destination is announced, once per band crossed: the drop tint is a painted div.
     expect(m.announce).toHaveBeenCalledWith("Row 1");
     expect(row.classList.contains("is-dragging")).toBe(true);
     expect(
@@ -364,10 +335,8 @@ describe("TableHandles.svelte", () => {
     // The move command loads `@tiptap/pm/tables` on demand, so the drop settles
     // a promise rather than landing synchronously.
     await vi.waitFor(() => expect(moveTableRow).toHaveBeenCalledWith({ from: 1, to: 0, pos: 3 }));
-    // 1-based handle index 2 → 0-based from 1; target row 1 → to 0. The moved
-    // DOM invalidates the mounted band, so the overlay goes away — and the
-    // commit is CONFIRMED: a successful drop is otherwise unobservable to a
-    // screen-reader user, who never sees the row change place.
+    // The commit is confirmed aloud, since a successful drop cannot otherwise be perceived by a
+    // screen reader.
     expect(handleButtons()).toHaveLength(0);
     // The destination first (the drag's own preview), then the outcome.
     expect(m.announce.mock.calls.map(([message]) => message)).toEqual(["Row 1", "Row moved."]);
@@ -375,15 +344,10 @@ describe("TableHandles.svelte", () => {
   });
 
   it("keeps the band when Tab moves focus from one handle to the other", async () => {
-    // THE MUTATION THIS GUARDS: dropping the `relatedTarget` check in
-    // `onHandleFocusOut`. Tab is the one gesture where `focusout` and `focus`
-    // are ONE move — the browser reports the handle it is leaving BEFORE
-    // focusing the next one — so an unconditional drop unmounts the button
-    // that is about to receive focus. The button then vanishes under the
-    // focus ring (focus to `<body>`, and the next Tab restarts at the top of
-    // the page), and because a REMOVED element does not reliably fire focus
-    // events, the `handleFocused` latch can stay true for the rest of the
-    // component's life — which makes `clearHandles` a permanent no-op.
+    // THE MUTATION: dropping the `relatedTarget` check in `onHandleFocusOut`. `focusout` of one
+    // handle comes before the focus of the next, so dropping the set there would unmount the button
+    // about to get focus. A removed element reports no focus events, so the latch could stay set
+    // for good.
     const m = await mountHandles();
     pointerMove(60, 30); // inside row 2, col 2
     await Promise.resolve();
@@ -394,13 +358,8 @@ describe("TableHandles.svelte", () => {
     await Promise.resolve();
     expect(handleButtons()).toHaveLength(2);
 
-    // The browser's Tab: the focusout names where focus is going, then the
-    // next handle takes it. Dispatched as `focusout`, not `blur`: `blur`
-    // carries `relatedTarget` in Chromium only, so the handler listens for
-    // the bubbling event whose `relatedTarget` every engine defines — and
-    // `bubbles: true`, because Svelte DELEGATES `focusout` to the root and a
-    // non-bubbling dispatch would never reach the listener (a real browser
-    // always bubbles it).
+    // Dispatched as a bubbling `focusout`: `blur` carries `relatedTarget` only in Chromium, and
+    // Svelte delegates `focusout`.
     row.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: column }));
     column.focus();
     await Promise.resolve();
@@ -411,12 +370,8 @@ describe("TableHandles.svelte", () => {
   });
 
   it("a scroll mid-drag ends the gesture instead of reporting a failure", async () => {
-    // THE MUTATION THIS GUARDS: dropping `bandDrag.end()` from
-    // `onWindowScrollOrResize`. A scroll (or a resize) tears the overlay down
-    // while the gesture was still armed, so `handlesTableEl` went null with
-    // `drag.activated` true — and the eventual release took the null-table
-    // branch and announced "Action could not be completed" for a drag the
-    // scroll had already cancelled, which reads to the user as a failed move.
+    // THE MUTATION: dropping `bandDrag.end()` from `onWindowScrollOrResize`. The release would then
+    // announce a failure for a drag the scroll had already cancelled.
     const m = await mountHandles();
     pointerMove(60, 30); // inside row 2, col 2
     await Promise.resolve();
@@ -444,11 +399,8 @@ describe("TableHandles.svelte", () => {
   });
 
   it("a second pointer cannot steer or commit the drag the first is holding", async () => {
-    // THE MUTATION THIS GUARDS: dropping `pointerId` from the drag record (or
-    // the comparison in the drag's `move`/`release`). The transport is
-    // WINDOW-level, so without ownership EVERY pointer moves the drop band and
-    // every `pointerup` commits it — and on a touchscreen a two-finger scroll
-    // is two pointers, so scrolling a table could reorder a row.
+    // THE MUTATION: dropping the `pointerId` comparison. The drag listens on the window, so any
+    // pointer would move and commit the drop: a two-finger scroll could reorder a row.
     const m = await mountHandles();
     pointerMove(60, 30);
     await Promise.resolve();
@@ -501,16 +453,9 @@ describe("TableHandles.svelte", () => {
   });
 
   it("clears the overlay when the editor goes away under a resting pointer", async () => {
-    // The defect: `onPointerMove` had ONE exit for two conditions —
-    // `if (!ed || openHandle) return;` — and the `!ed` half was the only
-    // teardown-free arm on the path. `handles` and `preview` stayed mounted at
-    // frozen `position: fixed` coordinates over arbitrary content, and nothing
-    // left removed them: the `selectionUpdate` subscription returns early on
-    // `!ed` too, and a scroll or resize is not guaranteed.
-    //
-    // Reachable when the editor is rebuilt while the pointer rests on a
-    // table. `openHandle` keeps its own exit: freezing while a band is open is
-    // deliberate, and the two must not be collapsed back into one `return`.
+    // A missing editor tears the handles and the preview down: they are `position: fixed` and
+    // nothing else would remove them. An open bubble keeps its own exit, because it freezes the
+    // band on purpose.
     const table = makeTable(2, 3);
     document.body.append(table);
     const restore = withRects(
@@ -537,19 +482,15 @@ describe("TableHandles.svelte", () => {
       },
     });
     try {
-      // `<svelte:window>` registers its listeners in an effect, so the window
-      // the handler is live in is the one after a flush — the same reason
-      // `mountHandles` is `async` and every caller awaits it.
+      // `<svelte:window>` registers its listeners in an effect, so they are live only after a
+      // flush.
       await Promise.resolve();
       pointerMove(60, 30);
       await Promise.resolve();
       expect(handleButtons()).toHaveLength(2);
       expect(document.body.querySelector(".tbl-preview")).not.toBeNull();
 
-      // The host tears the instance down under a resting pointer. `isDestroyed`
-      // is how that reads through the component's liveness seam (`liveEditor`) —
-      // the prop still holds the object, and a destroyed instance must read as
-      // "no editor" rather than as a state snapshot.
+      // A destroyed instance must read as "no editor", although the prop still holds it.
       (editor as { isDestroyed?: boolean }).isDestroyed = true;
       pointerMove(61, 30);
       await Promise.resolve();
@@ -563,15 +504,8 @@ describe("TableHandles.svelte", () => {
   });
 
   it("renders handles for a move whose target is RETARGETED to the shadow host", async () => {
-    // The container gate is a `window`-bound listener, so inside a shadow
-    // root `e.target` arrives as the shadow HOST. The container is inside
-    // that root, so the gate's bare `contains(e.target)` was false for every
-    // in-editor move and `dropHandles()` ran on all of them — the handles
-    // simply never appeared in this topology, silently.
-    //
-    // The real dispatch (rather than `pointerMoveAt`, which defines `target`
-    // by hand) is the point: retargeting is the browser's doing, and a
-    // stubbed target is a value a window listener never sees.
+    // Inside a shadow root a window listener sees the HOST as `e.target`, so the container gate
+    // reads the composed path. The dispatch is real, because a stubbed target never retargets.
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = host.attachShadow({ mode: "open" });
@@ -604,9 +538,6 @@ describe("TableHandles.svelte", () => {
       },
     });
     try {
-      // `<svelte:window>` registers its listeners in an effect, so the
-      // window in which the handler is live is the one after a flush — the
-      // same reason `mountHandles` is `async` and every caller awaits it.
       await Promise.resolve();
       // Premise: the composed event's target at the window is the host.
       const seen: { target: EventTarget | null } = { target: null };
@@ -637,19 +568,8 @@ describe("TableHandles.svelte", () => {
   });
 
   it("keeps the handles mounted when the pointer travels ONTO one of them", async () => {
-    // The shipped wiring, and the reason the gate needed the overlay half:
-    // `Editor.svelte` renders `TableHandles` as a SIBLING of the
-    // `.tiptap-editor` div it binds as `getContainerEl`, so `container
-    // .contains(handleButton)` is false for every handle. A gate that only
-    // asked "is the pointer inside the container" therefore answered NO for
-    // the handles themselves, ran `dropHandles()`, and unmounted the button
-    // the pointer was reaching — a click never landed, so the row/column
-    // bubble was unopenable by mouse (and by tap, which shares this
-    // handler on `onpointerdown`).
-    //
-    // The container is a real element holding only the table, and the
-    // component is mounted on the body, exactly as the two are arranged in
-    // `Editor.svelte`.
+    // `Editor.svelte` renders `TableHandles` as a sibling of the container, so the gate also has to
+    // accept the overlay, or the handles would unmount as the pointer reached them.
     const container = document.createElement("div");
     const table = makeTable(2, 3);
     container.appendChild(table);
@@ -721,19 +641,9 @@ describe("TableHandles.svelte", () => {
   });
 
   it("keeps a KEYBOARD-focused handle mounted when the pointer leaves the container", async () => {
-    // The gate above has to use `clearHandles()`, not `dropHandles()`.
-    //
-    // This arm is a LEAVE action, and it was the one pointer-teardown arm of
-    // the five that skipped the `handleFocused` guard the other four route
-    // through — so it unmounted the button a keyboard user was standing on.
-    // Handles materialise from `syncHandlesFromCaret`, so no pointer is needed
-    // to get one: caret in a table, Tab onto the row handle, then move the
-    // mouse anywhere off `.tiptap-editor` and focus drops to `<body>`, with
-    // the next Tab restarting from the top of the document.
-    //
-    // The bubble's `deferDocumentRefocus` reclaim does not save it:
-    // `bubbleFocused` is driven by the BUBBLE's own focusin/focusout, and a
-    // handle is the bubble's SIBLING, not a descendant.
+    // A leave drops the handles with `clearHandles`, not `dropHandles`, so that a pointer move
+    // cannot unmount the handle a keyboard user is on. `bubbleFocused` does not cover it: a handle
+    // is a sibling of the bubble.
     const container = document.createElement("div");
     const table = makeTable(2, 3);
     container.appendChild(table);
@@ -839,9 +749,8 @@ describe("TableHandles.svelte", () => {
     pointerMove(60, 30);
     await Promise.resolve();
     expect(handleButtons()).toHaveLength(2);
-    // Pointer wanders below the table while the caret is still inside:
-    // handles persist on purpose (no pointerleave reset — the component
-    // comment pins that; only caretCellInfo's null owns the reset).
+    // Below the table with the caret still in it, the handles stay: only a `null` from
+    // `caretCellInfo` resets them.
     pointerMove(60, 5000);
     await Promise.resolve();
     expect(handleButtons()).toHaveLength(2);
@@ -946,12 +855,8 @@ describe("TableHandles.svelte", () => {
   });
 
   it("an action that settles after unmount writes nothing", async () => {
-    // THE MUTATION THIS GUARDS: `act`'s teardown after its `await`. `act` is
-    // floated with `fireAndForget`, so its continuation outlives the component:
-    // a move still loading its commands when the editor unmounted used to run `decline()` → `announce` + `closeBubble` +
-    // `clearHandles` + `focusDocument` — and `focusDocument` resolves the LIVE
-    // `editor` prop, so on a remount it pulled the caret into an instance this
-    // continuation was never talking to.
+    // THE MUTATION: dropping the teardown check after `act`'s `await`. A move still loading when
+    // the editor unmounts would announce, and pull the caret into the remounted instance.
     const m = await mountHandles();
     vi.mocked(moveTableRow).mockClear();
     pointerMove(60, 30);
@@ -970,25 +875,10 @@ describe("TableHandles.svelte", () => {
   });
 
   it("a DECLINED band action still tears the bubble down, and says why", async () => {
-    // The regression. `act` had two dispatch arms and both `return`ed on a
-    // decline BEFORE `closeBubble()` / `clearHandles()` / `focusDocument()`.
-    //
-    // The band arm was the worse of the two, because `false` is that path's
-    // DOCUMENTED NORMAL answer — "false = stale band". So pressing a row action
-    // on a band deleted under the open bubble left the bubble mounted,
-    // `aria-expanded="true"` on the trigger, `aria-controls` still pointing at
-    // it, `focusDocument()` skipped, and — the band path never reaches
-    // `runSettled` — no log and no failure message at all. Only an
-    // outside press, a scroll or a `selectionUpdate` recovered it.
-    //
-    // The stale band is produced the same way the sibling tests produce a stale
-    // caret: delete the row out from under the open bubble between the click
-    // that opens it and the click that acts on it.
-    //
-    // A declining branch is a USER-FACING outcome: the bar announces it, and
-    // the DEV log is a developer-facing second copy. See
-    // docs/details/editor-accessibility.md § "Every dispatch surface that can
-    // decline says so, or says nothing at all".
+    // A declined action still closes the bubble, clears the handles and hands the focus back. A
+    // stale band is that path's normal `false`, produced here by deleting the row under the open
+    // bubble. It is announced and logged. See docs/details/editor-announcements.md § "Every
+    // dispatch surface that can decline says so, or says nothing at all".
     const m = await mountHandles();
     pointerMove(60, 30);
     await Promise.resolve();
@@ -1002,10 +892,8 @@ describe("TableHandles.svelte", () => {
     const table = document.querySelector("table")!;
     table.deleteRow(1);
 
-    // `console.error`, not `warn`: the decline goes through
-    // `reportDegradation`, the module's ONE reporting seam, which prefixes
-    // `Editor: ` and DEV-gates. The message it carries deliberately has no
-    // prefix of its own, because the seam adds it.
+    // `console.error`: a decline goes through `reportDegradation`, which adds the `Editor: `
+    // prefix.
     const warn = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const buttons = bubbleButtons();
@@ -1017,21 +905,12 @@ describe("TableHandles.svelte", () => {
       await Promise.resolve();
       await Promise.resolve();
 
-      // The teardown ran: no stranded bubble…
       expect(bubble(), "the bubble is gone").toBeNull();
-      // …and no stranded handle bar. Asserted on the LIVE document rather
-      // than on `rowHandle`'s attributes, because `clearHandles()` unmounts
-      // these buttons — reading an attribute off the detached node would
-      // report whatever it last had, which is true of the broken code too.
+      // Asserted on the live document: the buttons are unmounted, and a detached node keeps its
+      // last attributes.
       expect(handleButtons(), "the handles are gone").toHaveLength(0);
-      // And it is discoverable — the one thing the old shape could not offer.
       expect(warn, "the decline is logged").toHaveBeenCalled();
-      // …and ANNOUNCED, which is the half the DEV log cannot do. The log is a
-      // breadcrumb for a developer; in production the user got a bubble that
-      // vanished with no word at all, on a path whose `false` is the DOCUMENTED
-      // NORMAL answer for a stale band. `ContextBubble#runBubbleAction` has
-      // always announced its declines, and this is the one dispatch path that
-      // could not reach that ladder.
+      // Announced too: in production the bubble would otherwise vanish without a word.
       expect(m.announce, "the decline reached the polite live region").toHaveBeenCalledWith(
         "Action could not be completed",
       );
@@ -1042,12 +921,8 @@ describe("TableHandles.svelte", () => {
   });
 
   it("a pointerdown on a HANDLE is not treated as an outside press", async () => {
-    // The document-level capture listener must go through
-    // `composedElementFromEvent`. A raw `e.target` is retargeted to the
-    // shadow HOST for an editor inside a shadow root, so `closest()` never
-    // matched and every press on a handle closed the bubble it was aiming.
-    // Simulated here by giving the event a `composedPath()` whose first
-    // element is the handle while `target` is a foreign ancestor.
+    // The document capture listener reads `composedElementFromEvent`: a raw `e.target` is the
+    // shadow host, so every press on a handle would close the bubble.
     const m = await mountHandles();
     pointerMove(60, 30);
     await Promise.resolve();
@@ -1069,13 +944,9 @@ describe("TableHandles.svelte", () => {
   });
 
   it("reclaims document focus through the seam when Escape closes the bubble", async () => {
-    // The reclaim goes through `focusDocument`, which reads `activeEditor()`
-    // like every other editor touchpoint in the file. A bare accessor read
-    // would be the trap this covers: the subscription effect is armed from the
-    // `editor` prop, so a close reached with the prop resolved must hand focus
-    // back rather than dropping it on `<body>`.
-    // See docs/details/editor-focus.md § "Reactivity: the accessor a surface
-    // hands over".
+    // The reclaim goes through `focusDocument`, which reads the `editor` prop as every other editor
+    // access does. See docs/details/editor-focus.md § "Reactivity: the accessor a surface hands
+    // over".
     const m = await mountHandles();
     pointerMove(60, 30);
     await Promise.resolve();
@@ -1104,8 +975,8 @@ describe("TableHandles.svelte", () => {
   }
 
   it("Escape on a clicked handle closes the bubble and claims the press", async () => {
-    // A mouse click leaves focus on the handle, outside the bubble: unclaimed, the press
-    // closed a kit dialog around the editor and left the bubble to die with it.
+    // A click leaves focus on the handle, outside the bubble: an unclaimed Escape would close a kit
+    // dialog around the editor.
     const m = await mountHandles();
     pointerMove(60, 30);
     await Promise.resolve();
@@ -1235,16 +1106,9 @@ describe("TableHandles.svelte", () => {
   });
 
   it("a caret update does not take the band from the table the pointer is over", async () => {
-    // The two writers of the band table, and the policy that settles them.
-    //
-    // The pointer is over table B; the caret is in table A. A selection
-    // update — a keystroke — used to rewrite the band table with the CARET's
-    // table, so the handles jumped to A while the pointer was still on B and
-    // stayed there until the next pointermove. The handle click then opened
-    // the band bubble against A, not the table under the pointer.
-    //
-    // The policy is stated in docs/details/editor-tables.md: "the band
-    // follows the HOVERED table, with the caret's table as the fallback".
+    // The band follows the HOVERED table, with the caret's table as the fallback
+    // (docs/details/editor-tables-handles.md), so a keystroke must not move the handles off the table under
+    // the pointer.
     const m = await mountHandles();
     const tableA = document.body.querySelector("table")!;
     const tableB = makeTable(2, 3);
@@ -1313,12 +1177,8 @@ describe("TableHandles.svelte", () => {
   });
 
   it("clears the preview when the focused handle’s band no longer exists", async () => {
-    // The polarity contract. `targetBandRect` returns null for a handle
-    // whose row is gone (deleted, or an index past the grid), and every
-    // writer must treat that as "clear the preview". The handle-focus
-    // writer that SKIPS a null band keeps painting the previous row's
-    // rect, so a keyboard user who tabbed onto a handle and then deleted
-    // that row was left with a translucent band over nothing.
+    // `targetBandRect` returns null for a handle whose row is gone, and every writer of the preview
+    // must then clear it, the handle-focus one included.
     const m = await mountHandles();
     pointerMove(60, 30); // row 2, col 2
     await Promise.resolve();
@@ -1330,9 +1190,7 @@ describe("TableHandles.svelte", () => {
     await nextFrame();
     expect(document.body.querySelector(".tbl-preview")).not.toBeNull();
 
-    // Delete row 2 underneath the still-rendered handle. The handle set is
-    // not recomputed here, so the handle still claims index 2 while
-    // `targetBandRect` can no longer resolve it.
+    // Row 2 is deleted under the still-rendered handle, which claims index 2.
     document.querySelector("table")!.deleteRow(1);
     rowHandle.dispatchEvent(new Event("mouseenter", { bubbles: false }));
     await nextFrame();
@@ -1356,10 +1214,7 @@ describe("TableHandles.svelte", () => {
   });
 
   it("keeps the handles mounted while a handle button holds keyboard focus", async () => {
-    // The regression: the handle buttons are ordinary tab stops, so the
-    // pointer path's `clearHandles()` could unmount the focused one and drop
-    // focus to <body> with nothing to fall back to. Tab onto a handle, then
-    // move the pointer somewhere that is not a table.
+    // The handles are tab stops, so the pointer path must not unmount the focused one.
     const m = await mountHandles();
     pointerMove(60, 30);
     await Promise.resolve();
@@ -1398,14 +1253,9 @@ describe("TableHandles.svelte", () => {
   });
 
   it("a keyboard move leaves the band mounted with its handle focused", async () => {
-    // The regression: a move re-renders the handle set (the index is part of
-    // the element key), so the button that was pressed is unmounted — and the
-    // pointer's teardown then reclaimed the caret, which left `Alt+Arrow`
-    // working exactly once and the handles gone after it.
-    //
-    // The pointer is left RESTING on the table here on purpose: that is the
-    // case the caret path yields to, and the one where a naive rebuild would
-    // keep the pre-move set.
+    // A keyboard move re-renders the handles (the index is in their key), so the focus has to
+    // follow the new button or `Alt+Arrow` would work once. The pointer rests on the table: there
+    // the caret path yields, and a naive rebuild would keep the old set.
     const m = await mountHandles();
     pointerMove(60, 30);
     await Promise.resolve();
@@ -1443,11 +1293,8 @@ describe("TableHandles.svelte", () => {
   });
 
   it("releases the pointer claim when the pointer leaves the container, so blur can drop the band", async () => {
-    // The latch: `pointerOverTable` is reset by the two arms that resolve "no
-    // table", but the arms that tear the band down for another reason — the
-    // editor going away, the pointer leaving the container — left it `true`. A
-    // stale `true` makes `onHandleFocusOut` skip `dropHandles`, so the frozen band
-    // stayed after the keyboard user tabbed off it.
+    // Every arm that tears the band down also resets `pointerOverTable`: a stale `true` makes
+    // `onHandleFocusOut` skip `dropHandles`, leaving a frozen band.
     const container = document.createElement("div");
     const table = makeTable(2, 3);
     container.appendChild(table);
@@ -1509,12 +1356,8 @@ describe("TableHandles.svelte", () => {
   });
 
   it("keeps the FOCUSED handle mounted when the pointer crosses into another row", async () => {
-    // The latch guarded clearing, not REPLACEMENT. `syncHandlesFromCaret` and
-    // `onPointerMove` wrote `handles = computeHandles(...)` directly, so a new
-    // set that dropped the focused handle's `{#each}` key unmounted the button
-    // the keyboard user was standing on — focus to `<body>`, and (because
-    // `blur` need not fire for a removed element) a latch stuck true forever,
-    // which made every later `clearHandles` a no-op.
+    // A new handle set must not unmount the focused handle either: `syncHandlesFromCaret` and
+    // `onPointerMove` go through the same guard as clearing.
     const m = await mountHandles();
     pointerMove(60, 30); // row 2, col 2
     await Promise.resolve();
@@ -1540,10 +1383,8 @@ describe("TableHandles.svelte", () => {
   });
 
   it("ignores a scroll from a scroller that cannot move the table", async () => {
-    // `scroll` does not bubble but it DOES capture, so the window listener saw
-    // every scroller in the document — a panel, the `/` palette's list, the
-    // toolbar's own horizontal overflow — and tore the overlay down while the
-    // table had not moved. Only the page and the editor's own scroller count.
+    // `scroll` captures, so the window listener hears every scroller. Only the page and the
+    // editor's own scroller tear the overlay down.
     const m = await mountHandles();
     pointerMove(60, 30);
     await Promise.resolve();
@@ -1648,10 +1489,8 @@ describe("TableHandles.svelte", () => {
     await m.unmount();
   });
 
-  // A band whose config resolves to NO buttons is the one `resolveBubbleButtons`
-  // documents as a legitimate host narrowing (`menus.table.edit` carrying only a
-  // band-LESS action, so neither band has a row). The handle still renders —
-  // `menus.table.event` is still `handle` — so the click has to be REFUSED.
+  // A band whose config resolves to no buttons is a legitimate narrowing (`resolveBubbleButtons`).
+  // The handle still renders, so the click has to be refused.
   describe("a band with no configured actions", () => {
     /** The default config narrowed to one band-less action, per
      * `table-handle-actions.ts`'s `resolveBubbleButtons` docstring. */
@@ -1683,9 +1522,8 @@ describe("TableHandles.svelte", () => {
   });
 
   it("hands focus back to the document when a scroll dismissal unmounts the bubble", async () => {
-    // The keyboard paths (Escape, a band action) already reclaim focus; a
-    // wheel scroll or a scrollbar drag went through the same `closeBubble()`
-    // and left the caret on <body> with the bubble gone.
+    // A wheel scroll closes the bubble through `closeBubble()` and must hand the caret back, as the
+    // keyboard paths do.
     const m = await mountHandles();
     pointerMove(60, 30);
     await Promise.resolve();
@@ -1705,21 +1543,10 @@ describe("TableHandles.svelte", () => {
     await m.unmount();
   });
 
-  // `below` and `top` are ONE placement decision split across a prop and a
-  // style, and the stylesheet is what says which edge of the bubble `top`
-  // names: `.ed-bubble` is `translate(-50%, -100%)` (so `top` is the bubble's
-  // BOTTOM edge — it hangs upward) and `.ed-bubble.is-below` is
-  // `translate(-50%, 0)` (so `top` is the TOP edge — it hangs downward).
-  // `.tbl-bubble` overrides only z-index/padding, so the pairing is inherited.
-  //
-  // `placement.dom.test.ts` pins `bubbleFlipFor` and `TableHandles.dom.test.ts` pins
-  // the flip flag, but nothing pinned the COMPOSITION — and the two arms were
-  // swapped, so the flip achieved the opposite of its purpose: with `below`
-  // the bubble's top edge sat 4px above the handle and covered the table band
-  // its own actions target, and without it the bubble hung up from a point
-  // below the handle. `ContextBubble` is the reference pairing (below ⇒
-  // `anchor.y + gap`, i.e. below the anchor). See
-  // docs/details/editor-placement.md § "The flip threshold and the epsilon".
+  // `is-below` and `top` are one decision: `.ed-bubble` is `translate(-50%, -100%)`, so `top` is
+  // the bubble's bottom edge, and `.is-below` makes it the top edge. The composition is what is
+  // asserted, so that the two arms cannot be swapped. See docs/details/editor-placement.md § "The
+  // flip threshold and the epsilon".
   describe("bubble placement: below/top compose against the CSS transform", () => {
     /** The painted span of the bubble, derived the way the stylesheet does. */
     function paintedSpan(el: HTMLElement, height: number): { top: number; bottom: number } {
@@ -1753,10 +1580,7 @@ describe("TableHandles.svelte", () => {
     }
 
     it("places the bubble ABOVE the handle when there is room above", async () => {
-      // Room above (viewport is 768 in jsdom, bubble constant is 210), so
-      // `bubbleFlipFor` returns false. Not-below means `top` names the
-      // bubble's BOTTOM edge, which must land above the handle's top edge —
-      // never below it.
+      // Room above, so no flip: `top` is the bubble's bottom edge and must be above the handle.
       const { b, handleTop, done } = await openAt(0, 400);
       try {
         expect(b.classList.contains("is-below")).toBe(false);
@@ -1769,12 +1593,9 @@ describe("TableHandles.svelte", () => {
     });
 
     it("the measure effect re-runs when the button SET changes, not only on open", () => {
-      // A swapped `menus` changes the pill's size and moves nothing else the effect reads.
-      //
-      // **A shape fence, deliberately.** A plain accessor prop is not reactive the way a host's
-      // computed config is, so a behavioural test here would fence the stub. It follows the key
-      // all the way: the band store hands over the button set, the shared surface passes it on, and
-      // `createBubbleSize` reads it inside its effect.
+      // A swapped `menus` changes the pill's size only. A shape fence, because a plain accessor
+      // prop is not reactive here: the button set must reach the effect of `createBubbleSize`,
+      // which reads it.
       const readCode = (...segments: string[]) =>
         blankSourceComments(readSource(resolve(import.meta.dirname, ...segments)));
       const controller = readCode("..", "state", "table-bubble.svelte.ts");
@@ -1791,9 +1612,7 @@ describe("TableHandles.svelte", () => {
     });
 
     it("places the bubble BELOW the handle when there is no room above", async () => {
-      // Near the top of the viewport: `bubbleFlipFor` flips to below.
-      // Below means `top` names the bubble's TOP edge, which must land below
-      // the handle's bottom edge — never above it.
+      // Near the top the bubble flips: `top` is its top edge and must be below the handle.
       const { b, handleTop, done } = await openAt(0, 4);
       try {
         expect(b.classList.contains("is-below")).toBe(true);
@@ -1807,25 +1626,11 @@ describe("TableHandles.svelte", () => {
 });
 
 describe("the focus latch cannot outlive the buttons it describes", () => {
-  // `handleFocused` was reset by exactly ONE event — `onblur` on a handle button
-  // — and `blur` does not reliably fire when the focused element is REMOVED. Any
-  // route that emptied `handles` while a handle held focus therefore left the
-  // latch true for the rest of the component's life: `clearHandles()` became a
-  // permanent no-op, stale handles stayed mounted at frozen `position: fixed`
-  // coordinates, and every later pointer teardown was refused.
-  //
-  // This is a SHAPE fence, and that is the point rather than a compromise. The
-  // behavioural consequence is only reachable THROUGH the defect: once every
-  // removal route is focus-aware, the focused button is never removed, so no
-  // test can drive the component into the latched state and then observe the
-  // latch release. A behavioural test here would either pass against the broken
-  // code or be unreachable against the fixed code — the module's own rule is
-  // that a rule with no observable consequence needs a fence on its SHAPE.
-  //
-  // The mutation that must fail this: reintroducing a `dropHandles()` call on
-  // either teardown arm, or deleting the release from `dropHandles`. See
-  // docs/details/editor-tables.md § "Handle set vs preview band".
-  // Comments stripped first, so prose naming a call cannot satisfy the match.
+  // `blur` does not reliably fire when a focused element is removed, so every teardown goes through
+  // `clearHandles()`, and `dropHandles` releases the latch. A SHAPE fence: once every removal is
+  // focus-aware, the latched state cannot be reached from a test. It fails for a new
+  // `dropHandles()` call on a teardown arm, or for a `dropHandles` without the release. See
+  // docs/details/editor-tables-handles.md § "Handle set vs preview band".
   const strip = (src: string) =>
     src
       .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -1834,10 +1639,8 @@ describe("the focus latch cannot outlive the buttons it describes", () => {
   const componentCode = strip(
     readSource(resolve(import.meta.dirname, "..", "state", "table-band.svelte.ts")),
   );
-  // The reorder gesture lives in its own store and ends a move through callbacks
-  // the component hands it, so the teardown discipline spans BOTH files: the
-  // walked text is their concatenation. The function names are unique across the
-  // pair, which is what lets `bodyOf` stay a single lookup.
+  // The drag store ends a move through the component's callbacks, so both files are walked. The
+  // function names are unique across the two.
   const dragCode = strip(
     readSource(resolve(import.meta.dirname, "..", "state", "band-drag.svelte.ts")),
   );
@@ -1858,10 +1661,7 @@ describe("the focus latch cannot outlive the buttons it describes", () => {
     }
     expect(close, `${name}'s signature closes`).toBeGreaterThan(-1);
     let braces = 0;
-    // Sliced FROM the declaration, not from 0: a slice that includes
-    // everything before the function makes every `indexOf` inside it able
-    // to match an earlier occurrence elsewhere in the file, which is how a
-    // position assertion ends up comparing two unrelated lines.
+    // Sliced from the declaration, so that `indexOf` cannot match an earlier occurrence.
     for (let i = code.indexOf("{", close); i < code.length; i++) {
       if (code[i] === "{") braces++;
       else if (code[i] === "}" && --braces === 0) return code.slice(start, i + 1);
@@ -1871,24 +1671,17 @@ describe("the focus latch cannot outlive the buttons it describes", () => {
 
   it("drops the latch inside dropHandles, where the buttons actually go away", () => {
     const drop = bodyOf("dropHandles");
-    // After the handles are cleared there is by construction no button to be
-    // focused, so the latch must not survive. Paren-matched on `handles = []`
-    // rather than merely present: a release written BEFORE the clear would be
-    // re-set by nothing but would also be the wrong order conceptually, and
-    // the ordering is what a reader has to be able to trust.
+    // With the handles cleared none can be focused, so the latch is released, after the clear.
     const cleared = drop.indexOf("handles = [];");
     expect(cleared, "the handles are cleared").toBeGreaterThan(-1);
-    // The latch is the KEY now (`handleFocused` is derived from it), so the
-    // release is the key going to `null` — the same invariant, one field.
+    // The release is the key going to `null`.
     const released = drop.indexOf("focusedHandleKey = null;");
     expect(released, "the latch is released").toBeGreaterThan(cleared);
   });
 
   it("releases the latch on window blur, BEFORE the guarded clear", () => {
-    // Window blur is the one exit where the focused handle's own `focusout`
-    // may never arrive (app switch, a native dialog), and `clearHandles`
-    // refuses while the latch is set — so without this release the teardown is
-    // a no-op in exactly the state it exists for.
+    // On window blur the handle's `focusout` may never arrive, and `clearHandles` refuses while
+    // latched.
     const blur = bodyOf("onWindowBlur");
     const released = blur.indexOf("focusedHandleKey = null;");
     expect(released, "the latch is released").toBeGreaterThan(-1);
@@ -1896,37 +1689,19 @@ describe("the focus latch cannot outlive the buttons it describes", () => {
   });
 
   it("routes EVERY teardown arm through the focus-aware clearHandles", () => {
-    // The direct `dropHandles()` calls are what stranded the latch; `dropHandles`
-    // is the low-level verb and `clearHandles` is the guarded one. Every arm
-    // that removes handles on a pointer/effect path must name the guarded one.
-    //
-    // Counted rather than pattern-matched per arm, because the count IS the
-    // claim: the direct calls that remain must all be inside `clearHandles`
-    // itself, inside `onHandleFocusOut` (which has just been told focus left, so
-    // the guard would refuse anyway — and whose second arm exists for exactly
-    // that: it releases a band frozen under the latch), on the drag's
-    // `release` abort (no editor, no table, no target: there is nothing to move), and on
-    // the move's two exits in `releaseAfterMove`/`resumeBand`. A completed move
-    // renames the buttons, so the stale set must go rather than be pinned by
-    // the latch — and each exit answers the focus question for its own input
-    // (the pointer reclaims the caret, the keyboard refocuses the handle).
-    //
-    // The DECLARATION matches the same pattern; excluding it keeps the number an
-    // assertion about the discipline rather than about the spelling.
+    // `dropHandles` is the unguarded verb. The direct calls that may remain are inside
+    // `clearHandles`, `onHandleFocusOut`, the drag's `release` abort and the two exits of a move
+    // (`releaseAfterMove`, `resumeBand`), so they are counted. The declaration is excluded from the
+    // count.
     const direct = code.match(/(?<!function )\bdropHandles\(\)/g) ?? [];
     expect(direct.length, "only the intended call sites remain").toBe(6);
-    // The count only means something if the drag's exits ARE these verbs: a
-    // store handed `clearHandles` (or a lambda around something else) would
-    // escape the count while still tearing handles down. So the wiring is read
-    // too — the component passes the real `dropHandles` and `resumeBand`.
+    // The count means something only if the drag store is handed the real `dropHandles` and
+    // `resumeBand`.
     expect(componentCode, "the drag is handed the real teardown").toMatch(
       /createBandDrag\(\{[\s\S]*?\bdropHandles,[\s\S]*?\bresumeBand,/,
     );
-    // The keyboard MOVE delegates to `commitDrop` rather than repeating its
-    // body: the repeat had no catch, so a chunk failure on that path was
-    // swallowed with nothing announced. What it does NOT share is the exit —
-    // `keepBand` hands the band to `resumeBand`, because reclaiming the caret
-    // there unmounted the button the user had just pressed.
+    // The keyboard move delegates to `commitDrop`, which has the catch. Its exit differs:
+    // `resumeBand`, because reclaiming the caret would unmount the pressed button.
     expect(bodyOf("moveByKeyboard")).toContain("commitDrop(");
     expect(bodyOf("moveByKeyboard")).toContain("tableEl, true);");
     expect(bodyOf("onHandleFocusOut")).toContain("dropHandles();");
@@ -1943,8 +1718,7 @@ describe("the focus latch cannot outlive the buttons it describes", () => {
   });
 
   it("never calls dropHandles from a handler that could strand a focused button", () => {
-    // Belt to the count above: the two arms the audit named, by name.
-    // `onPointerMove`'s disabled branch and the handles/bubble effect arm.
+    // The two arms by name: `onPointerMove`'s disabled branch and the handles/bubble effect.
     expect(bodyOf("onPointerMove")).not.toContain("dropHandles()");
     expect(code).not.toContain("untrack(dropHandles)");
     expect(code).toContain("untrack(clearHandles)");

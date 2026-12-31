@@ -1,13 +1,6 @@
 /**
- *
- * Every control that takes a component in an `icon` prop renders an actual
- * `<svg>`. The instrument has to be the OUTPUT — "is there an `<svg>` in this
- * button" — because every INPUT-side property is correct either way: the
- * `aria-label` names the control, `data-tip` drives the tooltip, the `ed-ic`
- * class is defined in CSS, and the `icon` prop is typed `Component`.
- *
- * A lowercase tag is an HTML ELEMENT, so a lowercase binding for the glyph
- * compiles to an empty unknown element rather than an `<svg>`. See
+ * Every control with an `icon` prop renders an actual `<svg>`, checked on the OUTPUT: a lowercase
+ * binding for the glyph compiles to an empty unknown element while every input looks right. See
  * docs/details/editor-testing.md.
  */
 import { describe, expect, it, beforeEach, vi } from "vitest";
@@ -122,8 +115,7 @@ describe("a component passed in an `icon` prop reaches the DOM", () => {
   });
 
   it("EVERY toolbar control that names a glyph renders it", () => {
-    // The blast radius, asserted as a SET rather than by example: one probe of
-    // Undo is not a fence, and the defect reached every control that names a glyph.
+    // Asserted as a SET: the defect would reach every control that names a glyph.
     const instance = mount(Toolbar, {
       target: document.body,
       props: {
@@ -159,8 +151,7 @@ describe("a component passed in an `icon` prop reaches the DOM", () => {
   });
 
   it("every find-bar control that names a glyph renders it", () => {
-    // The other half of the blast radius: `FindPanel`'s steppers and toggles go
-    // through `IconToggle` too, so they were blank in exactly the same way.
+    // `FindPanel`'s steppers and toggles go through `IconToggle` too.
     const panel = createPanelState({ getReadonly: () => false });
     const find = createTestFindState({
       getEditor: () => null,

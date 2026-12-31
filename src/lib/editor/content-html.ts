@@ -1,5 +1,5 @@
 // A stored string as HTML, without the editor. No Svelte, so it loads in Node; `@tiptap/html` and
-// `happy-dom` load on the first call. See docs/details/editor-safe-content.md.
+// `happy-dom` load on the first call. See docs/details/editor-stored-documents.md.
 
 import { createContentExtensions } from "./extensions.js";
 import { checkStoredContent, parseStored } from "./load-check.js";

@@ -71,7 +71,7 @@
 	/**
 	 * A toolbar button's action, given only the chain step: the mounted editor, the refusal of a
 	 * read-only document, the focus and `.run()` are all here, because a button that forgets one
-	 * fails without a word. See docs/details/editor-accessibility.md.
+	 * fails without a word. See docs/details/editor-names-and-tips.md.
 	 */
 	type ToolbarChain = ReturnType<Editor['chain']>;
 	/**

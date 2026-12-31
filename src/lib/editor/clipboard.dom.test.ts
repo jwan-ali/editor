@@ -1,9 +1,6 @@
 /**
- *
- * `copyText` is the shared clipboard helper (the editor's context-menu copy
- * actions and the app's markdown copy button both route through it). Its
- * fallback path is the interesting half: it is what runs in a Tauri webview
- * with no async Clipboard API.
+ * `copyText`, the shared clipboard helper. The fallback path is the interesting half: it runs in a
+ * webview without the async Clipboard API.
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { copyText, COPY_FLASH_MS } from "./clipboard";
@@ -75,8 +72,6 @@ describe("copyText", () => {
     expect(ta.getAttribute("readonly")).toBe("");
     expect(ta.getAttribute("aria-hidden")).toBe("true");
     expect(ta.tabIndex).toBe(-1);
-    // Off-screen rather than display:none — some engines refuse to select
-    // and copy from a non-rendered field.
     expect(ta.style.position).toBe("fixed");
     expect(ta.style.opacity).toBe("0");
     expect(ta.style.display).not.toBe("none");
@@ -129,14 +124,9 @@ describe("copyText", () => {
 
 describe("COPY_FLASH_MS", () => {
   it("is the one confirmation duration, and placement.ts does NOT re-export it", async () => {
-    // The bubble imports it from this module; the app's copy button imports
-    // it from `pure.ts` (which re-exports this one). One number, so the two
-    // surfaces cannot show different "Copied" windows.
-    //
-    // The negative half is the load-bearing part: a re-export from
-    // `placement.ts` gives one value three import paths (owner, a
-    // placement re-export, `pure.ts`). This asserts the
-    // geometry module stays out of it.
+    // The bubble and `pure.ts` share this one constant, so that the two surfaces cannot show
+    // different "Copied" windows. The negative half keeps `placement.ts`, the geometry module, from
+    // re-exporting it.
     expect(COPY_FLASH_MS).toBe(1500);
     const placement = await import("./placement");
     expect("COPY_FLASH_MS" in placement).toBe(false);

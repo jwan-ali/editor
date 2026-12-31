@@ -6,15 +6,9 @@ import { codeLanguageClass, withGatedCodeLanguage } from "./code-block-language"
 import { readSource } from "./testing/read-source";
 
 /**
- * `code-block-language.ts` is the RENDER-side re-gate for `codeBlock.language`,
- * and it has THREE sinks: the node view's `code.className`, the `renderHTML`
- * class attribute, and the markdown fence delimiter. The gate is shared, so one
- * test covers all three — but only if the test drives the SAME wrapper the
- * extension factories install, which is what `withGatedCodeLanguage` is.
- *
- * The wrapper's `extend` is called with a spec object and returns one, so a
- * stand-in extension is a plain object with an `extend` method — and the spec
- * the wrapper builds is what the assertions below read.
+ * The render-side gate for `codeBlock.language` has three sinks: the node view's `class`, the
+ * `renderHTML` class and the Markdown fence. `withGatedCodeLanguage` covers all three, so the tests
+ * drive that wrapper with a stand-in extension whose `extend` returns the spec.
  */
 type Spec = {
   renderHTML: (
@@ -28,10 +22,10 @@ type Spec = {
   ) => string;
 };
 
-/** A stand-in for upstream's `mergeAttributes`: later values win, `class`
- * merges as a set, `style` merges as a map. The real one is injected by the
- * caller (see the injection fence below), so this is the only thing the
- * wrapper needs from it. */
+/**
+ * A stand-in for upstream's `mergeAttributes`, which the caller injects: later values win, `class`
+ * merges as a set, `style` as a map.
+ */
 const mergeAttributes = (...objects: Record<string, unknown>[]) =>
   objects.reduce<Record<string, unknown>>((acc, obj) => {
     for (const [key, value] of Object.entries(obj)) {
@@ -117,9 +111,8 @@ describe("code-block-language", () => {
     });
 
     it("never lets a hostile language close the fence", () => {
-      // The second sink: a stored language reaches the fence DELIMITER, so a
-      // value carrying a newline could close the fence and end the code
-      // block early — turning the rest of the document into markdown.
+      // The fence: a stored language with a newline could close it early and turn the rest of the
+      // document into Markdown.
       const out = renderMarkdown("x\n\n<script>alert(1)</script>");
       expect(out).not.toContain("```\n\n<script>");
       expect(out.split("```").length).toBe(3);
@@ -147,15 +140,10 @@ describe("code-block-language", () => {
 
   describe("the injection contract", () => {
     it("does not import a tiptap VALUE", () => {
-      // THE fence for the bundle regression: `code-block-language.ts` is
-      // imported STATICALLY by `extensions.ts`, which `index.ts` re-exports the
-      // factories of — so a static `@tiptap/core` value import here puts the
-      // tiptap chunk in the EAGER host barrel. `mergeAttributes` is INJECTED
-      // instead, and this is the assertion that the injection stays.
-      //
-      // The graph-level half of the fence lives in `surface.dom.test.ts`; this is
-      // the file-level half, so the file cannot acquire the import again
-      // without something here going red.
+      // `extensions.ts` imports `code-block-language.ts` statically and the package entry reaches
+      // it, so a static `@tiptap/core` value import here would load tiptap with every page.
+      // `mergeAttributes` is injected instead. `surface.dom.test.ts` has the graph-level half of
+      // this fence.
       const src = readSource(join(import.meta.dirname, "code-block-language.ts"));
       const valueImports = [
         ...src.matchAll(/(?:^|\n)\s*import\s+(?!type\b)([\s\S]*?)\s*from\s*['"]@tiptap\//g),

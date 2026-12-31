@@ -1,5 +1,5 @@
 // The built-in image upload: what it accepts, how it sends, and what counts as an answer.
-// See docs/details/editor-upload.md.
+// See docs/details/editor-upload-transport.md.
 
 import { DEV } from "esm-env";
 import { isFetchableImageUrl } from "./link-url.js";

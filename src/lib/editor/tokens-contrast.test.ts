@@ -1,16 +1,6 @@
-// The contrast fence the module has never had.
-//
-// `docs/details/editor-styling-motion.md` records how it came to be needed: a
-// 10px `kbd` chip shipped at 1.99:1 light / 1.59:1 dark while the rule's own
-// comment calculated 8.6:1, because the comment described the fallback's ink and
-// the rule used the other branch's. Nothing in the suite measured a colour, so
-// the pair could only be wrong, never RED. `tokens.css` is the one place the
-// light and dark values are both written down, so the pairs that render text (or
-// the edge of a control) are walked here and measured.
-//
-// This reads the stylesheet rather than a component's computed style on purpose:
-// jsdom paints nothing and resolves no cascade, so a rendering-based assertion
-// would pass for every pair, which is the failure mode this file exists to end.
+// Contrast of the text and control-edge colour pairs of `tokens.css`, in both themes
+// (docs/details/editor-styling-motion.md). It reads the stylesheet, since jsdom paints nothing and
+// every rendered check would pass.
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -172,13 +162,8 @@ const PAIRS: { fg: string; bg: string; min: number; why: string }[] = [
   { fg: "--ed-accent-fg", bg: "--ed-accent-bg", min: 4.5, why: "hover/selected row text" },
   { fg: "--ed-primary-fg", bg: "--ed-primary", min: 4.5, why: "primary button label" },
   { fg: "--ed-destructive", bg: "--ed-popover-bg", min: 4.5, why: "danger label" },
-  // INLINE CODE's ink, and it is inherited rather than declared: `.tiptap code`
-  // sets a `--ed-muted-bg` background and no `color`, so the text on it is
-  // whatever the surrounding run already had. Two cases, both measured: the
-  // body ink (`--ed-fg`), and a link's ink (`--ed-primary`, because `.tiptap a`
-  // sets it) for a `<code>` inside a link. Neither pair was in this table while
-  // the rule shipped, which is the shape the file's own header records: a pair
-  // can only be wrong until somebody measures it.
+  // Inline code declares no colour, so it sits on `--ed-muted-bg` in the ink around it: the body's,
+  // or a link's.
   { fg: "--ed-fg", bg: "--ed-muted-bg", min: 4.5, why: "inline code ink" },
   { fg: "--ed-link", bg: "--ed-muted-bg", min: 4.5, why: "inline code inside a link" },
   { fg: "--ed-link", bg: "--ed-popover-bg", min: 4.5, why: "link text" },
@@ -187,12 +172,7 @@ const PAIRS: { fg: string; bg: string; min: number; why: string }[] = [
   { fg: "--ed-ring", bg: "--ed-popover-bg", min: 3, why: "focus indicator (1.4.11)" },
   { fg: "--ed-fg", bg: "--color-field-raised", min: 4.5, why: "typed text in a panel field" },
   { fg: "--ed-ctl-border", bg: "--color-field-raised", min: 3, why: "panel field boundary" },
-  // The syntax palette, measured on the `pre` background it is painted on. It
-  // is in this table because it was NOT before: the colours lived as literals
-  // in `editor-prose.css`'s two theme blocks, and this file reads tokens.css —
-  // so the light comment could sit at 4.17:1 (GitHub's `#6e7781`) with nothing
-  // able to say so. Every family is listed rather than the comment alone,
-  // because the next drift will not choose the same one.
+  // The syntax colours, on the `pre` background, every family.
   { fg: "--ed-code-comment", bg: "--ed-muted-bg", min: 4.5, why: "syntax comment" },
   { fg: "--ed-code-keyword", bg: "--ed-muted-bg", min: 4.5, why: "syntax keyword" },
   { fg: "--ed-code-string", bg: "--ed-muted-bg", min: 4.5, why: "syntax string" },
@@ -229,26 +209,9 @@ describe.each(["light", "dark"] as const)("%s tokens", (theme) => {
 });
 
 /**
- * `--ed-ctl-border` is DERIVED BY HAND, and this is the half of that contract a
- * test can hold.
- *
- * `tokens.css` states the token as a wash of `--ed-muted-fg` toward the surface,
- * flattened to an opaque value because a translucent boundary is a different
- * colour on every surface it lands on. It cannot be a `color-mix` (a custom
- * property's value is not validated for function support, so the opaque
- * fallback would be silently overridden rather than used), which means nothing
- * re-derives it — retuning `--ed-muted-fg` leaves it behind unless somebody
- * re-reads the comment.
- *
- * The property that survives a retune is the ORDERING: the boundary's luminance
- * lies strictly between the ink it is a wash of and the surface it sits on. A
- * value that drifts past either end is no longer a wash — it is a different
- * colour wearing the name — and that is the failure the prose cannot prevent.
- *
- * The ratio itself is deliberately not pinned: the shipped values land at 75%
- * of muted-fg in the light branch and 80% in the dark one, because each was
- * tuned to clear 3:1 against BOTH surfaces it borders (the pair table above
- * measures that), and those two goals do not solve to one round number.
+ * `--ed-ctl-border` is derived by hand: a wash of `--ed-muted-fg` toward the surface, flattened to
+ * opaque, so nothing re-derives it when the ink changes. What is checked is that its luminance lies
+ * between the two. The ratios are covered by the pair table.
  */
 describe.each(["light", "dark"] as const)("%s derived tokens", (theme) => {
   it("--ed-ctl-border stays a wash between --ed-muted-fg and the surface", () => {

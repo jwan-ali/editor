@@ -2,8 +2,7 @@
 
 The `/` popup: `slash-command.svelte.ts` (the tiptap extension, the catalog, the
 filter and the keyboard contract) and `components/SlashCommandList.svelte` (the list the
-popup mounts). There is no other deep dive for this surface, so the rules below
-are stated once here and the source comments point at this file.
+popup mounts).
 
 The extension is a `@tiptap/suggestion` utility. The popup itself is a Svelte
 component mounted imperatively with `mount()`, so the extension file is a
@@ -68,8 +67,8 @@ shared between editors and a new array shows on the next keystroke.
 
 - **The catalog is an EXTENSION point, so the resolver has to be defensive.**
   `filterCommands` de-duplicates repeated OBJECTS and the Image row is matched
-  by its string `name` rather than by identity or title — see the two sections
-  below.
+  by its string `name` rather than by identity or title (see the two sections
+  below).
 
 **`name` is a STRING, and that is the whole point.** The popup state is
 a `$state` object, so `state.items[i]` is a Proxy wrapping the catalog entry and
@@ -79,8 +78,8 @@ which the proxy leaves untouched.
 
 **That is a fact about a proxy against its TARGET, and it says nothing about the
 `{#each}` key.** Svelte caches one proxy per target, so two reads of the same
-entry are `===` to each other — which is why keying rows `(item)` is stable
-across keystrokes and was never the defect. A host's rows have only a
+entry are `===` to each other, which is why keying rows `(item)` is stable
+across keystrokes. A host's rows have only a
 title, so a key derived from it would put two host commands with the same label
 on ONE key and throw `each_key_duplicate`, unmounting the popup.
 
@@ -128,15 +127,13 @@ rows carry the same key, and the template keys rows by object identity. So:
 The fix belongs at the resolver rather than next to the assertion that broke:
 the resolver is the one place that knows a repeated object is ONE command
 rather than two. (See
-[editor-audit-lessons.md](editor-audit-lessons.md) §23 for the three other
-resolvers that learned the same lesson.)
+[editor-audit-lessons.md](editor-audit-lessons.md) §23 for the same
+rule between the two action resolvers.)
 
 ## The body-portalled list
 
-The popup does not render inside the editor. `slashMountRoot` resolves the
-mount point through `editor-dom.ts`'s `editorMount` (shadow-root-safe) with
-`lastResortMount` as the SSR fallback, and the popup is mounted into a wrapper
-the extension creates:
+The popup does not render inside the editor. The extension creates a wrapper, the suggestion
+plugin's `props.mount` attaches it to the page, and the list is mounted into it:
 
 ```ts
 const el = document.createElement("div");
@@ -145,12 +142,11 @@ el.style.zIndex = SLASH_POPUP_Z_INDEX;
 ```
 
 **The class is what puts the popup INSIDE the `tokens.css` custom-property
-scope.** The z-index is a `var(--ed-z-slash)`, and the token is declared on
-`.tiptap-wrap, .sc-portal, .sc-pop, .code-lang-menu` — an unclassed wrapper was
-the popup's PARENT of `.sc-pop`, so the `var()` never resolved and every host's
-own `--ed-z-slash` was silently ignored. A class beats an inline fallback here
-because the z-index stays inline: the wrapper is created before the Svelte
-component's scoped CSS is attached to the document.
+scope.** The z-index is `var(--ed-z-slash)`, and the token is declared on
+`.tiptap-wrap, .sc-portal, .sc-pop, .code-lang-menu`; on an unclassed wrapper
+(the parent of `.sc-pop`) the `var()` would not resolve and a host's own
+`--ed-z-slash` would be ignored. The z-index stays inline because the wrapper is
+created before the component's scoped CSS is attached to the document.
 
 **Focus moving elsewhere closes the popup.** It sits on `body` above modals, so a dialog
 opening over the editor would have it painted on top. The extension's `onBlur` exits the
@@ -179,7 +175,7 @@ result (a query matching nothing, or an `items` function that threw) — where
 a second answer to a question the plugin already answers. The mount lives in
 one function called from both hooks, so "both call sites are gated" is a fact
 about the file rather than two guards that can drift. See
-[editor-accessibility.md](editor-accessibility.md) §"The always-mounted live
+[editor-announcements.md](editor-announcements.md) §"The always-mounted live
 region".
 
 **Once mounted, a loading call writes nothing.** `onUpdate` keeps the settled list until the new
@@ -194,12 +190,9 @@ from the first (empty) call would float against a stale rect.
 The list lives in an `{:else}` branch, so it MOUNTS and UNMOUNTS while the effect
 is alive, and a plain `let` binding cannot tell an effect that either happened —
 the effect would scroll a detached node on the way out and skip the freshly
-mounted one on the way in. It used to read `state.items` as a stand-in for "the
-node mounted", which is a guess about render order; the binding is `$state` (the
-same shape as `Editor.svelte`'s `bind:this` fields) so the transition is the
-element's own signal. The component's prop is therefore named `popup`, not
-`state`: a prop called `state` makes `$state` in that file parse as the legacy
-store subscription on it, which `svelte-check` rejects.
+mounted one on the way in. So the binding is `$state`. The component's prop is
+named `popup`, not `state`: a prop called `state` makes `$state` in that file
+parse as the legacy store subscription on it, which `svelte-check` rejects.
 
 ## The keyboard contract
 
@@ -224,12 +217,9 @@ shared predicate is what keeps the slash palette from drifting from the
 toolbar's, the table grid's, or a future panel's.
 
 **`Enter` is handled BEFORE the roving gate.** `isRovingNavKey` is `Home` /
-`End` / `Arrow*` with no modifier, so an Enter that reached that guard
-returned false and the select arm was unreachable — the palette closed and
-ProseMirror's `baseKeymap` split the block instead. `@tiptap/suggestion` has no
-Enter fallback (it forwards every non-Escape key and does nothing with a
-`false`), so nothing else ran the command. Order is the whole fix; the key set
-is unchanged.
+`End` / `Arrow*` with no modifier, so an Enter that reached that guard would
+return false, and ProseMirror's `baseKeymap` would split the block:
+`@tiptap/suggestion` has no Enter fallback.
 
 **Escape is explicit.** The suggestion plugin leaves Escape to the renderer —
 without an explicit dismiss the palette stays open while the editor's own
@@ -244,10 +234,8 @@ The Image row is the one row that can be unavailable: while a pick and upload
 are in flight, `state.uploading` is true and the row must not be run.
 
 **`isImageUploadingRow` is the single guard,** used by every keyboard path in
-the extension and by the list component. Re-deriving it in the list matched
-the human-facing catalog LABEL, so relabelling that one command would silently
-drop the whole upload lock: the spinner reverts, `aria-disabled` disappears,
-and hover lands the selection on a row whose click is a no-op.
+the extension and by the list component. A second derivation from the row's
+LABEL would drop the upload lock as soon as the command was relabelled.
 
 **The keyboard SKIPS the unavailable row** rather than landing on it. The
 `setSelectedIndex` call is inside `stepSelectable`'s loop, not after it: a loop
@@ -266,9 +254,8 @@ ignores a `false`, so returning true without selecting is a silent no-op.
 **It is ONE rule, so it is written once.** Both committing keys run the same
 `commitSelection` body; the two arms differ only in their key test, which is
 real (`Shift+Tab` is the browser's reverse tab-out, `Shift+Enter` a soft line
-break). Two byte-identical bodies are two places for the rule to change, and
-the source fence in `slash-command.dom.test.ts` now asserts the delegation as well
-as the body — an arm that re-spelled it fails there.
+break). The source fence in `slash-command.dom.test.ts` asserts the delegation as
+well as the body.
 
 **The popup keeps no upload state of its own.** `state.uploading` is a getter over the
 `isUploading` option, the upload store's `busy`, because the upload outlives the popup: pick →

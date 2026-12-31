@@ -3,7 +3,7 @@
  * banned construct is not using it.
  *
  * A block comment counts only when it has its lines to itself. **Never write the end of one inside
- * a comment here.** See docs/details/editor-testing.md.
+ * a comment here.** See docs/details/editor-fences.md.
  */
 
 import { readdirSync } from "node:fs";
@@ -71,7 +71,7 @@ export function stripMediaBlocks(css: string): string {
 
 /**
  * The module's source files, raw and without the tests. `server/` only on request: most of these
- * rules are about the browser. See docs/details/editor-testing.md.
+ * rules are about the browser. See docs/details/editor-fences.md.
  */
 export function moduleSources(
   ext: string | readonly string[],

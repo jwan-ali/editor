@@ -5,14 +5,9 @@ import { createCopyFlash } from "./copy-flash.svelte";
 import { COPY_FLASH_MS } from "../clipboard";
 
 /**
- * The confirmation flash shared by `Editor.svelte`'s readonly copy bar and
- * `ContextBubble`'s copy buttons.
- *
- * The two things worth pinning are the two rules a caller could get wrong: that
- * re-flashing REPLACES the window rather than stacking, and that `destroy()`
- * latches permanently — the verb choice the module states as a rule, and the one
- * that differs from `cancel()` in exactly the way that matters for a flash armed
- * by a copy that resolves after teardown.
+ * The confirmation flash of the readonly copy bar and the bubble's copy buttons: re-flashing
+ * replaces the window, and `destroy()` latches, so that a copy resolving after teardown cannot arm
+ * it.
  */
 describe("createCopyFlash", () => {
   beforeEach(() => vi.useFakeTimers());
@@ -46,9 +41,7 @@ describe("createCopyFlash", () => {
   });
 
   it("the identity callback decides ownership, not just the key", () => {
-    // The half a key-only predicate cannot express: a flash must not survive
-    // the user moving to a different anchor. A confirmation on the WRONG link
-    // is worse than none.
+    // A flash must not survive a move to another anchor.
     type Payload = { el: object; extra: string };
     const flash = createCopyFlash<Payload>();
     const a = {};
@@ -64,10 +57,7 @@ describe("createCopyFlash", () => {
   });
 
   it("REPLACES the window on a re-flash rather than stacking", () => {
-    // The rule that keeps a confirmation from vanishing early: if each flash
-    // armed its own timer, the FIRST one's expiry would clear the SECOND's
-    // value, and the user would see the confirmation disappear while they were
-    // still looking at it.
+    // One timer: with one per flash, the first expiry would clear the second's value.
     const flash = createCopyFlash<string>();
     flash.flash("copy", "First");
     vi.advanceTimersByTime(COPY_FLASH_MS - 100);
@@ -77,10 +67,7 @@ describe("createCopyFlash", () => {
     vi.advanceTimersByTime(100);
     expect(flash.value).toEqual({ key: "copyLink", value: "Second" });
 
-    // …and the second gets a FULL window measured from its own flash, not the
-    // remainder of the first. The re-flash landed at t = COPY_FLASH_MS - 100, so
-    // this deadline is 2 * COPY_FLASH_MS - 100 — one millisecond short of it the
-    // value is still live.
+    // The second flash gets a full window from its own start.
     vi.advanceTimersByTime(COPY_FLASH_MS - 101);
     expect(flash.value).not.toBe(null);
     vi.advanceTimersByTime(1);
@@ -100,9 +87,7 @@ describe("createCopyFlash", () => {
   });
 
   it("destroy latches: a flash after teardown can never arm", () => {
-    // `destroy`, not `cancel`. This is the whole reason the verb is chosen: a
-    // cancellable timer would let a copy that resolves after the component is
-    // gone re-arm a window whose owner no longer exists.
+    // `destroy`, not `cancel`: a cancelled timer could be re-armed.
     const flash = createCopyFlash<string>();
     flash.flash("copy", "Copied");
     flash.destroy();

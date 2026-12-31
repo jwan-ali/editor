@@ -17,10 +17,11 @@
 	}: {
 		panel: PanelState;
 		label: string;
-		/** The swatch menu's accessible name, WHOLE — `labels.paletteGroup`'s resolved
-		 * value. Required: a default here would keep the first palette's name across the
-		 * `ctxColor` ↔ `ctxHighlight` swap on ONE instance (`focusKey`), and a second
-		 * fallback skipped the host's own override. */
+		/**
+		 * The swatch menu's whole accessible name, `labels.paletteGroup`'s resolved value. Required:
+		 * `ctxColor` and `ctxHighlight` swap on ONE instance, so a default here would keep the first
+		 * palette's name.
+		 */
 		groupLabel: string;
 		colors: readonly string[];
 		current: string | null;
@@ -28,14 +29,9 @@
 	} = $props();
 </script>
 
-<!-- `arrows="both"`: a `flex-wrap` ROW of menuitemradios, so the roving
-     axis is horizontal and must be navigable on BOTH axes — the vertical default
-     left Left/Right inert while Up/Down stepped sideways along the strip. See
-     `PanelShell`'s `arrows`.
-     `focusKey` is the panel identity, and here it is load-bearing rather than
-     insurance: `ctxColor` ↔ `ctxHighlight` swap in place on the SAME slot, so
-     the element persists across the swap and the focus has to be re-driven. This
-     component is the reason `focusKey` is a prop at all. -->
+<!-- `arrows="both"`: a wrapping row of radios has to be navigable on both axes. `focusKey` is
+     load-bearing: `ctxColor` and `ctxHighlight` swap in place on the same slot, so the element
+     persists and the focus has to be driven again. -->
 <PanelShell
 	{panel}
 	role="dialog"

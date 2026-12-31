@@ -4,10 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
 import { createMoreBelow } from "./more-below.svelte";
 
-// The "more content below the fold" hint, driven without a mounted editor.
-// `Editor.mount.dom.test.ts` cannot reach these rules: jsdom reports every dimension
-// as 0, so a mounted editor never shows the hint, and the rules worth pinning are
-// about WHEN a layout read happens, not what it answers.
+// The scroll-more hint without a mounted editor, where every dimension is 0: what is pinned is WHEN
+// layout is read.
 
 // A frame queue the test steps by hand, so "at most one measure per frame" and
 // "a cancelled frame never runs" are assertions and not timing.

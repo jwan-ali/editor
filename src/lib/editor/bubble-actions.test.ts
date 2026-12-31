@@ -6,12 +6,8 @@ import type { OpenBubble } from "./state/bubble-geometry";
 import { DEFAULT_MESSAGES } from "./messages";
 
 /**
- * The three per-action predicates, reachable without a mounted bubble.
- *
- * `ContextBubble.dom.test.ts` still covers the two that are about RENDERING (the
- * link card's per-action disabled attribute and the name that stays stable
- * across a copy flash); what it could not do is ask a predicate
- * directly, which is most of this file.
+ * The per-action predicates, asked directly without a mounted bubble. `ContextBubble.dom.test.ts`
+ * covers what is about rendering.
  */
 
 /** The built-in of that id, or a bare action no flag applies to. */
@@ -86,10 +82,8 @@ describe("pressed — which actions carry aria-pressed at all", () => {
   });
 
   it("reads a dead editor as unpressed rather than throwing", () => {
-    // A transaction or rAF can land after editor teardown but before shell
-    // teardown, so `isActive` throws in a reachable window. This is a
-    // Svelte event handler, so an escape is an error in the console on a
-    // keystroke.
+    // A transaction or frame can land after editor teardown, so `isActive` can throw. This is an
+    // event handler, so an escape would be a console error on a keystroke.
     const { pressed } = makePredicates({ editor: stubEditor({ activeThrows: true }) });
     expect(pressed("bold")).toBe(false);
   });
@@ -106,9 +100,8 @@ describe("disabled — the href gate and the merge/split gate", () => {
   });
 
   it("leaves the recovery actions live on an unsafe target", () => {
-    // `editLink` / `removeLink` are the only in-place routes to fixing or
-    // deleting an unsafe link, so gating them removed the user's ability to
-    // recover from the bubble itself.
+    // `editLink` and `removeLink` are the only ways to fix or delete an unsafe link from the
+    // bubble, so they are not gated.
     const { disabled } = makePredicates({ targetUrl: "javascript:alert(1)" });
     expect(disabled("editLink")).toBe(false);
     expect(disabled("removeLink")).toBe(false);
@@ -116,10 +109,8 @@ describe("disabled — the href gate and the merge/split gate", () => {
   });
 
   it('treats "no url at all" as different from "an unsafe url"', () => {
-    // `isSafeHref('')` is false, so `unsafeOpen` alone is true for a plain text
-    // selection — and gating on that disabled `copy` on a target with nothing
-    // to copy, which is wrong twice over: the registry refuses it anyway, and
-    // a HOST may register its own `copy`-id action that does something else.
+    // `isSafeHref('')` is false, so a plain text selection must not be gated as unsafe: a host may
+    // register its own `copy` action that does something else.
     const { disabled } = makePredicates({ targetUrl: "" });
     expect(disabled("open")).toBe(false);
     expect(disabled("copy")).toBe(false);
@@ -136,9 +127,8 @@ describe("disabled — the href gate and the merge/split gate", () => {
   it("disables merge/split outside a multi-cell selection", () => {
     const enabled = { isActive: () => true };
     const notEnabled = { isActive: () => false };
-    // `mergeOrSplitEnabled` is the module's own probe; this pins that the
-    // predicate DELEGATES to it rather than re-deriving the shape — the two
-    // disagreeing is what disabled a live control or enabled a dead one.
+    // The predicate DELEGATES to `mergeOrSplitEnabled`: two answers would disable a live control or
+    // enable a dead one.
     expect(makePredicates({ editor: stubEditor(enabled) }).disabled("mergeOrSplit")).toBe(
       makePredicates({ editor: stubEditor(notEnabled) }).disabled("mergeOrSplit"),
     );
@@ -157,10 +147,8 @@ describe("disabled — the href gate and the merge/split gate", () => {
 
 describe("disabledReason — WHY a control is unavailable", () => {
   it("explains an href-gated action on an unsafe target", () => {
-    // The reason is a DESCRIPTION, and it rides in the tip — never in the
-    // accessible name (WCAG 2.5.3, Label in Name). Without it a disabled
-    // `Open` announced "Open, unavailable" and nothing more, so a screen
-    // reader user was left guessing what would make it available.
+    // The reason is a DESCRIPTION in the tip and never part of the accessible name (WCAG 2.5.3).
+    // Without it a screen reader user cannot tell what would make the action available.
     const { disabledReason } = makePredicates({ targetUrl: "javascript:alert(1)" });
     expect(disabledReason("open")).toBe(DEFAULT_MESSAGES.unsafeLink);
     expect(disabledReason("copy")).toBe(DEFAULT_MESSAGES.unsafeLink);
@@ -207,9 +195,8 @@ describe("disabledReason — WHY a control is unavailable", () => {
 });
 
 describe("anchorExtra — the copy-flash identity of an anchor", () => {
-  // A plain object rather than a real element: none of the three predicates
-  // reads `el`, which is the point of the extraction — they answer from the
-  // anchor's FIELDS and the editor, so this suite needs no DOM at all.
+  // A plain object: the predicates read the anchor's fields and the editor, never `el`, so this
+  // suite needs no DOM.
   const NO_EL = {} as HTMLElement;
   const linkAnchor = (href?: string) =>
     ({ type: "link", el: NO_EL, x: 0, y: 0, below: false, href }) as OpenBubble;
@@ -240,12 +227,9 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
   });
 
   it("keys a text target on the selection the target was PLACED for", () => {
-    // A click lands in the coalesced window between a caret move and the
-    // refresh that replaces `contextMenu`. The target's own `selFrom`/`selTo`
-    // are the identity `sameContextMenu` compares, so they must be the identity
-    // the flash uses: reading the live selection there gave ONE target two
-    // keys — the click stored one and the row compared the other, so a
-    // successful copy rendered no confirmation.
+    // A click can land between a caret move and the refresh that replaces the bubble. The target's
+    // own `selFrom`/`selTo` are its identity, so the flash must use them: the live selection would
+    // give one target two keys.
     const anchor = { ...textAnchor(), selFrom: 1, selTo: 4 } as OpenBubble;
     const predicates = makePredicates({
       editor: stubEditor({ selection: { from: 9, to: 12 } }),
@@ -266,9 +250,7 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
   });
 
   it("falls back to the target type rather than empty when the editor is gone", () => {
-    // An empty string would make every same-type anchor look like the same
-    // flash, so a stale confirmation could land on the wrong one. A stable
-    // per-type value is the better degradation.
+    // An empty string would make every anchor of a type look like the same flash.
     const anchor = textAnchor();
     expect(makePredicates({ editor: null }).anchorExtra(anchor)).toBe("text");
     expect(
@@ -286,16 +268,8 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
   });
 
   it("reads the anchor PAIR exactly once per call, whichever form it is called in", () => {
-    // The property `getAnchor`'s own docstring states and a two-read
-    // implementation violates: *"the flash compares them as a PAIR, and a
-    // signature that took them separately would let a caller read the href from
-    // one frame and the menu from another."* It took two separate reads — the
-    // default argument and the `link` branch — so with no argument it read the
-    // pair twice.
-    //
-    // Counted rather than inferred: a behavioural assertion cannot see a
-    // doubled read, because both reads return the same answer from the `opts`
-    // object these tests use. The count is the claim.
+    // The flash compares href and menu as a PAIR, so `getAnchor` is read once. Counted, because two
+    // reads of these stubs return the same answer.
     const anchor = linkAnchor("https://attribute.example/");
     for (const [label, call] of [
       ["no argument", (p: ReturnType<typeof createBubbleActionPredicates>) => p.anchorExtra()],
@@ -324,11 +298,8 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
   });
 
   it("an explicitly-passed anchor wins over the live menu, and neither is read twice", () => {
-    // The override half of the signature, pinned because the fix moved the read
-    // above it: `anchor === undefined` is "use the menu", and any other value —
-    // including an explicit `null` — is the caller's stated target. Collapsing
-    // the two (`anchor ?? menu`) would silently resurrect the menu for a caller
-    // deliberately asking about "no anchor".
+    // `undefined` means "use the menu"; any other value, `null` included, is the caller's stated
+    // target.
     const stale = linkAnchor("https://stale.example/");
     const live = linkAnchor("https://live.example/");
     const getAnchor = vi.fn(() => ({ linkHref: "", menu: live }));
@@ -365,17 +336,9 @@ describe("isEditorReadingAction — which rows need the caret tick", () => {
   });
 
   it("agrees with `pressed` about every id it reports on", () => {
-    // THE MUTATION THIS GUARDS: gating ContextBubble's `caretTick` read on the
-    // TARGET TYPE (`type === 'text'`) instead of on the rows. A host that
-    // registers a toggle in `menus.link.edit` then got a row whose
-    // `aria-pressed` was computed while the editor was in a text block and
-    // never recomputed while the anchor bubble was open — a host's own action may
-    // carry `pressed` on any menu, so "no toggle can appear on an anchor" is not a
-    // fact this module can assume.
-    //
-    // Asserted as agreement rather than as a list: whatever `pressed` answers
-    // for is exactly what needs the edge, and a fourth editor-reading id added
-    // there without a line here is what this catches.
+    // THE MUTATION: gating ContextBubble's `caretTick` read on the target type instead of on the
+    // rows. A host may register a toggle on a link menu, and its `aria-pressed` would then never be
+    // recomputed. Asserted as agreement: whatever `pressed` answers for is what needs the tick.
     const predicates = makePredicates();
     for (const id of ["bold", "italic", "strike", "code"]) {
       expect(predicates.pressed(id), id).not.toBeUndefined();

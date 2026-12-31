@@ -5,15 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 import { filterCommands, slashCommands, type SlashCommandItem } from "./slash-command.svelte";
 import { BLOCK_TYPES } from "./state/toolbar.svelte";
 
-// Icons are the heavy leaves of the module; this suite only exercises filtering,
-// so stub them like extensions.dom.test.ts.
-//
-// Each name maps to its own STABLE object, and the block-vocabulary suite below
-// asserts a heading level is bound to the right icon by IDENTITY — so the stubs
-// cannot all be the same `{}`. The names are listed (vitest validates a mock's
-// named exports) but the object is a Proxy, so adding an icon to either file does
-// not break this suite. The list is INSIDE the factory, because `vi.mock` is
-// hoisted above every top-level binding.
+// Icons are stubbed, since only filtering is exercised. Each name is its own stable object, because
+// a test below binds a heading level to its icon by identity. The list is inside the factory
+// because `vi.mock` is hoisted.
 vi.mock("@lucide/svelte", () => {
   const stubs = new Map<string, { __icon: string }>();
   const stub = (name: string) => {
@@ -99,13 +93,8 @@ describe("filterCommands", () => {
   });
 
   it("collapses a repeated OBJECT so a keyed `{#each}` cannot throw", () => {
-    // `SlashCommandList.svelte` keys rows `(item)`, and a host that pushes the
-    // same object twice — `addOptions` takes any list —
-    // produces two rows with one key. Svelte throws `each_key_duplicate` in
-    // PRODUCTION as well as in dev, unmounting the whole popup. The fix
-    // belongs at the resolver, which is the one place that knows a repeated
-    // object is ONE command. See
-    // docs/details/editor-slash-commands.md §The filter.
+    // A host may push one object twice, and a duplicate row key throws in Svelte, so the resolver
+    // deduplicates. See docs/details/editor-slash-commands.md §The filter.
     const once = items[0]!;
     const repeated = [once, items[1]!, once, items[1]!, once];
     expect(filterCommands(repeated, "")).toEqual([once, items[1]]);
@@ -115,10 +104,7 @@ describe("filterCommands", () => {
   });
 
   it("keeps two DISTINCT objects sharing a title", () => {
-    // The negative control: a host offering two rows with one label is offering
-    // two commands, and collapsing them would silently drop one. Identity keys
-    // them apart, which is why the de-duplication above is by object and not by
-    // title.
+    // By object, not by title: two rows with one label are two commands.
     const twin = { ...items[0]! };
     expect(filterCommands([items[0]!, twin], "")).toEqual([items[0], twin]);
     expect(filterCommands([items[0]!, twin], items[0]!.title)).toEqual([items[0], twin]);
@@ -187,8 +173,7 @@ describe("the slash Image row", () => {
   }
   const image = slashCommands.find((c) => c.title === "Image")!;
 
-  // ONE upload path: the host's picker owns the attempt, the transport, progress, Cancel
-  // and Retry, so the palette has nothing of its own to keep in step with the toolbar.
+  // The host's picker owns the whole upload, so the palette has nothing to keep in step.
   it("hands the pick to the host, which deletes the query once a file is chosen", async () => {
     const deleted = vi.fn(() => true);
     const editor = stubEditor(deleted);
@@ -229,26 +214,15 @@ describe("the keyboard selection never lands on an unavailable row", () => {
   }
 
   /**
-   * The selection write must live INSIDE the selectable branch.
-   *
-   * `stepSelectable` walks the wrapped index and `break`s on the first row that
-   * is not the uploading one. A `setSelectedIndex` AFTER the loop parks the
-   * highlight on whatever the last iteration landed on when every row was
-   * unavailable, so `Enter`/`Tab` then refuse the row the highlight is visibly
-   * resting on and the palette is keyboard-dead.
-   *
-   * A SHAPE fence because `stepSelectable` is module-private and the only
-   * reachable driver needs a mounted `SlashCommandList` — and this suite stubs
-   * the lucide leaves as plain objects, which a mount cannot render. What it
-   * checks is the construct rather than a substring: the brace-matched GUARD
-   * block must contain the write, so moving it back below the loop fails. See
+   * The selection write stays inside the selectable branch: after the loop, it would park the
+   * highlight on an unavailable row when every row is, and the keyboard would be stuck. A SHAPE
+   * fence, since `stepSelectable` is module-private and the stubbed icons cannot be mounted. See
    * docs/details/editor-slash-commands.md §The unavailable row.
    */
   it("writes the selection only from the selectable branch", () => {
     const body = stepSelectableBody();
     expect(body, "the walk guards the uploading row").toContain("isImageUploadingRow(state, next)");
-    // ONE write. Two would be a second answer to the same question, and the
-    // one that matters is the one outside the guard.
+    // ONE write.
     expect(body.match(/setSelectedIndex\(/g)).toHaveLength(1);
     const guard = body.indexOf("if (!isImageUploadingRow(state, next))");
     expect(guard, "the guard is present").toBeGreaterThan(-1);
@@ -268,31 +242,16 @@ describe("the keyboard selection never lands on an unavailable row", () => {
   });
 
   /**
-   * Tab and Enter must DISMISS, not consume, when every row is unavailable.
-   *
-   * `firstSelectable` answers `0` and `lastSelectable` answers `length - 1` when
-   * no row is runnable, so `selectedIndex` rests on an uploading row. Consuming
-   * the key there is a silent no-op for Enter (`@tiptap/suggestion` forwards it
-   * and ignores a `false`) and a FOCUS TRAP for Tab, whose entire job is to move
-   * focus.
-   *
-   * A SHAPE fence for the same reason as the one above: `onKeyDown` is only
-   * reachable through a mounted `SlashCommandList`, and this suite stubs the
-   * lucide leaves as plain objects, which a mount cannot render. See
+   * With every row unavailable, Tab and Enter dismiss instead of being consumed: consuming them
+   * does nothing for Enter and traps Tab. A SHAPE fence, for the same reason. See
    * docs/details/editor-slash-commands.md §The unavailable row.
    */
   it("dismisses on Tab and Enter rather than consuming the key", () => {
     const src = readSource(resolve(import.meta.dirname, "slash-command.svelte.ts"));
     const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
 
-    // The construct, not a substring: the `exitSuggestion` call must come
-    // BEFORE the `preventDefault`, because consuming first is the defect.
-    //
-    // Tab and Enter commit ONE rule, so both arms delegate to the single
-    // `commitSelection` body and the construct is asserted THERE. The loop
-    // then pins the delegation per key, which is the other half of the same
-    // rule: an arm that re-spelled the body would satisfy this fence while
-    // putting the rule back in two places.
+    // `exitSuggestion` comes before `preventDefault`. Both keys run the one `commitSelection`,
+    // checked there, and each arm is checked to delegate.
     const commitAt = code.indexOf("const commitSelection");
     expect(commitAt, "the shared commit body exists").toBeGreaterThan(-1);
     const commit = code.slice(commitAt, commitAt + 600);
@@ -321,15 +280,9 @@ describe("the keyboard selection never lands on an unavailable row", () => {
 });
 
 describe("every block command runs only after a successful query delete", () => {
-  // Every non-toggling block command shares one shape, in `runBlockCommand`:
-  // delete the `/query` text, and only run the block command if that actually
-  // happened. One rule, one implementation — otherwise a change reaches some of
-  // the block commands and misses the rest with no compile error.
-  //
-  // The image row is the deliberate exception and is asserted separately below:
-  // its delete happens inside a picker continuation, after the file dialog has
-  // closed, and it carries live-editor and abort guards the others do not.
-  // See docs/details/editor-slash-commands.md §The block commands.
+  // Every non-toggling block command goes through `runBlockCommand`, which runs the command only if
+  // the `/query` text was deleted. The image row is the exception, checked below. See
+  // docs/details/editor-slash-commands.md §The block commands.
   function source(): string {
     return readSource(resolve(process.cwd(), "src/lib/editor/slash-command.svelte.ts"));
   }
@@ -346,14 +299,11 @@ describe("every block command runs only after a successful query delete", () => 
 
   it("no block command re-spells the guard inline", () => {
     const src = source();
-    // One raw call left is the helper's own; one more is the image row's
-    // picker continuation; one more is `ensureToggle`'s already-active arm,
-    // which must NOT run a block command at all. Anything beyond that is a
-    // fourth copy.
+    // The raw calls left: the helper, the image row's picker continuation and `ensureToggle`'s
+    // already-active arm.
     const calls = src.match(/deleteSlashQuery\(editor, range\)/g) ?? [];
     expect(calls.length, "deleteSlashQuery has no uncounted callers").toBeLessThanOrEqual(5);
-    // The specific shape that was triplicated: a bare guard immediately
-    // followed by its own try/catch inside a `command:` body.
+    // A bare guard followed by its own try/catch inside a `command:` body.
     const inline =
       src.match(
         /command:[\s\S]{0,200}?if \(!deleteSlashQuery\(editor, range\)\) return;\s*try \{/g,
@@ -363,16 +313,9 @@ describe("every block command runs only after a successful query delete", () => 
 });
 
 describe("the block-type vocabulary agrees with the toolbar", () => {
-  // The heading levels come from one table (`headings.ts`), but each surface adds
-  // its own Paragraph row and its own commands: the toolbar's `BLOCK_TYPES`
-  // (`state/toolbar.svelte.ts`) and the slash palette's block commands.
-  //
-  // They are NOT the same list and must not be merged — the commands differ,
-  // and the Paragraph icon differs deliberately. What HAS to agree is the
-  // vocabulary: the same five block types, the same user-facing titles, and the
-  // same icon per heading level. A heading added to one surface and not the
-  // other is the failure — the palette would offer a level the toolbar cannot
-  // set active, or the toolbar would show a toggle the palette cannot produce.
+  // The toolbar's `BLOCK_TYPES` and the palette's block commands are not merged (commands and the
+  // Paragraph icon differ), but they must name the same types with the same titles and the same
+  // icon per heading level.
   const slashBlockTitles = ["Paragraph", "Heading 1", "Heading 2", "Heading 3", "Heading 4"];
 
   it("spells the same five block types", () => {
@@ -381,16 +324,13 @@ describe("the block-type vocabulary agrees with the toolbar", () => {
     const paletteTitles = slashCommands
       .filter((c) => slashBlockTitles.includes(c.title))
       .map((c) => c.title);
-    // Both directions: a block type only on the toolbar, and one only on
-    // the palette, are the same defect seen from either side.
+    // Both directions.
     expect(paletteTitles).toEqual(slashBlockTitles);
   });
 
   it("binds the same icon to each heading level", () => {
-    // `@lucide/svelte` is stubbed to `{}` above, so identity is the only
-    // check available — and it is the right one: it catches a level being
-    // wired to its neighbour's icon (Heading 3 carrying `Heading2`), which is
-    // the mistake a reader cannot see in either file.
+    // Identity, the only check left with stubbed icons: it catches a level wired to its neighbour's
+    // icon.
     for (const [index, level] of [1, 2, 3, 4].entries()) {
       const title = `Heading ${level}`;
       const toolbar = BLOCK_TYPES.find((b) => b.label === title)!;
@@ -401,9 +341,7 @@ describe("the block-type vocabulary agrees with the toolbar", () => {
   });
 
   it("keeps the slash palette reachable by the same heading shorthand", () => {
-    // `h1`..`h4` are what a user actually types after `/`. A level whose
-    // shorthand is missing is unreachable by the gesture the palette exists
-    // for, and the toolbar cannot catch it — it has no query.
+    // `h1` to `h4` are what a user types after `/`.
     for (const level of [1, 2, 3, 4]) {
       const palette = slashCommands.find((c) => c.title === `Heading ${level}`)!;
       expect(palette.keywords).toContain(`h${level}`);
@@ -412,24 +350,10 @@ describe("the block-type vocabulary agrees with the toolbar", () => {
 });
 
 /**
- * ## Why this is a SHAPE fence and not a behavioural one
- *
- * Enter selects the highlighted row, and it is only reachable if its arm sits
- * ABOVE `if (!isRovingNavKey(event)) return false;` — `isRovingNavKey` is
- * `Home` / `End` / `Arrow*` with no modifier (`roving.ts`), so Enter returned
- * `false` at that guard, the palette closed, and ProseMirror's `baseKeymap`
- * split the block.
- *
- * A behavioural test cannot be built here: `@tiptap/suggestion` fills the popup
- * state's `items` ONLY after its async `items` fetch resolves, while activating
- * a real suggestion also MOUNTS `SlashCommandList` — which renders the
- * `@lucide/svelte` leaves this suite stubs as plain objects, and a stub object
- * is not a mountable component.
- *
- * So this fences the CONSTRUCT — the ordering relationship between the Enter arm
- * and the roving gate. See docs/details/editor-slash-commands.md §The keyboard
- * contract, and docs/details/editor-keyboard.md §Enter is dispatched ABOVE the
- * roving gate.
+ * Enter selects only if its arm sits above the roving gate (`isRovingNavKey`). A SHAPE fence, since
+ * a real suggestion would mount the list with the stubbed icons. See
+ * docs/details/editor-slash-commands.md §The keyboard contract and docs/details/editor-keyboard-shortcuts.md
+ * §Enter is dispatched ABOVE the roving gate.
  */
 describe("the slash palette selects on Enter, ahead of the roving gate", () => {
   /** The `onKeyDown` body of `addProseMirrorPlugins`. */
@@ -440,8 +364,7 @@ describe("the slash palette selects on Enter, ahead of the roving gate", () => {
     // Walk braces to the end of the arrow body. Comments are stripped first
     // so a brace inside prose cannot end the walk early.
     const code = src.slice(start).replace(/\/\*[\s\S]*?\*\//g, "");
-    // Start at the BODY's brace, not the destructuring parameter's — the
-    // arrow's own `=> {` is the first `{` after it.
+    // The body's brace, not the parameter's.
     const bodyStart = code.indexOf("=> {");
     let depth = 0;
     for (let i = code.indexOf("{", bodyStart); i < code.length; i++) {
@@ -453,15 +376,10 @@ describe("the slash palette selects on Enter, ahead of the roving gate", () => {
 
   it("runs the highlighted row on a plain Enter", () => {
     const body = onKeyDownBody();
-    // The POSITIVE half: an arm that selects. Not "Enter is not handled" —
-    // the broken code satisfied that.
+    // The positive half: an arm that selects.
     expect(body, "there is an Enter arm").toContain("event.key === 'Enter' && plain");
     const arm = body.indexOf("event.key === 'Enter' && plain");
-    // …and it SELECTS, rather than dismissing. The selecting half is the
-    // shared commit body both committing keys run, so the arm is asserted to
-    // RUN it and that body to select: asking the arm's own slice for the
-    // literal would now pass on an arm that dismissed and never reached the
-    // commit, which is exactly the half this test is about.
+    // The arm runs the shared commit body, and that body selects.
     expect(body.slice(arm, arm + 300), "the Enter arm runs the shared commit").toContain(
       "commitSelection()",
     );
@@ -477,45 +395,24 @@ describe("the slash palette selects on Enter, ahead of the roving gate", () => {
     const arm = body.indexOf("event.key === 'Enter' && plain");
     const gate = body.indexOf("if (!isRovingNavKey(event)) return false;");
     expect(gate, "the roving gate is present").toBeGreaterThan(-1);
-    // THE defect, stated as the relationship that produced it. With the gate
-    // first, every key it rejects — Enter included — can never reach the arm
-    // below it; `roving.dom.test.ts` pins that Enter is one of them.
+    // Behind the gate, Enter could never reach the arm (`roving.dom.test.ts` pins that Enter is
+    // rejected).
     expect(arm, "the Enter arm must precede the isRovingNavKey early-return").toBeGreaterThan(-1);
     expect(arm).toBeLessThan(gate);
   });
 
   it("keeps Shift+Enter out of it", () => {
-    // A soft line break is not a selection, so the arm's own modifier test
-    // is what excludes it — asserted here so hoisting the arm above the gate
-    // cannot quietly swallow it.
+    // Shift+Enter is a soft break, excluded by the arm's modifier test.
     expect(onKeyDownBody()).toContain("event.key === 'Enter' && plain");
   });
 });
 
 /**
- * The popup is not mounted until the item list has SETTLED.
- *
- * `@tiptap/suggestion` fills `props.items` only after its async `items` fetch
- * resolves, and `minQueryLength` defaults to 0 — so a keystroke produces
- * `onStart(items: [], loading: true)` and then a settling `onUpdate(items: real,
- * loading: false)` one microtask later. Mounting on the first call painted the
- * `.sc-empty` state for a palette with thirteen matches, and — because
- * `SlashCommandList`'s live region is ALWAYS MOUNTED — announced "No matching
- * commands — press Esc to dismiss" before the real count.
- *
- * ## Why this is a SHAPE fence
- *
- * The same constraint the Enter fence above records: activating a real suggestion
- * MOUNTS `SlashCommandList`, which renders the `@lucide/svelte` leaves this suite
- * stubs as plain objects, and a stub object is not a mountable component.
- *
- * What makes this more than a substring check is the SECOND assertion: the mount
- * lives in ONE named function, so "both call sites are gated" is a statement about
- * a single site existing rather than two independent guards that can drift.
- *
- * Mutation that must fail it: deleting either `if (!suggestionProps.loading)
- * mountPopup();`, or inlining the mount back into `onStart`. See
- * docs/details/editor-slash-commands.md §The body-portalled list.
+ * The popup is not mounted until the items have settled: the first call has `items: [], loading:
+ * true`, and mounting then would paint and announce "No matching commands". A SHAPE fence, as
+ * above: one `mountPopup`, called from both hooks behind `!loading`. It fails if either guard is
+ * dropped or the mount is inlined. See docs/details/editor-slash-commands.md §The body-portalled
+ * list.
  */
 describe("the slash palette mounts only on a settled item list", () => {
   function source(): string {
@@ -524,37 +421,27 @@ describe("the slash palette mounts only on a settled item list", () => {
 
   it("has exactly ONE mount site, and it is guarded by the loading flag", () => {
     const code = source();
-    // Comments stripped, so the prose in `mountPopup`'s docstring — which
-    // necessarily NAMES `loading: true` — cannot satisfy or break the match.
+    // Comments stripped: the docstring of `mountPopup` names `loading: true`.
     const stripped = code.replace(/\/\*[\s\S]*?\*\//g, "");
     const mounts = stripped.match(/mountPopup\(\)/g) ?? [];
     // Three: the declaration, and one call from each of `onStart` / `onUpdate`.
     expect(mounts, "one declaration plus one call per lifecycle hook").toHaveLength(3);
     const decl = stripped.indexOf("function mountPopup()");
     expect(decl, "the mount lives in one named function").toBeGreaterThan(-1);
-    // The guard, twice — and NOT inside the mount itself, which would be the
-    // wrong place: `mountPopup` is reached from both hooks and is called
-    // precisely when the caller has already decided.
+    // The guard twice, at the callers and not inside the mount.
     expect(stripped.match(/if \(!suggestionProps\.loading\) mountPopup\(\);/g) ?? []).toHaveLength(
       2,
     );
-    // Both call sites are AFTER the declaration (they are inside the returned
-    // object), and the body in between consults nothing: the mount takes no
-    // argument, so a `loading` read inside it would have to reach back out to
-    // `suggestionProps` — the second-answer shape this is avoiding.
+    // The mount takes no argument, so it has no second answer about `loading`.
     const body = stripped.slice(decl, decl + 900);
     expect(body.slice(0, body.indexOf("\n\t\t\t\t\treturn {"))).not.toMatch(/loading/);
-    // And the guard reads the PLUGIN's flag, not a locally computed one: a
-    // local "did we just start" boolean is the same bug with more steps.
+    // The guard reads the plugin's flag, not a local one.
     expect(code).not.toMatch(/const\s+\w*loading\w*\s*=/);
   });
 
   it("mounts on the SETTLING update, after the items are written", () => {
-    // Order inside `onUpdate` is load-bearing for a different reason than the
-    // guard: the mount is what makes the list paintable, so if it ran BEFORE
-    // `state.items = suggestionProps.items` the first painted frame would hold
-    // the PREVIOUS query's items (or none) and be corrected a tick later — the
-    // same flash, reached from the other side.
+    // In `onUpdate` the items are written before the mount, or the first frame would show the
+    // previous ones.
     const code = source().replace(/\/\*[\s\S]*?\*\//g, "");
     const start = code.indexOf("onUpdate: (suggestionProps) => {");
     expect(start).toBeGreaterThan(-1);

@@ -441,8 +441,8 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
             },
             onUpdate: (suggestionProps) => {
               props = suggestionProps;
-              // The plugin empties the list while it resolves it. Publishing that
-              // announced "no matching commands" before every result.
+              // The plugin empties the list while it resolves it. Publishing that would announce
+              // "no matching commands" before every result.
               if (suggestionProps.loading) return;
               state.items = suggestionProps.items;
               // A new query starts at the top.

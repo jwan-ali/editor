@@ -3,7 +3,7 @@
 /* Scope: prefix a new rule with `.tiptap-wrap`, unless its surface is portalled to `document.body`,
    which are the slash popup (`.sc-*`) and the language menu (`.code-lang-*`, itself an
    `.ed-panel`). The others are descendants of the wrap that only paint outside it. The older bare
-   rules stay bare, because the order between them decides. See docs/details/editor-styling.md. */
+   rules stay bare, because the order between them decides. See docs/details/editor-styling-chrome.md. */
 
 @import "./editor-floating-panels.css";
 @import "./editor-floating-bubble.css";

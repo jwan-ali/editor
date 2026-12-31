@@ -11,9 +11,8 @@ import { createPanelState } from "../state/panel.svelte";
 import type { WithEditor } from "../actions";
 
 describe("LinkForm", () => {
-  // Every case mounts into `document.body` and queries it, so a leaked mount
-  // makes the NEXT case read the previous case's form. Centralised so no case
-  // can skip it by returning early on a failed assertion.
+  // Every case queries `document.body`, so a leaked mount would make the next case read the
+  // previous form.
   const mounted: Record<string, unknown>[] = [];
   const unsubscribes: (() => void)[] = [];
   afterEach(async () => {
@@ -64,8 +63,6 @@ describe("LinkForm", () => {
     expect(close).not.toHaveBeenCalled();
   });
 
-  // The protocol gate: these three cases are the mutations that pass silently
-  // against a gate that is only covered in name.
   it("refuses a blocked scheme, keeps the form open, and announces the reason", async () => {
     const { withEditor, close } = await mountForm("javascript:alert(1)", () => true);
     await submit();
@@ -86,11 +83,8 @@ describe("LinkForm", () => {
   });
 
   it("a failed REMOVE is not announced as an invalid URL", async () => {
-    // One error field for two unrelated outcomes put the removal failure on
-    // the URL field: it was announced `aria-invalid="true"`, its accessible
-    // description became "The link could not be removed.", and the focus
-    // moved to the URL input — telling the user the URL was what needed
-    // fixing when nothing about the URL was wrong.
+    // A failed Remove is not a URL error: the URL field must not be marked `aria-invalid`,
+    // described by the removal message or focused.
     const { withEditor } = await mountForm("https://example.com/", () => false, {
       hasLink: true,
     });
@@ -104,8 +98,6 @@ describe("LinkForm", () => {
     // The message is on screen, and it is a LIVE REGION so it is announced.
     const alert = document.body.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain("could not be removed");
-    // …and the URL field is NOT marked invalid, and does not carry the
-    // removal message as its description.
     const urlInput = document.body.querySelector(
       'input[placeholder^="Link URL"]',
     ) as HTMLInputElement;
@@ -115,11 +107,8 @@ describe("LinkForm", () => {
   });
 
   it("a failed Remove retires a standing FIELD error instead of stacking two", async () => {
-    // Regression: `apply` cleared the action error but `removeLink` did not
-    // clear the field error, so a blocked scheme followed by a failed Remove
-    // rendered both paragraphs at once and left the URL announced as the
-    // invalid field — the exact "two paragraphs about two different actions"
-    // outcome the two-channel split exists to prevent.
+    // A failed Remove after a blocked scheme shows one paragraph, not both, and leaves the URL
+    // field unmarked.
     const { withEditor } = await mountForm("javascript:alert(1)", () => false, {
       hasLink: true,
     });
@@ -168,10 +157,8 @@ describe("LinkForm", () => {
   });
 
   it("a failed APPLY is announced as an action error, not as an invalid URL", async () => {
-    // `withEditor` refuses a readonly editor, a torn-down chain and a throw —
-    // none of which the URL field can fix. Reporting one through `linkError`
-    // marked the URL `aria-invalid` and described it with "The link could not
-    // be applied.", the same defect the Remove channel was split out for.
+    // `withEditor` refuses a readonly editor, a torn-down chain and a throw, none of which the URL
+    // field can fix, so it is not reported as a URL error.
     const { withEditor } = await mountForm("https://example.com/", () => false);
     await submit();
 
@@ -187,9 +174,7 @@ describe("LinkForm", () => {
   });
 
   it("editing the display text does not retire a URL field error", async () => {
-    // Display text cannot make a blocked or missing URL valid, so its
-    // keystrokes must not clear the URL's error and `aria-invalid` while the
-    // URL is still refused — the form would look corrected and fail again.
+    // Display text cannot make a blocked URL valid, so typing there must not clear the URL's error.
     await mountForm("javascript:alert(1)", () => true);
     await submit();
     expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
@@ -213,9 +198,7 @@ describe("LinkForm", () => {
   });
 
   it("closes the form on Escape without letting the panel keydown also close the panel", async () => {
-    // The input's Escape `stopPropagation` keeps it from ALSO reaching
-    // `PanelShell`'s panel keydown: without the stop, one Escape tore down the
-    // whole toolbar dropdown.
+    // Without the input's `stopPropagation`, one Escape would also close the whole toolbar panel.
     const panel = createPanelState({ getReadonly: () => false });
     const close = vi.fn();
     const panelClosed = vi.fn();
@@ -242,10 +225,8 @@ describe("LinkForm", () => {
   });
 
   it("gives co-mounted forms disjoint DOM ids, so labels cannot cross-wire", async () => {
-    // The invariant `$props.id()` covers, asserted where it matters
-    // rather than on the helper in isolation: two editors on one page must not
-    // emit the same input id, because duplicate ids break every `<label for>` /
-    // `aria-describedby` pairing in the second one.
+    // Two editors on one page must not emit the same input id, or every `<label for>` of the second
+    // one breaks.
     await mountForm("/kb/one", () => true);
     await mountForm("/kb/two", () => true);
     const inputs = [...document.body.querySelectorAll("input")];
@@ -253,8 +234,7 @@ describe("LinkForm", () => {
     const urlIds = inputs.map((el) => el.id).filter((id) => id.includes("-url"));
     expect(urlIds).toHaveLength(2);
     expect(urlIds[0]).not.toBe(urlIds[1]);
-    // And the ids are non-empty, i.e. `onMount` has actually allocated —
-    // two `undefined`s would also be "disjoint".
+    // And the ids are non-empty: two `undefined`s would also be disjoint.
     expect(urlIds.every((id) => id.length > 0)).toBe(true);
   });
 

@@ -9,11 +9,8 @@ describe("table-grid state", () => {
   it("TABLE_GRID_SIZE is 10", () => expect(TABLE_GRID_SIZE).toBe(10));
 
   it("the grid dimension matches its CSS twin (--ed-tgrid-size in tokens.css)", () => {
-    // Two homes by necessity (the cell loop builds from the constant, the
-    // `repeat()` needs a CSS length) — this test is the sync pin, the same
-    // shape placement.dom.test.ts uses for `--ed-viewport-margin`. Resolved from
-    // the package root (Vite rewrites `import.meta.url` under the test
-    // transform, so a relative read is unreliable).
+    // The size lives in TS and in CSS; this keeps them equal. Resolved from the package root, since
+    // Vite rewrites `import.meta.url`.
     const css = readSource(resolve(process.cwd(), "src/lib/editor/tokens.css"));
     const match = /--ed-tgrid-size:\s*(\d+)/.exec(css);
     expect(match?.[1]).toBe(String(TABLE_GRID_SIZE));
@@ -66,14 +63,8 @@ describe("table-grid state", () => {
   });
 
   it("a stale Escape refocuses NOTHING, because the trigger getter is scoped", () => {
-    // The defect: `handleEscape` closes and then focuses the trigger it is given,
-    // unconditionally, while `getOpenTriggerEl` answered for the CURRENT slot. A
-    // keydown landing in the frame after the slot changed hands therefore closed
-    // nothing and then yanked focus onto the panel that had REPLACED this grid.
-    //
-    // The scoping lives at the WIRING site (`shell.ts`), which is the only
-    // place that knows which menu id this grid is — the same reason `panelKeys`
-    // captures its owner inside `panel.svelte.ts`.
+    // A keydown arriving after the slot changed hands must not yank focus onto the replacing panel.
+    // `shell.ts` scopes it, being what knows this grid's menu id.
     let openMenu: string | null = "find"; // the grid no longer owns the slot
     let openTriggerEl: HTMLElement | null = null;
     const foreign = document.createElement("button");
@@ -172,9 +163,7 @@ describe("table-grid state", () => {
   });
 
   it("defers to a FIELD in the panel, so the typed size form is usable", () => {
-    // `isNavKey` would otherwise steal ArrowUp/Down from a number input —
-    // moving the grid cursor instead of the field's value — and Enter would
-    // insert a table instead of submitting the form.
+    // Keys from the typed form's inputs belong to them: arrows change the number and Enter submits.
     const close = vi.fn();
     const insertTable = vi.fn(() => ({ run: vi.fn() }));
     const editor = {
@@ -224,10 +213,7 @@ describe("table-grid state", () => {
   });
 
   it("an arrow key with no cell under it is NOT consumed", () => {
-    // A handler that consumes a key it did not act on takes it from the browser
-    // and from every other listener for nothing. A `preventDefault()` above the
-    // `if (!cell)` guard swallows a keydown landing between cells (a displaced
-    // panel's unmount, a press on the panel's own chrome) having moved nothing.
+    // A key that moves nothing is not consumed.
     const s = createTableGridState(
       () => null,
       vi.fn(),
@@ -265,10 +251,7 @@ describe("table-grid state", () => {
   });
 
   it('a non-finite preview row does not become a [data-row="NaN"] query', () => {
-    // `clampCell(NaN)` is `NaN` — `Math.min(10, NaN)` is `NaN` and the `Math.max`
-    // does not rescue it — so `Home`/`End` built a selector no cell matches and
-    // moved focus nowhere. Reachable through the public `tableGrid.hover` setter, the
-    // one path that can hand `clampCell` a non-number.
+    // `clampCell(NaN)` is `NaN`, and the public `tableGrid.hover` setter can put one there.
     const s = createTableGridState(
       () => null,
       vi.fn(),
@@ -280,11 +263,7 @@ describe("table-grid state", () => {
   });
 
   it("Home/End follow KEYBOARD focus, not a mouse hover on another row", () => {
-    // `tableGrid.hover` is a preview written by `onmouseenter` with no focus
-    // involved. Reading it here meant a pointer resting on row 7 while the
-    // keyboard sat on row 3 sent `End` to row 7 — a row the keyboard user
-    // never navigated to, and (via the template's `tabindex`) a migrated
-    // tab stop.
+    // `End` reads the focused cell, not the pointer's preview row.
     const s = createTableGridState(
       () => null,
       vi.fn(),
@@ -310,11 +289,8 @@ describe("table-grid state", () => {
   });
 
   it("Home/End on the typed-size form do not jump focus into the grid", () => {
-    // The panel's typed form lives inside the same surface, so its submit
-    // button is a `button` with no `data-row`. Reading `closest('button')`
-    // treated that as "no cursor yet" and fell through to the hover row:
-    // `preventDefault()` plus a `focusCell()` that yanked the user out of
-    // the field they were in.
+    // The typed form's submit button is a `button` without `data-row` and must not move the grid
+    // cursor.
     const s = createTableGridState(
       () => null,
       vi.fn(),
@@ -374,9 +350,6 @@ describe("table-grid state", () => {
   });
 
   it("destroy releases the preview and the bound element", () => {
-    // Hand-writing `tableGrid.hover = null` in the shell's `destroy()` gives
-    // this state no disposer of its own — so a timer here has nowhere to be
-    // released, and nothing says so until it leaks at runtime.
     const s = createTableGridState(
       () => null,
       vi.fn(),
@@ -391,15 +364,8 @@ describe("table-grid state", () => {
 });
 
 /**
- * `tableGrid.hover` is written once per keypress by the store AND once more by the
- * cell's own `onfocus`, because `focusCell` focuses the cell synchronously and
- * jsdom (like a browser) fires `focus` for it. Two writes of two DIFFERENT
- * object literals with the same values — and `tableGrid.hover` is `$state.raw`, whose
- * `equals` is `===`, so each write invalidates the signal and re-evaluates
- * `highlighted` / `isActive` / `tabindex` for all 100 cells.
- *
- * The fix is a single writer that skips an equal value, so the second call is
- * a no-op. Observable as object IDENTITY, which is what the signal compares.
+ * One keypress writes the cursor twice (`focusCell`, then the cell's `onfocus`). `$state.raw`
+ * compares by identity, so an equal second write would re-evaluate all 100 cells.
  */
 describe("tableHover writes once per cursor move", () => {
   function makeState() {
@@ -446,8 +412,7 @@ describe("tableHover writes once per cursor move", () => {
   });
 
   it("a fractional cursor is truncated, so the grid keeps a tab stop", () => {
-    // A non-integer cursor fails every cell's `tabindex === activeCellIndex`
-    // compare, i.e. the grid becomes unreachable from the keyboard.
+    // A non-integer cursor matches no cell, which makes the grid unreachable.
     const t = makeState();
     try {
       t.state.setHover(3.7, 2.4);
@@ -460,14 +425,8 @@ describe("tableHover writes once per cursor move", () => {
 
 describe("table-grid refuses every entry point after destroy()", () => {
   /**
-   * A state whose `getEditor` returns a live editor whose `insertTable` is
-   * observable, so the mutation this fence exists for is countable.
-   *
-   * The double has to satisfy `focusedChain` (`selection-commands.ts`), which is
-   * `editor.chain().focus(undefined, {...})` — so `chain` is a FUNCTION whose
-   * result is chainable. Modelling it as a plain `chain: { insertTable }` object
-   * throws inside `insertTableFromGrid`, the call site catches it, and the test
-   * passes with or without the latch.
+   * `chain` is a function, as `focusedChain` needs: a plain object would throw inside the caught
+   * call, and the test would pass with or without the latch.
    */
   function makeLiveState() {
     const run = vi.fn(() => true);
@@ -494,12 +453,7 @@ describe("table-grid refuses every entry point after destroy()", () => {
   }
 
   it("does not insert a table into a torn-down editor", () => {
-    // THE behaviour the latch was added for. `insertTableFromGrid` is the
-    // only editor-MUTATING call in the state layer, so a keydown landing in
-    // the frame after teardown wrote a real table into the document — no
-    // throw, no warning, just a table that appeared after the editor went
-    // away. Reachable rather than theoretical: the cells are buttons and the
-    // panel slot unmounts asynchronously.
+    // `insertTableFromGrid` mutates the document, so a keydown after teardown must not reach it.
     const { state, run } = makeLiveState();
     state.destroy();
     state.insertTableFromGrid({ rows: 3, cols: 4 });
@@ -507,11 +461,8 @@ describe("table-grid refuses every entry point after destroy()", () => {
   });
 
   it("a `bind:this` write after destroy() does not re-adopt the element", () => {
-    // The one entry point that was missing the guard. `set tableGrid.gridEl` wrote
-    // straight through, and `destroy()` nulls the field BEFORE closing the latch
-    // — so Svelte's unmount write, which lands in that window, handed the store
-    // a DETACHED node it then believed it owned: `tableGrid.keys` and `focusCell`
-    // both operate on `tableGrid.gridEl`, and the keydown path above reaches them.
+    // The `gridEl` setter is latched: Svelte's unmount write lands after `destroy()` has nulled the
+    // field.
     const { state } = makeLiveState();
     const grid = document.createElement("div");
     state.gridEl = grid;
@@ -559,10 +510,7 @@ describe("table-grid refuses every entry point after destroy()", () => {
   });
 
   it("destroy() releases the preview and the bound element BEFORE latching", () => {
-    // The order is load-bearing: `clearHover` is the mechanism doing the
-    // releasing, so the latch has to be set last or the store would refuse
-    // to clean up after itself. Without the ordering this is a store whose
-    // `destroy()` leaves its preview highlight on screen.
+    // The latch is closed last, or `clearHover` would refuse to release the preview.
     const grid = document.createElement("div");
     document.body.append(grid);
     const state = createTableGridState(
@@ -583,12 +531,7 @@ describe("table-grid refuses every entry point after destroy()", () => {
   });
 });
 
-/**
- * Three properties of the grid's cursor, all of which had a hole at the same
- * place: a writer that skipped `setHover`'s compare, a writer that skipped the
- * teardown latch, and a consumer that skipped the clamp its own docstring says
- * every path needs.
- */
+/** The grid cursor's writers use `setHover`'s compare and the latch, and its consumers clamp. */
 describe("the table-grid cursor", () => {
   function harness() {
     const close = vi.fn();
@@ -607,11 +550,7 @@ describe("the table-grid cursor", () => {
   }
 
   it("destroy() releases the preview through clearHover, while the store is live", () => {
-    // The ORDERING half of the latch rule, which is behavioural and does not
-    // need a shape fence: `destroy()` closes the latch LAST, so if a guard
-    // were added to `clearHover` ahead of it the release would go inert and
-    // the preview would outlive the store.
-    //
+    // The same order, on behaviour.
     const { s } = harness();
     s.setHover(3, 4);
     expect(s.hover).toEqual({ rows: 3, cols: 4 });
@@ -620,12 +559,7 @@ describe("the table-grid cursor", () => {
   });
 
   it("an equal-valued write through the public setter is a no-op, like setHover", () => {
-    // The setter was the one writer of `tableGrid.hover` without the equality
-    // compare, and `$state.raw` compares with `===`, so an equal-valued
-    // replacement still invalidated the signal — re-evaluating
-    // `highlighted`/`isActive`/`tabindex` across all 100 cells for a value
-    // that had not moved. The observable consequence is object IDENTITY, so
-    // this is behavioural.
+    // The setter skips an equal value, observed as object identity.
     const { s } = harness();
     s.setHover(3, 4);
     const before = s.hover;
@@ -643,11 +577,7 @@ describe("the table-grid cursor", () => {
   });
 
   it("insertTableFromGrid clamps a non-finite cursor before ProseMirror sees it", () => {
-    // `clampCell`'s docstring names the public `tableGrid.hover` setter as the one
-    // path that can hand this a non-number, and `tableGrid.keys` clamps both of
-    // its sources. The no-cursor arm — reachable from the keydown handler,
-    // where the event target is not a cell — did not, so `NaN` reached
-    // `insertTable` as the actual arguments.
+    // The arm without a focused cell clamps too.
     const { s, insertTable } = harness();
     s.hover = { rows: Number.NaN, cols: Number.NaN };
     s.insertTableFromGrid();

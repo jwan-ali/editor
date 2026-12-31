@@ -32,10 +32,8 @@ describe("Swatches.svelte", () => {
   });
 
   it("never answers a colour name from the object prototype", async () => {
-    // `isSafeCssColor` is a character allowlist, so a document value such as
-    // `constructor` passes the gate. A plain-object lookup answered it from
-    // `Object.prototype` and rendered `function Object() { [native code] }`
-    // as the swatch's accessible name.
+    // `isSafeCssColor` passes a value such as `constructor`, which a plain-object lookup would
+    // answer from `Object.prototype`.
     const instance = await mountSwatches("constructor");
     expect(swatchLabels()).toContain("Custom colour (constructor)");
     expect(swatchLabels().join(" ")).not.toContain("native code");

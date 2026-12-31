@@ -1,4 +1,4 @@
-// The one pending `onchange` call. See docs/details/editor-public-surface.md.
+// The one pending `onchange` call. See docs/details/editor-host-contracts.md.
 
 import { createTimeout } from "./defer";
 import { createRafCoalescer } from "./raf-coalesce";

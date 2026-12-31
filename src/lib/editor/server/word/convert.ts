@@ -110,8 +110,7 @@ function countStreamedEntry(entry: unknown, maxBytes: number): Promise<number> {
  * docs/details/editor-docx.md.
  */
 
-// 22 is the fixed EOCD size; a zip64 EOCD64 record sits BEFORE it, so a buffer
-// with no room for both cannot be one we can reason about.
+// The fixed size of the End-Of-Central-Directory record: a shorter buffer is no ZIP.
 const EOCD_SIZE = 22;
 const EOCD_SIGNATURE = 0x06054b50;
 const ZIP64_LOCATOR_SIGNATURE = 0x07064b50;
