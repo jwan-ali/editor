@@ -18,6 +18,15 @@ type State = { decorations: DecorationSet; stale: ReadonlySet<number> };
 
 const key = new PluginKey<State>("edCodeHighlight");
 const REDETECT = "redetect";
+const REPAINT = "repaint";
+
+/**
+ * Highlight every block afresh: for a grammar that arrived late. It changes no document, so it also
+ * reaches a readonly editor, fires no `onchange` and costs no undo step.
+ */
+export function repaintCodeBlocks(tr: Transaction): Transaction {
+  return tr.setMeta(key, REPAINT).setMeta("addToHistory", false);
+}
 
 function spans(nodes: Tree["children"], from: number, classes: string, out: Decoration[]): number {
   for (const node of nodes) {
@@ -59,7 +68,7 @@ function changedRanges(tr: Transaction): [number, number][] {
 }
 
 export function codeBlockHighlightPlugin(name: string, lowlight: Lowlight): Plugin<State> {
-  const cache = new WeakMap<ProseNode, Painted>();
+  let cache = new WeakMap<ProseNode, Painted>();
 
   function highlight(node: ProseNode, language: string | null): Painted {
     const nodes = language ? lowlight.highlight(language, node.textContent).children : [];
@@ -164,7 +173,11 @@ export function codeBlockHighlightPlugin(name: string, lowlight: Lowlight): Plug
       init: (_config, { doc }) => init(doc),
       apply(tr, value, oldState) {
         if (tr.docChanged) return update(tr, value, oldState.doc);
-        return tr.getMeta(key) === REDETECT ? redetect(tr.doc, value) : value;
+        const asked = tr.getMeta(key);
+        if (asked === REDETECT) return redetect(tr.doc, value);
+        if (asked !== REPAINT) return value;
+        cache = new WeakMap();
+        return init(tr.doc);
       },
     },
     props: {

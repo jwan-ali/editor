@@ -528,7 +528,7 @@ bulletList > listItem > bulletList > listItem > codeBlock` is doc-depth 5, which
 is an ordinary document and not an edge case. The cap is `MAX_CONTENT_WALK_DEPTH`,
 and the code-block walkers use it.
 
-A shallower cap costs more than the warm-up: `hasCodeBlock` gates both
+A shallower cap costs more than the warm-up: `holdsCodeBlock` gates both
 `warmExtraGrammars`' create-time probe AND `dischargeRepaints`, so a code block
 in a sub-bullet never warms its grammar, and once the grammars do register from
 the language menu the repaint skips that editor too. It renders through
@@ -536,7 +536,7 @@ the language menu the repaint skips that editor too. It renders through
 
 The "keep it shallow because it runs on every transaction" rationale that would
 justify a separate number is **stale**: the step gate (`mayIntroduceCodeBlock`,
-O(steps)) replaced the per-keystroke full walk, so `hasCodeBlock` runs only from
+O(steps)) replaced the per-keystroke full walk, so `holdsCodeBlock` runs only from
 `onCreate` and from `dischargeRepaints`, which fires once per successful grammar
 load. Neither is a keystroke path, so correctness is free. The early exit stays —
 it is what makes the POSITIVE case O(depth) rather than O(document).
@@ -546,9 +546,8 @@ legal parent path" — **five DISTINCT parents, none repeated** — reproduces t
 reasoning it is testing, and cannot fail when the reasoning is wrong. The cases
 that matter nest the same containers inside themselves, and they are asserted on
 the transaction arm separately, because a fix to the document walk alone would
-leave the slice walk broken and the suite green. `codeBlockPositions`, the third
-walker in that file, sits on the module cap: it must find EVERY block to re-mark
-them, not detect one.
+leave the slice walk broken and the suite green. One walker, `holdsCodeBlock`, now
+answers for the document and for a transaction's slice.
 
 **Past the cap the exporter must still ACCEPT the shape.** `isContentNode` is a
 shape check: a `false` there becomes `emptyDoc()` in `safeParseContent`, which

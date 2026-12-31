@@ -53,8 +53,7 @@ afterEach(() => {
 });
 
 /** A ProseMirror-shaped node: the walkers recurse through `node.forEach`, which
- * hands each child its `offset` — `codeBlockPositions` needs it to build a real
- * position, so a stub whose `forEach` passes no offset cannot observe a repaint. */
+ * hands each child its `offset`. */
 function pmNode(name: string, children: unknown[] = []) {
   return {
     type: { name },
@@ -124,15 +123,8 @@ describe("extra grammar load failure", () => {
     // import has resolved, a later `shouldFail = true` does not re-run the
     // factory.
     const dispatch = vi.fn();
-    const setNodeMarkup = vi.fn();
-    // `setMeta` must return the SAME transaction: the repaint calls it twice and
-    // then `tr.setNodeMarkup`, so a stub returning a fresh object per call
-    // leaves `tr.setNodeMarkup` undefined and the repaint throws into its own
-    // `catch` — indistinguishable, from here, from no repaint at all.
-    const tr: Record<string, unknown> = { setMeta: () => tr, setNodeMarkup };
-    // `refreshCodeBlockDecorations` re-reads each position off the DOC
-    // (`state.doc.nodeAt(pos)`), so the stub needs it there.
-    const doc = { ...pmNode("doc", [pmNode("codeBlock")]), nodeAt: () => ({ attrs: {} }) };
+    const tr: Record<string, unknown> = { setMeta: () => tr };
+    const doc = pmNode("doc", [pmNode("codeBlock")]);
     const editor = { isDestroyed: false, state: { tr, doc }, view: { dispatch } } as never;
 
     shouldFail = false;
@@ -141,8 +133,7 @@ describe("extra grammar load failure", () => {
     warmExtraGrammars(editor, codeBlockStep());
     await ensureExtraGrammars();
 
-    expect(setNodeMarkup).toHaveBeenCalled();
-    expect(dispatch).toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledWith(tr);
   });
 
   it("is a no-op once registered", async () => {
@@ -199,7 +190,7 @@ describe("extra grammar load failure", () => {
     };
     const editor = {
       isDestroyed: false,
-      state: { tr: { setMeta: () => ({ setNodeMarkup: () => ({}) }) }, doc: countingDoc },
+      state: { tr: { setMeta: () => ({ setMeta: () => ({}) }) }, doc: countingDoc },
       view: { dispatch: vi.fn() },
     } as never;
 
@@ -245,7 +236,7 @@ describe("extra grammar load failure", () => {
     const editor = {
       isDestroyed: false,
       state: {
-        tr: { setMeta: () => ({ setNodeMarkup: () => ({}) }) },
+        tr: { setMeta: () => ({ setMeta: () => ({}) }) },
         doc: node("doc", [node("codeBlock")]),
       },
       view: { dispatch: vi.fn() },

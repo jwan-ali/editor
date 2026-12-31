@@ -4,9 +4,10 @@
 // §Grammar loading.
 
 import type { Editor } from "@tiptap/core";
-import type { Fragment, Slice } from "@tiptap/pm/model";
+import type { Node as ProseNode, Slice } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { createLowlight, common } from "lowlight";
+import { repaintCodeBlocks } from "./code-block-decorations.js";
 import {
   buildLanguageOptions,
   compareLanguageLabels,
@@ -74,72 +75,31 @@ export function ensureExtraGrammars(): Promise<void> {
   return extrasPromise;
 }
 
-/** ProseMirror's `Node`; tiptap's own `Node` builds extensions. */
-type DocNode = Editor["state"]["doc"];
-
-/** Every code block. With a limit on the depth, which `doc.descendants` has not. */
-function codeBlockPositions(editor: Editor): number[] {
-  if (!liveEditor(editor)) return [];
-  const out: number[] = [];
-  const visit = (node: DocNode, pos: number, depth: number) => {
-    if (depth > MAX_CONTENT_WALK_DEPTH) return;
-    if (node.type.name === "codeBlock") out.push(pos);
-    node.forEach((child: DocNode, offset: number) => visit(child, pos + 1 + offset, depth + 1));
-  };
-  // The root has no opening token, so its first child sits at 0.
-  visit(editor.state.doc, -1, 0);
-  return out;
-}
-
 /**
- * As deep as any walk of content: lists and quotes nest in themselves. See
- * docs/details/editor-audit-lessons.md §30.
+ * Does `parent` hold a code block? With a limit on the depth, which `doc.descendants` has not: lists
+ * and quotes nest in themselves. See docs/details/editor-audit-lessons.md §30.
  */
-const CODE_BLOCK_SEARCH_DEPTH = MAX_CONTENT_WALK_DEPTH;
-
-/** Is there a code block? Stops at the first. */
-function hasCodeBlock(editor: Editor): boolean {
-  if (!liveEditor(editor)) return false;
+function holdsCodeBlock(parent: Pick<ProseNode, "forEach">, depth = 1): boolean {
+  if (depth > MAX_CONTENT_WALK_DEPTH) return false;
   let found = false;
-  const visit = (node: DocNode, depth: number) => {
-    if (found || depth > CODE_BLOCK_SEARCH_DEPTH) return;
-    if (node.type.name === "codeBlock") {
-      found = true;
-      return;
-    }
-    node.forEach((child: DocNode) => visit(child, depth + 1));
-  };
-  visit(editor.state.doc, 0);
-  return found;
-}
-
-/**
- * Can this transaction have brought a code block in? A removal can pass too, and costs one walk.
- */
-function mayIntroduceCodeBlock(tr: Transaction): boolean {
-  if (!tr.docChanged) return false;
-  for (const step of tr.steps) {
-    // `ReplaceStep` / `ReplaceAroundStep` carry a `slice`; `AddNodeStep` and
-    // friends derive from it. A step with no slice changed nothing structural.
-    const slice = (step as { slice?: Slice }).slice;
-    if (!slice) continue;
-    if (fragmentHasCodeBlock(slice.content, 0)) return true;
-  }
-  return false;
-}
-
-function fragmentHasCodeBlock(content: Fragment, depth: number): boolean {
-  if (depth > CODE_BLOCK_SEARCH_DEPTH) return false;
-  let found = false;
-  content.forEach((node) => {
-    if (found) return;
-    if (node.type.name === "codeBlock") {
-      found = true;
-      return;
-    }
-    if (fragmentHasCodeBlock(node.content, depth + 1)) found = true;
+  parent.forEach((child) => {
+    found ||= child.type.name === "codeBlock" || holdsCodeBlock(child, depth + 1);
   });
   return found;
+}
+
+/**
+ * Can this transaction have brought a code block in? A step without a slice changes no structure. A
+ * removal can pass too, and costs one walk.
+ */
+function mayIntroduceCodeBlock(tr: Transaction): boolean {
+  return (
+    tr.docChanged &&
+    tr.steps.some((step) => {
+      const { slice } = step as { slice?: Slice };
+      return !!slice && holdsCodeBlock(slice.content);
+    })
+  );
 }
 
 /**
@@ -152,7 +112,7 @@ export function warmExtraGrammars(editor: Editor, tr?: Transaction): void {
   if (extrasRegistered || warmingEditors.get(editor) === grammarEpoch) return;
   // Only the steps are read here: this runs on EVERY keystroke, and most documents have no code
   // block.
-  if (tr ? !mayIntroduceCodeBlock(tr) : !hasCodeBlock(editor)) return;
+  if (tr ? !mayIntroduceCodeBlock(tr) : !holdsCodeBlock(editor.state.doc)) return;
   warmingEditors.set(editor, grammarEpoch);
   // Before the import, which may finish at once.
   awaitGrammarRegistration(editor);
@@ -172,7 +132,7 @@ function dischargeRepaints(): void {
   const due = [...repaintOwed];
   repaintOwed.clear();
   for (const editor of due) {
-    if (liveEditor(editor) && hasCodeBlock(editor)) refreshCodeBlockDecorations(editor);
+    if (liveEditor(editor)) refreshCodeBlockDecorations(editor);
   }
 }
 
@@ -189,19 +149,9 @@ function awaitGrammarRegistration(editor: Editor): void {
 }
 
 export function refreshCodeBlockDecorations(editor: Editor): void {
-  const positions = codeBlockPositions(editor);
-  if (positions.length === 0) return;
+  if (!holdsCodeBlock(editor.state.doc)) return;
   try {
-    const tr = editor.state.tr;
-    tr.setMeta("addToHistory", false);
-    // Repaints without an `onchange`: nothing was edited.
-    tr.setMeta("preventUpdate", true);
-    for (const pos of positions) {
-      const node = editor.state.doc.nodeAt(pos);
-      // A rewritten node is highlighted afresh, against the new grammar.
-      if (node) tr.setNodeMarkup(pos, undefined, { ...node.attrs });
-    }
-    editor.view.dispatch(tr);
+    editor.view.dispatch(repaintCodeBlocks(editor.state.tr));
   } catch {
     // Torn down in between. Nothing was dispatched.
   }

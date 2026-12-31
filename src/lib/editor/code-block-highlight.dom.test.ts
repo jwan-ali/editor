@@ -78,37 +78,30 @@ describe("refreshCodeBlockDecorations", () => {
     const dispatch = vi.fn();
     const tr = {
       setMeta: vi.fn().mockReturnThis(),
-      setNodeMarkup: vi.fn().mockReturnThis(),
     };
     const editor = {
       isDestroyed: false,
       state: {
         tr,
-        doc: Object.assign(fakeNode("doc", [fakeNode("blockquote", [fakeNode("codeBlock")])]), {
-          nodeAt: () => ({ attrs: { language: "bash" } }),
-        }),
+        doc: fakeNode("doc", [fakeNode("blockquote", [fakeNode("codeBlock")])]),
       },
       view: { dispatch },
     } as never;
     refreshCodeBlockDecorations(editor);
     expect(dispatch).toHaveBeenCalledTimes(1);
-    expect(tr.setNodeMarkup).toHaveBeenCalledTimes(1);
   });
 
   it("warms extras when a code block is inserted after an editor starts", async () => {
     const dispatch = vi.fn();
     const tr = {
       setMeta: vi.fn().mockReturnThis(),
-      setNodeMarkup: vi.fn().mockReturnThis(),
       doc: { content: { size: 1 } },
     };
     const editor = {
       isDestroyed: false,
       state: {
         tr,
-        doc: Object.assign(fakeNode("doc", [fakeNode("codeBlock")]), {
-          nodeAt: () => ({ attrs: { language: "powershell" } }),
-        }),
+        doc: fakeNode("doc", [fakeNode("codeBlock")]),
       },
       view: { dispatch },
     } as never;
@@ -483,8 +476,7 @@ describe("warmExtraGrammars step gate", () => {
     return {
       content: {
         childCount: 1,
-        forEach: (fn: (n: never) => void) =>
-          fn({ type: { name: nodeType }, content: { forEach: () => {}, childCount: 0 } } as never),
+        forEach: (fn: (n: never) => void) => fn(fakeNode(nodeType) as never),
       },
     };
   }
@@ -495,7 +487,7 @@ describe("warmExtraGrammars step gate", () => {
     const editor = {
       isDestroyed: false,
       state: {
-        tr: { setMeta: vi.fn().mockReturnThis(), setNodeMarkup: vi.fn().mockReturnThis() },
+        tr: { setMeta: vi.fn().mockReturnThis() },
         doc: {
           forEach: () => {
             throw new Error("document walk must not run for this transaction");
@@ -519,10 +511,8 @@ describe("warmExtraGrammars step gate", () => {
     const editor = {
       isDestroyed: false,
       state: {
-        tr: { setMeta: vi.fn().mockReturnThis(), setNodeMarkup: vi.fn().mockReturnThis() },
-        doc: Object.assign(fakeNode("doc", [fakeNode("codeBlock")]), {
-          nodeAt: () => ({ attrs: { language: "powershell" } }),
-        }),
+        tr: { setMeta: vi.fn().mockReturnThis() },
+        doc: fakeNode("doc", [fakeNode("codeBlock")]),
       },
       view: { dispatch },
     } as never;
@@ -565,10 +555,8 @@ describe("warmExtraGrammars step gate", () => {
     const editor = {
       isDestroyed: false,
       state: {
-        tr: { setMeta: vi.fn().mockReturnThis(), setNodeMarkup: vi.fn().mockReturnThis() },
-        doc: Object.assign(fakeNode("doc", [fakeNode("codeBlock")]), {
-          nodeAt: () => ({ attrs: { language: "powershell" } }),
-        }),
+        tr: { setMeta: vi.fn().mockReturnThis() },
+        doc: fakeNode("doc", [fakeNode("codeBlock")]),
       },
       view: { dispatch },
     } as never;
@@ -604,10 +592,8 @@ describe("warmExtraGrammars step gate", () => {
       const editor = {
         isDestroyed: false,
         state: {
-          tr: { setMeta: vi.fn().mockReturnThis(), setNodeMarkup: vi.fn().mockReturnThis() },
-          doc: Object.assign(node, {
-            nodeAt: () => ({ attrs: { language: "powershell" } }),
-          }),
+          tr: { setMeta: vi.fn().mockReturnThis() },
+          doc: node,
         },
         view: { dispatch },
       } as never;
@@ -654,10 +640,8 @@ describe("warmExtraGrammars step gate", () => {
       const editor = {
         isDestroyed: false,
         state: {
-          tr: { setMeta: vi.fn().mockReturnThis(), setNodeMarkup: vi.fn().mockReturnThis() },
-          doc: Object.assign(node, {
-            nodeAt: () => ({ attrs: { language: "powershell" } }),
-          }),
+          tr: { setMeta: vi.fn().mockReturnThis() },
+          doc: node,
         },
         view: { dispatch },
       } as never;
@@ -683,19 +667,16 @@ describe("warmExtraGrammars step gate", () => {
     }
     const leaf = (depth: number): unknown =>
       depth === 0
-        ? { type: { name: "codeBlock" }, content: { forEach: () => {}, childCount: 0 } }
+        ? fakeNode("codeBlock")
         : {
             type: { name: "bulletList" },
-            content: {
-              childCount: 1,
-              forEach: (f: (n: never) => void) => f(leaf(depth - 1) as never),
-            },
+            forEach: (f: (n: never) => void) => f(leaf(depth - 1) as never),
           };
     const editor = {
       isDestroyed: false,
       state: {
-        tr: { setMeta: vi.fn().mockReturnThis(), setNodeMarkup: vi.fn().mockReturnThis() },
-        doc: Object.assign(node, { nodeAt: () => ({ attrs: { language: "powershell" } }) }),
+        tr: { setMeta: vi.fn().mockReturnThis() },
+        doc: node,
       },
       view: { dispatch },
     } as never;

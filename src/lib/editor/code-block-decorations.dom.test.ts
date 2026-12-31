@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Editor, type JSONContent } from "@tiptap/core";
+import { Editor, Extension, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
-import { EditorState } from "@tiptap/pm/state";
+import { EditorState, Plugin } from "@tiptap/pm/state";
 import type { DecorationSet } from "@tiptap/pm/view";
 import { CODE_REDETECT_DELAY_MS, codeBlockHighlightPlugin } from "./code-block-decorations";
 import { CodeBlockHighlight } from "./code-block-highlight";
 import { lowlight, refreshCodeBlockDecorations } from "./code-grammars";
+import { createStoredDocument } from "./stored-document";
 
 // See docs/details/editor-code-blocks.md §Highlighting.
 
@@ -320,5 +321,29 @@ describe("a grammar that arrives late", () => {
     expect(editor.state.selection.from).toBe(4);
     editor.commands.undo();
     expect(editor.state.doc.textContent).toBe("shout hello");
+  });
+
+  it("repaints a readonly editor, whose document lock refuses every change", () => {
+    const stored = createStoredDocument({
+      editable: () => false,
+      onRefused: () => {},
+      onLockChange: () => {},
+    });
+    editor = new Editor({
+      element: document.body.appendChild(document.createElement("div")),
+      editable: false,
+      extensions: [
+        StarterKit.configure({ codeBlock: false, trailingNode: false }),
+        CodeBlockHighlight,
+        stored.lockExtension(Extension, Plugin),
+      ],
+      ...stored.options(JSON.stringify({ type: "doc", content: [code("murmur hello", "edlate")] })),
+    });
+    expect(painted()).toEqual([]);
+    lowlight.register({
+      edlate: () => ({ name: "edlate", contains: [{ className: "keyword", begin: "murmur" }] }),
+    });
+    refreshCodeBlockDecorations(editor);
+    expect(painted()).toEqual(["1-7 hljs-keyword"]);
   });
 });

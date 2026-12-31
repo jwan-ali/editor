@@ -222,11 +222,11 @@ would otherwise pay a full tree walk, synchronously, on every transaction. The
 full walk runs from `onCreate` and from the repaint drain, which fires once per
 successful grammar load per waiting editor.
 
-**The repaint rewrites each code block's node**, which the plugin then highlights as new.
-Its positions come from `codeBlockPositions`, which counts the root from `-1` (it has no
-opening token). Counting it from `0` put every position one too far, and the repaint threw
-into its own `catch` without a word; a stub `nodeAt` that ignores the position cannot see
-that, so the test uses a real editor.
+**The repaint is a message to the highlight plugin, not an edit.** `repaintCodeBlocks` sets a meta
+on a transaction without steps; the plugin drops its cache and highlights every block again. It
+used to rewrite each block's node, which the document lock of a readonly or disabled editor
+refuses, so a powershell, dockerfile or nginx block there never got its colours. Because nothing
+changes, it also fires no `onchange` and costs no undo step.
 
 **The memo is a version counter, and it has one mutation point.** The registered
 grammar set changes in exactly one place — the `register()` success — so a
