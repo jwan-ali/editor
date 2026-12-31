@@ -129,7 +129,7 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 - A menu, a toolbar panel or the code block's language menu that opens near the edge of the window is
   placed right at once. It was measured while its opening animation still had it smaller, so it
   could sit a few pixels off, and the language menu jumped on the first scroll.
-- The `@ja/ui` peer range also takes 0.7 to 0.10.
+- The `@ja/ui` peer range also takes 0.7 to 0.11.
 - A code block added to a short document that had none now has its language menu and syntax
   colours, and Tab indents in it. The code block chunk (about 124 KB gzip) is now loaded by
   every editor, not skipped for such a document.
