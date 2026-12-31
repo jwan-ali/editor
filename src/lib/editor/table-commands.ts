@@ -23,10 +23,10 @@ import {
   asTableCell,
   bandCount,
   caretCellInfo,
-  cellAtLogicalColumn,
-  occupiedColumnsByRow,
+  caretTableEl,
   type HandleSide,
 } from "./table-handles.js";
+import { readCellGrid } from "./cell-grid.js";
 import { retryable } from "./retryable.js";
 import { repairTableAround } from "./table-repair.js";
 
@@ -45,37 +45,17 @@ const loadMoveCommands = retryable(() => import("@tiptap/pm/tables"));
  */
 type BandFocus = { side: HandleSide; index: number; exact?: boolean };
 
-/** The cell in a LOGICAL column to park the caret in, preferring one that does not span. See docs/details/editor-tables.md §Band focus. */
-function columnCell(
-  tableEl: HTMLTableElement,
-  column: number,
-  exact = false,
-): HTMLTableCellElement | null {
-  const occupied = occupiedColumnsByRow(tableEl);
-  let spanning: HTMLTableCellElement | null = null;
-  for (let index = 0; index < tableEl.rows.length; index++) {
-    const cell = cellAtLogicalColumn(tableEl.rows[index]!, column, index, occupied[index]);
-    if (!cell) continue;
-    if ((cell.colSpan || 1) === 1) return cell;
-    spanning ??= cell;
-  }
-  return exact ? null : spanning;
-}
-
 /**
  * A cell of that row or column, best one that does not span it, because the command acts on the
  * whole of the cell. `exact` refuses a spanning one. See docs/details/editor-tables.md §Band focus.
  */
 function focusTargetCell(tableEl: HTMLTableElement, focus: BandFocus): HTMLTableCellElement | null {
-  if (focus.side === "row") {
-    const cells = tableEl.rows[focus.index - 1]?.cells;
-    if (!cells || cells.length === 0) return null;
-    for (let i = 0; i < cells.length; i++) {
-      if ((cells[i]!.rowSpan || 1) === 1) return cells[i]!;
-    }
-    return focus.exact ? null : cells[0]!;
-  }
-  return columnCell(tableEl, focus.index, focus.exact);
+  const [cells, span] =
+    focus.side === "row"
+      ? ([[...(tableEl.rows[focus.index - 1]?.cells ?? [])], "rowSpan"] as const)
+      : ([readCellGrid(tableEl).column(focus.index), "colSpan"] as const);
+  const own = cells.find((cell) => (cell[span] || 1) === 1);
+  return own ?? (focus.exact ? null : (cells[0] ?? null));
 }
 
 function focusCellAt(editor: Editor, focus: BandFocus, tableEl: HTMLTableElement): boolean {
@@ -97,8 +77,7 @@ function bandCommand(
   try {
     if (typeof index === "number" && tableEl) {
       if (!focusCellAt(editor, focus, tableEl)) return false;
-      // Focus once (focusCellAt already focused): chain without a
-      // second focus so the caret isn't yanked twice.
+      // `focusCellAt` has focused already.
       return run(editor.chain()).run();
     }
     return run(focusedChain(editor)).run();
@@ -107,13 +86,6 @@ function bandCommand(
   }
 }
 
-/**
- * Move the row or column at `from` to `to`, both from 1. A destination past the edge does nothing
- * and SUCCEEDS: the band is there, it just cannot go further.
- *
- * `false` is a refusal, such as a band that is gone. Only a failed load of the commands rejects.
- * See `planBandMove`.
- */
 /**
  * What {@link moveBandTo} will do: `null` for a refusal, `'noop'` for a move that ends where it
  * starts.
@@ -127,7 +99,7 @@ function planBandMove(
 ): { source: number; target: number; pos: number } | "noop" | null {
   try {
     if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
-    const table = tableEl ?? caretCellInfo(editor)?.tableEl ?? null;
+    const table = tableEl ?? caretTableEl(editor);
     if (!table) return null;
     const count = bandCount(table, side);
     if (count === 0) return null;
@@ -136,14 +108,19 @@ function planBandMove(
     if (source === target) return "noop";
     const cell = focusTargetCell(table, { side, index: source });
     if (!cell || isDetached(cell)) return null;
-    // Read the pos BEFORE awaiting: the position is geometry of the pre-move
-    // document, and the await is only the package arriving.
+    // A position of the document as it is before the move, so read before the caller awaits.
     return { source, target, pos: editor.view.posAtDOM(cell, 0) };
   } catch {
     return null;
   }
 }
 
+/**
+ * Move the row or column at `from` to `to`, both from 1. A destination past the edge does nothing
+ * and SUCCEEDS: the band is there, it just cannot go further.
+ *
+ * `false` is a refusal, such as a band that is gone. Only a failed load of the commands rejects.
+ */
 export async function moveBandTo(
   editor: Editor,
   side: HandleSide,
@@ -262,10 +239,7 @@ export const TABLE_BAND = {
   },
 } satisfies Record<string, TableAction>;
 
-/**
- * The one action without a band that the band's bubble shows. Typed, so that a rename does not
- * compile.
- */
+/** The one action without a band that the band's bubble shows. */
 export const DELETE_TABLE_BAND_ID: keyof typeof TABLE_BAND = "deleteTable";
 
 type BandCommand = (
@@ -317,8 +291,6 @@ function mergeOrSplitArm(editor: Editor): "merge" | "split" | null {
     return "merge";
   const info = caretCellInfo(editor);
   if (!info) return null;
-  // `info.cell` is the element `caretCellInfo` already resolved and
-  // index-matched — no second walk of the row to find it again.
   const { colSpan, rowSpan } = info.cell;
   return colSpan > 1 || rowSpan > 1 ? "split" : null;
 }

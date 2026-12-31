@@ -16,11 +16,9 @@ import {
 import {
   caretCellInfo,
   caretTableEl,
-  cellAtLogicalColumn,
   computeHandles,
   dropTargetIndex,
   headerPressedState,
-  occupiedColumnsByRow,
   pointerToCell,
   tableBubbleFlipsBelow,
   targetBandRect,
@@ -271,8 +269,6 @@ describe("pointerToCell", () => {
     table.getBoundingClientRect = () => ({ ...CELL_RECT(0, 0), right: 150, bottom: 40 });
     try {
       expect(pointerToCell(table, 60, 30)?.col).toBe(2);
-      expect(cellAtLogicalColumn(secondRow, 2)).toBe(second);
-      expect(cellAtLogicalColumn(secondRow, 3)).toBe(third);
     } finally {
       table.getBoundingClientRect = originalTableRect;
       document.elementFromPoint = originalElementFromPoint;
@@ -401,7 +397,7 @@ describe("targetBandRect", () => {
 describe("caretTableEl", () => {
   // The cheap liveness half, split out because `TableHandles`' pointer path
   // needs it on EVERY `pointermove` and must not pay `caretCellInfo`'s
-  // rows×cells `hasSpans` scan for an answer it throws away.
+  // walk over the whole table for an answer it throws away.
   function mockFrom(depth: number, names: Record<number, string>) {
     return {
       depth,
@@ -485,7 +481,6 @@ describe("caretCellInfo", () => {
     expect(info!.row).toBe(2);
     expect(info!.col).toBe(3);
     expect(info!.rows).toBe(2);
-    expect(info!.cols).toBe(3);
     expect(info!.tableEl).toBe(tableEl);
     table.remove();
   });
@@ -688,8 +683,8 @@ describe("TABLE_BAND", () => {
    *
    * So the fence is a TRUTH TABLE over the table SHAPES: every row that owns
    * a cell must accept every row command, and every column of the grid must
-   * accept every column command. The shapes are the ones the module's own
-   * `occupiedColumnsByRow` truth table already names — leading rowspan,
+   * accept every column command. The shapes are the ones `cell-grid.dom.test.ts`
+   * works out by hand — leading rowspan,
    * trailing rowspan, colspan — plus the RAGGED table, whose first row is
    * narrower than the grid.
    */
@@ -1359,9 +1354,6 @@ describe("headerPressedState", () => {
   // it. This is the only place a header toggle's state is computed, so a
   // wrong answer here is a toggle that announces the opposite of the truth.
   //
-  // It carries a `hasSpans` fast path — without merged cells a logical column
-  // is just the DOM index — and both paths are pinned below, because the fast
-  // path firing on a MERGED table is exactly the bug the gate exists to avoid.
   // See docs/details/editor-tables.md §`headerPressedState` answers in three
   // states.
 
@@ -1398,14 +1390,13 @@ describe("headerPressedState", () => {
     expect(headerPressedState(null as never, 1, 1)).toEqual({});
   });
 
-  it("still resolves a logical column across a rowspan (fast path must not fire)", () => {
+  it("still resolves a logical column across a rowspan", () => {
     // A rowspan on row 1 pushes every later row's cells to the RIGHT, so a
     // DOM index and a logical column diverge from row 2 onward:
     //   row 1:  A(rowspan 2)  B  C        → logical 1, 2, 3
     //   row 2:       D          E          → logical 2, 3
-    // The unmerged fast path would read `rows[r].cells[1]` on row 2 and get
-    // E instead of D, so logical column 2 — a header on both rows — would
-    // read as NOT a header. Only the `cellAtLogicalColumn` walk is right.
+    // Reading `rows[r].cells[1]` on row 2 would get E instead of D, so
+    // logical column 2 — a header on both rows — would read as NOT a header.
     const table = document.createElement("table");
     const first = table.insertRow();
     const spanning = first.insertCell();
@@ -1424,15 +1415,11 @@ describe("headerPressedState", () => {
 
     expect(headerPressedState(table, 1, 2).column).toBe(true);
     expect(headerPressedState(table, 1, 3).column).toBe(false);
-    // Sanity: the walk agrees with the direct lookup it now depends on.
-    expect(cellAtLogicalColumn(second, 2, 1)).toBe(dHeader);
   });
 
   it("keeps the column answer when a row is fully covered by a rowspan", () => {
-    // `cellAtLogicalColumn` returns null both for a logical column PAST the
-    // grid (real evidence the column does not exist) and for a row that is
-    // FULLY covered by rowspans from above. Breaking on the second kind
-    // dropped the whole `column` answer on any table with a vertical merge, so
+    // A row covered from above has no cell of its own in that column, which is
+    // no evidence that the column does not exist. Stopping there dropped the whole `column` answer on any table with a vertical merge, so
     // the column toggle rendered NO `aria-pressed` at all: the attribute is
     // omitted, not set false.
     //
@@ -1454,11 +1441,6 @@ describe("headerPressedState", () => {
     const e = third.insertCell();
     third.insertCell();
 
-    // The covered row is the precondition, asserted directly: this is the
-    // `null` that is evidence of nothing.
-    expect(cellAtLogicalColumn(second, 1, 1)).toBeNull();
-    expect(cellAtLogicalColumn(third, 1, 2)).toBe(e);
-
     // E is a `td`, so the column is NOT all-header even though row 1 is a
     // header. Stopping at the covered row 2 would answer `true`.
     expect(headerPressedState(table, 1, 1).column).toBe(false);
@@ -1474,11 +1456,6 @@ describe("headerPressedState", () => {
   });
 
   it("omits the attribute for an unaddressable column on a SPANNED table too", () => {
-    // The fast path and the `cellAtLogicalColumn` walk resolve a missing cell
-    // by two different expressions, so "unaddressable" has to hold on both —
-    // otherwise the guard only ever covers unmerged tables. `cellAtLogicalColumn`
-    // returns null for a logical column past the grid exactly as
-    // `cells[col - 1]` does.
     const table = document.createElement("table");
     const first = table.insertRow();
     first.insertCell().rowSpan = 2;
@@ -1486,15 +1463,10 @@ describe("headerPressedState", () => {
     first.insertCell();
     table.insertRow().insertCell();
     table.insertRow().insertCell();
-    // `hasSpans` is module-private, so the spanned branch is engaged by
-    // asserting the answer only the walk can give: a DOM index and a logical
-    // column diverge from row 2 onward here, so a `false` here means the walk
-    // ran (the fast path would have read row 1's cell either way).
     expect(headerPressedState(table, 1, 99).column).toBeUndefined();
     // …and an addressable one still answers, so the guard is not simply
     // suppressing the whole axis.
     expect(headerPressedState(table, 1, 2).column).toBe(false);
-    expect(cellAtLogicalColumn(table.rows[1]!, 2, 1)).toBe(table.rows[1]!.cells[0]);
   });
 
   it("survives a table detached mid-read", () => {
@@ -1502,207 +1474,6 @@ describe("headerPressedState", () => {
     expect(() => headerPressedState(table, 1, 1)).not.toThrow();
     table.remove();
     expect(() => headerPressedState(table, 1, 1)).not.toThrow();
-  });
-
-  /**
-   * The occupied-column walk, against a HAND-COMPUTED truth table.
-   *
-   * This used to be an equivalence test: the batched walk against the
-   * per-row replay. That fence was checking two implementations against each
-   * other, and the two DISAGREED — the replay advanced its cursor against the
-   * TARGET row's occupied set rather than the current row's, so a row whose
-   * predecessor's rowspan shifted it sideways resolved to the wrong grid
-   * column. The layouts below are the ones that produce that shape; none of
-   * them is in the old fixture set, which is why the fence stayed green.
-   *
-   * A fence against a second implementation is only worth anything while the
-   * second implementation exists. There is now ONE walk, so the fence has to
-   * be against something the walk cannot derive: the truth table, written
-   * out by hand from the HTML table layout rules.
-   *
-   * THE MUTATION: advancing the cursor against the growing set rather than
-   * the row's own (the old replay's bug) makes the staircase row 3 answer
-   * `{0}` instead of `{1}`.
-   */
-  it("the occupied-column walk matches the hand-computed truth table", () => {
-    // The staircase: row 1's cell is pushed sideways by row 0's rowspan,
-    // and ITS OWN rowspan reaches row 2. A per-row replay that tracks only
-    // the target row's occupancy places row 1's cell at column 0 and
-    // answers `{0}` for row 2 — the browser puts it at column 1.
-    const staircase = document.createElement("table");
-    const s1 = staircase.insertRow();
-    s1.insertCell().rowSpan = 2;
-    const s2 = staircase.insertRow();
-    s2.insertCell().rowSpan = 2;
-    staircase.insertRow().insertCell();
-
-    // A leading rowspan that shifts the whole grid right by one.
-    const leading = document.createElement("table");
-    const l1 = leading.insertRow();
-    l1.insertCell().rowSpan = 2;
-    l1.insertCell();
-    l1.insertCell();
-    leading.insertRow().insertCell();
-    leading.insertRow().insertCell();
-
-    // A rowspan reaching the LAST row, so the expiry has to fire.
-    const trailing = document.createElement("table");
-    const t1 = trailing.insertRow();
-    t1.insertCell().rowSpan = 3;
-    t1.insertCell();
-    trailing.insertRow().insertCell();
-    trailing.insertRow().insertCell();
-
-    // A colspan changes the cursor arithmetic, not just the set.
-    const wide = document.createElement("table");
-    const w1 = wide.insertRow();
-    const wideCell = w1.insertCell();
-    wideCell.colSpan = 2;
-    w1.insertCell();
-    const w2 = wide.insertRow();
-    w2.insertCell().rowSpan = 2;
-    w2.insertCell();
-    wide.insertRow().insertCell();
-
-    // Hand-computed: every row's set of logical columns claimed by a
-    // rowspan reaching into it.
-    const cases: { table: HTMLTableElement; expected: number[][] }[] = [
-      {
-        table: staircase,
-        // row 1: A(rowspan 2) claims col 0.
-        // row 2: A still claims col 0; B is pushed to col 1 and its
-        //         rowspan 2 claims col 1 in row 2.
-        // row 3: only B's rowspan reaches here, claiming col 1.
-        expected: [[], [0], [1]],
-      },
-      {
-        table: leading,
-        // row 1: A(rowspan 2) claims col 0.
-        // row 2: A's rowspan still covers it → col 0.
-        // row 3: A's rowspan has expired → nothing claimed.
-        expected: [[], [0], []],
-      },
-      {
-        table: trailing,
-        // row 1: A(rowspan 3) claims col 0.
-        // row 2: A's rowspan still covers it → col 0.
-        // row 3: A's rowspan still covers it → col 0.
-        expected: [[], [0], [0]],
-      },
-      {
-        table: wide,
-        // row 1: the colspan-2 cell claims nothing (rowspan 1).
-        // row 2: C(rowspan 2) claims col 0 — it is the first cell of
-        //         row 2, so the cursor has not moved past anything.
-        // row 3: C's rowspan still covers it → col 0.
-        expected: [[], [], [0]],
-      },
-    ];
-
-    for (const { table, expected } of cases) {
-      const actual = occupiedColumnsByRow(table).map((set) => [...set].sort((a, b) => a - b));
-      expect(actual, table.outerHTML).toEqual(expected);
-    }
-  });
-
-  it("the staircase resolves the cell that a per-row replay could not find", () => {
-    // The user-visible consequence, not the set: the cell in the third row
-    // sits in logical column 1, and the walk has to say so — the old replay
-    // said column 2, which put the COLUMN HANDLE on the wrong column and
-    // made every band command on that row decline.
-    const table = document.createElement("table");
-    const first = table.insertRow();
-    first.insertCell().rowSpan = 2;
-    const second = table.insertRow();
-    second.insertCell().rowSpan = 2;
-    const third = table.insertRow();
-    const target = third.insertCell();
-    document.body.appendChild(table);
-
-    const rows = table.rows;
-    expect(cellAtLogicalColumn(rows[2]!, 1, 2)).toBe(target);
-    expect(cellAtLogicalColumn(rows[2]!, 2, 2)).toBeNull();
-    expect(cellAtLogicalColumn(rows[1]!, 2, 1)).toBe(rows[1]!.cells[0]);
-    table.remove();
-  });
-
-  it("the hoisted occupied sets agree with the per-row read on every layout", () => {
-    // The hoisted sets and the single-row read are now ONE implementation, so
-    // this cannot fail on a disagreement between them — it CAN fail on the
-    // single-row read returning a set the hoisted walk does not have, which
-    // is the shape a caller that mixes the two would hit.
-    const layouts: (() => HTMLTableElement)[] = [
-      () => makeTable(3, 3),
-      () => {
-        // row 1: A(rowspan 2) B C → row 2 shifts right by one
-        const table = document.createElement("table");
-        const r1 = table.insertRow();
-        r1.insertCell().rowSpan = 2;
-        r1.insertCell();
-        r1.insertCell();
-        table.insertRow().insertCell();
-        table.insertRow().insertCell();
-        return table;
-      },
-      () => {
-        // A rowspan that reaches the LAST row, so the deep rows are the
-        // ones whose sets the incremental version has to expire correctly.
-        const table = document.createElement("table");
-        const r1 = table.insertRow();
-        r1.insertCell().rowSpan = 3;
-        r1.insertCell();
-        table.insertRow().insertCell();
-        table.insertRow().insertCell();
-        return table;
-      },
-      () => {
-        // A colspan changes the cursor arithmetic, not just the set.
-        const table = document.createElement("table");
-        const r1 = table.insertRow();
-        const wide = r1.insertCell();
-        wide.colSpan = 2;
-        r1.insertCell();
-        const r2 = table.insertRow();
-        r2.insertCell().rowSpan = 2;
-        r2.insertCell();
-        table.insertRow().insertCell();
-        return table;
-      },
-    ];
-
-    for (const build of layouts) {
-      const table = build();
-      const hoisted = occupiedColumnsByRow(table);
-      expect(hoisted.length, "one set per row").toBe(table.rows.length);
-      for (let i = 0; i < table.rows.length; i++) {
-        for (let col = 1; col <= table.rows[i]!.cells.length + 3; col++) {
-          // The 3-arg form replays from scratch — the behaviour the hoist
-          // replaced — so this pair is the whole claim.
-          expect(
-            cellAtLogicalColumn(table.rows[i]!, col, i, hoisted[i]),
-            `row ${i + 1} col ${col} (hoisted)`,
-          ).toBe(cellAtLogicalColumn(table.rows[i]!, col, i));
-        }
-      }
-    }
-  });
-
-  it("the spanned column walk is not quadratic in rows", () => {
-    // A CONSTRUCT fence rather than a timing one, because jsdom's own DOM cost
-    // dominates a wall-clock measurement and would make the number
-    // meaningless. What matters is that the per-row `occupied` sets are built
-    // ONCE for the column, not once per row.
-    //
-    // THE MUTATION: dropping the 4th argument from the `cellAtLogicalColumn`
-    // call on the spanned branch fails this.
-    const src = readSource(resolve(import.meta.dirname, "table-handles.ts"));
-    const fnStart = src.indexOf("function headerPressedState(");
-    expect(fnStart, "headerPressedState exists").toBeGreaterThan(-1);
-    const body = src.slice(fnStart, src.indexOf("\nexport ", fnStart + 10));
-    expect(body).toContain("occupiedColumnsByRow(tableEl)");
-    expect(body, "the hoisted set is passed through").toMatch(
-      /cellAtLogicalColumn\(tableEl\.rows\[i\]!?, col, i, occupiedByRow\[i\]\)/,
-    );
   });
 });
 

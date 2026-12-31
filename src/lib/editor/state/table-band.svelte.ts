@@ -298,7 +298,7 @@ export function createTableBand(options: TableSurfaceOptions) {
   /** `Alt+Shift+T`: Tab in a table moves between cells, so no other key gets here. */
   function focusCaretHandle(): boolean {
     const ed = activeEditor();
-    if (!ed || !handlesEnabled() || !caretCellInfo(ed)) return false;
+    if (!ed || !handlesEnabled() || !caretTableEl(ed)) return false;
     returnOnEscape = true;
     fireAndForget(resumeBand(ed, "row"));
     return true;
@@ -497,7 +497,7 @@ export function createTableBand(options: TableSurfaceOptions) {
   async function act(id: string) {
     const handle = openHandle;
     const ed = activeEditor();
-    const tableEl = openTableEl ?? (ed ? caretCellInfo(ed)?.tableEl : undefined);
+    const tableEl = openTableEl ?? (ed ? caretTableEl(ed) : null);
     // On the handle's band, not the caret's. `false` is normal when the band is gone. See
     // docs/details/editor-tables.md §Band dispatch.
     const command = bandCommandOf(id);

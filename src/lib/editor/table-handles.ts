@@ -2,8 +2,8 @@
 // component so it is testable without one. The commands are in `table-commands.ts`.
 
 import type { Editor } from "@tiptap/core";
+import { readCellGrid, type CellGrid, type CellPlace } from "./cell-grid.js";
 import { bubbleFlipFor, rectMidX, rectMidY, TABLE_BUBBLE_HEIGHT_PX } from "./placement.js";
-
 import { canHitTestFromPoint, elementFromPointFor } from "./menu-dom.js";
 
 // Does the table bubble go below its handle? By its measured height, or before the first render by
@@ -47,36 +47,11 @@ export function handleFor(
   return handles.find((handle) => handle.side === side) ?? null;
 }
 
-/**
- * The same place? `targetBandRect` returns a new object every time, and writing one unchanged would
- * render the overlay on every move.
- */
+/** The same place? `targetBandRect` returns a new object on every move. */
 export function sameBandRect(a: BandRect | null, b: BandRect | null): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
   return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
-}
-
-/** Shared empty set for tables with no merged cells — `hasSpans` lets the
- * hot scan path skip the span walk entirely in the common case. */
-const EMPTY_OCCUPIED: ReadonlySet<number> = new Set<number>();
-/** The empty row-list form of {@link EMPTY_OCCUPIED}, for the unspanned branch
- * of `headerPressedState`, which reads no set at all. */
-const EMPTY_OCCUPIED_ROWS: readonly ReadonlySet<number>[] = [];
-
-/**
- * Does any cell span? Not cached: a merge changes the answer and keeps the element. See
- * docs/details/editor-tables.md.
- */
-function hasSpans(tableEl: HTMLTableElement): boolean {
-  for (let i = 0; i < tableEl.rows.length; i++) {
-    const cells = tableEl.rows[i]!.cells;
-    for (let j = 0; j < cells.length; j++) {
-      const cell = cells[j]!;
-      if ((cell.colSpan || 1) > 1 || (cell.rowSpan || 1) > 1) return true;
-    }
-  }
-  return false;
 }
 
 /** `dom` as a table cell, also one of another document, and without a DOM. */
@@ -89,174 +64,24 @@ export function asTableCell(dom: unknown): HTMLTableCellElement | null {
 }
 
 /**
- * The columns of each row that are taken by cells reaching down from rows above it: the ONE
- * implementation. A cell in row `i` with `rowspan: r` covers the rows `i … i + r - 1`.
- *
- * `lastRow` ends the walk early, for a reader of a single row.
+ * The caret's cell and table. Null also for an editor that cannot be read: an error thrown here,
+ * inside a `$derived`, would blank the bubble.
  */
-function walkOccupiedColumns(
-  table: HTMLTableElement | null,
-  lastRow = Number.POSITIVE_INFINITY,
-): Set<number>[] {
-  if (!table) return [];
-  const rows = table.rows;
-  const out: Set<number>[] = [];
-  // Rows above the current one whose rowspan reaches into it.
-  let pending: { columns: number[]; lastRow: number }[] = [];
-  for (let index = 0; index < rows.length && index <= lastRow; index++) {
-    pending = pending.filter((entry) => entry.lastRow >= index);
-    const occupied = new Set<number>();
-    for (const entry of pending) for (const column of entry.columns) occupied.add(column);
-    out.push(occupied);
-    let column = 0;
-    for (const cell of rows[index]!.cells) {
-      while (occupied.has(column)) column++;
-      const rowSpan = cell.rowSpan || 1;
-      const colSpan = cell.colSpan || 1;
-      if (rowSpan > 1) {
-        const columns: number[] = [];
-        for (let offset = 0; offset < colSpan; offset++) columns.push(column + offset);
-        pending.push({ columns, lastRow: index + rowSpan - 1 });
-      }
-      column += colSpan;
-    }
-  }
-  return out;
-}
-
-/**
- * The same for every row. Exported for its table of hand-computed cases in
- * `table-handles.dom.test.ts`.
- */
-export function occupiedColumnsByRow(table: HTMLTableElement | null): Set<number>[] {
-  return walkOccupiedColumns(table);
-}
-
-/**
- * The same for one row. For several rows, walk once and pass the sets on. `table` is the caller's:
- * a second lookup could answer with another one.
- */
-function occupiedColumnsBeforeRow(table: HTMLTableElement | null, rowIndex: number): Set<number> {
-  if (rowIndex < 0) return new Set<number>();
-  return walkOccupiedColumns(table, rowIndex)[rowIndex] ?? new Set<number>();
-}
-
-function logicalColumnIndexWith(
-  occupied: ReadonlySet<number>,
-  row: HTMLTableRowElement,
-  cell: HTMLTableCellElement,
-): number {
-  let column = 0;
-  for (const current of row.cells) {
-    while (occupied.has(column)) column++;
-    if (current === cell) return column + 1;
-    column += current.colSpan || 1;
-  }
-  return -1;
-}
-
-/** The cell's logical column, from 1. `occupied` is its row's set, when the caller has it. */
-function logicalColumnIndex(
-  table: HTMLTableElement | null,
-  row: HTMLTableRowElement,
-  cell: HTMLTableCellElement,
-  rowIndex: number,
-  occupied?: ReadonlySet<number>,
-): number {
-  return logicalColumnIndexWith(occupied ?? occupiedColumnsBeforeRow(table, rowIndex), row, cell);
-}
-
-/**
- * Row and logical column of a cell. Without spans the column is the DOM index, and one `hasSpans`
- * answer covers the whole table.
- */
-function cellIndices(
-  tableEl: HTMLTableElement,
-  row: HTMLTableRowElement,
-  cell: HTMLTableCellElement,
-  rowIndex: number,
-  spanned: boolean,
-  occupied?: ReadonlySet<number>,
-): { rowIndex: number; colIndex: number } | null {
-  if (rowIndex < 0) return null;
-  if (!spanned) {
-    // No merged cells: logical column === DOM index + 1, exactly.
-    const col = Array.prototype.indexOf.call(row.cells, cell);
-    return col < 0 ? null : { rowIndex, colIndex: col + 1 };
-  }
-  const colIndex = logicalColumnIndex(tableEl, row, cell, rowIndex, occupied);
-  return colIndex < 0 ? null : { rowIndex, colIndex };
-}
-
-export function cellAtLogicalColumn(
-  row: HTMLTableRowElement,
-  column: number,
-  rowIndex?: number,
-  /** From {@link occupiedColumnsByRow}, for a caller that loops over the rows. */
-  occupied?: ReadonlySet<number>,
-): HTMLTableCellElement | null {
-  const table = row.closest("table");
-  const index = rowIndex ?? Array.prototype.indexOf.call(table?.rows ?? [], row);
-  const occupiedColumns = occupied ?? occupiedColumnsBeforeRow(table, index);
-  let currentColumn = 0;
-  for (const cell of row.cells) {
-    while (occupiedColumns.has(currentColumn)) currentColumn++;
-    const span = cell.colSpan || 1;
-    if (column > currentColumn && column <= currentColumn + span) return cell;
-    currentColumn += span;
-  }
-  return null;
-}
-
-/** The table's logical column count: its widest row, with colspans. Walks every cell. */
-function tableLogicalCols(tableEl: HTMLTableElement): number {
-  let cols = 0;
-  for (let r = 0; r < tableEl.rows.length; r++) {
-    const cells = tableEl.rows[r]!.cells;
-    let width = 0;
-    for (let c = 0; c < cells.length; c++) width += cells[c]!.colSpan || 1;
-    if (width > cols) cols = width;
-  }
-  return cols;
-}
-
-/**
- * The caret's cell, row and table. Null also for an editor that cannot be read: an error thrown
- * here, inside a `$derived`, would blank the bubble.
- */
-function caretContext(editor: Editor): {
-  cellEl: HTMLTableCellElement;
-  rowEl: HTMLTableRowElement;
-  tableEl: HTMLTableElement;
-} | null {
-  let $from: {
-    depth: number;
-    node: (d: number) => { type: { name: string } };
-    before: (d: number) => number;
-  };
+function caretContext(
+  editor: Editor,
+): { cell: HTMLTableCellElement; tableEl: HTMLTableElement } | null {
   try {
-    $from = editor.state?.selection?.$from as typeof $from;
-  } catch {
-    return null;
-  }
-  if (!$from || typeof $from.node !== "function") return null;
-  // tiptap's schema: regular cells are `tableCell`, header cells are
-  // `tableHeader` (not `tableHeaderCell` — that name matches nothing).
-  for (let depth = $from.depth; depth >= 0; depth--) {
-    const node = $from.node(depth);
-    if (node.type.name === "tableCell" || node.type.name === "tableHeader") {
-      let cellDom: unknown;
-      try {
-        cellDom = editor.view.nodeDOM($from.before(depth));
-      } catch {
-        return null;
-      }
-      const cellEl = asTableCell(cellDom);
-      const rowEl = cellEl?.closest("tr");
-      const tableEl = cellEl?.closest("table");
-      if (!cellEl || !rowEl || !tableEl) return null;
-      return { cellEl, rowEl, tableEl };
+    const $from = editor.state?.selection?.$from;
+    if (typeof $from?.node !== "function") return null;
+    for (let depth = $from.depth; depth >= 0; depth--) {
+      const { name } = $from.node(depth).type;
+      if (name !== "tableCell" && name !== "tableHeader") continue;
+      const cell = asTableCell(editor.view.nodeDOM($from.before(depth)));
+      const tableEl = cell?.closest("table");
+      return cell && tableEl ? { cell, tableEl } : null;
     }
+  } catch {
+    // The view is gone.
   }
   return null;
 }
@@ -269,93 +94,34 @@ export function caretTableEl(editor: Editor): HTMLTableElement | null {
   return caretContext(editor)?.tableEl ?? null;
 }
 
-/** The caret's cell and its logical position, or null outside a table. */
-export function caretCellInfo(editor: Editor): {
-  tableEl: HTMLTableElement;
-  /** The cell the caret is in — the element every caller actually wanted,
-   * returned so they stop re-deriving it. */
-  cell: HTMLTableCellElement;
-  /** 1-based */
-  row: number;
-  /** 1-based */
-  col: number;
-  rows: number;
-  /** Lazy: a full table walk. No production caller reads it on a hot path. */
-  readonly cols: number;
-} | null {
+/** The caret's cell and where it is. */
+export function caretCellInfo(
+  editor: Editor,
+): (CellPlace & { tableEl: HTMLTableElement; cell: HTMLTableCellElement; rows: number }) | null {
   const context = caretContext(editor);
   if (!context) return null;
-  const { cellEl, rowEl, tableEl } = context;
-  // Index loops over the LIVE collections: this runs on every rAF-coalesced
-  // bubble refresh and from the handle hover path, so it allocates nothing.
-  const rowIndex = Array.prototype.indexOf.call(tableEl.rows, rowEl);
-  // One `hasSpans` walk for the whole table, so the common unmerged case
-  // skips the per-row `Set` walk entirely.
-  const indices = cellIndices(tableEl, rowEl, cellEl, rowIndex, hasSpans(tableEl));
-  if (!indices) return null;
-  return {
-    tableEl,
-    cell: cellEl,
-    row: indices.rowIndex + 1,
-    col: indices.colIndex,
-    rows: tableEl.rows.length,
-    get cols() {
-      return tableLogicalCols(tableEl);
-    },
-  };
+  const { cell, tableEl } = context;
+  const grid = readCellGrid(tableEl);
+  const place = grid.placeOf(cell);
+  return place && { tableEl, cell, ...place, rows: grid.rows };
 }
+
 /**
- * The pressed state of the header toggles for a row and a LOGICAL column, both from 1. A missing
- * entry means there is no such row or column, which is not `false`. See
- * docs/details/editor-tables.md.
+ * The pressed state of the header toggles for a row and a column. A missing entry means there is no
+ * such row or column, which is not `false`. See docs/details/editor-tables.md.
  */
 export function headerPressedState(
   tableEl: HTMLTableElement,
   row: number,
   col: number,
 ): { row?: boolean; column?: boolean } {
-  const none: { row?: boolean; column?: boolean } = {};
-  if (!tableEl) return none;
-  const spanned = hasSpans(tableEl);
-  try {
-    const rowEl = row > 0 ? tableEl.rows[row - 1] : null;
-    if (rowEl && rowEl.cells.length > 0) {
-      let allHeader = true;
-      for (let i = 0; i < rowEl.cells.length; i++) {
-        if (rowEl.cells[i]!.tagName !== "TH") {
-          allHeader = false;
-          break;
-        }
-      }
-      none.row = allHeader;
-    }
-    if (col > 0 && tableEl.rows.length > 0) {
-      // Without spans the column is `cells[col - 1]`, one read per row.
-      let allHeader = true;
-      // No cell on ANY row means there is no such column. A single row without one may just be
-      // covered from above.
-      let resolved = 0;
-      // The SPANNED branch's per-row `occupied` sets, built ONCE for the whole
-      // column rather than one lookup at a time.
-      const occupiedByRow = spanned ? occupiedColumnsByRow(tableEl) : EMPTY_OCCUPIED_ROWS;
-      for (let i = 0; i < tableEl.rows.length; i++) {
-        const cell = spanned
-          ? cellAtLogicalColumn(tableEl.rows[i]!, col, i, occupiedByRow[i])
-          : (tableEl.rows[i]!.cells[col - 1] ?? null);
-        if (!cell) continue;
-        resolved++;
-        if (cell.tagName !== "TH") {
-          allHeader = false;
-          break;
-        }
-      }
-      if (resolved > 0) none.column = allHeader;
-    }
-  } catch {
-    // Table gone mid-read — leave the entries off.
-    return {};
-  }
-  return none;
+  if (!tableEl) return {};
+  const allHeaders = (cells: HTMLTableCellElement[]) =>
+    cells.length > 0 ? cells.every((cell) => cell.tagName === "TH") : undefined;
+  return {
+    row: allHeaders([...(tableEl.rows[row - 1]?.cells ?? [])]),
+    column: allHeaders(readCellGrid(tableEl).column(col)),
+  };
 }
 
 /**
@@ -382,8 +148,6 @@ export function computeHandles(
     y: tableRect.top,
   };
   const next: HandlePosition[] = [rowHandle, colHandle];
-  // Order-independent: look up by side so any prev order/length still
-  // hits the hysteresis fast path instead of thrashing.
   const prevRow = prev.find((h) => h.side === "row");
   const prevCol = prev.find((h) => h.side === "column");
   // The places too, not only the indices: a row that moved or grew must take its handle along.
@@ -420,139 +184,73 @@ export function pointerToCell(
   )
     return null;
   const el = elementFromPointFor(tableEl, clientX, clientY);
-  const cell = asTableCell(el?.closest("td,th"));
-  if (cell && tableEl.contains(cell)) {
-    const rowEl = cell.closest("tr");
-    if (rowEl) {
-      // Index loop over the live collection: no `[...tableEl.rows]` copy per
-      // pointermove for one index lookup.
-      const indices = cellIndices(
-        tableEl,
-        rowEl,
-        cell,
-        Array.prototype.indexOf.call(tableEl.rows, rowEl),
-        hasSpans(tableEl),
-      );
-      if (indices) {
-        return cellHit(
-          tableEl,
-          cell,
-          indices.rowIndex,
-          indices.colIndex,
-          cell.getBoundingClientRect(),
-          clientX,
-          clientY,
-        );
-      }
-    }
-  }
+  const hit = asTableCell(el?.closest("td,th"));
+  const grid = readCellGrid(tableEl);
+  if (hit && grid.placeOf(hit)) return cellHit(tableEl, grid, hit, clientX, clientY);
   // A hit test that MISSES is an answer: the pointer is over a gap, a caption or a nested table.
   // The scan is for where there is none (jsdom).
   if (canHitTestFromPoint(tableEl)) return null;
-  return pointerToCellByScan(tableEl, clientX, clientY);
-}
-
-/** The geometry for a hit on `cell`: a spanning cell names the band under the pointer on BOTH axes. See docs/details/editor-tables.md §Hit testing. */
-function cellHit(
-  tableEl: HTMLTableElement,
-  cell: HTMLTableCellElement,
-  rowIndex: number,
-  firstColumn: number,
-  rect: DOMRect,
-  clientX: number,
-  clientY: number,
-  occupiedByRow?: readonly ReadonlySet<number>[],
-): CellGeometry {
-  let row = rowIndex;
-  let rowRect: { top: number; bottom: number } | undefined;
-  if ((cell.rowSpan || 1) > 1) {
-    const hit = rowAtY(tableEl, clientY, rowIndex, cell.rowSpan || 1);
-    row = hit.index;
-    rowRect = hit.bounds;
-  }
-  const colSpan = cell.colSpan || 1;
-  if (colSpan === 1) {
-    return rowRect
-      ? { row: row + 1, col: firstColumn, rect, rowRect }
-      : { row: row + 1, col: firstColumn, rect };
-  }
-  const sets = occupiedByRow ?? occupiedColumnsByRow(tableEl);
-  const col = columnAtX(tableEl, clientX, firstColumn, colSpan, sets);
-  const geometry: CellGeometry = {
-    row: row + 1,
-    col,
-    rect,
-    colRect: columnBoundsWith(tableEl, col, sets) ?? undefined,
-  };
-  if (rowRect) geometry.rowRect = rowRect;
-  return geometry;
-}
-
-/** The covered row under `clientY` inside a rowspan cell — `columnAtX`'s twin. */
-function rowAtY(
-  tableEl: HTMLTableElement,
-  clientY: number,
-  first: number,
-  span: number,
-): { index: number; bounds: { top: number; bottom: number } } {
-  let nearest = first;
-  let bounds = { top: 0, bottom: 0 };
-  let distance = Number.POSITIVE_INFINITY;
-  const last = Math.min(first + span, tableEl.rows.length) - 1;
-  for (let index = first; index <= last; index++) {
-    const r = tableEl.rows[index]!.getBoundingClientRect();
-    if (clientY >= r.top && clientY <= r.bottom) {
-      return { index, bounds: { top: r.top, bottom: r.bottom } };
-    }
-    const mid = rectMidY(r.top, r.bottom);
-    if (Math.abs(clientY - mid) < distance) {
-      distance = Math.abs(clientY - mid);
-      nearest = index;
-      bounds = { top: r.top, bottom: r.bottom };
-    }
-  }
-  return { index: nearest, bounds };
-}
-
-/** {@link pointerToCell} from the cells' rects. */
-function pointerToCellByScan(
-  tableEl: HTMLTableElement,
-  clientX: number,
-  clientY: number,
-): CellGeometry | null {
-  // Hoisted out of the row loop, not just the cell loop: `hasSpans` is a
-  // full-table walk of every cell's colspan/rowspan. One call, one answer.
-  const spanned = hasSpans(tableEl);
-  // Once for all rows.
-  const occupiedByRow = spanned ? occupiedColumnsByRow(tableEl) : EMPTY_OCCUPIED_ROWS;
-  for (let rowIdx = 0; rowIdx < tableEl.rows.length; rowIdx++) {
-    const tr = tableEl.rows[rowIdx]!;
-    const r = tr.getBoundingClientRect();
-    if (clientY < r.top || clientY > r.bottom) continue;
-    // Also out of the cell loop — the expensive part of the span math.
-    const occupied = occupiedByRow[rowIdx] ?? EMPTY_OCCUPIED;
-    // Counted along the way.
-    let column = 0;
-    for (const cell of tr.cells) {
-      while (occupied.has(column)) column++;
-      const logicalColumn = column + 1; // 1-BASED, as `logicalColumnIndex` is
+  const within = (at: number, from: number, to: number) => at >= from && at <= to;
+  for (const rowEl of tableEl.rows) {
+    const r = rowEl.getBoundingClientRect();
+    if (!within(clientY, r.top, r.bottom)) continue;
+    for (const cell of rowEl.cells) {
       const c = cell.getBoundingClientRect();
-      if (clientX >= c.left && clientX <= c.right) {
-        return cellHit(
-          tableEl,
-          cell,
-          rowIdx,
-          logicalColumn,
-          c,
-          clientX,
-          clientY,
-          spanned ? occupiedByRow : undefined,
-        );
-      }
-      column += cell.colSpan || 1;
+      if (within(clientX, c.left, c.right)) return cellHit(tableEl, grid, cell, clientX, clientY);
     }
   }
   return null;
+}
+
+/** A spanning cell names the band under the pointer on BOTH axes. See
+ * docs/details/editor-tables.md §Hit testing. */
+function cellHit(
+  tableEl: HTMLTableElement,
+  grid: CellGrid,
+  cell: HTMLTableCellElement,
+  clientX: number,
+  clientY: number,
+): CellGeometry {
+  const { row, col } = grid.placeOf(cell)!;
+  const hit: CellGeometry = { row, col, rect: cell.getBoundingClientRect() };
+  if ((cell.rowSpan || 1) > 1) {
+    hit.row = nearestBand(row, cell.rowSpan, clientY, (index) => {
+      const rect = tableEl.rows[index - 1]?.getBoundingClientRect();
+      return rect && [rect.top, rect.bottom];
+    });
+    const { top, bottom } = tableEl.rows[hit.row - 1]!.getBoundingClientRect();
+    hit.rowRect = { top, bottom };
+  }
+  if ((cell.colSpan || 1) > 1) {
+    hit.col = nearestBand(col, cell.colSpan, clientX, (index) => {
+      const bounds = columnBounds(grid, index);
+      return bounds && [bounds.left, bounds.right];
+    });
+    hit.colRect = columnBounds(grid, hit.col) ?? undefined;
+  }
+  return hit;
+}
+
+/** Which of `span` bands from `first` holds `at`, or else has its middle closest. */
+function nearestBand(
+  first: number,
+  span: number,
+  at: number,
+  bounds: (index: number) => readonly [from: number, to: number] | null | undefined,
+): number {
+  let nearest = first;
+  let distance = Number.POSITIVE_INFINITY;
+  for (let index = first; index < first + span; index++) {
+    const band = bounds(index);
+    if (!band) continue;
+    const [from, to] = band;
+    if (at >= from && at <= to) return index;
+    const away = Math.abs(at - (from + to) / 2);
+    if (away >= distance) continue;
+    distance = away;
+    nearest = index;
+  }
+  return nearest;
 }
 
 /**
@@ -571,7 +269,7 @@ export function targetBandRect(
     const r = rowEl.getBoundingClientRect();
     return { x: r.left, y: r.top, w: r.width, h: r.height };
   }
-  const band = columnBounds(tableEl, handle.index);
+  const band = columnBounds(readCellGrid(tableEl), handle.index);
   if (!band) return null;
   return {
     x: band.left,
@@ -584,7 +282,7 @@ export function targetBandRect(
 /** How many bands `side` has: rows, or LOGICAL columns, so a spanning cell counts
  * every band it covers. */
 export function bandCount(tableEl: HTMLTableElement, side: HandleSide): number {
-  return side === "row" ? tableEl.rows.length : tableLogicalCols(tableEl);
+  return side === "row" ? tableEl.rows.length : readCellGrid(tableEl).cols;
 }
 
 /**
@@ -612,7 +310,7 @@ export function dropTargetIndex(
     }
     return rows;
   }
-  const cols = tableLogicalCols(tableEl);
+  const { cols } = readCellGrid(tableEl);
   if (cols === 0) return null;
   if (clientX <= rect.left) return 1;
   if (clientX >= rect.right) return cols;
@@ -620,59 +318,14 @@ export function dropTargetIndex(
   return cell ? Math.min(cell.col, cols) : null;
 }
 
-/** One logical column's viewport bounds: a real cell's, or a slice of the
- * spanning cell that starts it. See docs/details/editor-tables.md §Hit testing. */
-function columnBoundsWith(
-  tableEl: HTMLTableElement,
-  column: number,
-  occupiedByRow: readonly ReadonlySet<number>[],
-): { left: number; right: number } | null {
-  let spanning: { cell: HTMLTableCellElement; start: number } | null = null;
-  for (let index = 0; index < tableEl.rows.length; index++) {
-    const row = tableEl.rows[index]!;
-    const cell = cellAtLogicalColumn(row, column, index, occupiedByRow[index]);
-    if (!cell) continue;
-    const span = cell.colSpan || 1;
-    if (span === 1) {
-      const rect = cell.getBoundingClientRect();
-      return { left: rect.left, right: rect.right };
-    }
-    spanning ??= {
-      cell,
-      start: logicalColumnIndex(tableEl, row, cell, index, occupiedByRow[index]),
-    };
-  }
-  if (!spanning) return null;
-  const rect = spanning.cell.getBoundingClientRect();
-  const width = rect.width / (spanning.cell.colSpan || 1);
-  const offset = column - spanning.start;
-  return { left: rect.left + width * offset, right: rect.left + width * (offset + 1) };
-}
-
-/** {@link columnBoundsWith} with the table's occupied sets taken once. */
-function columnBounds(tableEl: HTMLTableElement, column: number) {
-  return columnBoundsWith(tableEl, column, occupiedColumnsByRow(tableEl));
-}
-
-/** The covered column under `clientX`, inside a cell that spans several. */
-function columnAtX(
-  tableEl: HTMLTableElement,
-  clientX: number,
-  first: number,
-  span: number,
-  occupiedByRow: readonly ReadonlySet<number>[],
-): number {
-  let nearest = first;
-  let distance = Number.POSITIVE_INFINITY;
-  for (let column = first; column < first + span; column++) {
-    const band = columnBoundsWith(tableEl, column, occupiedByRow);
-    if (!band) continue;
-    if (clientX >= band.left && clientX <= band.right) return column;
-    const mid = rectMidX(band);
-    if (Math.abs(clientX - mid) < distance) {
-      distance = Math.abs(clientX - mid);
-      nearest = column;
-    }
-  }
-  return nearest;
+/** One column's viewport bounds: those of a cell of that column alone, or a slice of one that spans
+ * it. See docs/details/editor-tables.md §Hit testing. */
+function columnBounds(grid: CellGrid, col: number): { left: number; right: number } | null {
+  const cells = grid.column(col);
+  const cell = cells.find((candidate) => (candidate.colSpan || 1) === 1) ?? cells[0];
+  if (!cell) return null;
+  const rect = cell.getBoundingClientRect();
+  const width = rect.width / (cell.colSpan || 1);
+  const left = rect.left + width * (col - grid.placeOf(cell)!.col);
+  return { left, right: left + width };
 }

@@ -2,7 +2,7 @@
 
 Table geometry uses logical columns across colspans, so merged cells do not make
 pointer, caret, header, or focus math drift. Four files carry it:
-`table-handles.ts` (pure geometry + the band walk), `table-commands.ts` (the commands), `components/TableHandles.svelte`
+`cell-grid.ts` (rows, columns and spans), `table-handles.ts` (pure geometry), `table-commands.ts` (the commands), `components/TableHandles.svelte`
 (pointer choreography) and `components/TableGrid.svelte` + `state/table-grid.svelte.ts`
 (the size picker). The two bubble-opening surfaces are built on one store,
 `state/table-surface.svelte.ts` (see [the shared surface](#the-shared-surface)), and the band's
@@ -11,7 +11,8 @@ reorder gesture is its own store, `state/band-drag.svelte.ts` (see
 
 | File                                               | What it owns                                                                                                                                           |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/lib/editor/table-handles.ts`                  | Logical-column geometry, the band walk, the handle set's identity test                                                                                 |
+| `src/lib/editor/cell-grid.ts`                      | Where each cell stands and what covers each column (see §The cell grid)                                                                                |
+| `src/lib/editor/table-handles.ts`                  | The geometry of the handles and bands, the handle set's identity test                                                                                  |
 | `src/lib/editor/table-commands.ts`                 | The band commands, `TABLE_BAND`, the band moves, merge and split                                                                                       |
 | `src/lib/editor/state/table-band.svelte.ts`        | Pointer choreography: the handle set, the preview band, the band's target and its bubble's buttons                                                     |
 | `src/lib/editor/components/TableHandles.svelte`    | The handle buttons, the preview and the bubble's rows                                                                                                  |
@@ -179,118 +180,28 @@ before the jump, because the control owns its own Home/End.
 `cellIndex === activeCellIndex`, so a fractional cursor (`setHover(3.7, 2)`) matches no cell at all and the
 grid silently loses its single tab stop.
 
-## `hasSpans` gates every per-row walk
+## The cell grid
 
-`headerPressedState` asked `cellAtLogicalColumn` once PER ROW, each of which builds its
-own `occupied` `Set`, so the column check was O(rows² × cells) — 7,200 cell visits on a
-30×8 table and 20,000 on 50×8, counted, for a table with no merged cells anywhere, and it
-re-ran per keystroke because the bubble's `headerState` derived depends on
-`bubble.current`. One `hasSpans` answer for the whole column now decides between
-`cells[col - 1]` (O(rows), no allocation) and the per-row walk: 270 and 450.
+`cell-grid.ts#readCellGrid(tableEl)` answers every question about rows and columns, in one pass over
+the table: how many there are, where a cell starts, and which cells cover a column. A `rowspan` or
+`colspan` makes a cell's DOM index differ from the column it stands in, and this is the one place
+that knows it. Rows and columns are counted from 1, as the handles count them.
 
-**`hasSpans` is deliberately NOT memoised on the element.** A merge changes the cell
-count, and `spanned` flips false→true when the user merges cells with no change to the
-table element's identity — so an identity-keyed cache goes stale silently and feeds wrong
-logical columns into `cellIndices`: a wrong handle, not a slow one. Threading it as a
-parameter to `pointerToCell` was rejected too: that has one production caller and it is
-the pointer path, which by construction does not know the answer. The accounting is in
-this section so the next reader does not re-derive it.
+There used to be two implementations, one for a single row and one for the whole table, and they
+disagreed on a staircase: `row 1: A(rowspan 2) | row 2: B(rowspan 2) | row 3: C`. A pushes B to column
+2, and B covers column 2 of row 3, so C stands in column 1. One of them said column 2, which put the
+column handle there and made every band command on that row decline. So `cell-grid.dom.test.ts` checks
+layouts worked out by hand, that one among them: a second implementation would be no check.
 
-**The scan is not the dominant term on that path.** Every pointer move over a table
-already forces a synchronous layout — `tableRect` in `onPointerMove`, then
-`cell.getBoundingClientRect()` and `targetBandRect`'s row rect — plus
-`cellAtLogicalColumn` → `occupiedColumnsBeforeRow`, which is the same kind of walk. A few
-dozen `colSpan`/`rowSpan` property reads next to a forced layout is not the cost that
-matters. If the pointer path ever stops forcing layout, the scan is worth revisiting —
-and with a merge-aware invalidation strategy, not an identity-keyed one.
+**It is not cached on the element.** A merge changes the answer and keeps the element, so a cache
+keyed by the element would go stale without a word. It is also not the dominant cost: every pointer
+move over a table already forces a layout.
 
-`caretCellInfo` is the other per-keystroke / per-dispatch walk: it returns the resolved
-`cell` (both callers were re-deriving it) and exposes `cols` as a **lazy** getter, since it
-is a full-table walk that no production caller reads. It does still have three independent
-callers per frame (the handles' selection sync, the bubble's header state, the bubble's
-merge/split probe) and each walks the same document — that one is a real remaining
-duplication, left alone because a shared memo has to be keyed on document identity, which
-changes on every keystroke anyway.
-
-**`TableHandles`' pointer path is the fourth caller, and it is the one that could NOT be
-memoised — which is why the answer got cheaper instead of cached.** It wants "which table
-is the caret in" as the fallback for a move whose target carries no `<table>`, and it must
-re-derive it every move: that signal is what owns the handle reset, so a cached element
-would leave the handles mounted after the caret walked out. `caretTableEl` is the
-resolution — the `$from` depth walk, `nodeDOM` and the two `closest` calls of
-`caretCellInfo` at O(selection depth), with the rows×cells `hasSpans` scan and the column
-index left behind. On a pointer resting over ordinary text that was a whole-table walk per
-`pointermove` at 60–120 Hz, handed to `pointerToCell` — which walks `hasSpans` a second
-time — and usually discarded because the hit test missed. **Liveness is read BEFORE the
-cached element, never instead of it.**
-
-## The span walk resolves columns against the CALLER's table
-
-`occupiedColumnsBeforeRow` takes two things it could derive and does not, because a
-derived answer would be a second, independent answer to a question the caller has already
-answered:
-
-- **`table` is the caller's table**, not `row.closest('table')`. A re-derived table is a
-  second answer to "which table are we resolving columns against", and nothing forced
-  the two to agree — so a caller holding table A's element could have the span walk
-  silently walk table B. Every caller already has the element in hand, so the parameter
-  is free and the disagreement becomes inexpressible. `null` degrades to "no occupied
-  columns".
-- **`rowIndex` is a parameter**, not a lookup. Both callers already have it, and deriving
-  it here would cost an `[...table.rows]` spread plus an `indexOf` on every call — the
-  exact allocation the scan path exists to eliminate.
-
-`cellAtLogicalColumn` holds the same rule from the other side: ONE `closest('table')` and
-one "no table" answer for the whole call.
-
-## `occupiedColumnsByRow` is the ONE answer
-
-There was a second implementation — a per-row replay that walked the rows above the one
-asked about — and **the two disagreed**. The replay advanced its cursor against the
-TARGET row's occupied set rather than the current row's, so a row whose predecessor's
-rowspan shifted it sideways was placed at the wrong grid column. The staircase that
-exposed it is `row0: A(rowspan 2) | row1: B(rowspan 2) | row2: C`: A occupies column 0 in
-rows 0-1, so B is pushed to column 1 in row 1 and B's own rowspan claims column 1 in
-row 2 — and the replay answered `{0}` for row 2's occupied set, where the answer is `{1}`.
-
-**The consequences were user-visible.** `cellAtLogicalColumn` could not find the cell that
-was in the column; `pointerToCell` put the COLUMN HANDLE on the wrong column; and
-`focusCellAt` — which the band commands go through — returned false, so `deleteRow`,
-`addRowBefore`, `addRowAfter` and `toggleHeaderRow` on that row declined with "Action
-could not be completed". `caretCellInfo` reported the wrong column, so
-`aria-pressed` was announced for the wrong one.
-
-**A second spelling of an answer is a shared definition not yet written**, and this one
-was written twice and drifted — the same argument the module makes about every other
-duplicated definition. So there is now ONE walk (`walkOccupiedColumns`), and
-`occupiedColumnsByRow` and `occupiedColumnsBeforeRow` are two VIEWS of it: the first
-answers for every row in one pass, the second for one row, bounded by the same
-`lastRow` parameter.
-
-**The increment is what makes the walk correct.** A row `index` is covered from above when
-`index + rowSpan - 1 >= rowIndex`, which is the `lastRow >= index` expiry test. Carrying
-each contributing row as a `{ columns, lastRow }` pair and expiring the ones whose
-`lastRow` has passed reproduces the per-row answer exactly, in one pass.
-
-**The cursor walk uses the set as of the row being read, not a set that grows as that row
-contributes** — and the two are equivalent, because a row's own contributions are always
-added at columns BELOW the cursor it has already passed, so they can never trigger the
-`while (occupied.has(column))` skip.
-
-**The fence is a TRUTH TABLE, not an equivalence test.** A fence against a second
-implementation is only worth anything while the second implementation exists; with one
-implementation, an equivalence test is tautological. So `table-handles.dom.test.ts` asserts
-the HAND-COMPUTED occupied set for every row of four layouts — including the staircase
-above, and including the leading-rowspan, trailing-rowspan and colspan shapes — and the
-per-row reader is checked against the batched one for the shape a caller that mixes the
-two would hit.
-
-The cost that motivated the split is gone with it: `pointerToCellByScan` reads the sets
-ONCE for the whole table rather than per row, so the scan path is O(rows × cells) rather
-than O(rows² × cells).
-
-`occupiedColumnsByRow` is exported for its truth-table test, not for a host. Same trade
-`resetGrammarMemo` makes.
+**The pointer path asks for the caret's table first, with `caretTableEl`,** which costs only the
+depth of the selection. It is the fallback for a move whose target has no `<table>`, and it must be
+read again on every move: it decides when the handles reset, so a kept element would leave them
+mounted after the caret walked out. **Liveness is read BEFORE the cached element, never instead of
+it.**
 
 ## Hit testing
 
@@ -310,36 +221,32 @@ to be a bare `typeof document.elementFromPoint === 'function'` — the one root
 and still paid a forced layout plus rows×cells rect reads on every `pointermove`, to return
 the same "no cell".
 
-The rect scan hoists the per-row `occupied`-column set out of the cell loop, skips the span
-walk entirely when the table has no `rowSpan`/`colSpan`, and takes an optional pre-read
-`tableRect` so the caller does not pay a second forced layout for a rect it already had.
+`pointerToCell` takes an optional pre-read `tableRect`, so the caller does not pay a second forced
+layout for a rect it already had.
 
 **A hit inside a merged cell resolves to the column under the pointer, not to the span's
-first column.** `logicalColumnIndexWith` answers where the CELL starts — right for the cell,
+first column.** `placeOf` answers where the CELL starts — right for the cell,
 wrong for the handle: with two header columns merged it produced one handle anywhere inside
 the span, drawn at the merged cell's midpoint (`rectMidX(cell.rect)`, i.e. the internal
 boundary) while naming column 1, so it visibly belonged to neither column and `column 2` had
 no handle at all until the pointer reached a row where it owned a cell.
 
 `pointerToCell` therefore resolves the covered column whose band contains `clientX`
-(`columnAtX`, nearest-centre when stale layout puts the pointer in no band) and carries that
+(`nearestBand`, the closest middle when stale layout puts the pointer in no band) and carries that
 column's bounds as `CellGeometry.colRect`. Three answers move together: `computeHandles`
 centres the handle on `colRect`, `targetBandRect` bands the same column, and the command
 dispatches on the same index — so the button, the hover band and the insert/delete cannot
 name different columns. Bounds come from the first row that owns the column with a
-NON-spanning cell (`columnBoundsWith`): a real table keeps columns aligned across rows, so one
+NON-spanning cell (`columnBounds`): a real table keeps columns aligned across rows, so one
 such row is authoritative. When every row merges the column, the bounds are an even slice of
 the spanning cell — the one case where the width is a guess, and the honest fallback.
-
-`columnCell` remains the addressable-cell resolver for band focus; `targetBandRect` no longer
-uses it, because a cell is not a column band.
 
 **The row axis resolves the same way, and it did not.** `pointerToCell` named a `rowspan` cell's
 START row while `computeHandles` drew the row handle at the whole cell's vertical midpoint — on the
 border between two covered rows, belonging to neither — so the lower rows of a tall merged cell
 could not be addressed from it at all. `cellHit` is now the ONE function both hit tests (the
 `elementFromPoint` path and the rect scan) answer through: a `colspan` cell names the column under
-`clientX` (`colRect`), a `rowspan` cell names the row under `clientY` (`rowAtY`, bounds from the
+`clientX` (`colRect`), a `rowspan` cell names the row under `clientY` (`nearestBand` too, bounds from the
 `<tr>`'s own rect, which exists for a row whose cells are all covered) and carries `rowRect`, and
 `computeHandles` centres the row handle on it. The scan path cannot hit a covered row's area (no
 cell of that row lives there); only the hit-test path can, which is the production one.
@@ -375,9 +282,8 @@ honoured that; the column half did not, because a resolved-null cell fell throug
 `cell?.tagName !== 'TH'` test as "not a header" — so a column that does not exist announced
 `aria-pressed="false"`, the exact opposite of the truth.
 
-The two paths resolve a missing cell by different expressions (`cells[col - 1]` on the
-unmerged fast path, `cellAtLogicalColumn` on the spanned walk), so the guard has to hold on
-both and is tested on both, including a rowspan case where the fast path must NOT fire.
+`column(col)` of the grid is empty for a column that does not exist, and that is what leaves the
+entry out.
 
 **The generalisable half: a "did this apply?" walk over a grid needs an explicit
 addressable check, because `null` and a negative answer are the same value in JavaScript
@@ -424,7 +330,7 @@ move whose target carries no table (a synthetic window-target dispatch, or the p
 resting on non-table content). That is what makes a multi-table document work — the
 handles belong to the table under the pointer, not to whichever table the caret was last
 in. `caretTableEl` is the fallback's source, and it is read for LIVENESS, not for
-identity: see the `hasSpans` section above.
+identity: see [The cell grid](#the-cell-grid).
 
 **The POINTER owns the band, and the caret path yields.** The band table was written by
 BOTH paths — the pointer path with the hovered table, and the caret path with the CARET's
@@ -457,7 +363,7 @@ failure shape as the focus latch itself.
 caller hardcoded the other one to `1` — which is not addressable in a row whose FIRST
 logical column is covered by a `rowspan` from an earlier row. The covering cell lives in
 the row it starts in, so it is not in that row's own cell list, and
-`cellAtLogicalColumn` correctly answered "no such cell"; `focusCellAt` then returned
+the lookup correctly answered "no such cell"; `focusCellAt` then returned
 `false` and the command DECLINED, with "Action could not be completed" and the band
 bubble torn down.
 
