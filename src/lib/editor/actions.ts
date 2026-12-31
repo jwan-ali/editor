@@ -13,10 +13,10 @@ import {
 import { warnOnce } from "./warn-once.js";
 import type { MenuTargetType } from "./menu-config.js";
 import type { ContextMenuActionCtx } from "./menu-actions.js";
-
 import { focusedChain } from "./menu-dom.js";
 import { reportDegradation } from "./state/defer.js";
 import { runSignal } from "./run-signal.js";
+
 /** `withEditor`, bound to an editor. A callback without a value reports whether it ran. */
 export type WithEditor = <T>(fn: (editor: Editor) => T, options?: WithEditorOptions) => T | boolean;
 
@@ -55,82 +55,50 @@ type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, "editor" | "signal
   type?: MenuTargetType;
 };
 
-/** Narrow an action's return value to a promise (async copy actions). */
-function isPromiseResult(value: unknown): value is PromiseLike<unknown> {
-  if (value === null || (typeof value !== "object" && typeof value !== "function")) return false;
-  return typeof (value as PromiseLike<unknown>).then === "function";
+function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
+  return typeof (value as PromiseLike<unknown> | null | undefined)?.then === "function";
 }
 
 /**
- * Did an action's result mean it worked? `false` is a refusal, and a rejection is a fault, which is
- * reported. It never rejects and never throws, but it stays pending as long as the action does. See
- * docs/details/editor-context-menus.md §The dispatch ladder.
- */
-export function settleActionResult(
-  id: string,
-  result: void | boolean | PromiseLike<unknown>,
-  onOk?: (ok: boolean) => boolean,
-  signal?: AbortSignal,
-): boolean | Promise<boolean> {
-  const finish = (raw: unknown): boolean => {
-    const ok = raw !== false;
-    if (!onOk) return ok;
-    try {
-      // `onOk` is a host continuation, so it is wrapped for the same reason
-      // the promise read below is: it cannot fault its caller.
-      return onOk(ok);
-    } catch (error) {
-      reportDegradation(contextActionFailedMessage(id), error);
-      return false;
-    }
-  };
-  let pending: boolean;
-  try {
-    pending = isPromiseResult(result);
-  } catch (error) {
-    // An uninspectable value cannot be settled, so it cannot be reported as
-    // done — but it is a fault about the ACTION, not about the caller.
-    reportDegradation(contextActionFailedMessage(id), error);
-    return false;
-  }
-  if (pending) {
-    // Two arms, not three. `finish` wraps `onOk`, so the fulfilled handler
-    // cannot throw and a trailing `.catch` would be unreachable.
-    return Promise.resolve(result).then(finish, (error: unknown) => {
-      // A `fetch` given the signal rejects once it aborts, which is no fault.
-      if (!(signal?.aborted && (error as Error | null)?.name === "AbortError")) {
-        reportDegradation(contextActionFailedMessage(id), error);
-      }
-      return false;
-    });
-  }
-  return finish(result);
-}
-
-/**
- * Run an action and settle its result: the ONE way from "it was called" to "it worked", for the
- * menus and the table handles. Never rejects, never throws.
+ * Run an action and tell whether it worked: the ONE way from "it was called" to "it worked", for
+ * every menu and handle. `false` is a refusal; a throw or a rejection is a fault, which is reported
+ * and answers `false` too. It never throws and never rejects, but it stays pending as long as the
+ * action does. See docs/details/editor-context-menus.md §The dispatch ladder.
+ *
+ * `onSettled` gets the answer, but not after a fault: the action never gave one.
  */
 export function runSettled(
   id: string,
-  run: () => void | boolean | Promise<void | boolean>,
-  signal?: AbortSignal,
+  run: () => unknown,
+  { signal, onSettled }: { signal?: AbortSignal; onSettled?: (ok: boolean) => void } = {},
 ): boolean | Promise<boolean> {
-  let result: void | boolean | Promise<void | boolean>;
-  try {
-    result = run();
-  } catch (error) {
-    reportDegradation(contextActionFailedMessage(id), error);
+  const fault = (error: unknown): false => {
+    // A `fetch` given the signal rejects once it aborts, which is no fault.
+    if (!(signal?.aborted && (error as Error | null)?.name === "AbortError")) {
+      reportDegradation(contextActionFailedMessage(id), error);
+    }
     return false;
+  };
+  const settle = (result: unknown): boolean => {
+    const ok = result !== false;
+    onSettled?.(ok);
+    return ok;
+  };
+  try {
+    const result = run();
+    return isPromiseLike(result)
+      ? Promise.resolve(result).then(settle).catch(fault)
+      : settle(result);
+  } catch (error) {
+    return fault(error);
   }
-  return settleActionResult(id, result, undefined, signal);
 }
 
 /**
  * Run an action of the menus by id. Returns its result: `false` for an unknown id, for a missing
  * editor and for an unsafe URL.
  *
- * In a read-only editor only the actions marked `readonly` run.
+ * In a read-only editor only the actions marked `showInReadonly` run.
  */
 export function runContextAction(
   editor: Editor | null | undefined,
@@ -168,7 +136,7 @@ export function runContextAction(
         type: type ?? (rest.href ? "link" : rest.src ? "image" : "table"),
         signal,
       }),
-    signal,
+    { signal },
   );
 }
 

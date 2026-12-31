@@ -966,7 +966,7 @@ describe("the bubble action row is one loop over one list", () => {
 /**
  * The bubble's action dispatch is floated WITH its rejection handler.
  *
- * `settleActionResult` never rejects, which is why `runBubbleAction` can `await`
+ * `runSettled` never rejects, which is why `runBubbleAction` can `await`
  * it bare — but `runBubbleAction` is `async`, so a synchronous throw anywhere
  * inside it becomes a rejected promise, and a caller that passes it as
  * `() => runBubbleAction(...)` floats it: a floating surface has no status row,

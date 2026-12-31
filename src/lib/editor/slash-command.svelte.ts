@@ -205,7 +205,7 @@ function hostCommandRows(
     command: ({ editor, range }) => {
       runBlockCommand(editor, range, () => {
         const signal = runSignal(editor);
-        const outcome = runSettled(action.id, () => action.run({ editor, signal }), signal);
+        const outcome = runSettled(action.id, () => action.run({ editor, signal }), { signal });
         fireAndForget(
           Promise.resolve(outcome).then((ok) => {
             // An aborted run has nothing to tell the user: its document is gone or locked.

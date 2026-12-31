@@ -978,7 +978,7 @@ describe("TableHandles.svelte", () => {
     // on a band deleted under the open bubble left the bubble mounted,
     // `aria-expanded="true"` on the trigger, `aria-controls` still pointing at
     // it, `focusDocument()` skipped, and — the band path never reaches
-    // `settleActionResult` — no log and no failure message at all. Only an
+    // `runSettled` — no log and no failure message at all. Only an
     // outside press, a scroll or a `selectionUpdate` recovered it.
     //
     // The stale band is produced the same way the sibling tests produce a stale

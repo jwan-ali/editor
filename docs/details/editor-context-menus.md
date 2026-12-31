@@ -149,7 +149,7 @@ JS that nothing type-checks. `state/bubble-dispatch.ts` enforces it by
 DECLINING. A host's own action has `run` only.
 
 It used to dispatch such an action as a **success**: `action.run?.()` yields `undefined`, and
-`settleActionResult` folds that as `raw !== false`, so the bubble closed as if the command had
+`runSettled` folds that as `raw !== false`, so the bubble closed as if the command had
 run and the bubble's `runBubbleAction` took its `ok` arm. There was no decline path and no
 log. The gate lives in the store because that is where the two validators meet — §21: move the
 answer rather than re-spell it. It `warnOnce`s, since the shape is a config fault and a per-press
@@ -249,16 +249,13 @@ reports a readonly-unsafe action and so has its own branch. The dispatch half li
 `actions.ts`; see
 [editor-public-surface.md](editor-public-surface.md#actionsruncontextaction).
 
-**The dispatch ladder itself lives in `actions.ts`**, and `settleActionResult` is its ONE
-answer to "did it work": `false` is a decline, a rejection is a fault reported DEV-only
-through `state/defer.ts#reportDegradation`, and the ladder never rejects and never throws.
-See [The dispatch ladder](#the-dispatch-ladder) below.
+How a run becomes an answer is [the dispatch ladder](#the-dispatch-ladder) below.
 
 ## The dispatch ladder
 
-`actions.ts#settleActionResult` is the ONE answer to "did it work", and every surface that
-dispatches an action settles through it — `runContextAction` (the programmatic half) and
-the bubble state's `runAction` (the state half) alike.
+`actions.ts#runSettled(id, run, { signal, onSettled })` runs an action and is the ONE answer to "did
+it work". The bubble, the table handles, the slash menu, the toolbar's panels and
+`runContextAction` all go through it.
 
 **`false` is a DECLINE, and a REJECTION is a fault.** The action ran and said no — an
 unsafe Open, a declined copy — and nothing is said about it: a decline is an ordinary
@@ -276,10 +273,8 @@ pending forever. The consequence is inert: nothing escapes unhandled, and a bubb
 never reaches its announce. A timeout would be the repair, and a timeout misreports a
 merely SLOW host action as a fault — strictly worse than the gap it closes.
 
-**`onOk` runs on the resolved path only.** A rejection must not close a panel or clear a
-form, because the action did not report success. It receives the normalized boolean and
-returns what the caller should hand back; it is wrapped like the promise read, because it
-is a host continuation and cannot be allowed to fault its caller.
+**`onSettled` runs only when the action answered.** After a fault it does not: a rejection must not
+close a panel or clear a form. A throw from it is reported like the action's own.
 
 **Every report goes through `reportDegradation`** (`state/defer.ts`), which is DEV-only —
 the reporting policy is in

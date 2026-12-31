@@ -330,12 +330,8 @@ the funnel's arms will run, and a mirror left behind would make Open and Copy ac
 The link's own seed (`syncHrefFromAnchor`) runs after the funnel returns.
 
 **`runAction` applies the settle ladder ONCE, and callers must not apply it again.** It
-returns an already-settled `boolean | Promise<boolean>` — the store owns the ladder and its
-own `finish`, which closes the bubble only on the resolved path. `ContextBubble` fed that
-value back through `settleActionResult` a second time, so the "did it work" contract ran
-twice per click, the outer application was the one whose result the announce read, and the
-outer one could never log because the inner had already folded a rejection to `false`. The
-component now awaits the returned boolean directly.
+returns an already-settled `boolean | Promise<boolean>`: the store closes the bubble in `onSettled`,
+which runs only when the action gave an answer. `ContextBubble` awaits that boolean directly.
 
 **The link form's seed is bounded the way the find bar's is.** `link.openForm` reads
 `doc.textBetween(sel.from, sel.to)` with no pre-bound, where `find.svelte.ts`

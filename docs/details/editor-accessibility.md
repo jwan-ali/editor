@@ -303,7 +303,7 @@ pairing are fenced in `SlashCommandList.dom.test.ts`.
 `ContextBubble#runBubbleAction` announces a failed action ("Could not copy" / "Action could not be
 completed"), gated on `stillOnTarget()` so a rejection that lands after the bubble moved on is not
 heard against a selection the user never acted on. The table-handle band arm is the one dispatch
-path that could not reach that ladder: it returns before the shared `settleActionResult` exists, so
+path that could not reach that ladder: it returns before the shared `runSettled` is reached, so
 it had a DEV-only `console.warn` and nothing else. Since `bandCommand(...) === false` is that
 path's **documented normal answer** for a stale band, the consequence was a production user pressing
 a row action on a table deleted underneath them and getting a bubble that silently vanished — and

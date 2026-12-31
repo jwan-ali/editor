@@ -832,7 +832,7 @@ describe("context-menu state", () => {
     // `run` is OPTIONAL in `MenuAction`, for the built-ins that use a hook or a
     // palette, so this store is where an entry with none of the three is caught.
     //
-    // `action.run?.()` yielded `undefined`, and `settleActionResult` folds
+    // `action.run?.()` yielded `undefined`, and `runSettled` folds
     // that as `raw !== false`, i.e. SUCCESS: the bubble closed as if the
     // command had run, and `ContextBubble.runBubbleAction` took its `ok` arm.
     const s = makeState({ getEditor: () => ({ chain: () => ({}) }) as never });

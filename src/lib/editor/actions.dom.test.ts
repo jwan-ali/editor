@@ -1,15 +1,12 @@
-/**
- */
-import { existsSync, readdirSync } from "node:fs";
 import { blankSourceComments, moduleSources as walkModule } from "./testing/fence-blank";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   applyHighlight,
   applyTextColor,
   createEditorActions,
   runContextAction,
-  settleActionResult,
+  runSettled,
   withEditor,
 } from "./actions";
 import {
@@ -463,221 +460,93 @@ describe("applyMark normalises an empty colour to unset", () => {
   });
 });
 
-describe("settleActionResult", () => {
-  // The seam the four dispatch surfaces share. Its tests are the module's first
-  // coverage of the RULE rather than of one caller's copy of it: the copies had
-  // drifted into three dialects.
-
-  it("is the only way a caller may settle an action result", () => {
-    // The rule, fenced. `isPromiseResult` is the NARROWING half of the ladder —
-    // it exists so a caller can tell "did this return a promise" from "did it
-    // decline", and its only reason to be reachable was so the four sites could
-    // each spell the settle themselves. They drifted into three dialects, so
-    // the narrowing half goes back inside the seam.
-    //
-    // One file is exempt, the definition. The exemption is asserted rather than
-    // commented, so a second file cannot join it by accident.
-    const EXEMPT = new Set(["actions.ts"]);
-    const root = resolve(process.cwd(), "src/lib/editor");
-    const offenders: string[] = [];
-    const walk = (dir: string): void => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const full = join(dir, entry.name);
-        if (entry.isDirectory()) {
-          walk(full);
-          continue;
-        }
-        if (!/\.(ts|svelte)$/.test(entry.name) || entry.name.endsWith(".test.ts")) continue;
-        const rel = full.slice(root.length + 1);
-        if (EXEMPT.has(rel)) continue;
-        // Comments blanked IN PLACE so a JSDoc paragraph naming the symbol
-        // cannot report an offence.
-        readSource(full)
-          .split("\n")
-          .forEach((raw, i) => {
-            const line = raw.replace(/^\s*\/\/.*$/, "");
-            if (!/\bisPromiseResult\b/.test(line)) return;
-            offenders.push(`${rel}:${i + 1}  ${line.trim()}`);
-          });
-      }
-    };
-    walk(root);
-    expect(offenders).toEqual([]);
-    // The fence must not pass by naming a file that is not there, which is how
-    // an exemption list silently grows.
-    for (const rel of EXEMPT) {
-      expect(existsSync(join(root, rel))).toBe(true);
-    }
-  });
-
-  it("normalizes void and true to a decline-free success", () => {
-    // `void` means dispatched. Folding it to `false` would make every action
-    // that returns nothing read as a decline.
-    expect(settleActionResult("__x", undefined)).toBe(true);
-    expect(settleActionResult("__x", true)).toBe(true);
-    expect(settleActionResult("__x", false)).toBe(false);
-  });
-
-  it("logs a rejection, folds it to false, and NEVER throws", async () => {
-    // The property the two component callers depend on: "never rejects" is what
-    // makes both call sites correct, so it is asserted directly rather than
-    // inferred from a resolved value.
-    const boom = new Error("host upload failed");
+describe("runSettled", () => {
+  /** What `runSettled` answered, what it reported, and what `onSettled` was told. */
+  async function settle(
+    run: () => unknown,
+    options: { signal?: AbortSignal; onSettled?: (ok: boolean) => void } = {},
+  ) {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onSettled = vi.fn(options.onSettled);
     try {
-      await expect(settleActionResult("__reject", Promise.reject(boom))).resolves.toBe(false);
-      expect(error).toHaveBeenCalledWith(loggedFailure("__reject"), boom);
+      const answer = runSettled("__probe", run, { ...options, onSettled });
+      return {
+        sync: typeof answer === "boolean",
+        ok: await answer,
+        reported: error.mock.calls,
+        told: onSettled.mock.calls.flat(),
+      };
     } finally {
       error.mockRestore();
     }
-  });
+  }
+  const boom = new Error("host action failed");
+  const thrown = () => {
+    throw boom;
+  };
 
-  it("a value whose `then` GETTER throws is a logged DECLINE, not an escape", () => {
-    // The SYNCHRONOUS twin of the case above, and the one a promise cannot
-    // reach: a thenable whose `then` is a GETTER that throws escapes a bare
-    // read — there is no promise yet, so `Promise.resolve` never gets the
-    // chance to convert it into a rejection. `runContextAction` already wraps
-    // that identical read, so the value was hardened on one dispatch path and
-    // left open on the three that call this seam directly.
-    //
-    // A throwing `then` METHOD is deliberately NOT this case: `Promise.resolve`
-    // assimilates it and the rejection arm above already handles it.
-    const boom = new Error("host returned a hostile thenable");
-    const hostile = {};
-    Object.defineProperty(hostile, "then", {
-      get() {
-        throw boom;
-      },
-    });
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const onOk = vi.fn((ok: boolean) => ok);
-    try {
-      let settled: unknown;
-      expect(() => {
-        settled = settleActionResult("__hostile", hostile as never, onOk);
-      }).not.toThrow();
-      // A DECLINE, and `onOk` is the resolved-path continuation — it must not
-      // run, or a hostile value could close a panel or clear a form.
-      expect(settled).toBe(false);
-      expect(onOk).not.toHaveBeenCalled();
-      expect(error).toHaveBeenCalledWith(loggedFailure("__hostile"), boom);
-    } finally {
-      error.mockRestore();
+  it("takes everything but `false` for success, at once or later", async () => {
+    for (const [value, ok] of [
+      [undefined, true],
+      [true, true],
+      [null, true],
+      [false, false],
+    ] as const) {
+      const now = { sync: true, ok, reported: [], told: [ok] };
+      expect(await settle(() => value), String(value)).toEqual(now);
+      expect(await settle(() => Promise.resolve(value)), String(value)).toEqual({
+        ...now,
+        sync: false,
+      });
     }
   });
 
-  it("a conforming thenable that rejects lands in the rejection arm", async () => {
-    // The twin of the getter case, and already correct — asserted so the pair
-    // above cannot be read as "thenables throw" and so a future edit that
-    // hardens the getter path does not accidentally double-handle this one.
-    const boom = new Error("host thenable rejected");
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    // Typed as the real signature rather than left to inference: the argument is
-    // cast to `never` at the call site, which suppresses the contextual typing
-    // the arrow would otherwise get.
-    const conforming = {
-      then: (_resolve: unknown, reject: (reason: unknown) => void) => reject(boom),
-    };
-    try {
-      await expect(settleActionResult("__thenable", conforming as never)).resolves.toBe(false);
-      expect(error).toHaveBeenCalledWith(loggedFailure("__thenable"), boom);
-    } finally {
-      error.mockRestore();
+  it("reports a fault once, answers `false`, and does not call `onSettled`", async () => {
+    // `onSettled` closes the bubble. After a fault the action never gave an answer.
+    const hostile = Object.defineProperty({}, "then", { get: thrown });
+    const rejecting = { then: (_: unknown, reject: (reason: unknown) => void) => reject(boom) };
+    for (const [kind, run, sync] of [
+      ["a throw", thrown, true],
+      ["a `then` that throws when read", () => hostile, true],
+      ["a rejection", () => Promise.reject(boom), false],
+      ["a thenable that rejects", () => rejecting, false],
+    ] as const) {
+      expect(await settle(run), kind).toEqual({
+        sync,
+        ok: false,
+        reported: [[loggedFailure("__probe"), boom]],
+        told: [],
+      });
     }
   });
 
-  it("BOUNDARY: a thenable that never settles is NOT rescued by this seam", async () => {
-    // The seam's honest reach: it cannot throw and it cannot reject, but it
-    // DOES wait on whatever it is handed. A thenable whose `then` never calls
-    // either callback leaves the returned promise pending forever. The
-    // consequence is inert rather than broken: nothing unhandled escapes,
-    // `ContextBubble` never reaches its announce and `TableHandles` never
-    // reaches its teardown.
-    //
-    // Asserted as a fact about the seam rather than left as folklore, because
-    // "never rejects" is a claim a reader will otherwise over-extend into
-    // "never waits". It needs a real timer, hence the generous timeout.
-    const settled = Symbol("settled");
+  it("does not let `onSettled` throw or reject at the caller", async () => {
+    // The callers float the promise from an `onclick`.
+    for (const run of [() => true, () => Promise.resolve(true)]) {
+      const { ok, reported } = await settle(run, { onSettled: thrown });
+      expect(ok).toBe(false);
+      expect(reported).toEqual([[loggedFailure("__probe"), boom]]);
+    }
+  });
+
+  it("does not report an abort of its own signal", async () => {
+    const aborted = new DOMException("stopped", "AbortError");
+    const signal = AbortSignal.abort();
+    const quiet = await settle(() => Promise.reject(aborted), { signal });
+    expect(quiet).toMatchObject({ ok: false, reported: [] });
+    // Only that: another fault after the abort, and an abort nobody asked for, are faults.
+    expect((await settle(() => Promise.reject(boom), { signal })).reported).toHaveLength(1);
+    expect((await settle(() => Promise.reject(aborted))).reported).toHaveLength(1);
+  });
+
+  it("BOUNDARY: waits as long as the action does", async () => {
+    // It never rejects, which is not a promise that it settles.
+    const pending = Symbol("pending");
     const outcome = await Promise.race([
-      settleActionResult("__hang", { then: () => {} } as never),
-      new Promise((resolve) => setTimeout(() => resolve(settled), 50)),
+      runSettled("__hang", () => ({ then: () => {} })),
+      new Promise((resolve) => setTimeout(() => resolve(pending), 50)),
     ]);
-    expect(outcome).toBe(settled);
-  });
-
-  it("does not log a DECLINED result, and does not run onOk for it", async () => {
-    // The other direction. If the ladder logged every `false`, the real faults
-    // above would be unfindable in a console full of declines.
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const onOk = vi.fn((ok: boolean) => ok);
-    try {
-      expect(settleActionResult("__decline", Promise.resolve(false), onOk)).toBeInstanceOf(Promise);
-      await expect(settleActionResult("__decline", Promise.resolve(false), onOk)).resolves.toBe(
-        false,
-      );
-      expect(error).not.toHaveBeenCalled();
-      // A decline is a resolved outcome, so the continuation DOES run — it is
-      // only a REJECTION that skips it, because the action never reported.
-      expect(onOk).toHaveBeenCalledWith(false);
-    } finally {
-      error.mockRestore();
-    }
-  });
-
-  it("skips onOk on a rejection, so a fault cannot close a panel", async () => {
-    // `runMenuAction`'s `finish` closes the bubble on success. Running it for a
-    // rejection would dismiss the surface on the strength of an action that
-    // never reported — and the caller could not tell that from a decline.
-    const onOk = vi.fn((ok: boolean) => ok);
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      await expect(
-        settleActionResult("__reject2", Promise.reject(new Error("nope")), onOk),
-      ).resolves.toBe(false);
-      expect(onOk).not.toHaveBeenCalled();
-    } finally {
-      error.mockRestore();
-    }
-  });
-
-  it("threads onOk through the resolved path, sync and async alike", async () => {
-    // `runMenuAction` needs its `finish` on BOTH timings — the sync path
-    // returned `finish(result !== false)` inline, so the two only agreed by hand.
-    const seen: boolean[] = [];
-    const onOk = (ok: boolean) => {
-      seen.push(ok);
-      return ok;
-    };
-    settleActionResult("__sync", true, onOk);
-    await settleActionResult("__async", Promise.resolve(true), onOk);
-    settleActionResult("__syncFalse", false, onOk);
-    await settleActionResult("__asyncFalse", Promise.resolve(false), onOk);
-    expect(seen).toEqual([true, true, false, false]);
-  });
-
-  it("a THROWING onOk is a logged decline, sync and async alike", async () => {
-    // The other unguarded third-party call in the same function, and the one
-    // the "never rejects / never throws" guarantee did not cover. `onOk` runs
-    // inside `finish`, the FULFILLED handler of the `.then` pair — so a throw
-    // could not reach the rejection arm: it rejected the promise this
-    // function RETURNS, which two callers float.
-    const boom = () => {
-      throw new Error("host continuation faulted");
-    };
-    const err = vi.spyOn(console, "error").mockImplementation(() => {});
-
-    // Sync: returns a DECLINE rather than throwing.
-    expect(() => settleActionResult("__hostileOk", true, boom)).not.toThrow();
-    expect(settleActionResult("__hostileOk", true, boom)).toBe(false);
-
-    // Async: the returned promise RESOLVES to a decline rather than rejecting.
-    // The unhandled-rejection shape is the thing being fenced, so it has to be
-    // observed as a resolution.
-    await expect(settleActionResult("__hostileOk", Promise.resolve(true), boom)).resolves.toBe(
-      false,
-    );
-    expect(err).toHaveBeenCalled();
-    err.mockRestore();
+    expect(outcome).toBe(pending);
   });
 });
 

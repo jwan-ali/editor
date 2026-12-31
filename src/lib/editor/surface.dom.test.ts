@@ -1108,45 +1108,8 @@ describe("every teardown-owning store in state/ refuses work after destroy()", (
     },
   );
 
-  /**
-   * The shared action ladder reports through the one DEV-gated seam.
-   *
-   * `settleActionResult` is what every dispatch surface delegates to — the
-   * bubble's store does so deliberately, "shared string and all, so both
-   * dispatch surfaces and both timings report in one dialect". Meanwhile
-   * `state/bubble-dispatch.ts` routes its own SYNCHRONOUS
-   * catch through `reportDegradation`. So one fault was DEV-only on one path
-   * and always-on on the other.
-   *
-   * Scoped to this function deliberately: the module's real rule is a judgement
-   * per site, and a mechanical fence cannot make that judgement.
-   * See docs/details/editor-testing.md.
-   *
-   * The composed string is pinned behaviourally in `actions.dom.test.ts`, which
-   * asserts `Editor: ` + `contextActionFailedMessage(id)` rather than the bare
-   * builder — so dropping either half fails there.
-   */
-  it("settleActionResult never logs a fault directly", () => {
-    const file = walkModule([".ts"], { includeServer: false }).find((f) => f.rel === "actions.ts");
-    const body = blankSourceComments(file!.source);
-    const fn = /export function settleActionResult\([\s\S]*?\n\}/.exec(body)?.[0];
-    expect(fn, "the shared ladder this fence reads").toBeDefined();
-    // Every report inside it goes through the seam — three arms: the `onOk`
-    // wrap, the uninspectable-value guard, and the rejection handler. The
-    // count is the fence; the mutation that breaks it is re-adding a fourth
-    // arm — a trailing `.catch` on the `.then` chain, whose `from` clause
-    // would report the same fault a second time with the same string, inside
-    // the module's one reporting seam.
-    expect(fn!.match(/reportDegradation\(/g) ?? [], "reports through the seam").toHaveLength(3);
-    // …and not one through a bare console call.
-    expect(fn, "no direct console call in the ladder").not.toMatch(/\bconsole\.\w+\(/);
-    // The unreachable arm itself, so a "helpful" restore of it fails here.
-    expect(fn, "no trailing catch on the settled chain").not.toMatch(/\)\s*\.catch\(/);
-  });
-
   it("the fault-message builder carries no prefix, because the seam adds it", () => {
-    // The other half of the same change, and the half a rename would undo: the
-    // prefix is `reportDegradation`'s contract, so the builder carries none.
+    // The prefix is `reportDegradation`'s contract, so the builder carries none.
     const file = walkModule([".ts"], { includeServer: false }).find(
       (f) => f.rel === "menu-actions.ts",
     );

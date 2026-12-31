@@ -389,44 +389,15 @@ rendered in view mode. A new mutating command now either declares itself or is v
 edit mode. Context-menu dispatch is NOT part of this: it has its own ladder (`runContextAction`) with
 the `showInReadonly` flag, because copy/open must keep working on a readonly bubble.
 
-**An action result is settled in ONE place.** `settleActionResult(id, result, onOk?)` is the ladder
-from "the action returned" to "did it work": `false` is a DECLINE and needs nothing said about it, a
-REJECTION is a fault and is logged through the same `contextActionFailedMessage` the synchronous
-throw uses, and it **never rejects and never throws** — which is the property the callers depend on,
-since three of the four float it from an `onclick` with no handler anywhere.
+**An action is settled in ONE place, `runSettled`.** See
+[the dispatch ladder](editor-context-menus.md#the-dispatch-ladder). Its callers float the promise from
+an `onclick`, so it never rejects. It does not promise to SETTLE: a host thenable that never calls back
+leaves it pending. That is recorded rather than repaired, because the repair is a timeout, and a timeout
+misreports a merely SLOW action as a fault.
 
-What it does NOT promise is that it SETTLES: it waits on whatever it is handed, so a host thenable
-whose `then` invokes neither callback leaves it pending forever. That boundary is recorded rather than
-repaired, because the repair is a timeout and a timeout misreports a merely SLOW host action as a
-fault.
-
-A **rejected promise is a fault, not a decline**, and both `runContextAction` and `runAction`
-folded one to `false` with no log — the same value a deliberately-declining action returns, so the
-documented contract made the failure look intentional. Both arms now report through one shared
-`contextActionFailedMessage`, and `false` alone is not logged — otherwise the real faults are
-unfindable. `ContextBubble` awaited the promise RAW with no rejection handler anywhere in the file
-while floating it from two `onclick` handlers, so a host-registered async action that rejected left the
-module as an unhandled rejection; `TableHandles` swallowed it in a bare `catch { return; }` and
-returned _past_ its own `closeBubble()`/`clearHandles()`/`focusDocument()`, stranding a mounted handle
-bar with focus on `<body>`.
-
-`onOk` is how `runAction` threads its `finish` through without re-spelling the `.then` pair, and
-it runs on the resolved path only: a rejection must not close a panel on the strength of an action that
-never reported. `isPromiseResult` is no longer reachable from any dispatch site (a rule applied in four
-places is four chances to apply it three times), and `actions.dom.test.ts` fences that.
-
-**`onOk` was the second unguarded third-party call in that function, and it broke the guarantee the
-same paragraph claims.** `onOk` runs inside `finish`, and `finish` is the FULFILLED handler of the
-`.then` pair — so a throw from it could not reach the rejection arm; it rejected the promise
-`settleActionResult` RETURNED, and two of the four callers float that promise. That is the exact
-unhandled-rejection shape the paragraph above records eliminating for a rejecting host action, and on
-the synchronous path the same throw escaped straight out of an `onclick`. It is now
-wrapped like the `isPromiseResult` dereference, reported through the same string, and folded to `false`
-for the same reason. The contract is now unconditional rather than "true for the paths we
-wrote". The `.then` pair carries **no** trailing `.catch`, and that is the fence: `finish` wraps
-`onOk`, so the fulfilled handler cannot throw and a trailing `.catch` would be unreachable — and
-if it ever fired it would report the SAME fault a second time through the same string, which is a
-duplicate-report path inside the module's one reporting seam.
+`onSettled` is host-reachable code too, so a throw from it is reported and answers `false` like any
+other fault. It does not run after a fault: a rejection must not close a panel on the strength of an
+action that never reported.
 
 **The "resolve an id, and if it is unknown warn once" ladder is `lookupOrWarn`, and it lives with
 the REGISTRY.** `runContextAction` uses the warned form and reports `false` for an unknown id; the
@@ -434,16 +405,8 @@ rule itself — the ledger key, the miss value, and the one caller that legitima
 warning — is in
 [editor-context-menus.md](editor-context-menus.md#action-registry).
 
-The SYNCHRONOUS throw stays a local `try` at each of the three dispatch sites that can receive one,
-because an action that throws never returned and so has no result to settle; it is named and logged
-the same way.
-
-**Fixing a rejection seam at the inner promise leaves the outer one untouched, and the outer one is
-the one the event handler actually calls.** `settleActionResult` never rejecting is what let
-`runBubbleAction` `await` it bare — but `runBubbleAction` is itself `async`, so any synchronous throw
-_inside_ it becomes a rejected promise, and both callers still passed it as `() => runBubbleAction(...)`,
-which floats it. `bubble-view.svelte.ts#run` now floats it through `fireAndForget`, so the pairing is
-unrepresentable rather than conventional.
+**`runBubbleAction` is itself `async`, so a throw _inside_ it becomes a rejected promise.**
+`bubble-view.svelte.ts#run` floats it through `fireAndForget`.
 
 An unknown id warns in DEV instead of silently rendering a dead button, and a missing `type` with an
 anchor warns in DEV but still dispatches with an anchor-derived fallback (`href` → link, `src` → image,

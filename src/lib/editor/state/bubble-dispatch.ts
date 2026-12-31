@@ -1,20 +1,15 @@
 // What a press on one of the bubble's buttons does.
 
 import type { Editor } from "@tiptap/core";
-import { runContextAction, settleActionResult } from "../actions";
+import { runContextAction, runSettled } from "../actions";
 import { FIND_SEED_MAX_CHARS, SEED_POSITIONS_PER_CHAR } from "../constants";
 import { actionHref } from "../link-url";
-import {
-  actionAllowedInReadonly,
-  contextActionFailedMessage,
-  lookupContextAction,
-  type MenuAction,
-} from "../menu-actions";
+import { actionAllowedInReadonly, lookupContextAction, type MenuAction } from "../menu-actions";
 import { isSameLiveEditor, liveEditor } from "../panel-focus";
 import { runSignal } from "../run-signal";
 import { warnOnce } from "../warn-once";
 import { sameTarget, type OpenBubble } from "./bubble-geometry";
-import { fireAndForget, reportDegradation } from "./defer";
+import { fireAndForget } from "./defer";
 import type { ImageAltFormState } from "./image-alt-form.svelte";
 import type { LinkFormState } from "./link-form.svelte";
 
@@ -108,18 +103,12 @@ export function createBubbleDispatch(opts: {
         : bubble.href;
     const ctx = { type: bubble.type, el: bubble.el, href: actionHref(href), src: bubble.src };
     const signal = runSignal(editor);
-    let result: ReturnType<typeof dispatch>;
-    try {
-      result = dispatch(editor, action, ctx, signal);
-    } catch (error) {
-      reportDegradation(contextActionFailedMessage(action.id), error);
-      return false;
-    }
-    const finish = (ok: boolean) => {
-      const stillOpen = !signal.aborted && sameTarget(opts.getCurrent(), bubble);
-      if (ok && action.copies !== true && stillOpen) opts.close();
-      return ok;
-    };
-    return settleActionResult(action.id, result, finish, signal);
+    return runSettled(action.id, () => dispatch(editor, action, ctx, signal), {
+      signal,
+      onSettled: (ok) => {
+        const stillOpen = !signal.aborted && sameTarget(opts.getCurrent(), bubble);
+        if (ok && action.copies !== true && stillOpen) opts.close();
+      },
+    });
   };
 }
