@@ -145,8 +145,6 @@ export function createBubbleView(options: {
   const predicates = createBubbleActionPredicates({
     messages,
     getEditor: activeEditor,
-    // The header toggles are band actions and never appear in this bubble.
-    getHeaderState: () => null,
     // An image target carries `src` and no link, so this is where the two shapes meet.
     getTargetUrl: () => href || bubble.current?.src || "",
     getAnchor: () => ({ linkHref: bubble.link.href, menu: bubble.current }),

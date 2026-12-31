@@ -127,16 +127,12 @@ export function panelIsDialog(id: MenuId | null | undefined): boolean {
 
 export function createPanelState(opts: {
   getReadonly: () => boolean;
-  /** App chrome height for the sticky offset + readonly find-bar clamp (default 0 — pass the stacked sticky sum, e.g. 112 for NavHeader 56 + form bar 56). Pass a getter to stay reactive to prop changes. */
-  headerHeight?: number | (() => number);
+  /** The height of the page's sticky chrome, for the readonly find bar's clamp. */
+  getHeaderHeight?: () => number;
 }) {
-  // A getter stays one: `headerHeight` is a live host prop.
-  const headerHeightArg = opts.headerHeight;
-  const headerHeight =
-    typeof headerHeightArg === "function" ? headerHeightArg : () => headerHeightArg ?? 0;
   // `chromeHeightPx` owns the normalization, so this and the find scroller's
   // window fallback cannot clamp a host's NaN/negative height differently.
-  const headerH = () => chromeHeightPx(headerHeight());
+  const headerH = () => chromeHeightPx(opts.getHeaderHeight?.());
   let openMenu = $state<MenuId | null>(null);
   let openTriggerEl = $state<HTMLElement | null>(null);
   let openPanelEl = $state<HTMLDivElement | null>(null);

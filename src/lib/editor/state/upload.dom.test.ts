@@ -5,7 +5,6 @@ import { resolve } from "node:path";
 import { createUploadState } from "./upload.svelte";
 import type { UploadResult } from "../upload";
 import { IMAGE_STATUS_MS } from "../constants";
-import { acquireUploadLock, releaseUploadLock } from "../upload-lock";
 import { blankSourceComments } from "../testing/fence-blank";
 import { readSource } from "../testing/read-source";
 import { DEFAULT_MESSAGES } from "../messages";
@@ -411,7 +410,7 @@ describe("upload state", () => {
   });
 
   it("a successful retry keeps its own success row", async () => {
-    // The other direction of the same rule: `acquireUpload` already cleared
+    // The other direction of the same rule: `beginAttempt` already cleared
     // the stale row at the START of the attempt, so there is nothing left for
     // a caller to clear on ANY outcome.
     const editor = {
@@ -454,18 +453,11 @@ describe("upload state", () => {
   });
 
   it("cancelUpload cannot cancel the PICK phase, even called directly", async () => {
-    // `pickAbort` is registered in `leases` unconditionally, so `leases.size > 0`
-    // is true while the native dialog is open and the view's `disabled` was the
-    // only thing stopping this. A caller reaching `cancelUpload` directly would
-    // abort the pick lease — settling the pick `null` and swallowing the
+    // An attempt is under way while the native dialog is open, and the view's `disabled` is not
+    // the only thing stopping this. A caller reaching `cancelUpload` directly would
+    // abort the pick — settling the pick `null` and swallowing the
     // selection the user is still browsing for — then write a cancellation
     // message for an upload that never began.
-    //
-    // A LIVE editor, so the dialog actually opens and the store takes a REAL
-    // pick lease. `acquireUploadLock(editor,'pick')` would not do: that is the
-    // per-editor lock `acquireUpload` consults, a different structure from the
-    // store's own `leases` map, so a lease taken that way leaves
-    // `leases.size === 0` and `cancelUpload` returns early.
     const editor = {
       isDestroyed: false,
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
@@ -601,8 +593,8 @@ describe("upload state", () => {
   it("a refused Retry keeps the row and the file, instead of dropping both", async () => {
     // `retryUpload` must not clear the status (and with it the failed set)
     // BEFORE the retry is known to be startable: `uploadAndInsert` has
-    // ways to give up in silence — destroyed, no live editor, lease
-    // refused, empty batch. Only the lease reports anything, and it reports
+    // ways to give up in silence — destroyed, no live editor,
+    // another attempt, empty batch. Only that attempt reports anything, and it reports
     // about the lock rather than the retry.
     const editor = {
       isDestroyed: false,
@@ -615,9 +607,9 @@ describe("upload state", () => {
     await state.uploadAndInsert([new File([new Uint8Array(1)], "a.png", { type: "image/png" })]);
     expect(state.canRetryUpload).toBe(true);
 
-    // A lease the retry cannot take — the pick phase, which `imageUploading`
-    // deliberately excludes so the button is still enabled.
-    const controller = acquireUploadLock(editor as never, "pick")!;
+    // An open dialog is in the retry's way. `imageUploading` excludes it, so the button is
+    // still enabled.
+    const picking = state.pickImage();
     const attemptsBefore = (upload as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
     state.retryUpload();
     await vi.waitFor(() => expect(state.imageStatus).toContain("picker is already open"));
@@ -640,12 +632,13 @@ describe("upload state", () => {
       "picker is already open",
     );
     expect(state.canRetryUpload, "and the file is still retryable afterwards").toBe(true);
-    releaseUploadLock(editor as never, controller);
+    state.destroy();
+    await picking;
   });
 
   it("a status write from another surface cannot retire a pending retry", async () => {
     // `showImageStatus` must not re-arm the fade unconditionally, so any report
-    // from a surface holding no lease here (the slash palette's error handler,
+    // from a surface with no attempt here (the slash palette's error handler,
     // which `Editor.svelte` routes to this same writer) cannot turn a
     // retryable row back into a fading one. The fired timer ends in
     // `clearImageStatus()`, so 5s later the Retry button AND the file behind
@@ -670,20 +663,21 @@ describe("upload state", () => {
     expect(state.canRetryUpload).toBe(true);
   });
 
-  it("shares the per-editor lock with other upload surfaces", async () => {
+  it("is refused while the file dialog is open", async () => {
     const editor = {
       isDestroyed: false,
       chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) }),
     };
     const { state, upload } = makeState({ getEditor: () => editor });
-    const controller = acquireUploadLock(editor as never, "pick")!;
+    const picking = state.pickImage();
     await state.uploadAndInsert([new File([new Uint8Array(1)], "x.png", { type: "image/png" })]);
     expect(upload).not.toHaveBeenCalled();
     expect(state.imageStatus).toContain("picker is already open");
-    releaseUploadLock(editor as never, controller);
+    state.destroy();
+    await picking;
   });
 
-  // Progress and cancel. Both are about the one lease this store holds, so
+  // Progress and cancel. Both are about the one attempt this store has, so
   // both are driven through a real upload rather than a unit call — the bar
   // tracks an ATTEMPT and dies with it, which is only observable once a
   // `doUpload` that reports progress and then settles is involved.
@@ -733,8 +727,8 @@ describe("upload state", () => {
 
   it("reports a measurable percentage while an upload is in flight", async () => {
     const { state, gate } = makeProgressState();
-    // No pre-acquired lock: `uploadAndInsert` takes the lease itself, and
-    // holding one first makes `acquireUpload` refuse — which is a second
+    // No pre-acquired lock: `uploadAndInsert` begins the attempt itself, and
+    // an open dialog makes `beginAttempt` refuse — which is a second
     // thing being tested elsewhere.
     const file = new File(["x"], "a.png", { type: "image/png" });
     const done = state.uploadAndInsert([file]);
@@ -744,9 +738,7 @@ describe("upload state", () => {
     expect(state.imageUploading).toBe(true);
     gate.resolve({ url: "/u.png" });
     await done;
-    // …and the bar is gone with the attempt. The lease is the STORE's to
-    // release — a test that reached for `releaseUploadLock` would need the
-    // controller it never held.
+    // …and the bar is gone with the attempt.
     expect(state.uploadPercent).toBe(null);
   });
 
@@ -843,7 +835,7 @@ describe("upload state", () => {
     expect(state.uploadPercent).toBe(100);
   });
 
-  it("cancel aborts the lease, keeps the row, and does NOT offer a retry", async () => {
+  it("cancel aborts the attempt, keeps the row, and does NOT offer a retry", async () => {
     const { state, gate } = makeProgressState();
     const file = new File(["x"], "a.png", { type: "image/png" });
     const done = state.uploadAndInsert([file]);
@@ -944,7 +936,7 @@ describe("one upload flow for one file and for many", () => {
       },
     );
     expect(await state.uploadAndInsert([png("a.png")])).toBe(0);
-    expect(state.imageUploading, "the lease is given back").toBe(false);
+    expect(state.imageUploading, "the attempt is over").toBe(false);
     expect(state.canRetryUpload).toBe(true);
     state.destroy();
   });

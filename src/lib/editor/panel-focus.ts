@@ -79,22 +79,22 @@ export function focusEditor(editor: Editor | null | undefined): boolean {
 }
 
 /**
- * Put the caret back after a surface closes, unless the user has moved the focus. One microtask
- * late, so that a press or a Tab lands first.
+ * Put the caret back after a surface closes, unless the user has moved the focus or another surface
+ * is open. One microtask late, so that a press or a Tab lands first. `getOccupied` is the caller's:
+ * an open PANEL must not stop a bubble's reclaim, and a bubble that opened again must. Asked now and
+ * on the microtask. See docs/details/editor-focus.md §Focus reclaim.
  */
 export function deferDocumentRefocus(opts: {
   getEditor: () => Editor | null;
-  getOpenMenu?: () => string | null;
+  /** What holds the slot this surface competes for. */
+  getOccupied?: () => string | null | undefined;
 }): void {
-  // Ahead of the editor read, so a server-side call costs nothing and never
-  // builds a microtask for work it cannot do.
-  if (typeof document === "undefined") return;
+  if (opts.getOccupied?.()) return;
   const target = opts.getEditor();
   if (!target) return;
   fireAndForget(
     Promise.resolve().then(() => {
-      // Reopened meanwhile, or torn down / swapped: never focus a stale target.
-      if (opts.getOpenMenu?.()) return;
+      if (opts.getOccupied?.()) return;
       // Against the editor of the moment it was scheduled: a new one must not take the caret for a
       // surface that belonged to the old.
       if (!isSameLiveEditor(opts.getEditor, target)) return;
@@ -151,23 +151,4 @@ export function makeEditorSeam(getEditor: () => Editor | null): {
 } {
   const activeEditor = () => liveEditor(getEditor());
   return { activeEditor, focusDocument: () => focusEditor(activeEditor()) };
-}
-
-/**
- * Put the caret back unless another surface is open. `getOccupied` is the caller's: an open PANEL
- * must not stop a bubble's reclaim, and a bubble that opened again must. Asked now and again on the
- * microtask. See docs/details/editor-focus.md §Focus reclaim.
- */
-export function refocusIfSlotFree(opts: {
-  getEditor: () => Editor | null;
-  /** The slot this reclaim's surface competes with. Null or empty means the
-   * caller has no slot to check and the reclaim always runs. */
-  getOccupied: () => string | null | undefined;
-}): void {
-  const getOccupied = opts.getOccupied;
-  if (getOccupied()) return;
-  deferDocumentRefocus({
-    getEditor: opts.getEditor,
-    getOpenMenu: () => getOccupied() ?? null,
-  });
 }

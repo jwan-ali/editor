@@ -10,7 +10,7 @@
 	import { callHostCallback, fireAndForget } from './state/defer';
 	import { track } from './state/track';
 	import { createEditorShellState } from './state/shell';
-	import { createMountOnlyGuard, createSizeCapGuard } from './state/mount-props';
+	import { createInitialValueGuard, createSizeCapGuard } from './state/mount-props';
 	import { chromeHeightPx, resolveContentCap } from './placement';
 	import { createUploadState } from './state/upload.svelte';
 	import { createMarkdownOfferState } from './state/markdown-offer.svelte';
@@ -282,16 +282,8 @@
 		fireAndForget(focusReclaim.focus(true));
 	}
 
-	// Warns in DEV when a prop changes that is only read at the mount.
-	const mountOnlyGuard = createMountOnlyGuard({
-		initialValue: {
-			snapshot: mountInitialValue,
-			live: () => props.initialValue ?? '',
-			message:
-				'`initialValue` is read once at mount. Changing it after mount has no effect — drive updates via `EditorHandle.setValue` instead.'
-		}
-	});
-	$effect(() => mountOnlyGuard.check());
+	const warnOfInitialValue = createInitialValueGuard(mountInitialValue);
+	$effect(() => warnOfInitialValue(props.initialValue ?? ''));
 
 	// The mode and the surface's attributes, applied to the live instance.
 	$effect(() => {

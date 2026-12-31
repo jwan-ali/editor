@@ -11,6 +11,7 @@ import type { Extensions, InputRule, MarkdownParseHelpers, MarkdownToken } from 
 import type { DOMOutputSpec } from "@tiptap/pm/model";
 import type { EditorState, Plugin } from "@tiptap/pm/state";
 import type { EditorProps } from "./types.js";
+import type { PickImage } from "./slash-command.svelte.js";
 import { isSafeCssColor } from "./constants.js";
 import {
   markdownAlt,
@@ -511,6 +512,9 @@ type ClientExtensionOpts = {
   onSlashCommandFailed?: () => void;
   /** Whether the palette offers Image, read with the commands. */
   canUploadImage?: () => boolean;
+  /** The upload store's picker, for that row, and whether an attempt is under way. */
+  pickImage?: PickImage;
+  isUploading?: () => boolean;
 };
 
 export async function createClientExtensions(opts: ClientExtensionOpts = {}): Promise<Extensions> {
@@ -579,6 +583,8 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
         getLabelsContext: opts.getLabelsContext,
         onHostCommandFailed: opts.onSlashCommandFailed,
         canUploadImage: opts.canUploadImage,
+        pickImage: opts.pickImage,
+        isUploading: opts.isUploading,
       }),
     );
   }

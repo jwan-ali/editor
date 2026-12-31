@@ -651,7 +651,7 @@ between two surfaces of the SAME role (the card and the link form) does not remo
 The bubble view's teardown is the one place that sees a bubble going away WITHOUT a
 close — `menus` is a live host prop, so `enabled = false` while the link form is open
 unmounts the component with the latch still `true`, and the next close then takes
-`refocusIfSlotFree`'s reclaim and yanks the caret into a host control the user just
+`deferDocumentRefocus`'s reclaim and yanks the caret into a host control the user just
 clicked. It sets `bubble.focused` to `false`, the same field its `onfocus` and `onfocusout` write.
 
 ## Tooltips
@@ -724,7 +724,7 @@ That remount replaces the subtree that may hold focus, and a removed focused nod
 does not reliably fire `focusout` — so the latch is released at the same boundary,
 in an `$effect` of `bubble-view.svelte.ts` keyed on `isDialog` whose cleanup
 sets `bubble.focused = false`. Without it, a surface swap with focus on a row button left
-`bubble.focused` set, and the next close took `refocusIfSlotFree` and pulled the
+`bubble.focused` set, and the next close took `deferDocumentRefocus` and pulled the
 caret out of whatever the user had clicked. The same cleanup runs
 at teardown, so the latch has one release and not two.
 

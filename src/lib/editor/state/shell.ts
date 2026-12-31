@@ -59,7 +59,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 
   const panel = createPanelState({
     getReadonly,
-    headerHeight: opts.getHeaderHeight,
+    getHeaderHeight: opts.getHeaderHeight,
   });
 
   const { messages } = opts;

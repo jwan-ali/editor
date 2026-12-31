@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MESSAGES } from "./messages";
 import ModeHost from "./testing/ModeHost.svelte";
 import type { EditorHandle, EditorProps, SlashCommandAction } from "./types";
-import { acquireUploadLock, releaseUploadLock } from "./upload-lock";
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -172,19 +171,24 @@ describe("the `slashCommands` prop", () => {
 
   it("an id that is the Image row's own does not make it unavailable during an upload", async () => {
     const run = vi.fn();
-    const m = await open({ slashCommands: [signature({ id: "ed.image", run })] });
-    const lock = acquireUploadLock(m.editor);
-    expect(lock).not.toBeNull();
-    try {
-      m.type("/");
-      await settled("Signature");
-      expect(rows().filter((el) => el.hasAttribute("aria-disabled"))).toHaveLength(1);
-      expect(row("Signature")!.hasAttribute("aria-disabled")).toBe(false);
-      row("Signature")!.click();
-      expect(run).toHaveBeenCalledTimes(1);
-    } finally {
-      releaseUploadLock(m.editor, lock!);
-    }
+    let finish!: (result: { url: string }) => void;
+    const m = await open({
+      slashCommands: [signature({ id: "ed.image", run })],
+      uploadImage: () => new Promise((resolve) => (finish = resolve)),
+    });
+    const landed = m.handle().insertImage(new File(["x"], "a.png", { type: "image/png" }));
+    m.type("/");
+    await settled("Signature");
+    const unavailable = () => rows().filter((el) => el.hasAttribute("aria-disabled"));
+    expect(unavailable()).toHaveLength(1);
+    expect(row("Signature")!.hasAttribute("aria-disabled")).toBe(false);
+    // The open menu follows the upload, whoever started it.
+    finish({ url: "" });
+    await landed;
+    flushSync();
+    expect(unavailable()).toHaveLength(0);
+    row("Signature")!.click();
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   for (const [how, run] of [
@@ -216,6 +220,46 @@ describe("the `slashCommands` prop", () => {
     row("Signature")!.click();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(m.target.textContent).not.toContain(DEFAULT_MESSAGES.actionFailed);
+  });
+});
+
+describe("the menu's keys", () => {
+  const press = (editor: TiptapEditor, key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+    editor.view.dom.dispatchEvent(event);
+    flushSync();
+    return event;
+  };
+  const current = () => document.querySelector(".sc-item.is-on")?.getAttribute("aria-label");
+
+  it("arrows, Home and End move, and Enter and Tab run the row", async () => {
+    for (const commit of ["Enter", "Tab"]) {
+      const m = await open({});
+      m.type("/");
+      await settled("Paragraph");
+      expect(press(m.editor, "ArrowDown").defaultPrevented).toBe(true);
+      expect(current()).toBe("Heading 1");
+      press(m.editor, "End");
+      expect(current()).toBe("Divider");
+      press(m.editor, "ArrowDown");
+      expect(current()).toBe("Paragraph");
+      press(m.editor, "ArrowDown");
+      press(m.editor, "Home");
+      press(m.editor, "ArrowDown");
+      expect(press(m.editor, commit).defaultPrevented).toBe(true);
+      expect(m.editor.isActive("heading", { level: 1 }), commit).toBe(true);
+      expect(m.editor.getText()).toBe("");
+      await vi.waitFor(() => expect(rows()).toHaveLength(0));
+    }
+  });
+
+  it("Shift+Tab closes the menu and keeps its default", async () => {
+    const m = await open({});
+    m.type("/");
+    await settled("Paragraph");
+    press(m.editor, "Tab", { shiftKey: true });
+    await vi.waitFor(() => expect(rows()).toHaveLength(0));
+    expect(m.editor.getText()).toBe("/");
   });
 });
 

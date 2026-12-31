@@ -26,15 +26,12 @@ trying to retire, so the app's own routes go through `pure`. `pure` is a superse
 helpers EXCEPT for `docxContentDisposition`, which is server-only by design and deliberately absent
 from the client barrel; `surface.dom.test.ts` pins both directions.
 
-The honest limit: routing the slash handler registry through
-`slash-handlers` buys module hygiene, NOT bytes.
-
 **A seam is a HOME, and a home is only a home if the module can reach it.** `find-regex.ts` is the
 same kind of thing: the find bar's regex gate has to be the extension's own compiler, and that
 compiler is a `@tiptap/*` value — so a static import in the state layer would put the tiptap graph
 in the eager host barrel, and a DEEP import is the path `index.ts` calls unsupported. The seam is
 filled by `mount-editor.ts` from the deferred graph it already loads, and the state layer reads it
-through the seam. `slash-handlers.ts` is the precedent.
+through the seam.
 
 **The barrel's "tiptap-free at load time" is fenced by a GRAPH walk, because a list of files
 cannot answer a question about a graph.** The barrel is the eager chunk every editor page
@@ -108,7 +105,7 @@ class where the message named the wrong cause.
 **`uploadImageFile` takes its optional arguments as an object** (`UploadImageOptions`).
 `uploadAndInsertImageAt` is the module's own and is not exported.
 
-**`insertImage` goes through the upload store**, so a host's file has the toolbar's lease, status
+**`insertImage` goes through the upload store**, so a host's file has the toolbar's one attempt, status
 row, Retry and cancellation. It answers `false` without sending anything when the document cannot
 be edited, and inside `setValue`: the handlers that run there (`onuploadingchange`, the pending
 `onchange`) still see the outgoing document, but an image they asked for would land in the next one.

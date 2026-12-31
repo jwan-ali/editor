@@ -214,10 +214,15 @@ describe("deferDocumentRefocus", () => {
     expect(document.activeElement).toBe(hostField);
   });
 
-  it("skips when another panel owns the slot by the time the tick resolves", async () => {
+  it("skips when another panel owns the slot, now or by the time the tick resolves", async () => {
     const editor = mockEditor();
     const run = stubChain(editor);
-    deferDocumentRefocus({ getEditor: () => editor as never, getOpenMenu: () => "color" });
+    let occupied: string | null = null;
+    deferDocumentRefocus({ getEditor: () => editor as never, getOccupied: () => occupied });
+    occupied = "color";
+    await flush();
+    expect(run).not.toHaveBeenCalled();
+    deferDocumentRefocus({ getEditor: () => editor as never, getOccupied: () => "color" });
     await flush();
     expect(run).not.toHaveBeenCalled();
   });

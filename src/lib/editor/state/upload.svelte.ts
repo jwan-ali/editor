@@ -4,7 +4,6 @@
 
 import type { Editor } from "@tiptap/core";
 import { untrack } from "svelte";
-import { SvelteMap } from "svelte/reactivity";
 import {
   warnUploadNotConfigured,
   progressIsMeasurable,
@@ -16,26 +15,19 @@ import {
 import { uploadAndInsertImageAt } from "../upload-insert";
 import { pickImageFile } from "../upload-picker";
 import { createInsertAnchor, type InsertAnchor } from "../insert-anchor";
-import {
-  abortUploadLock,
-  acquireUploadLock,
-  releaseUploadLock,
-  setUploadLockPhase,
-  uploadLockRefusedMessage,
-} from "../upload-lock";
 import { liveEditor } from "../panel-focus";
 import { createLatch, fireAndForget, reportDegradation } from "./defer";
 import { createUploadStatus, type ImageStatusKind } from "./upload-status.svelte";
 import type { EditorMessages } from "../messages";
 
-type UploadAttempt = {
+type UploadRequest = {
   /** A drop point, in place of the caret. */
   at?: number;
   /** How many files came with these and are not images. */
   skipped?: number;
   editor?: Editor;
-  /** The picker's lease, handed over. */
-  lease?: AbortController;
+  /** The picker's attempt, handed over. */
+  picked?: AbortController;
 };
 
 export function createUploadState(opts: {
@@ -66,14 +58,11 @@ export function createUploadState(opts: {
     onExpire: retireStatusRow,
   });
 
-  /** The attempts under way, each with the editor whose lock it holds. */
-  const leases = new SvelteMap<AbortController, Editor>();
-  /** The one lease whose native dialog is open. */
-  let pickAbort = $state<AbortController | null>(null);
-  const picking = $derived(pickAbort !== null);
+  /** The one attempt under way. It starts with the native dialog, or with files at hand. */
+  let attempt = $state.raw<{ controller: AbortController; phase: "pick" | "upload" } | null>(null);
   /** Not while the dialog is open: nothing is uploading then, and the toolbar has to stay usable
    * for a second press to be told so. */
-  const imageUploading = $derived(leases.size > 0 && !picking);
+  const imageUploading = $derived(attempt?.phase === "upload");
 
   let progress = $state.raw<UploadProgress | null>(null);
   /** `batchTotal` is above 1 only for several files. Their bar counts files: each transfer starts
@@ -140,16 +129,16 @@ export function createUploadState(opts: {
   /** Runs in the component's effect, so that the host hears a change once it has settled. */
   const reportUploading = () => tellHost(imageUploading);
 
-  function abortLeases() {
-    for (const [controller, editor] of leases) abortUploadLock(editor, controller);
-    leases.clear();
+  function abortAttempt() {
+    attempt?.controller.abort();
+    attempt = null;
   }
 
   /** The user's Cancel: a notice, not an error, and nothing to retry. Not for an open dialog,
    * which would lose the file being chosen. */
   function cancelUpload() {
     if (!latch.guard() || !imageUploading) return;
-    abortLeases();
+    abortAttempt();
     resetAttemptState();
     showImageStatus(messages.uploadCancelled, "notice");
   }
@@ -159,33 +148,32 @@ export function createUploadState(opts: {
   function abandonUploads() {
     if (!latch.guard()) return;
     const wasUploading = imageUploading;
-    abortLeases();
-    pickAbort = null;
+    abortAttempt();
     clearImageStatus();
     if (wasUploading) showImageStatus(messages.uploadCancelled, "notice");
     tellHost(false);
   }
 
-  /** Take the editor's one upload slot, or say why it is taken. A new upload clears the last
-   * one's row. A pick keeps a pending Retry, because the dialog may be cancelled. */
-  function acquireUpload(
-    editor: Editor,
-    phase: "pick" | "upload" = "upload",
-  ): AbortController | null {
-    const controller = acquireUploadLock(editor, phase);
-    if (!controller) {
-      showImageStatus(uploadLockRefusedMessage(editor, messages));
+  /** Start the one attempt, or say what is in its way. A new upload clears the last one's row. A
+   * pick keeps a pending Retry, because the dialog may be cancelled. */
+  function beginAttempt(phase: "pick" | "upload"): AbortController | null {
+    if (attempt) {
+      // The first dialog is still open, which is no failure and nothing to wait for.
+      const inTheWay = attempt.phase === "pick" ? messages.pickerOpen : messages.uploadInFlight;
+      showImageStatus(inTheWay);
       return null;
     }
-    leases.set(controller, editor);
+    const controller = new AbortController();
+    attempt = { controller, phase };
     if (phase === "upload" || failedFiles.length === 0) clearImageStatus();
     return controller;
   }
 
-  function releaseUpload(controller: AbortController, editor = leases.get(controller)): void {
-    leases.delete(controller);
-    if (editor) releaseUploadLock(editor, controller);
-    if (leases.size === 0) progress = null;
+  /** By identity: one that was given up can settle after the next has begun. */
+  function endAttempt(controller: AbortController): void {
+    if (attempt?.controller !== controller) return;
+    attempt = null;
+    progress = null;
   }
 
   /**
@@ -194,10 +182,6 @@ export function createUploadState(opts: {
    */
   async function pickImage(beforeUpload?: () => boolean) {
     if (!latch.guard()) return;
-    if (pickAbort) {
-      showImageStatus(messages.pickerOpen);
-      return;
-    }
     // Before the dialog opens: one that could not insert the chosen file looks as if it worked.
     const editor = liveEditor(opts.getEditor());
     if (!editor) {
@@ -206,23 +190,20 @@ export function createUploadState(opts: {
       );
       return;
     }
-    const controller = acquireUpload(editor, "pick");
+    const controller = beginAttempt("pick");
     if (!controller) return;
-    pickAbort = controller;
     let file: File | null = null;
     try {
       file = await pickImageFile("image/*", opts.getWrapEl() ?? undefined, controller.signal);
     } catch (error) {
-      // The host's `getWrapEl` threw. The slot is released below.
+      // The host's `getWrapEl` threw. The attempt ends below.
       reportDegradation("image picker failed before the dialog opened.", error);
-    } finally {
-      if (pickAbort === controller) pickAbort = null;
     }
     if (latch.guard() && file && (beforeUpload?.() ?? true)) {
-      setUploadLockPhase(editor, controller, "upload");
-      await uploadAndInsert([file], { editor, lease: controller });
+      attempt = { controller, phase: "upload" };
+      await uploadAndInsert([file], { editor, picked: controller });
     } else {
-      releaseUpload(controller, editor);
+      endAttempt(controller);
     }
   }
 
@@ -251,11 +232,11 @@ export function createUploadState(opts: {
    * Upload `files` one after another, as one attempt, and insert each. What failed is reported
    * once, at the end, with a Retry. Resolves to how many landed, and never rejects.
    */
-  async function uploadAndInsert(files: File[], attempt: UploadAttempt = {}): Promise<number> {
-    const { at, skipped = 0, lease } = attempt;
-    const editor = latch.guard() ? liveEditor(attempt.editor ?? opts.getEditor()) : null;
+  async function uploadAndInsert(files: File[], request: UploadRequest = {}): Promise<number> {
+    const { at, skipped = 0, picked } = request;
+    const editor = latch.guard() ? liveEditor(request.editor ?? opts.getEditor()) : null;
     const giveUp = () => {
-      if (lease) releaseUpload(lease);
+      if (picked) endAttempt(picked);
       return 0;
     };
     if (!editor || files.length === 0) return giveUp();
@@ -270,12 +251,12 @@ export function createUploadState(opts: {
       showImageStatus(withSkipped(refusals[0]!, skipped));
       return giveUp();
     }
-    // A pick hands its lease over with any pending Retry still standing.
-    if (lease) clearImageStatus();
-    const controller = lease ?? acquireUpload(editor);
+    // A pick hands its attempt over with any pending Retry still standing.
+    if (picked) clearImageStatus();
+    const controller = picked ?? beginAttempt("upload");
     if (!controller) return 0;
     const { signal } = controller;
-    // After the lease, because taking it resets the attempt's state.
+    // Afterwards, because beginning resets the counters.
     batchTotal = files.length;
     let inserted = 0;
     let firstError: string | undefined;
@@ -328,7 +309,7 @@ export function createUploadState(opts: {
       }
     } finally {
       anchor.release();
-      releaseUpload(controller, editor);
+      endAttempt(controller);
     }
     return inserted;
   }
@@ -347,8 +328,7 @@ export function createUploadState(opts: {
 
   function destroy() {
     if (!latch.close()) return;
-    abortLeases();
-    pickAbort = null;
+    abortAttempt();
     clearImageStatus();
     status.destroy();
     tellHost(false);
@@ -366,6 +346,10 @@ export function createUploadState(opts: {
     },
     get imageUploading() {
       return imageUploading;
+    },
+    /** An upload or an open dialog, in whose way the next one would be. */
+    get busy() {
+      return attempt !== null;
     },
     /** The live status message, or `null` when no row is showing. */
     get imageStatus() {

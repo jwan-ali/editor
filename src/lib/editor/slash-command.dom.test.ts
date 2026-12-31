@@ -3,9 +3,6 @@
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { filterCommands, slashCommands, type SlashCommandItem } from "./slash-command.svelte";
-// Canonical home for the handler registry — deliberately NOT re-exported from
-// `./slash-command.svelte`, which would drag @tiptap/core into an eager graph.
-import { setSlashImageHandler } from "./slash-handlers";
 import { BLOCK_TYPES } from "./state/toolbar.svelte";
 
 // Icons are the heavy leaves of the module; this suite only exercises filtering,
@@ -190,7 +187,7 @@ describe("the slash Image row", () => {
   }
   const image = slashCommands.find((c) => c.title === "Image")!;
 
-  // ONE upload path: the host's picker owns the lease, the transport, progress, Cancel
+  // ONE upload path: the host's picker owns the attempt, the transport, progress, Cancel
   // and Retry, so the palette has nothing of its own to keep in step with the toolbar.
   it("hands the pick to the host, which deletes the query once a file is chosen", async () => {
     const deleted = vi.fn(() => true);
@@ -199,17 +196,12 @@ describe("the slash Image row", () => {
       expect(deleted, "the query stays while the dialog is open").not.toHaveBeenCalled();
       expect(beforeUpload()).toBe(true);
     });
-    setSlashImageHandler(editor, pick);
-    try {
-      image.command({ editor, range: { from: 1, to: 2 } });
-      expect(pick).toHaveBeenCalledTimes(1);
-      expect(deleted).toHaveBeenCalledTimes(1);
-    } finally {
-      setSlashImageHandler(editor, null);
-    }
+    image.command({ editor, range: { from: 1, to: 2 }, pickImage: pick });
+    expect(pick).toHaveBeenCalledTimes(1);
+    expect(deleted).toHaveBeenCalledTimes(1);
   });
 
-  it("says so when no host handler is registered", () => {
+  it("says so when there is no picker", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     image.command({ editor: stubEditor(), range: { from: 1, to: 2 } });
     expect(error).toHaveBeenCalledWith(expect.stringContaining("not configured"));
@@ -463,10 +455,8 @@ describe("the slash palette selects on Enter, ahead of the roving gate", () => {
     const body = onKeyDownBody();
     // The POSITIVE half: an arm that selects. Not "Enter is not handled" —
     // the broken code satisfied that.
-    expect(body, "there is an Enter arm").toContain(
-      "event.key === 'Enter' && !modified && !event.shiftKey",
-    );
-    const arm = body.indexOf("event.key === 'Enter' && !modified");
+    expect(body, "there is an Enter arm").toContain("event.key === 'Enter' && plain");
+    const arm = body.indexOf("event.key === 'Enter' && plain");
     // …and it SELECTS, rather than dismissing. The selecting half is the
     // shared commit body both committing keys run, so the arm is asserted to
     // RUN it and that body to select: asking the arm's own slice for the
@@ -484,7 +474,7 @@ describe("the slash palette selects on Enter, ahead of the roving gate", () => {
 
   it("places that arm BEFORE the roving gate that would make it dead", () => {
     const body = onKeyDownBody();
-    const arm = body.indexOf("event.key === 'Enter' && !modified");
+    const arm = body.indexOf("event.key === 'Enter' && plain");
     const gate = body.indexOf("if (!isRovingNavKey(event)) return false;");
     expect(gate, "the roving gate is present").toBeGreaterThan(-1);
     // THE defect, stated as the relationship that produced it. With the gate
@@ -498,7 +488,7 @@ describe("the slash palette selects on Enter, ahead of the roving gate", () => {
     // A soft line break is not a selection, so the arm's own modifier test
     // is what excludes it — asserted here so hoisting the arm above the gate
     // cannot quietly swallow it.
-    expect(onKeyDownBody()).toContain("event.key === 'Enter' && !modified && !event.shiftKey");
+    expect(onKeyDownBody()).toContain("event.key === 'Enter' && plain");
   });
 });
 

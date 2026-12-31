@@ -6,7 +6,7 @@ floating surface needs from the instance goes through it, and the module fences 
 ## The seam: `focusEditor` and `deferDocumentRefocus`
 
 `focusEditor(editor)` is the reclaim seam and it comes in two halves with ONE policy.
-`deferDocumentRefocus({ getEditor, getOpenMenu? })` defers a microtask and
+`deferDocumentRefocus({ getEditor, getOccupied? })` defers a microtask and
 self-suppresses when focus is parked on a real element — right for a close that walks
 away from live focus (a wheel scroll, a scrollbar drag, an outside press that landed
 on nothing focusable). `focusEditor` is the same call SYNCHRONOUSLY, and every
@@ -143,33 +143,20 @@ the row handle, then move the mouse anywhere off `.tiptap-editor`.
 
 ### Focus reclaim: the slot probe
 
-`refocusIfSlotFree()` (`panel-focus.ts`) replaced four five-line "slot occupied → skip"
-ladders. The probe stays a parameter because the trap is real and per-caller: the
+`deferDocumentRefocus` takes the slot probe as `getOccupied`. It stays a parameter because the trap
+is real and per-caller: the
 PANEL slot must not cancel a bubble's reclaim, and a bubble re-open must. The bubble's
 funnel reads a `bubble.focused` latch the component drives from `focusin`/`focusout`,
 and passes a re-open guard that reads this module's own `bubble.current` — NOT
 `opts.getOpenMenu`, which is the _panel_ slot and would wrongly let a `find`/`link`
 panel cancel the reclaim.
 
-**The probe is passed through to the microtask, so the same slot is checked twice.**
-`refocusIfSlotFree` answers "is the slot occupied?" synchronously, and hands the
-same probe to `deferDocumentRefocus` as its `getOpenMenu`: a close that is followed
-by an open in the SAME turn is cancelled once, rather than twice by two mechanisms
-that do not know about each other. The `?? null` at that boundary is the other half
-of the same seam — the probe is allowed to answer `undefined` (an absent optional
-getter is exactly that) and `deferDocumentRefocus` types its slot probe as
-`string | null`, so normalising at the boundary keeps "no probe" ONE type at the
-call sites rather than widening the downstream signature.
+**The probe is asked twice, now and on the microtask**, so a close that is followed by an open in
+the SAME turn is cancelled too.
 
 **A guard list on a seam is a CLAIM, and a false one is worse than none.**
-`deferDocumentRefocus` lists three guards — another panel owns the slot, the editor
-was torn down or swapped, and no document exists — and the SSR one is a real early
-return at the TOP of the body, wrapping the whole body rather than only the "leave
-focus where it is" block. A guard covering only that block would let the control
-fall straight through to `focusEditor` and attempt the reclaim anyway, which is
-harmless in the shipped host but is a false claim on a seam whose
-contract is "nothing happens with no document". The sibling focus seam in the same
-file (`focusPanelOnOpen`) does the same.
+`deferDocumentRefocus` has two on the microtask: another surface owns the slot, and the editor was
+torn down or swapped. On a server there is no editor, so it returns before it builds one.
 
 ## Panel focus-on-open
 

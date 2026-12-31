@@ -216,7 +216,7 @@ describe("find state", () => {
     // teardown before `panel`'s, so `panel.destroy()` fires this hook against a
     // dead store. The field writes are inert (they re-set what destroy just
     // set), which is why a green suite saw nothing — the caret reclaim, reached
-    // through `refocusIfSlotFree` → `deferDocumentRefocus`, is the observable.
+    // through `deferDocumentRefocus`, is the observable.
     const clearSearch = vi.fn();
     const run = vi.fn();
     const ed = {

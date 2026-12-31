@@ -19,14 +19,10 @@ import { UPLOAD_NOT_CONFIGURED_HINT } from "./constants.js";
 import { FORMATS, type FormatId } from "./formats.js";
 import { HEADINGS } from "./headings.js";
 import { hostEntries } from "./host-entries.js";
-import { asElement, syncPortalTheme } from "./menu-dom.js";
+import { asElement, focusedChain, syncPortalTheme } from "./menu-dom.js";
 import { liveEditor } from "./panel-focus.js";
 import { isRovingNavKey, wrapIndex } from "./roving.js";
 import { SLASH_POPUP_Z_INDEX } from "./placement.js";
-import { getSlashImageHandler } from "./slash-handlers.js";
-
-import { focusedChain } from "./menu-dom.js";
-import { isUploadInFlight } from "./upload-lock.js";
 import { fireAndForget } from "./state/defer.js";
 import type { SlashCommandAction } from "./types.js";
 
@@ -38,8 +34,14 @@ export type SlashCommandItem = {
   description: string;
   keywords?: string[];
   icon?: Component;
-  command: (props: { editor: Editor; range: Range }) => void;
+  command: (props: { editor: Editor; range: Range; pickImage?: PickImage }) => void;
 };
+
+/**
+ * Pick an image and upload it. `beforeUpload` runs once a file is chosen, and `false` drops the
+ * file. Settles when the upload is over.
+ */
+export type PickImage = (beforeUpload: () => boolean) => Promise<void>;
 
 const slashCommandKey = new PluginKey("slashCommand");
 
@@ -68,32 +70,18 @@ function runBlockCommand(editor: Editor, range: Range, run: () => void): void {
 
 /** Sets the block and never removes it, also when it is chosen twice. */
 function ensureHeading(editor: Editor, range: Range, level: 1 | 2 | 3 | 4): void {
-  if (!deleteSlashQuery(editor, range)) return;
-  try {
+  runBlockCommand(editor, range, () => {
     const ok = focusedChain(editor).setHeading({ level }).run();
     if (!ok) focusedChain(editor).toggleHeading({ level }).run();
-  } catch {
-    // Stale doc — nothing to do.
-  }
+  });
 }
 
 function ensureToggle(editor: Editor, range: Range, format: FormatId): void {
-  let isActive = false;
-  try {
-    isActive = editor.isActive(format);
-  } catch {
-    // Dead editor — treat as inactive (query delete still guarded below).
-  }
-  if (isActive) {
-    deleteSlashQuery(editor, range);
-    return;
-  }
-  if (!deleteSlashQuery(editor, range)) return;
-  try {
-    FORMATS[format].toggle(focusedChain(editor)).run();
-  } catch {
-    // Stale doc — nothing to do.
-  }
+  // Read before the query goes. A dead editor deletes nothing either.
+  const isActive = liveEditor(editor)?.isActive(format) ?? false;
+  runBlockCommand(editor, range, () => {
+    if (!isActive) FORMATS[format].toggle(focusedChain(editor)).run();
+  });
 }
 
 /** Rows and columns of the table this inserts, and what its description says. */
@@ -165,20 +153,13 @@ export const slashCommands: SlashCommandItem[] = [
     description: "Insert an image from your device",
     keywords: ["picture", "photo", "upload", "img"],
     icon: ImageIcon,
-    command: ({ editor, range }) => {
+    command: ({ editor, range, pickImage }) => {
       if (!liveEditor(editor)) return;
-      const pick = getSlashImageHandler(editor);
-      if (!pick) {
+      if (!pickImage) {
         console.error(UPLOAD_NOT_CONFIGURED_HINT);
         return;
       }
-      const popupState = popupStates.get(editor) ?? null;
-      setPopupUploading(editor, true, popupState);
-      const settled = pick(() => !!liveEditor(editor) && deleteSlashQuery(editor, range));
-      // Read back rather than `false`: a refused pick leaves the other upload running.
-      fireAndForget(
-        settled.finally(() => setPopupUploading(editor, isUploadInFlight(editor), popupState)),
-      );
+      fireAndForget(pickImage(() => !!liveEditor(editor) && deleteSlashQuery(editor, range)));
     },
   },
   {
@@ -321,32 +302,16 @@ function stepSelectable(state: SlashCommandPopupState, dir: 1 | -1): void {
   }
 }
 
+const selectable = (state: SlashCommandPopupState) => (_item: SlashCommandItem, index: number) =>
+  !isImageUploadingRow(state, index);
+
 function firstSelectable(state: SlashCommandPopupState): number {
-  for (let i = 0; i < state.items.length; i++) {
-    if (!isImageUploadingRow(state, i)) return i;
-  }
-  return 0;
+  return Math.max(0, state.items.findIndex(selectable(state)));
 }
 
 function lastSelectable(state: SlashCommandPopupState): number {
-  for (let i = state.items.length - 1; i >= 0; i--) {
-    if (!isImageUploadingRow(state, i)) return i;
-  }
-  return Math.max(0, state.items.length - 1);
-}
-
-// The open popup of each editor, for the Image command to mark its row. `upload-lock` knows whether
-// an upload runs, also while the popup is closed; `uploading` only shows it.
-const popupStates = new WeakMap<Editor, SlashCommandPopupState>();
-
-function setPopupUploading(
-  editor: Editor,
-  uploading: boolean,
-  expected: SlashCommandPopupState | null,
-): void {
-  const s = popupStates.get(editor);
-  if (s !== expected) return;
-  if (s) s.uploading = uploading;
+  const last = state.items.findLastIndex(selectable(state));
+  return last < 0 ? Math.max(0, state.items.length - 1) : last;
 }
 
 type SlashCommandOptions = {
@@ -358,6 +323,10 @@ type SlashCommandOptions = {
   getLabelsContext?: () => LabelsContext;
   /** `false` leaves the Image row out. */
   canUploadImage?: () => boolean;
+  /** The host's picker, for the Image row. */
+  pickImage?: PickImage;
+  /** Whether that is busy. It outlives the popup: opened again, it has to show it. */
+  isUploading?: () => boolean;
 };
 
 export const SlashCommand = Extension.create<SlashCommandOptions>({
@@ -407,11 +376,11 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
         startOfLine: true,
         allowSpaces: true,
         command: ({ editor, range, props }) => {
-          props.command({ editor, range });
+          props.command({ editor, range, pickImage: this.options.pickImage });
         },
         items: ({ query }) => filterCommands(currentCatalog(), query),
         render: () => {
-          const getLabelsContext = this.options.getLabelsContext;
+          const { getLabelsContext, isUploading } = this.options;
           // `$state` survives from one open to the next; the component and its props do not.
           let props: SuggestionProps<SlashCommandItem> | undefined;
           let component: ReturnType<typeof mount> | undefined;
@@ -421,7 +390,9 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
           const state = $state<SlashCommandPopupState>({
             items: [],
             selectedIndex: 0,
-            uploading: false,
+            get uploading() {
+              return isUploading?.() ?? false;
+            },
             announcedIndex: 0,
             onSelect: (index) => {
               const items = props?.items ?? [];
@@ -462,10 +433,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
             onStart: (suggestionProps) => {
               props = suggestionProps;
               state.items = suggestionProps.items;
-              state.uploading = isUploadInFlight(suggestionProps.editor);
               setSelectedIndex(state, firstSelectable(state));
-              // An upload outlives the popup: opened again, it has to show it.
-              popupStates.set(suggestionProps.editor, state);
               lastQuery = suggestionProps.query;
               if (!suggestionProps.loading) mountPopup();
             },
@@ -489,10 +457,6 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
               if (!suggestionProps.loading) mountPopup();
             },
             onExit: () => {
-              if (props?.editor) popupStates.delete(props.editor);
-              // Reset the flag so a reopen never inherits a stale
-              // spinner from a torn-down pick+upload.
-              state.uploading = false;
               state.items = [];
               setSelectedIndex(state, 0);
               removeFloating?.();
@@ -527,41 +491,23 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
                 state.onSelect(state.selectedIndex);
                 return true;
               };
+              const plain = !modified && !event.shiftKey;
               // Shift+Tab stays the browser's.
-              if (event.key === "Tab" && !event.shiftKey && !modified) {
-                return commitSelection();
-              }
-              if (event.key === "Tab" && (event.shiftKey || modified)) {
+              if (event.key === "Tab" && !plain) {
                 exitSuggestion(view, slashCommandKey);
                 return true;
               }
               // BEFORE the roving test, which does not know Enter. Shift+Enter is a line break. See
               // docs/details/editor-slash-commands.md §"The keyboard contract".
-              if (event.key === "Enter" && !modified && !event.shiftKey) {
-                return commitSelection();
-              }
+              if (event.key === "Tab" || (event.key === "Enter" && plain)) return commitSelection();
               if (!isRovingNavKey(event)) return false;
-              if (event.key === "ArrowDown") {
-                event.preventDefault();
-                stepSelectable(state, 1);
-                return true;
-              }
-              if (event.key === "ArrowUp") {
-                event.preventDefault();
-                stepSelectable(state, -1);
-                return true;
-              }
-              if (event.key === "Home") {
-                event.preventDefault();
-                setSelectedIndex(state, firstSelectable(state));
-                return true;
-              }
-              if (event.key === "End") {
-                event.preventDefault();
-                setSelectedIndex(state, lastSelectable(state));
-                return true;
-              }
-              return false;
+              if (event.key === "ArrowDown") stepSelectable(state, 1);
+              else if (event.key === "ArrowUp") stepSelectable(state, -1);
+              else if (event.key === "Home") setSelectedIndex(state, firstSelectable(state));
+              else if (event.key === "End") setSelectedIndex(state, lastSelectable(state));
+              else return false;
+              event.preventDefault();
+              return true;
             },
           };
         },

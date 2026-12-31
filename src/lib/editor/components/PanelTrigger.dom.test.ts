@@ -19,7 +19,7 @@ import { createPanelState } from "../state/panel.svelte";
 const GLYPH = createRawSnippet(() => ({ render: () => '<svg class="ed-ic"></svg>' }));
 
 function makePanel() {
-  return createPanelState({ getReadonly: () => false, headerHeight: 0 });
+  return createPanelState({ getReadonly: () => false, getHeaderHeight: () => 0 });
 }
 
 function render(panel: ReturnType<typeof makePanel>, props: Record<string, unknown> = {}) {

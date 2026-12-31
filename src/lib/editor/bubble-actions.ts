@@ -6,7 +6,7 @@ import type { Editor } from "@tiptap/core";
 import type { MenuAction } from "./menu-actions";
 import { actionHref, isRenderableHref } from "./link-url";
 import { makeEditorSeam } from "./panel-focus";
-import { headerAxisFor, mergeOrSplitEnabled } from "./table-commands";
+import { mergeOrSplitEnabled } from "./table-commands";
 import type { OpenBubble } from "./state/bubble-geometry";
 import { runSignal } from "./run-signal.js";
 import type { EditorMessages } from "./messages.js";
@@ -14,30 +14,19 @@ import type { EditorMessages } from "./messages.js";
 /** The fields of a menu action these predicates read. */
 type ActionFacts = Pick<MenuAction, "id" | "pressed" | "needsSafeHref">;
 
-/** The two axes a header toggle can report on — `headerAxisFor`'s answer. */
-type HeaderAxis = "row" | "column";
-
 /**
  * Does this action's state come from the EDITOR? It then changes with the caret, which Svelte does
  * not see, and its reader has to follow `caretTick`. Asked per action and not per target: a host
  * can put `bold` in the link menu.
  */
 export function isEditorReadingAction(action: ActionFacts): boolean {
-  return (
-    headerAxisFor(action.id) !== null ||
-    typeof action.pressed === "function" ||
-    action.id === "mergeOrSplit"
-  );
+  return typeof action.pressed === "function" || action.id === "mergeOrSplit";
 }
 
 export function createBubbleActionPredicates(opts: {
   /** Checked here for being alive, so any accessor will do. */
   getEditor: () => Editor | null;
   messages: Readonly<EditorMessages>;
-  /**
-   * The header toggles' state, or `null` for a bubble without them. A getter, or it would go stale.
-   */
-  getHeaderState: () => Partial<Record<HeaderAxis, boolean>> | null;
   /** `''` is a target without a URL, which is not the same as an unsafe one. */
   getTargetUrl: () => string;
   /** Together, because the flash compares them as a pair. */
@@ -54,13 +43,8 @@ export function createBubbleActionPredicates(opts: {
     return hrefGate.safe;
   }
 
-  /**
-   * `aria-pressed`, or `undefined` for an action that is no toggle. The header toggles first, since
-   * they read the table and not the caret.
-   */
+  /** `aria-pressed`, or `undefined` for an action that is no toggle. */
   function pressed(action: ActionFacts): boolean | undefined {
-    const axis = headerAxisFor(action.id);
-    if (axis) return opts.getHeaderState()?.[axis];
     if (typeof action.pressed !== "function") return undefined;
     // A destroyed editor, or a host's predicate that throws, reads as not pressed.
     try {

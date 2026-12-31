@@ -641,9 +641,7 @@ Add the row when you add the keymap branch, not after. A binding no button perfo
 
 Shortcut labels are platform-aware via `kbShortcut` (the platform is sniffed lazily once and
 memoized — `userAgentData.platform` with `navigator.platform` fallback, never baked in at
-module load; `resetPlatformMemo` is the re-sniff test seam, and
-`kbShortcut`'s
-second parameter the override seam) and `ariaShortcut(keys)` is its machine-readable twin
+module load; `resetPlatformMemo` is the re-sniff test seam) and `ariaShortcut(keys)` is its machine-readable twin
 (`Meta+b` / `Control+Shift+z` — the display labels are not valid `aria-keyshortcuts` values).
 SSR and the first client render use neutral `Ctrl`/`Control` labels; marking the platform
 known (`markPlatformKnown()` page-wide, or a store's `markPlatformReady()`) switches to the detected
@@ -655,16 +653,8 @@ decides when `⌘` may replace `Ctrl+` belongs to one editor, so it is a `$state
 `$state`, which made "the platform is knowable" a property of the _page_: mounting a second
 editor invalidated the first one's toolbar, and `markPlatformKnown` flipped every editor's labels mid-hydration, the exact mismatch the
 flag exists to prevent. `Editor.svelte`'s `onMount` now calls `toolbar.markPlatformReady()`,
-which sets the instance's flag _and_ the module-level plain boolean the `kbShortcut` /
-`ariaShortcut` defaults read, in one function so the two views cannot drift. `MenuPanel` is
-the only caller that does not thread an instance formatter, and it is sound: a dropdown
-panel cannot be open before the editor mounts.
+which sets the instance's flag _and_ the module-level plain boolean `kbShortcut` and
+`ariaShortcut` read, in one function so the two views cannot drift.
 
-**The neutral label has exactly one home: `kbShortcut`'s default formatter.** `Toolbar`'s
-`memoShortcut` used to short-circuit the pre-mount window with its own `'Ctrl+' +
-keys.join('+')`, which is the same string the formatter already returns for an unknown
-platform — and because the local copy ran _before_ the call, it also overrode the
-`formatter` seam for that whole window, so a host formatter returning anything else was
-honoured for zero keystrokes. `memoShortcut` now delegates for the uncached path and caches
-only once the platform is known; `surface.dom.test.ts` fences the literal by scanning the
-module for it, because a fence that enumerated the sites could not see the fourth.
+**The neutral label has exactly one home: `kbShortcut`.** `surface.dom.test.ts` fences the literal
+by scanning the module for it, because a fence that enumerated the sites could not see the fourth.

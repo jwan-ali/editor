@@ -243,11 +243,9 @@ learned the hard way:
 - **The relationship, not the position.** "The Enter arm precedes the `isRovingNavKey` early-return"
   is the defect; "the Enter arm is at line N" is a changelog. Ordering assertions are stated as
   `<a> < b` comparisons for this reason.
-- **A derived input, not an enumeration.** The fence that every mount-read prop is dev-warned reads the
-  KEYS OFF the `createMountOnlyGuard({ … })` table in `Editor.svelte`, so it fails on the next prop
-  added without a warning. The earlier version of the same claim listed four names and would have been
-  satisfied by the version missing two — which is §7's point about enumeration, reached from the other
-  direction.
+- **A derived input, not an enumeration.** A fence over a list reads the list from the source, so it
+  fails on the next entry added. One that names the entries is satisfied by the version that misses
+  two — which is §7's point about enumeration, reached from the other direction.
 
 The test for a fence is the one §7 already states, applied to its own shape: **write the mutation that
 must fail it, and check that it does.** A fence whose anchor was never mutated against is not known to

@@ -946,54 +946,10 @@ describe("the focus reclaim uses the module seam, not a raw DOM focus", () => {
     expect(code).toMatch(/focusReclaim\.focus\(true\)/);
   });
 
-  it("every mount-read prop in Editor.svelte is dev-warned", () => {
-    // DERIVED from the guard table's own keys, which is the point: a fence
-    // enumerating the prop names would have been satisfied by the version
-    // that was missing two; reading the keys off the declaration cannot be.
-    //
-    // So the rule it states is the one the module actually holds: a prop the
-    // shell reads ONCE is snapshotted, and a snapshotted prop is dev-warned.
-    //
-    // The table is ONE record per prop — its snapshot, its live value and
-    // its message — and the once-only latch lives inside the guard rather
-    // than in a second record beside it. The shape this replaces kept three
-    // parallel structures for one fact, and a fifth mount-read prop had to
-    // be added to all three with nothing checking that they agreed.
-    const code = editorScript();
-    const table = /createMountOnlyGuard\(\{([\s\S]*?)\n\t\}\);/.exec(code)?.[1];
-    expect(table, "Editor.svelte has a mount-prop guard table").toBeTruthy();
-    const keys = [...table!.matchAll(/^\t\t([A-Za-z]\w*):\s*\{/gm)].map((m) => m[1]!);
-    expect(keys.length, "the table names its props").toBeGreaterThan(0);
-    for (const key of keys) {
-      const row = new RegExp(`\\t\\t${key}:\\s*\\{([\\s\\S]*?)\\n\\t\\t\\},?`, "m").exec(
-        table!,
-      )?.[1];
-      expect(row, `${key} has a row`).toBeTruthy();
-      // The snapshot, the live value and the message are all required: a row
-      // with no snapshot has nothing to compare against, and a row with no
-      // live value can never see a change.
-      expect(row!, `${key} is snapshotted`).toMatch(/snapshot:/);
-      expect(row!, `${key} reads its live value`).toMatch(/live:\s*\(\)\s*=>/);
-      // The prop name is what the WARNING has to name, so a renamed row
-      // whose message does not mention the prop is the defect. The WHOLE
-      // literal is captured, quotes included: the messages are backtick
-      // strings that name the prop in backticks, so a lazy capture
-      // stopped at the prop's own backtick and read as empty.
-      const message = /message:\s*('[^']*'|"[^"]*"|`[^`]*`)/.exec(row!)?.[1] ?? "";
-      expect(message, `${key} is named in its warning`).toContain(key);
-    }
-    // …and the guard is actually CHECKED, from an effect: a table nobody
-    // reads warns about nothing.
-    expect(code, "the guard is checked from an effect").toMatch(
-      /\$effect\(\(\)\s*=>\s*mountOnlyGuard\.check\(\)\)/,
-    );
-    // The comparison is against the snapshot, and it is a `!==` — a snapshot
-    // read eagerly from the same prop the effect reads can never differ, and
-    // that is the shape a "warned" flag nobody reads looks like.
-    const guard = walkModule(".ts").find((f) => f.rel === "state/mount-props.ts");
-    expect(guard, "the guard module is walked").toBeTruthy();
-    expect(guard!.source, "the guard compares the live value against its snapshot").toMatch(
-      /prop\.live\(\)\s*!==\s*prop\.snapshot/,
+  it("a changed `initialValue` is warned about, from an effect that reads the prop itself", () => {
+    // Read inside a DEV guard, the prop would leave the effect with no sources in production.
+    expect(editorScript()).toMatch(
+      /\$effect\(\(\) => warnOfInitialValue\(props\.initialValue \?\? ''\)\)/,
     );
   });
 });
@@ -1002,9 +958,7 @@ describe("the shortcut label has one spelling", () => {
   it("the neutral shortcut label is spelled in exactly one module", () => {
     // `Toolbar`'s `memoShortcut` answered "what does a label look like before the
     // platform is known" with a local `'Ctrl+' + keys.join('+')` — which
-    // `kbShortcut`'s default formatter already answers, and which sat BEFORE the
-    // call, so it also overrode the `formatter` seam `kbShortcut` documents for
-    // the whole pre-mount window. One question, two answers.
+    // `kbShortcut` already answers. One question, two answers.
     //
     // Derived by scanning the module rather than listing the sites: a fence that
     // enumerates cannot see the fourth.
@@ -1017,7 +971,7 @@ describe("the shortcut label has one spelling", () => {
       if (code.includes("'Ctrl+'")) offenders.push(rel);
     }
     expect(offenders).toEqual([]);
-    // …and the home still spells it, twice on one ternary.
+    // …and the home still spells it.
     const home = walkModule([".ts"], { includeServer: false }).find(
       (f) => f.rel === "state/toolbar.svelte.ts",
     );

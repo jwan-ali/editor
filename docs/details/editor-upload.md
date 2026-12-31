@@ -1,6 +1,6 @@
 # Editor upload, clipboard and paste
 
-`upload-lock.ts` owns the per-editor lease; `state/upload.svelte.ts` owns the UI state machine and
+`state/upload.svelte.ts` owns the one attempt an editor may have under way and its UI state, and
 `state/upload-status.svelte.ts` the status row's message, fade and holds; `upload.ts` is the portable
 transport, `upload-picker.ts` the file dialog, `upload-insert.ts` the upload with its insertion and
 `image-alt.ts` the alt text's one rule; `clipboard.ts` is the copy helper; `state/copy-flash.svelte.ts`
@@ -10,7 +10,7 @@ upload surface — toolbar picker, paste, drop, slash palette — goes through t
 ## The single-upload policy
 
 All upload surfaces share one policy (`messages.uploadInFlight`): a second upload while one
-is in flight reports ("already uploading") instead of racing the caret. The lease is held
+is in flight reports ("already uploading") instead of racing the caret. The attempt lasts
 across toolbar, paste/drop and the slash pick+upload.
 
 **Image upload has no portable default.** With neither `uploadImage` nor `uploadUrl`,
@@ -20,23 +20,23 @@ or dropped image gets `messages.uploadNotConfigured` in the status row without b
 there is nothing to Retry. The developer's sentence (`UPLOAD_NOT_CONFIGURED_HINT`) goes to the DEV
 console. `uploadImageFile`, called directly with an empty URL, answers the same way.
 
-**Paste/drop batches hold the lock for the whole batch**, so one paste of N images inserts all
+**A paste or drop is one attempt for the whole batch**, so one paste of N images inserts all
 N sequentially instead of consuming only the first.
 
-The lease bookkeeping is ONE `SvelteMap<AbortController, Editor>`, not a Set plus a parallel
-Map: a Set and a Map written and cleared in lockstep leave the pairing unenforced, and a drift
-there is exactly the "spinner pinned true for the editor's lifetime" state the single-upload
-policy exists to prevent.
+**There is one record of the attempt**, `{ controller, phase }` in the store, and `phase` is `"pick"`
+while the native dialog is open. It used to be kept twice, in a lock per editor and in the store, and
+a drift between those is exactly the "spinner pinned true for the editor's lifetime" state the policy
+exists to prevent. Each editor has its own store, so two editors on a page do not wait for each other.
 
 **The mount wiring takes the store itself** (`uploads` in `mount-deps.ts`), so paste, drop, the
 slash palette and `EditorHandle.insertImage` all call the methods the toolbar does.
 
-**The slash palette has no upload path of its own.** `mount-editor.ts` registers the store's
-`pickImage` as the editor's `setSlashImageHandler`, so `/image` gets the same lease, transport,
+**The slash palette has no upload path of its own.** `mount-editor.ts` hands the store's
+`pickImage` to the extension as an option, so `/image` gets the same attempt, transport,
 progress, Cancel and Retry as the toolbar. The command passes `beforeUpload`, which deletes the
 `/query` text once a file is chosen; a cancelled dialog leaves it, and `false` drops the file.
-The popup's `uploading` field is only its while-open mirror, re-synced in `onStart` so reopening
-mid-upload shows the spinner instead of a live Image row.
+The popup's `uploading` field reads the store's `busy`, so a menu opened mid-upload shows the
+spinner instead of a live Image row, and loses it when the upload ends.
 
 ## Where the image lands
 
@@ -78,7 +78,7 @@ file would put each image where the previous one left the caret.
 ## `setValue` during an upload
 
 The upload belongs to the document being replaced, so `setValue` abandons it before loading:
-`abandonUploads()` aborts the store's leases (the native picker included), drops the failed set
+`abandonUploads()` aborts the store's attempt (the native picker included), drops the failed set
 behind Retry, and reports a cancel if a transfer was running.
 
 A file the host passes to `EditorHandle.insertImage` is one of the store's own uploads, so this
@@ -109,23 +109,15 @@ non-image drop, the dropped-images notice, another surface) end with `retryPendi
 Retry is showing, so the button is not read as being about them. An attempt's own result is
 written without it.
 
-**`imageUploading` is "a lease is held AND the pick is done", not "a lease is held".** Counting
-the `pick` phase makes the toolbar show a spinner and "Uploading image…" for the whole duration of
+**`imageUploading` is the `"upload"` phase, not "an attempt is under way".** Counting the `"pick"`
+phase would make the toolbar show a spinner and "Uploading image…" for the whole duration of
 the OS file dialog while nothing is uploading, and because the button is `disabled={imageUploading}`
-that also makes the `messages.pickerOpen` guard unreachable, so a second press cannot report. The
-reactive half is a `picking` flag rather than a read of `getUploadLockPhase`, because that reads a
-plain `WeakMap` and so is not a legal `$derived` input. `destroy()` aborts the picker and any
-in-flight upload and is what stops a late-resolving upload from re-arming a timer against a dead
+that would also make the `messages.pickerOpen` report unreachable. `destroy()` aborts the picker and
+any in-flight upload, which stops a late-resolving upload from re-arming a timer against a dead
 component.
 
-**`picking` is DERIVED from `pickAbort`, never paired with it by hand.** `pickAbort` is the one
-lease currently in its pick phase, so a companion flag would be a second statement of a fact the
-store already holds — and it is only ever correct because `pickImage`'s `if (pickAbort)` guard
-means a second pick cannot start, which nothing states. Relax that one guard (to allow two
-pickers, or if a host calls `uploadAndInsert` concurrently) and the second pick's `finally` clears
-`picking` while the FIRST dialog is still open. The release is therefore conditional on IDENTITY,
-and the derivation is what makes the conditional guard correct. `pickAbort` is `$state` for the
-same reason: it is an input to a `$derived`, which a plain `let` cannot legally be.
+**An attempt ends by IDENTITY** (`endAttempt(controller)`): one that was cancelled can settle after
+the next has begun, and must not end that one.
 
 **The focus guard's catch answers `false`, and that is a CHOICE.** `rowHasFocus` reads the
 ambient DOM, and a document that broke is the one thing there that can fail. `false` means the row
@@ -185,7 +177,7 @@ attempt's progress and batch counters under its bar.
 
 **The attempt's fields have ONE reset, `resetAttemptState()`.** The batch's shape (`batchTotal`,
 `batchDone`) and the live `progress` are one fact — "what this attempt has done so far" — and they
-used to be reset statement-by-statement in `cancelUpload`, `status.clear`, `acquireUpload` and
+used to be reset statement-by-statement in `cancelUpload`, `status.clear`, `beginAttempt` and
 `destroy`. Every copy had to remember all three, and forgetting one is silent in the direction
 that matters: a stale file count makes a single-file attempt draw a batch bar, and a stale
 progress value paints bytes from an upload that already ended. `status.clear` calls it for the
@@ -194,7 +186,7 @@ tail described above.
 
 **`retryUpload` clears on the ARM, never before the attempt, and that is why the rule is about
 ORDER.** `uploadAndInsert` can give up before it starts: destroyed, no live editor, no files,
-no uploader, lease refused. The last two write a row, which is about themselves rather than the
+no uploader, another attempt under way. The last two write a row, which is about themselves rather than the
 retry. The captured array is the last reference to the file, so clearing the row (and the set)
 before the attempt drops it on the floor with the Retry button already gone; the attempt clears
 the stale row itself, at the start, and only a run that wrote a fresh failed set of its own
@@ -643,11 +635,11 @@ what an anchor-less copy affordance needs.** `clear()` retires the flash early w
 the store, and `value` reads the envelope without an identity test. A NAMED extra export with a
 stated reason is not the "exposed, unfenced entry" shape an unmentioned one is.
 
-**One flow serves one file and many.** `uploadAndInsert(files, { at, skipped, editor, lease })` is
+**One flow serves one file and many.** `uploadAndInsert(files, { at, skipped, editor, picked })` is
 behind the picker, paste, drop, Retry and `EditorHandle.insertImage`, and resolves to how many images
 landed. The length of the list decides only the wording and the unit of the bar.
 
-**The attempt owns the status row from its start.** `acquireUpload` clears the stale one, and a run
+**The attempt owns the status row from its start.** `beginAttempt` clears the stale one, and a run
 that never starts leaves both the row and the retry set standing. So `retryUpload` clears nothing: a
 clear after the attempt would remove the row it had just written, an error and its Retry included.
 
@@ -659,9 +651,8 @@ and a lone file that failed without a message leaves no row and no Retry: `Image
 show a retained file that has no message. In a batch it counts as a failure, because the closing
 row's count would otherwise be short with no reason given.
 
-**`cancelUpload` guards the pick phase itself, not only through the view.** `pickAbort` is
-registered in `leases` unconditionally, so `leases.size > 0` is true while the native dialog is
-open and `imageUploading === false` is the only thing preventing it. A caller reaching `cancelUpload` directly would abort the pick lease —
+**`cancelUpload` guards the pick phase itself, not only through the view.** It does nothing unless
+`imageUploading`. Without that, a caller reaching it directly would abort the open dialog —
 settling the pick `null` and swallowing the selection the user is still browsing for — then write
 `messages.uploadCancelled` for an upload that never began. The invariant belongs with the state
 machine rather than with one caller of it.

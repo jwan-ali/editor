@@ -712,6 +712,6 @@ would double-step because the event still bubbles. Keep it that way.
 `initialValue` is read once at mount, so a post-mount change is a silent no-op.
 `state/mount-props.ts` reports it, once, on the DEV console and through `reportDegradation` — a
 production host has no console channel, so `onEditorError` is the only place the mistake can be seen.
-One row per prop owns its snapshot, its live getter and its message. The snapshot read is
-UNCONDITIONAL, because a read inside an `DEV` (from `esm-env`) guard folds away in production and
-leaves the caller's `$effect` with no sources — it would run once and never again.
+The caller's `$effect` passes the prop itself, so the read is UNCONDITIONAL: inside a `DEV` (from
+`esm-env`) guard it would fold away in production and leave the effect with no sources — it would
+run once and never again.

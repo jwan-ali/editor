@@ -9,7 +9,7 @@ import {
   pressIsForEditor,
   setAriaControls,
 } from "../menu-dom";
-import { refocusIfSlotFree } from "../panel-focus";
+import { deferDocumentRefocus } from "../panel-focus";
 import { rectMidX, TABLE_BUBBLE_OFFSET_PX } from "../placement";
 import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatchPair, focusEdge, handleEscape } from "../roving";
 import { tableBubbleFlipsBelow } from "../table-handles";
@@ -105,7 +105,7 @@ export function createTableBubble(opts: {
       rect = null;
       setTrigger(null);
       if (refocus) {
-        refocusIfSlotFree({
+        deferDocumentRefocus({
           getEditor: opts.getEditor,
           // A press on another trigger may have opened it again by then.
           getOccupied: () => (rect ? "tbl" : null),

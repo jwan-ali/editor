@@ -7,7 +7,7 @@ import type { Editor } from "@tiptap/core";
 import { FIND_SEED_MAX_CHARS, MAX_SHAPE_TEST_LENGTH } from "../constants";
 import { isSupportedFindRegex } from "../find-regex";
 import type { EditorMessages } from "../messages";
-import { liveEditor, refocusIfSlotFree } from "../panel-focus";
+import { liveEditor, deferDocumentRefocus } from "../panel-focus";
 import { boundedSelectionText } from "../selection-text";
 import { createLatch, createTimeout, fireAndForget, reportDegradation } from "./defer";
 import { createFindScroller } from "./find-scroll";
@@ -283,7 +283,7 @@ export function createFindState(opts: {
     debounce.clear();
     refusal = null;
     clearSearch();
-    refocusIfSlotFree({ getEditor, getOccupied: () => panel.openMenu });
+    deferDocumentRefocus({ getEditor, getOccupied: () => panel.openMenu });
   }
 
   // One derivation for each question the panel asks, so its controls cannot disagree.

@@ -628,7 +628,7 @@ reads `bubble.focused` (that read is what decides whether the close hands the ca
 back) and then clears it, because the `{#if openHandle …}` subtree unmounts on the
 same write and a removed focused node fires no `focusout`. Left set, a keyboard close —
 Escape from inside the bubble — stranded the latch for the rest of the component's
-life, so every later close took the `refocusIfSlotFree` branch, including one whose
+life, so every later close took the `deferDocumentRefocus` branch, including one whose
 focus had never been in the bubble. Same rule `dropHandles` follows for
 `focusedHandleKey`.
 

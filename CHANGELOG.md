@@ -8,6 +8,8 @@ First package version, moved from WebLARS `src/lib/editor`. For code coming from
 
 ### Fixed
 
+- A slash menu opened during an upload gets its Image row back when that upload ends. It kept saying
+  "uploading" until the menu was opened again.
 - A powershell, dockerfile or nginx code block in a readonly or disabled editor gets its colours when
   that grammar arrives. It stayed uncoloured, or coloured by detection, until the page was reloaded.
 - "2 of 5 images", which assistive tech reads while a batch uploads, can be translated:

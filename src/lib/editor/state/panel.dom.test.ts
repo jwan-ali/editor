@@ -19,7 +19,7 @@ const NON_PALETTE_MENU_IDS = [
 function makePanel(opts?: { readonly?: boolean; headerHeight?: number }) {
   return createPanelState({
     getReadonly: () => opts?.readonly ?? false,
-    headerHeight: opts?.headerHeight,
+    getHeaderHeight: () => opts?.headerHeight ?? 0,
   });
 }
 

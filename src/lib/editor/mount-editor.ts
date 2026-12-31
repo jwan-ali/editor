@@ -6,7 +6,6 @@ import { abortRuns } from "./run-signal.js";
 import { DEV } from "esm-env";
 import { untrack } from "svelte";
 import type { Editor, EditorOptions } from "@tiptap/core";
-import { setSlashImageHandler } from "./slash-handlers";
 import { isPaletteMenu } from "./state/panel.svelte";
 import { setFindRegexValidator } from "./find-regex";
 import type { EditorHandle } from "./types";
@@ -220,6 +219,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     getSlashCommands: deps.getSlashCommands,
     getLabelsContext: deps.getLabelsContext,
     canUploadImage: deps.canUploadImage,
+    pickImage: deps.uploads.pickImage,
+    isUploading: () => deps.uploads.busy,
     // The menu is gone by then, so the failure goes to a region that is always mounted.
     onSlashCommandFailed: () => panel.announce(deps.messages.actionFailed),
   });
@@ -297,7 +298,6 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     return null;
   }
 
-  setSlashImageHandler(editor, deps.uploads.pickImage);
   const detachMarkdownOffer = deps.markdownOffer.attach(editor, history.closeHistory);
 
   const releaseEvents = wireEditorEvents(deps, editor);
@@ -350,7 +350,6 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
     updates.destroy();
     releaseEvents();
     taskBoxes.release();
-    setSlashImageHandler(editor, null);
     detachMarkdownOffer?.();
     listeners.release();
     // A throw here would stop the rest of the teardown.

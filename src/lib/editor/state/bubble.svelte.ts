@@ -9,7 +9,7 @@ import { composedElementFromEvent, isDetached } from "../menu-dom";
 import { menuActionIds, type ActiveMenus, type BubbleTargetType } from "../menu-config";
 import { bubbleRowActions } from "../menu-resolve";
 import { isNodeActive } from "../node-active";
-import { liveEditor, refocusIfSlotFree } from "../panel-focus";
+import { liveEditor, deferDocumentRefocus } from "../panel-focus";
 import { anchorVisibleInContainer } from "../placement";
 import { BUBBLE_ROVE_SELECTOR, focusEdge } from "../roving";
 import { isCellSelection, mergeOrSplitEnabled } from "../table-commands";
@@ -68,7 +68,7 @@ export function createBubbleState(opts: {
       if (current) setCurrent(null);
     },
     onAfterClose: () =>
-      refocusIfSlotFree({ getEditor: opts.getEditor, getOccupied: opts.getOpenMenu }),
+      deferDocumentRefocus({ getEditor: opts.getEditor, getOccupied: opts.getOpenMenu }),
   });
   const imageAlt = createImageAltFormState({ getReadonly: () => opts.getReadonly() });
   const formOpen = () => link.open || imageAlt.open;
@@ -113,7 +113,7 @@ export function createBubbleState(opts: {
     if (!next && focused) {
       focused = false;
       // Unless the focus has found a place, or another bubble has opened by then.
-      refocusIfSlotFree({
+      deferDocumentRefocus({
         getEditor: opts.getEditor,
         getOccupied: () => (current ? "bubble" : null),
       });

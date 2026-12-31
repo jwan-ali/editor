@@ -10,7 +10,7 @@ import { DEFAULT_MESSAGES } from "./messages";
  *
  * `ContextBubble.dom.test.ts` still covers the two that are about RENDERING (the
  * link card's per-action disabled attribute and the name that stays stable
- * across a copy flash); what it could not do is ask `pressed('toggleHeaderRow')`
+ * across a copy flash); what it could not do is ask a predicate
  * directly, which is most of this file.
  */
 
@@ -48,7 +48,6 @@ function stubEditor(
 function makePredicates(
   opts: {
     editor?: Editor | null;
-    headerState?: Partial<Record<"row" | "column", boolean>> | null;
     targetUrl?: string;
     linkHref?: string;
     menu?: OpenBubble | null;
@@ -57,7 +56,6 @@ function makePredicates(
   const predicates = createBubbleActionPredicates({
     messages: DEFAULT_MESSAGES,
     getEditor: () => opts.editor ?? null,
-    getHeaderState: () => opts.headerState ?? null,
     getTargetUrl: () => opts.targetUrl ?? "",
     getAnchor: () => ({ linkHref: opts.linkHref ?? "", menu: opts.menu ?? null }),
   });
@@ -71,31 +69,7 @@ function makePredicates(
 }
 
 describe("pressed — which actions carry aria-pressed at all", () => {
-  it("answers the band axis for a header toggle, from the band state", () => {
-    const { pressed } = makePredicates({
-      editor: stubEditor(),
-      headerState: { row: true, column: false },
-    });
-    expect(pressed("toggleHeaderRow"), "row comes from the row axis").toBe(true);
-    expect(pressed("toggleHeaderColumn"), "and column from its own").toBe(false);
-  });
-
-  // The header axis is consulted BEFORE the mark probe, because the two answer
-  // different questions: the band toggles read the table's DOM (band-scoped)
-  // and everything else reads the caret's marks. A single table with one
-  // `isActive` stub cannot tell the two orders apart, so this asserts the
-  // ordering directly.
-  it("prefers the band state over isActive for a header toggle", () => {
-    const isActive = vi.fn(() => false);
-    const { pressed } = makePredicates({
-      editor: stubEditor({ isActive }),
-      headerState: { row: true },
-    });
-    expect(pressed("toggleHeaderRow")).toBe(true);
-    expect(isActive, "the mark probe was never asked").not.toHaveBeenCalled();
-  });
-
-  it("renders no attribute for an id that is neither a header nor a toggle", () => {
+  it("renders no attribute for an id that is no toggle", () => {
     const { pressed } = makePredicates({ editor: stubEditor() });
     // `undefined` is "not a toggle": no `aria-pressed` AND no `is-on`. A
     // `false` here would announce every plain action as an unpressed toggle.
@@ -118,11 +92,6 @@ describe("pressed — which actions carry aria-pressed at all", () => {
     // keystroke.
     const { pressed } = makePredicates({ editor: stubEditor({ activeThrows: true }) });
     expect(pressed("bold")).toBe(false);
-  });
-
-  it("answers a header toggle as undefined when there is no table section", () => {
-    const { pressed } = makePredicates({ editor: stubEditor(), headerState: null });
-    expect(pressed("toggleHeaderRow")).toBeUndefined();
   });
 });
 
@@ -346,7 +315,6 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
       const predicates = createBubbleActionPredicates({
         messages: DEFAULT_MESSAGES,
         getEditor: () => null,
-        getHeaderState: () => null,
         getTargetUrl: () => "",
         getAnchor,
       });
@@ -367,7 +335,6 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
     const predicates = createBubbleActionPredicates({
       messages: DEFAULT_MESSAGES,
       getEditor: () => null,
-      getHeaderState: () => null,
       getTargetUrl: () => "",
       getAnchor,
     });
@@ -381,13 +348,10 @@ describe("anchorExtra — the copy-flash identity of an anchor", () => {
 });
 
 describe("isEditorReadingAction — which rows need the caret tick", () => {
-  it("covers the three kinds whose answer the caret can move", () => {
+  it("covers the two kinds whose answer the caret can move", () => {
     // A mark toggle asks `editor.isActive`…
     expect(isEditorReadingAction(act("bold"))).toBe(true);
     expect(isEditorReadingAction(act("code"))).toBe(true);
-    // …a header toggle reads the table's DOM…
-    expect(isEditorReadingAction(act("toggleHeaderRow"))).toBe(true);
-    expect(isEditorReadingAction(act("toggleHeaderColumn"))).toBe(true);
     // …and merge/split walks the selection.
     expect(isEditorReadingAction(act("mergeOrSplit"))).toBe(true);
   });
@@ -412,18 +376,8 @@ describe("isEditorReadingAction — which rows need the caret tick", () => {
     // Asserted as agreement rather than as a list: whatever `pressed` answers
     // for is exactly what needs the edge, and a fourth editor-reading id added
     // there without a line here is what this catches.
-    // A non-null band state, so a header toggle answers a boolean rather than
-    // `undefined` — `undefined` there means "this bubble has no table section",
-    // which is a different fact from "not a toggle".
-    const predicates = makePredicates({ headerState: { row: true, column: false } });
-    for (const id of [
-      "bold",
-      "italic",
-      "strike",
-      "code",
-      "toggleHeaderRow",
-      "toggleHeaderColumn",
-    ]) {
+    const predicates = makePredicates();
+    for (const id of ["bold", "italic", "strike", "code"]) {
       expect(predicates.pressed(id), id).not.toBeUndefined();
       expect(isEditorReadingAction(act(id)), id).toBe(true);
     }

@@ -287,7 +287,7 @@ describe("no hand-mirrored listener pairs outside the abort-signal shape", () =>
     // that follows the page goes through, `state/focus-within.ts`, `state/more-below.svelte.ts`,
     // `mount-editor`'s mode bundle, `Editor.svelte`'s `formdata` listener, the upload's file
     // picker, `TableHandles`' re-anchor pair, the toolbar's `focusin`), and THREE are not listeners
-    // at all (the upload attempt in `upload.ts`, the per-editor lease in `upload-lock.ts` and the
+    // at all (the upload attempt in `upload.ts`, the store's one attempt in `state/upload.svelte.ts` and the
     // signal a host's `run` gets, in `run-signal.ts`).
     //
     // The count is a NON-VACUITY FLOOR: a `removeEventListener` fence whose walk

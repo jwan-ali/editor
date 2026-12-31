@@ -237,7 +237,7 @@ Escape handler closes bubbles and panels.
 
 ## The unavailable row
 
-The Image command only calls the handler the host registered (`slash-handlers.ts`); the upload
+The Image command only calls the `pickImage` the extension was configured with; the upload
 itself is [editor-upload.md](editor-upload.md)'s.
 
 The Image row is the one row that can be unavailable: while a pick and upload
@@ -270,12 +270,10 @@ break). Two byte-identical bodies are two places for the rule to change, and
 the source fence in `slash-command.dom.test.ts` now asserts the delegation as well
 as the body — an arm that re-spelled it fails there.
 
-**Two upload states coexist on purpose.** `upload-lock`'s `isUploadInFlight` is
-the source of truth and spans popup open/close, because the upload outlives the
-popup: pick → select → popup closes → upload lands. `state.uploading` is only
-the while-open mirror, seeded from the lock in `onStart` so a reopen mid-upload
-shows the spinner rather than a live Image row that would hit the single-flight
-guard.
+**The popup keeps no upload state of its own.** `state.uploading` is a getter over the
+`isUploading` option, the upload store's `busy`, because the upload outlives the popup: pick →
+select → popup closes → upload lands. A menu opened in between shows the spinner, and one that is
+open when the upload ends gets its Image row back.
 
 ## The block commands
 
@@ -285,7 +283,7 @@ the `/query` text, and only run the block command if that actually happened.
 **The guard is load-bearing.** A stale range means the document moved under the
 popup, and running the block command anyway edits whatever text now occupies
 those coordinates. `ensureHeading` and `ensureToggle` encapsulate the same
-rule for the two other shapes.
+rule for the two other shapes, through the same helper.
 
 **A toggle is not an insert.** `ensureToggle` reads the current state first:
 if the node is already active it deletes the query and stops, so re-invoking the

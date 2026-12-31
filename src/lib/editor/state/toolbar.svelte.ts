@@ -44,21 +44,10 @@ function isMac(): boolean {
   return isMacMemo;
 }
 
-function defaultShortcutFormatter(keys: readonly string[]): string {
-  if (!platformKnown) return "Ctrl+" + keys.join("+");
-  return isMac()
-    ? "⌘" + keys.map((k) => (k === "Shift" ? "⇧" : k === "Alt" ? "⌥" : k)).join("")
-    : "Ctrl+" + keys.join("+");
-}
-
-type ShortcutFormatter = (keys: readonly string[]) => string;
-
 /** A shortcut as the user reads it: `⌘B` or `Ctrl+B`. */
-export function kbShortcut(
-  keys: readonly string[],
-  formatter: ShortcutFormatter = defaultShortcutFormatter,
-): string {
-  return formatter(keys);
+export function kbShortcut(keys: readonly string[]): string {
+  if (!platformKnown || !isMac()) return "Ctrl+" + keys.join("+");
+  return "⌘" + keys.map((k) => (k === "Shift" ? "⇧" : k === "Alt" ? "⌥" : k)).join("");
 }
 
 /**
