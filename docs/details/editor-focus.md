@@ -243,31 +243,17 @@ bare.
 `surface.dom.test.ts` asserts that `contextMenuRegistry` — the one mutable map in the module, whose
 own policy says only its entries are sealed — is not on the barrel.
 
-## The editor-level reclaim: `createFocusReclaim`
+## The editor-level reclaim
 
-`Editor.svelte` returns the caret to the document from two places: the upload row's three verbs
-(retry, cancel, dismiss — each ends by putting the caret back where the author left it) and the
-Retry button of the load-failure row, which has to WAIT for the mount it just restarted.
-`state/focus-reclaim.ts` owns both. It takes three facts from the component — the mount state, the
-mount epoch and the live editor — and nothing else, so it is testable without a mounted editor
-(`state/focus-reclaim.dom.test.ts`; `Editor.mount.dom.test.ts` cannot reach it).
+`Editor.svelte` returns the caret to the text from two places, both for a button that goes away when it
+is pressed:
 
-- **The latest call wins.** Every call takes a ticket; an earlier call still spinning (or awaiting
-  `tick()`) drops out. Without it N Retry presses were N concurrent spins that all focused when the
-  mount landed.
-- **The spin has three exits and a budget.** It stops when the mount leaves `loading` (a failed
-  chunk load hands focus back at once), when the epoch moves (an unmount abandoned the attempt —
-  the mount's state alone cannot say so), and after `MOUNT_WAIT_FRAMES` iterations. Each iteration is a
-  frame OR `MOUNT_WAIT_SLICE_MS`, because a hidden tab parks `requestAnimationFrame`, and the loser
-  is cancelled so an iteration strands no timer.
-- **It focuses through `focusEditor`, never `.focus()`** — the no-scroll policy above. The fence in
-  `surface.dom.test.ts` reads both the store (the seam call, no raw `.focus()`) and the component (it
-  creates the store and both callers go through it).
-- **`reclaim()` is fire-and-forget on purpose.** `focus` awaits `tick()`, which rejects when any
-  `$effect` throws, and there is no status row to report a failed reclaim; `fireAndForget` leaves a
-  DEV warning.
-
-The epoch itself stays in `Editor.svelte`: the mount owns it, and the store only reads it.
+- **The upload row's three verbs** (retry, cancel, dismiss) call `focusDocument`: `focusEditor` after a
+  `tick()`, never a raw `.focus()`. It is floated through `fireAndForget`, because `tick()` rejects when
+  any `$effect` throws.
+- **Retry of a failed load** asks for `autofocus` again. `onMounted` runs for the live attempt only, so
+  several presses are one focus, and `focusIfIdle` leaves the focus alone if the user has gone elsewhere
+  while the editor loaded.
 
 ## Reactivity: the accessor a surface hands over
 
@@ -370,15 +356,13 @@ is lost") — the close path is the half that has to survive it. See
 element) and anything inside `container`, and ignores every other scroller. Both table surfaces
 use it, so "which scrolls make this geometry stale" has one answer.
 
-`isContainingShadowHost(node, container)` is the `relatedTarget` half of the same
-rule: a delegated `focusout` is seen from outside the shadow tree too, so a move
-between a surface's own controls arrives with `relatedTarget` set to the HOST, and
-`container.contains(host)` is false. Every containment test in the module (the panel
-dialog's focus-out, the table grid's roving reset, the band's overlay test, the status
-row's expiry hold, the tooltip, and `bubbleFocusLatch`) accepts it — otherwise Tab
-between two of a dialog's own fields closed the dialog. The retargeted value cannot
-name the node focus went to, so the answer is "still in that tree": the surface stays
-open, and the next focusout from outside closes it.
+`focusStaysWithin(event, container)` is the one answer to "does the focus that leaves stay in here",
+from `relatedTarget`: a focusout's own target is always inside. It is `false` for a lost focus, and a
+dialog that must not close for one asks for that first. It also accepts the shadow HOST: a delegated
+`focusout` is seen from outside the shadow tree too, so a move between a surface's own controls arrives
+with the host, and `container.contains(host)` is false. Without that, Tab between two of a dialog's own
+fields closed it. The host cannot name the node the focus went to, so the answer is "still in that
+tree": the surface stays open, and the next focusout from outside closes it.
 
 **"Outside the container" is not "off the surface" for either overlay.** `Editor.svelte`
 renders `TableHandles` next to the `.tiptap-editor` div it binds as `getContainerEl`, so

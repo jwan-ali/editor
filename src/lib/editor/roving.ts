@@ -2,7 +2,7 @@
 // keys.
 
 import { claimEscape } from "@ja/ui";
-import { asElement, asNode, composedActiveElement, isContainingShadowHost } from "./menu-dom.js";
+import { asElement, composedActiveElement, focusStaysWithin } from "./menu-dom.js";
 
 /** `(index + delta)` wrapped into `length`; -1 when there is nothing to rove to. */
 export function wrapIndex(index: number, length: number, delta: number): number {
@@ -368,21 +368,13 @@ export function handleBubbleKeys(e: KeyboardEvent, opts: BubbleKeysOptions): boo
 /**
  * The `focusout` half of a "focus is inside me" latch. A bubble hands the caret back on close only
  * if the latch says so.
- *
- * The test is `relatedTarget`, where focus went: the event's own target is always inside. `null` is
- * a real departure.
  */
 export function bubbleFocusLatch(
   getContainer: () => HTMLElement | null,
   setFocused: (focused: boolean) => void,
 ): (e: FocusEvent) => void {
   return (e: FocusEvent) => {
-    const next = e.relatedTarget;
-    // Not `instanceof Node`, which fails for a node of another document and would clear the latch.
-    const node = asNode(next);
-    const container = getContainer();
-    if (node && (container?.contains(node) || isContainingShadowHost(node, container))) return;
-    setFocused(false);
+    if (!focusStaysWithin(e, getContainer())) setFocused(false);
   };
 }
 

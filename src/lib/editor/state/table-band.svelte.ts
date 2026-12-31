@@ -11,6 +11,7 @@ import {
 } from "../menu-dom";
 import { createBandDrag } from "./band-drag.svelte";
 import { createTableSurface, type TableSurfaceOptions } from "./table-surface.svelte";
+import { sameFields } from "../same-fields";
 import { runSettled } from "../actions";
 import { arrowAxis, handleEscape } from "../roving";
 import { sameRectWithin } from "../placement";
@@ -24,7 +25,6 @@ import {
   handleFor,
   headerPressedState as headerState,
   pointerToCell,
-  sameBandRect,
   targetBandRect,
   type BandRect,
   type HandlePosition,
@@ -65,21 +65,9 @@ export function createTableBand(options: TableSurfaceOptions) {
    */
   const { alive } = surface;
 
-  /** Whether two handle sets render identically — the compare the hot writer
-   * needs before replacing a `$state.raw` array (`computeHandles` allocates). */
-  function sameHandleSet(a: HandlePosition[], b: HandlePosition[]): boolean {
-    if (a === b) return true;
-    if (a.length !== b.length) return false;
-    return a.every((handle, i) => {
-      const other = b[i]!;
-      return (
-        handle.side === other.side &&
-        handle.index === other.index &&
-        handle.x === other.x &&
-        handle.y === other.y
-      );
-    });
-  }
+  /** `computeHandles` returns a new array every time. */
+  const sameHandleSet = (a: HandlePosition[], b: HandlePosition[]) =>
+    a.length === b.length && a.every((handle, i) => sameFields(handle, b[i]!));
 
   /** The table's rect when the band was computed — the "did it move?" cache. */
   let handlesTableRect: DOMRect | null = null;
@@ -142,7 +130,7 @@ export function createTableBand(options: TableSurfaceOptions) {
 
   /** The one writer of `preview`. No band CLEARS it. */
   function setPreview(band: BandRect | null) {
-    if (sameBandRect(preview, band)) return;
+    if (sameFields(preview, band)) return;
     preview = band;
   }
 

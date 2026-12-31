@@ -6,7 +6,7 @@
 		clampCell,
 		gridCellSelector
 	} from '../state/table-grid.svelte';
-	import { asNode, isContainingShadowHost } from '../menu-dom';
+	import { focusStaysWithin } from '../menu-dom';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { BUTTON_PROPS } from '../constants';
 	import type { TableGridState } from '../state/table-grid.svelte';
@@ -197,12 +197,8 @@
 		onmouseleave={onGridLeave}
 		onfocusoutcapture={(e) => {
 			// Cleared when the focus leaves the grid, or the tab stop would stay on a cell nothing
-			// points at. Captured, because a move between two cells blurs one too. `asNode`: a lost
-			// focus can report a window, and `contains` would throw.
-			const next = asNode(e.relatedTarget);
-			const grid = asNode(e.currentTarget);
-			// The shadow-root half: a delegated focusout retargets `relatedTarget`.
-			if (next && (grid?.contains(next) || isContainingShadowHost(next, grid))) return;
+			// points at. Captured, because a move between two cells blurs one too.
+			if (focusStaysWithin(e, e.currentTarget as Element)) return;
 			roving = null;
 			// Not the preview, since the pointer may still be over the grid.
 			clearHoverMessage();

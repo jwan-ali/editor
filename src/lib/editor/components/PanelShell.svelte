@@ -2,7 +2,7 @@
 	import { untrack, type Snippet } from 'svelte';
 	import { panelIsDialog, type PanelState } from '../state/panel.svelte';
 	import { fadeOnClose } from '../fade-on-close';
-	import { asNode, isContainingShadowHost, setAriaControls } from '../menu-dom';
+	import { asNode, focusStaysWithin, setAriaControls } from '../menu-dom';
 	import { focusPanelOnOpen } from '../panel-focus';
 	import { track } from '../state/track';
 
@@ -75,8 +75,7 @@
 		const owner = panel.openMenu;
 		if (!owner || !element || !panelIsDialog(owner)) return;
 		if (panel.openPanelEl !== element) return;
-		const next = asNode(e.relatedTarget);
-		if (!next || element.contains(next) || isContainingShadowHost(next, element)) return;
+		if (!asNode(e.relatedTarget) || focusStaysWithin(e, element)) return;
 		panel.closeIfMenu(owner);
 	}
 </script>

@@ -65,7 +65,9 @@ function makeInstance(): EditorInstance {
     on: vi.fn(),
     view: { dom },
     chain: () => ({ focus: () => ({ run: vi.fn() }) }),
-    can: () => ({ chain: () => ({ focus: () => ({ run: () => false }) }) }),
+    can: () => ({ undo: () => false, redo: () => false }),
+    // What the toolbar reads once the editor is there: without it the mount itself fails.
+    state: { selection: { from: 0, to: 0, empty: true }, doc: { nodesBetween: () => {} } },
     isActive: () => false,
     getAttributes: () => ({}),
     isEmpty: true,
@@ -253,25 +255,39 @@ describe("Editor.svelte mount lifecycle", () => {
   });
 });
 
-describe("Editor.svelte mount soundness after the focus reclaim was rewired", () => {
-  it("still renders the wrap and the document host", async () => {
-    // Deliberately NOT a test of the reclaim itself. `createFocusReclaim`'s `focus` is only
-    // reachable from the upload row's three handlers, and reaching it would mean
-    // asserting on `focusEditor` directly — which passes whether or not the
-    // COMPONENT calls it.
-    //
-    // The instrument that does is the source fence in `surface.dom.test.ts` ("the
-    // focus reclaim goes through focusEditor, not a raw DOM focus"). This case
-    // is the behavioural half: the mount itself must still be sound.
-    const m = await mountEditor({ readonly: false });
-    resolveWire(makeInstance());
+describe("Retry after a failed load", () => {
+  /** Fails the first load, presses Retry, runs `meanwhile`, and lands the second one. */
+  async function retry(meanwhile: () => void = () => {}) {
+    const m = await mountEditor();
+    resolveWire(null);
+    const button = await vi.waitFor(() => {
+      const found = m.target.querySelector<HTMLButtonElement>(".ed-loadfail button");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    button.focus();
+    button.click();
+    await vi.waitFor(() => expect(skeleton()).not.toBeNull());
+    meanwhile();
+    const instance = makeInstance();
+    const focus = vi.fn();
+    instance.handle.focus = focus;
+    resolveWire(instance);
     await vi.waitFor(() => expect(skeleton()).toBeNull());
-    try {
-      expect(document.querySelector(".tiptap-wrap")).not.toBeNull();
-      expect(document.querySelector(".tiptap-editor")).not.toBeNull();
-    } finally {
-      await m.unmount();
-    }
+    expect(m.target.querySelector(".ed-loadfail"), "the second load works").toBeNull();
+    await m.unmount();
+    return focus;
+  }
+
+  it("puts the focus into the text, since the pressed button is gone", async () => {
+    expect(await retry()).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the focus alone when the user has moved on", async () => {
+    const elsewhere = document.createElement("input");
+    document.body.append(elsewhere);
+    expect(await retry(() => elsewhere.focus())).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(elsewhere);
   });
 });
 

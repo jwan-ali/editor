@@ -195,6 +195,16 @@ export function isContainingShadowHost(
   }
 }
 
+/**
+ * Whether the focus that leaves with `event` stays in `container`. It asks where the focus went: the
+ * event's own target is always inside. `false` for a lost focus, which went nowhere.
+ */
+export function focusStaysWithin(event: FocusEvent, container: Node | null | undefined): boolean {
+  const next = asNode(event.relatedTarget);
+  if (!next || !container) return false;
+  return container.contains(next) || isContainingShadowHost(next, container);
+}
+
 /** A resolved link/image press target, with the section that owns it. The
  * shape `BubbleState#open` takes, so no call site rebuilds it. */
 export type BubbleTarget = { type: "link" | "image"; el: HTMLElement };

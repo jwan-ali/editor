@@ -240,17 +240,6 @@ export const TOUCH_FOCUS_QUIET_MS = 500;
  */
 export const SLASH_POPUP_Z_INDEX = "var(--ed-z-slash)";
 /**
- * How many turns `createFocusReclaim` waits for the editor to mount, about 2 s at 60 fps, before it
- * focuses anyway. Each turn ends after {@link MOUNT_WAIT_SLICE_MS} at the latest.
- */
-export const MOUNT_WAIT_FRAMES = 120;
-/**
- * A hidden tab runs no animation frames, so a wait on frames alone would hold the focus until the
- * user came back.
- */
-export const MOUNT_WAIT_SLICE_MS = 50;
-
-/**
  * Whether the browser could read `value` as a CSS length: a check of its SHAPE, for the typo (`'60
  * vh'`) that a browser drops without a word. A function form counts when its parentheses balance,
  * and a sign is fine. Whether a cap can use the value is {@link resolveContentCap}'s question.

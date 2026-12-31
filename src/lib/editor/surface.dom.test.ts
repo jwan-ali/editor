@@ -859,30 +859,14 @@ describe("the focus reclaim uses the module seam, not a raw DOM focus", () => {
     return blankSourceComments(file!.source);
   }
 
-  /** `state/focus-reclaim.ts`, where the reclaim itself now lives, comments stripped. */
-  function reclaimSource(): string {
-    const file = walkModule([".ts"], { includeServer: false }).find(
-      (f) => f.rel === "state/focus-reclaim.ts",
-    );
-    expect(file, "state/focus-reclaim.ts is walked").toBeTruthy();
-    return blankSourceComments(file!.source);
-  }
-
-  it("neither Editor.svelte nor its reclaim has a raw .focus() call", () => {
-    const offenders: string[] = [];
-    for (const [rel, code] of [
-      ["Editor.svelte", editorScript()],
-      ["state/focus-reclaim.ts", reclaimSource()],
-    ] as const) {
-      for (const [i, raw] of code.split("\n").entries()) {
-        // A bare DOM focus: `x.focus()`, `x?.focus()`, `(x ?? y).focus()`.
-        // `focusEditor(...)` and `focusPanelOnOpen(...)` are seams, not DOM. The
-        // store's own method is called `focus` but takes an argument or a
-        // definition, never `.focus()` on an element.
-        if (/\.\s*focus\s*\(\s*\)/.test(raw)) offenders.push(`${rel}:${i + 1}: ${raw.trim()}`);
-      }
-    }
-    expect(offenders).toEqual([]);
+  it("Editor.svelte hands focus back through `focusEditor`, never with a raw .focus()", () => {
+    const code = editorScript();
+    expect(code).not.toMatch(/\.\s*focus\s*\(\s*\)/);
+    expect(code).toMatch(/focusDocument\b.*focusEditor\(liveEditor\(getEditor\(\)\)\)/);
+    expect(
+      readSource(resolve(import.meta.dirname, "Editor.svelte")),
+      "the upload row's buttons use it",
+    ).toMatch(/onaction=\{focusDocument\}/);
   });
 
   it("TableHandles' teardown arm does not read the state it tears down", () => {
@@ -929,21 +913,6 @@ describe("the focus reclaim uses the module seam, not a raw DOM focus", () => {
     const body = effectBodyMentioning(moduleSource("state/table-band.svelte.ts"), "clearHandles");
     expect(body, "the teardown lives in an $effect").not.toBe("");
     expect(body).toMatch(/openHandle\s*&&\s*!\s*bubbleButtons/);
-  });
-
-  it("the reclaim goes through focusEditor, and Editor.svelte uses the reclaim", () => {
-    // The positive half, so the fence above cannot be satisfied by deleting
-    // the reclaim instead of routing it. Two facts now, because the call and its
-    // caller are in two files: the store focuses through the seam with the live
-    // editor, and the component takes its reclaim from that store.
-    expect(reclaimSource()).toMatch(/focusEditor\(\s*deps\.getEditor\(\)\s*\)/);
-    const code = editorScript();
-    expect(code).toMatch(/createFocusReclaim\(\{[\s\S]*?getEditor[\s\S]*?\}\)/);
-    expect(
-      readSource(resolve(import.meta.dirname, "Editor.svelte")),
-      "the status row's verbs hand focus back through it",
-    ).toMatch(/onaction=\{focusReclaim\.reclaim\}/);
-    expect(code).toMatch(/focusReclaim\.focus\(true\)/);
   });
 
   it("a changed `initialValue` is warned about, from an effect that reads the prop itself", () => {

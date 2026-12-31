@@ -151,7 +151,7 @@ guarded clear.
 returns the pair row-first, but `HandlePosition[]` does not carry that order, so
 `handles[0]` at the two preview writers was one reordering away from painting
 the column band behind a row handle. `handleFor(handles, 'row')` is the one
-lookup, and `sameBandRect` is the one value-compare for the overlay — beside
+lookup, and `sameFields` is the one value-compare for the overlay — beside
 `BandRect`, so a fifth field cannot be silently uncompared.
 
 ## The grid sets the panel's width

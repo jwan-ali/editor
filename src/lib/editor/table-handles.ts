@@ -47,13 +47,6 @@ export function handleFor(
   return handles.find((handle) => handle.side === side) ?? null;
 }
 
-/** The same place? `targetBandRect` returns a new object on every move. */
-export function sameBandRect(a: BandRect | null, b: BandRect | null): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
-}
-
 /** `dom` as a table cell, also one of another document, and without a DOM. */
 export function asTableCell(dom: unknown): HTMLTableCellElement | null {
   if (typeof HTMLTableCellElement !== "undefined" && dom instanceof HTMLTableCellElement) {

@@ -466,12 +466,7 @@ describe("the host degradation channel", () => {
 });
 
 describe("logging policy: DEV-only, and one seam", () => {
-  const SIBLINGS = [
-    "panel.svelte.ts",
-    "find.svelte.ts",
-    "table-grid.svelte.ts",
-    "bubble-dispatch.ts",
-  ];
+  const SIBLINGS = ["panel.svelte.ts", "find.svelte.ts", "table-grid.svelte.ts", "actions.ts"];
 
   it("callHostCallback is silent in production", () => {
     // The behavioural half of the fence, for the seam itself. `import.meta.env

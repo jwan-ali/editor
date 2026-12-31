@@ -12,7 +12,7 @@
 		type BubbleKeysOptions
 	} from '../roving';
 	import { fadeOnClose } from '../fade-on-close';
-	import { asNode, composedElementFromEvent, isContainingShadowHost } from '../menu-dom';
+	import { asNode, composedElementFromEvent, focusStaysWithin } from '../menu-dom';
 
 	let {
 		/** The element, for the callers that read geometry off it. */
@@ -91,9 +91,7 @@
 		// The caller first: it releases the focus latch, so the close below does
 		// not pull the caret back from wherever Tab went.
 		onfocusout?.(e);
-		const next = asNode(e.relatedTarget);
-		if (!tabbing || !next || !element) return;
-		if (element.contains(next) || isContainingShadowHost(next, element)) return;
+		if (!tabbing || !asNode(e.relatedTarget) || focusStaysWithin(e, element)) return;
 		keys.close();
 	}
 </script>

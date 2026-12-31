@@ -1,6 +1,7 @@
 // Toolbar state — active-button styling that tracks the caret.
 // Kept in a runes module so it can be tested independently of Editor.svelte.
 
+import { sameFields } from "../same-fields";
 import type { Editor } from "@tiptap/core";
 import type { Component } from "svelte";
 import { createLatch } from "./defer";
@@ -192,21 +193,6 @@ const EMPTY_SNAPSHOT: ToolbarSnapshot = {
 };
 
 /** The same values? The toolbar is read on every transaction, and most change nothing in it. */
-/**
- * From the constant, which the compiler keeps complete. A field missing here would leave its button
- * stale.
- */
-const SNAPSHOT_FIELDS = Object.keys(EMPTY_SNAPSHOT) as readonly (keyof ToolbarSnapshot)[];
-
-function sameToolbarSnapshot(a: ToolbarSnapshot, b: ToolbarSnapshot): boolean {
-  // A `for` loop rather than `.every`: no closure allocated per call on the
-  // module's hottest write, and the field list is resolved once at module load.
-  for (const field of SNAPSHOT_FIELDS) {
-    if (a[field] !== b[field]) return false;
-  }
-  return true;
-}
-
 export function createToolbarState(
   getEditor: () => Editor | null,
   getLabels?: () => EditorLabels | undefined,
@@ -276,7 +262,7 @@ export function createToolbarState(
       highlight: typeof hl.color === "string" && hl.color ? hl.color : null,
       align,
     };
-    if (!sameToolbarSnapshot(tb, next)) tb = next;
+    if (!sameFields(tb, next)) tb = next;
   }
 
   /** Immediate — for blur/selectionUpdate and tests. */

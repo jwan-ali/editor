@@ -2,7 +2,7 @@
 	import { tick } from 'svelte';
 	import { Button, Progress } from '@ja/ui';
 	import { CircleAlert, CircleCheck, Info } from '@lucide/svelte';
-	import { asNode, composedActiveElement, isContainingShadowHost } from '../menu-dom';
+	import { composedActiveElement, focusStaysWithin } from '../menu-dom';
 	import { fireAndForget } from '../state/defer';
 	import type { UploadState } from '../state/upload.svelte';
 	import StatusAnnouncer from './StatusAnnouncer.svelte';
@@ -79,13 +79,9 @@
 		}));
 	});
 
-	/**
-	 * Moving between the row's buttons is not leaving it. `asNode` also accepts a node of another
-	 * document.
-	 */
+	/** Moving between the row's buttons is not leaving it. */
 	function onStatusFocusOut(e: FocusEvent) {
-		const next = asNode(e.relatedTarget);
-		if (next && (rowEl?.contains(next) || isContainingShadowHost(next, rowEl))) return;
+		if (focusStaysWithin(e, rowEl)) return;
 		upload.resumeStatusExpiry('focus');
 	}
 

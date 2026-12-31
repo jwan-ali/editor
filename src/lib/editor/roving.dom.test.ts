@@ -1044,10 +1044,10 @@ describe("IME composition owns the dismissal keys", () => {
 
 /**
  * A `focusout` bubbles from the element being LEFT, so its `target` is always inside.
- * `relatedTarget`, where the focus went, is the read that answers.
+ * `relatedTarget`, where the focus went, is the read that answers; `focusStaysWithin` reads it.
  *
  * - The binding is a NAMED handler, or this test could not follow it.
- * - The file that defines it reads `relatedTarget`, or takes it from the shared pair.
+ * - The file that defines it reads `relatedTarget` or asks `focusStaysWithin`, or takes it from the shared pair.
  */
 describe("a focusout handler reads relatedTarget, never the event target", () => {
   const sources = [...moduleSources(".ts"), ...moduleSources(".svelte")].map((m) => ({
@@ -1106,7 +1106,7 @@ describe("a focusout handler reads relatedTarget, never the event target", () =>
       expect(
         definition.code,
         `${definition.rel} defines ${name} without reading relatedTarget`,
-      ).toContain("relatedTarget");
+      ).toMatch(/\brelatedTarget\b|\bfocusStaysWithin\(/);
     }
   });
 

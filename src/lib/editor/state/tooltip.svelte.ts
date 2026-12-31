@@ -1,7 +1,7 @@
 import { claimEscape } from "@ja/ui";
 // Tooltip singleton — delegated `data-tip` / `data-kbd` overlay.
 import { untrack } from "svelte";
-import { asNode, composedElementFromEvent, isContainingShadowHost, isDetached } from "../menu-dom";
+import { composedElementFromEvent, focusStaysWithin, isDetached } from "../menu-dom";
 import {
   clampCenter,
   getViewport,
@@ -284,21 +284,7 @@ export function createTooltipState(
   }
 
   function onDocFocusOut(e: FocusEvent) {
-    // Where the focus went, not the event's own target, which is always inside. `null` is a real
-    // departure, and `contains` can throw for a node of another document.
-    if (!tipTarget) return;
-    const next = asNode(e.relatedTarget);
-    let inside = false;
-    if (next) {
-      try {
-        inside = tipTarget.contains(next) || isContainingShadowHost(next, tipTarget);
-      } catch {
-        // Unreadable containment: treat it as a departure, which is the
-        // recoverable answer — the tip hides and the next hover re-shows it.
-        inside = false;
-      }
-    }
-    if (inside) return;
+    if (!tipTarget || focusStaysWithin(e, tipTarget)) return;
     // Deferred: Chrome also fires `focusout` while Svelte is removing the
     // focused control, and state may not be written inside that teardown.
     const leaving = tipTarget;

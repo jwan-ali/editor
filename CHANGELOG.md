@@ -386,6 +386,8 @@ Fixed:
 - The upload progress bar is the kit's `Progress`, so it takes the kit's `--accent` and no longer
   follows `--ed-primary`. The `.ed-imgbar-fill` and `.ed-imgbar--indeterminate` classes and the
   `--ed-dur-sheen` token are gone.
+- Retry after a failed load puts the focus into the text only when it was on the Retry button. It no
+  longer takes it from a field the user has moved to.
 
 ### Fixed
 

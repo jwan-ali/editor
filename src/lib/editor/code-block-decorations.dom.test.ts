@@ -339,8 +339,7 @@ describe("a grammar that arrives late", () => {
       ],
       ...stored.options(JSON.stringify({ type: "doc", content: [code("murmur hello", "edlate")] })),
     });
-    // Another grammar may colour it by detection until then.
-    expect(painted()).not.toContain("1-7 hljs-keyword");
+    expect(painted()).toEqual([]);
     lowlight.register({
       edlate: () => ({ name: "edlate", contains: [{ className: "keyword", begin: "murmur" }] }),
     });

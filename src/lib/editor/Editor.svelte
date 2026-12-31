@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { editorMenus, menusEnableTableHandles, type ActiveMenus } from './menu-config';
 	import { uploadImageFileWith, type UploadProgress } from './upload';
 	import { createLabels, provideLabels } from './labels-context';
@@ -16,7 +16,7 @@
 	import { createMarkdownOfferState } from './state/markdown-offer.svelte';
 	import { followSize } from './state/follow-size';
 	import { createMoreBelow } from './state/more-below.svelte';
-	import { createFocusReclaim } from './state/focus-reclaim';
+	import { focusEditor, liveEditor } from './panel-focus';
 	import { watchFieldsetDisabled } from './state/fieldset-disabled';
 	import { focusIfIdle, watchFocusWithin } from './state/focus-within';
 	import { attachDocListeners } from './doc-listeners';
@@ -231,13 +231,8 @@
 	const instance = $derived(mount.instance);
 	const ready = $derived(mount.state === 'ready');
 
-	// Returns the caret to the document, optionally waiting out the async mount. It
-	// reads the mount's epoch to know whether the attempt it waits on is still the live one.
-	const focusReclaim = createFocusReclaim({
-		getMountState: () => mount.state,
-		getEpoch: () => mount.epoch,
-		getEditor
-	});
+	/** After a button of the upload row. A `tick()` later, because the button is just going away. */
+	const focusDocument = () => fireAndForget(tick().then(() => focusEditor(liveEditor(getEditor()))));
 
 	// A cap the browser could not use is refused here and reported below: passed on, it would
 	// remove the minimum height too. Declared ABOVE its readers, because an effect may run during
@@ -276,10 +271,9 @@
 	const pickImage = () => fireAndForget(uploadState.pickImage());
 
 	function retryEditorLoad() {
+		// The Retry button is going away, so its focus belongs in the text.
+		autofocusPending = true;
 		fireAndForget(mount.start());
-		// Floated: `tick()` rejects when an effect throws, which is likely right after a failed
-		// load.
-		fireAndForget(focusReclaim.focus(true));
 	}
 
 	const warnOfInitialValue = createInitialValueGuard(mountInitialValue);
@@ -357,7 +351,7 @@
 			bind:element={toolbarEl}
 		/>
 
-		<ImageStatusRow upload={uploadState} onaction={focusReclaim.reclaim} />
+		<ImageStatusRow upload={uploadState} onaction={focusDocument} />
 	{/if}
 
 	{#if bubbleOpen}
