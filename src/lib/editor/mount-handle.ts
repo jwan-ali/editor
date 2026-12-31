@@ -2,8 +2,8 @@
 
 import { untrack } from "svelte";
 import type { Editor } from "@tiptap/core";
-import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
-import { abortRuns } from "./run-signal.js";
+import { editorMode, type EditorInstanceDeps } from "./mount-deps";
+import { abortRuns } from "./run-signal";
 import type { createUpdateDelivery } from "./state/update-delivery";
 import { isBlankDocument, type createStoredDocument } from "./stored-document";
 import type { EditorHandle } from "./types";

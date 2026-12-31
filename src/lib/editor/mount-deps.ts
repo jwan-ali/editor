@@ -8,8 +8,8 @@ import type { BubbleState } from "./state/bubble.svelte";
 import type { ToolbarState } from "./state/toolbar.svelte";
 import type { FindState } from "./state/find.svelte";
 import type { UploadState } from "./state/upload.svelte";
-import type { EditorMessages } from "./messages.js";
-import type { LabelsContext } from "./labels-context.js";
+import type { EditorMessages } from "./messages";
+import type { LabelsContext } from "./labels-context";
 
 /** The id and ARIA state the host put on the editing surface. */
 type EditorSurface = {

@@ -18,8 +18,8 @@ import {
 } from "./editor-dom";
 import { isNodeActive } from "./node-active";
 import { mergeOrSplit } from "./table-commands";
-import type { EditorInstanceDeps } from "./mount-deps.js";
-import { pressBubbleTarget, PRESS_ANYWHERE } from "./mount-pointer.js";
+import type { EditorInstanceDeps } from "./mount-deps";
+import { pressBubbleTarget, PRESS_ANYWHERE } from "./mount-pointer";
 
 /**
  * The READ-ONLY editor that answers Ctrl+F from the page around it. With two of them on a page, the

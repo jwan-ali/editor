@@ -1,6 +1,5 @@
-// Client-side markdown export for KB pages. The document is stored as
-// ProseMirror JSON; markdown is a one-way serialization (`editor.getMarkdown()`),
-// so exporting is a pure download — nothing round-trips back through markdown.
+// Downloads a document as a Markdown file. One way only: a document is stored as JSON and never
+// read back from this.
 
 import { safeFilenameBase, stripOwnExtension } from "./filename.js";
 import { clickTransientAnchor } from "./editor-dom.js";

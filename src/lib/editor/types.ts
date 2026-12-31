@@ -43,7 +43,7 @@ export type EditorHandle = {
   /** Stored-document JSON, `''` for one blank paragraph. While a refused string holds the
    * editor locked, that string, unchanged. */
   getValue: () => string;
-  /** One-way serialization (tiptap markdown): the form's markdown tab is a read-only view. */
+  /** The document as Markdown. One way only: store {@link getValue}. */
   getMarkdown: () => string;
   /** Replace the document. A string that cannot be loaded unchanged locks the editor over an
    * empty document and surfaces via `oncontenterror` (never throws); the next one that loads
@@ -241,15 +241,13 @@ export type EditorProps = {
    * 5 MB per image whatever this says.
    */
   maxImageBytes?: number;
-  /** Context-menu config, read live. **Keep the object STABLE between renders**: the
-   * action resolver's memo is keyed on its IDENTITY (`memoByMenus` in
-   * `editor-menus.ts`), so an inline literal misses the memo on every keystroke that
-   * re-derives a bubble's action row. Swap it for a meaningful change, not for
-   * re-serialising the same config. */
+  /**
+   * The context menus, read live. Keep the object stable between renders: the resolved actions are
+   * remembered by its identity, so an inline literal resolves them again on every keystroke.
+   */
   menus?: EditorMenusConfig;
   /** App chrome height for the sticky toolbar offset and the readonly find-bar clamp
-   * (default 0). WebLARS passes its stacked sticky sum. LIVE, not mount-only: the
-   * shell and the find bar read it through a getter at placement time. */
+   * (default 0). Read live. */
   headerHeight?: number;
   /** Cap for the edit-mode document scroller: `undefined` (default) keeps the CSS
    * clamp, `null` disables it, a string sets one, a NUMBER is pixels (an inline

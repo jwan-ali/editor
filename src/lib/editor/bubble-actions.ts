@@ -8,8 +8,8 @@ import { actionHref, isRenderableHref } from "./link-url";
 import { makeEditorSeam } from "./panel-focus";
 import { mergeOrSplitEnabled } from "./table-commands";
 import type { OpenBubble } from "./state/bubble-geometry";
-import { runSignal } from "./run-signal.js";
-import type { EditorMessages } from "./messages.js";
+import { runSignal } from "./run-signal";
+import type { EditorMessages } from "./messages";
 
 /** The fields of a menu action these predicates read. */
 type ActionFacts = Pick<MenuAction, "id" | "pressed" | "needsSafeHref">;

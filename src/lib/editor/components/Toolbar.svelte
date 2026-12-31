@@ -124,28 +124,16 @@
 
 	// Formatted once: the toolbar renders on every caret move, and the platform does not change.
 	type ShortcutId = keyof typeof SHORTCUTS;
-	const shortcutText = $derived.by(() => {
+	const shortcuts = $derived.by(() => {
 		// The only dependency, read explicitly: it flips once, at mount.
 		track(toolbar.platformReady);
-		const labels: Partial<Record<ShortcutId, string>> = {};
-		const aria: Partial<Record<ShortcutId, string>> = {};
-		for (const id of Object.keys(SHORTCUTS) as ShortcutId[]) {
-			labels[id] = kbShortcut(SHORTCUTS[id]);
-			aria[id] = ariaShortcut(SHORTCUTS[id]);
-		}
-		return { labels, aria };
+		return Object.fromEntries(
+			Object.entries(SHORTCUTS).map(([id, keys]) => [
+				id,
+				{ kbd: kbShortcut(keys), aria: ariaShortcut(keys) }
+			])
+		) as Record<ShortcutId, { kbd: string; aria: string }>;
 	});
-
-	/** The display label for a shortcut row, or null when the control has none. */
-	function shortcutLabel(id: ShortcutId | undefined): string | null {
-		return id ? (shortcutText.labels[id] ?? null) : null;
-	}
-
-	/** The `aria-keyshortcuts` value for a shortcut row, or null when the
-	 * control has none. */
-	function shortcutAria(id: ShortcutId | undefined): string | null {
-		return id ? (shortcutText.aria[id] ?? null) : null;
-	}
 
 	type ToolButtonArgs = {
 		Icon: Component;
@@ -154,10 +142,9 @@
 		label: string;
 		/** Only a `toggle` or a trigger can BE active. */
 		active?: boolean;
-		/** The eight always-live commands spelled `disabled: false`. */
-		disabled?: boolean;
-		/** WHY it is disabled — the tip + the proxy's description. */
+		/** Why it is disabled, for the tip and the proxy's description. Giving one disables it. */
 		reason?: string | null;
+		disabled?: boolean;
 		action: () => void;
 		shortcut?: ShortcutId;
 		toggle?: boolean;
@@ -219,8 +206,8 @@
 	Icon,
 	label,
 	active = false,
-	disabled = false,
 	reason = null,
+	disabled = Boolean(reason),
 	action,
 	shortcut,
 	toggle,
@@ -232,14 +219,14 @@
 		class="ed-tbb"
 		{label}
 		{tip}
-		kbd={shortcutLabel(shortcut)}
+		kbd={shortcut ? shortcuts[shortcut].kbd : null}
 		pressed={toggle ? active : undefined}
 		{disabled}
 		{reason}
 		{busy}
 		icon={Icon}
 		{iconClass}
-		ariaKeyShortcuts={shortcutAria(shortcut) ?? undefined}
+		ariaKeyShortcuts={shortcut && shortcuts[shortcut].aria}
 		onclick={action}
 	/>
 {/snippet}
@@ -260,8 +247,6 @@
 {#snippet toolDropdown({
 	name,
 	label,
-	// Defaulted for the same reason as `toolButton`'s pair: the triggers that
-	// never show an active state were all spelling `active: false`.
 	active = false,
 	Icon,
 	detail,
@@ -299,8 +284,8 @@
 		accessibleLabel={ariaLabel}
 		{active}
 		class="ed-trig {extraClass}"
-		keyshortcuts={shortcutAria(shortcut) ?? undefined}
-		dataKbd={shortcutLabel(shortcut)}
+		keyshortcuts={shortcut && shortcuts[shortcut].aria}
+		dataKbd={shortcut ? shortcuts[shortcut].kbd : null}
 	>
 		<Icon class="ed-ic" aria-hidden="true" />{@render detail?.()}
 	</PanelTrigger>
@@ -327,7 +312,6 @@
 	{@render toolButton({
 		Icon: Undo2,
 		label: names.toolbarActions.undo,
-		disabled: !toolbar.tb.undo,
 		reason: toolbar.tb.undo ? null : messages.nothingToUndo,
 		action: undoAction,
 		shortcut: 'UNDO'
@@ -335,7 +319,6 @@
 	{@render toolButton({
 		Icon: Redo2,
 		label: names.toolbarActions.redo,
-		disabled: !toolbar.tb.redo,
 		reason: toolbar.tb.redo ? null : messages.nothingToRedo,
 		action: redoAction,
 		shortcut: 'REDO'
@@ -412,7 +395,6 @@
 	{@render toolButton({
 		Icon: ImageOff,
 		label: names.toolbarActions.removeImage,
-		disabled: !toolbar.tb.image,
 		reason: toolbar.tb.image ? null : messages.noImageSelected,
 		action: deleteAction
 	})}

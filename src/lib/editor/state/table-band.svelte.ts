@@ -4,14 +4,14 @@
 
 import { tick, untrack } from "svelte";
 import { asElement, composedElementFromEvent, isContainingShadowHost, observeSize } from "../dom";
-import { createBandDrag } from "./band-drag.svelte";
-import { createTableSurface, type TableSurfaceOptions } from "./table-surface.svelte";
-import { sameFields } from "../same-fields";
 import { runSettled } from "../actions";
-import { arrowAxis, handleEscape } from "../roving";
 import { sameRectWithin } from "../placement";
+import { arrowAxis, handleEscape } from "../roving";
+import { sameFields } from "../same-fields";
+import { createBandDrag } from "./band-drag.svelte";
 import { fireAndForget, reportDegradation } from "./defer";
 import { createRafCoalescer } from "./raf-coalesce";
+import { createTableSurface, type TableSurfaceOptions } from "./table-surface.svelte";
 import { bandCommandOf, headerAxisFor } from "../table-commands";
 import {
   caretCellInfo,
@@ -74,9 +74,8 @@ export function createTableBand(options: TableSurfaceOptions) {
   let overlayEl: HTMLDivElement | null = $state(null);
   // The table the handles belong to: the pointer's, else the caret's.
   let handlesTableEl = $state.raw<HTMLTableElement | null>(null);
-  // The table the POINTER is over — the band's owner while set, so the caret
-  // path yields. `$state.raw` like `handlesTableEl`.
-  let hoveredTableEl = $state.raw<HTMLTableElement | null>(null);
+  // The table under the pointer. While set, the band is the pointer's and not the caret's.
+  let hoveredTableEl: HTMLTableElement | null = null;
   // The table the open bubble acts on, from the moment of the click.
   let openTableEl = $state.raw<HTMLTableElement | null>(null);
 
@@ -276,8 +275,6 @@ export function createTableBand(options: TableSurfaceOptions) {
     button.focus();
   }
 
-  /** Alt+Arrow on a focused handle; `arrowAxis` is the module's ONE arrow→direction
-   * mapping, so a row band moves vertically and a column band horizontally. */
   /** `Alt+Shift+T`: Tab in a table moves between cells, so no other key gets here. */
   function focusCaretHandle(): boolean {
     const ed = activeEditor();
@@ -287,6 +284,7 @@ export function createTableBand(options: TableSurfaceOptions) {
     return true;
   }
 
+  /** Alt+Arrow moves the band: a row up or down, a column left or right. */
   function onHandleKeyDown(e: KeyboardEvent, handle: HandlePosition) {
     // An idle Escape is the host's, and a prevented one has already closed something.
     if (returnOnEscape && !e.defaultPrevented && handleEscape(e, focusDocument, null)) return;
@@ -380,11 +378,6 @@ export function createTableBand(options: TableSurfaceOptions) {
     // event-sequence-sensitive and the browser already coalesces pointermove per frame).
     showBand(tableEl, info, rect);
   }
-
-  // No `pointerdown` here: a tap goes through the caret, and a mouse press is followed by moves.
-
-  // (No pointerleave reset: handles persist while the caret is still inside
-  // a table — the null-table branch in onPointerMove owns the reset.)
 
   // Moving between two handles leaves one and enters the next in the same frame, and only the last
   // counts. The preview under a moving pointer is not delayed: it would trail the cursor.

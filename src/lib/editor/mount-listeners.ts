@@ -5,14 +5,14 @@ import type { Editor } from "@tiptap/core";
 import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR } from "./constants";
 import { composedElementFromEvent } from "./dom";
 import { closestEditorWrap } from "./editor-dom";
-import type { EditorInstanceDeps, EditorMode } from "./mount-deps.js";
+import type { EditorInstanceDeps, EditorMode } from "./mount-deps";
 import {
   claimReadonlyOwner,
   createEditorKeydown,
   inTextField,
   isModCombo,
   releaseReadonlyOwner,
-} from "./mount-keyboard.js";
+} from "./mount-keyboard";
 
 type ModeListenerParts = {
   deps: EditorInstanceDeps;

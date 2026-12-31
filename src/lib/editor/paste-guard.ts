@@ -4,7 +4,7 @@
 
 import type { Node } from "@tiptap/pm/model";
 import { TEXT_ALIGNMENTS, cellAttrRepairs, safeCodeLanguage } from "./safe-content";
-import { regularTable } from "./table-repair.js";
+import { regularTable } from "./table-repair";
 
 /** The `type` values HTML gives an `<ol>`. */
 const LIST_TYPES: ReadonlySet<unknown> = new Set(["1", "a", "A", "i", "I"]);

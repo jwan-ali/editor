@@ -2,7 +2,7 @@
 // What needs component state arrives as the stores. The host's handle is in `mount-handle.ts`, the
 // DOM listeners are in `mount-listeners.ts`. See docs/editor.md.
 
-import { abortRuns } from "./run-signal.js";
+import { abortRuns } from "./run-signal";
 import { DEV } from "esm-env";
 import { untrack } from "svelte";
 import type { Editor, EditorOptions } from "@tiptap/core";
@@ -18,12 +18,12 @@ import { EDITOR_OWNER_ATTR, UPDATE_DEBOUNCE_MAX_MS } from "./constants";
 import { liveEditor } from "./panel-focus";
 import { asElement } from "./dom";
 import { warnUnreachableMenus } from "./menu-config";
-import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
-import { createPressHandlers } from "./mount-pointer.js";
-import { createClipboardHandlers } from "./mount-paste.js";
-import { createTaskBoxLock } from "./mount-task-boxes.js";
-import { createEditorHandle } from "./mount-handle.js";
-import { createModeListeners } from "./mount-listeners.js";
+import { editorMode, type EditorInstanceDeps } from "./mount-deps";
+import { createPressHandlers } from "./mount-pointer";
+import { createClipboardHandlers } from "./mount-paste";
+import { createTaskBoxLock } from "./mount-task-boxes";
+import { createEditorHandle } from "./mount-handle";
+import { createModeListeners } from "./mount-listeners";
 
 let editorOwnerUid = 0;
 

@@ -6,7 +6,7 @@ import { createTabExit } from "./tab-exit";
 import { composedElementFromEvent } from "./dom";
 import { resolveBubbleTarget, type BubbleTarget } from "./editor-dom";
 import { sectionOpensOnPress } from "./menu-config";
-import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
+import { editorMode, type EditorInstanceDeps } from "./mount-deps";
 
 /**
  * The link or image a PRESS should open the bubble for, or null. For a tap, a click and the

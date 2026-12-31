@@ -189,8 +189,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
       codeBlockMod.CodeBlockHighlight.configure({ getLabelsContext: opts.getLabelsContext }),
       core.mergeAttributes,
     ),
-    // Markdown stays registered for `getMarkdown()` only — the form's
-    // markdown tab is a read-only source view, see frontend-conventions.
+    // For `getMarkdown()` only.
     withSafeMarkdown(Markdown, core.Mark),
     editorKeymap(core.Extension),
     // Slash hint only where the palette works: a locked empty doc must not

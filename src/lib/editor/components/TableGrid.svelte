@@ -160,8 +160,7 @@
 	const FOCUS_SELECTOR = gridCellSelector(1, 1);
 </script>
 
-<!-- The typed form's one field, twice: the two differ only in which binding and
-     label they take, and the pair used to be nine lines written out each. -->
+<!-- One field of the typed form. -->
 {#snippet sizeField(field: SizeField, label: string)}
 	<label class="ed-tsize-field">
 		{label}

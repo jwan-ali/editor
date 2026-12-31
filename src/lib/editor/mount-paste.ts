@@ -5,7 +5,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { fireAndForget } from "./state/defer";
 import { repairPastedSlice } from "./paste-guard";
 import { cleanPastedHtml, countRefusedImages, isOfficeHtml } from "./paste-cleanup";
-import { editorMode, type EditorInstanceDeps } from "./mount-deps.js";
+import { editorMode, type EditorInstanceDeps } from "./mount-deps";
 
 /**
  * The images in a paste or a drop. A file without a type counts too: some systems give none, and
